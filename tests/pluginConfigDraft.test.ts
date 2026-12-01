@@ -1,20 +1,20 @@
 import i18n from '@/i18n'
-import {waitForPluginRuntimeState} from '@/pages/pluginPolling'
-import {apiClient} from '@/services/api/client'
+import { waitForPluginRuntimeState } from '@/pages/pluginPolling'
+import { apiClient } from '@/services/api/client'
 import {
     encodePluginConfigPatch,
     parsePluginConfigJSON,
     pluginConfigFieldMatches,
     type PluginConfigJSON,
 } from '@/services/api/pluginConfigJSON'
-import {type PluginConfigField, type PluginConfigObject, type PluginEntry, pluginsApi} from '@/services/api/plugins'
-import {getErrorMessage} from '@/utils/helpers'
-import {AxiosError, type AxiosInstance} from 'axios'
-import {afterEach, expect, mock, test} from 'bun:test'
-import React, {type ReactElement, type SetStateAction} from 'react'
-import {sourceCallback, sourceInitializer} from './sourceCallbacks'
+import { type PluginConfigField, type PluginConfigObject, type PluginEntry, pluginsApi } from '@/services/api/plugins'
+import { getErrorMessage } from '@/utils/helpers'
+import { AxiosError, type AxiosInstance } from 'axios'
+import { afterEach, expect, mock, test } from 'bun:test'
+import React, { type ReactElement, type SetStateAction } from 'react'
+import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
-const file                        = 'pages/PluginManagementPage.tsx'
+const file = 'pages/PluginManagementPage.tsx'
 const fields: PluginConfigField[] = [
     { name: 'mixed', type: 'array', enum_values: [], description: '' },
     { name: 'options', type: 'object', enum_values: [], description: '' },
@@ -22,9 +22,9 @@ const fields: PluginConfigField[] = [
     { name: 'label', type: 'string', enum_values: [], description: '' },
     { name: 'api-key', type: 'string', enum_values: [], description: '' },
 ]
-const instance                    = (apiClient as unknown as { instance: AxiosInstance }).instance
-const originalAdapter             = instance.defaults.adapter
-const marker                      = '__CLI_PROXY_CONFIG_SECRET_0123456789abcdef0123456789abcdef__'
+const instance = (apiClient as unknown as { instance: AxiosInstance }).instance
+const originalAdapter = instance.defaults.adapter
+const marker = '__CLI_PROXY_CONFIG_SECRET_0123456789abcdef0123456789abcdef__'
 
 afterEach(() => {
     instance.defaults.adapter = originalAdapter
@@ -33,25 +33,32 @@ afterEach(() => {
 
 function editor(
     initial: PluginConfigObject | string,
-    options: { globalEnabled?: boolean; audited?: boolean; readError?: string } = {},
+    options: { globalEnabled?: boolean; audited?: boolean; readError?: string } = {}
 ) {
-    const { globalEnabled = true, audited = true, readError }                              = options
-    const remote                                                                           = parsePluginConfigJSON(
-        typeof initial === 'string' ?
-        initial :
-        JSON.stringify(initial))
-    const requests: string[]                                                               = []
-    const patches: string[]                                                                = []
-    let configDraft: Record<string, string>                                                = {}
+    const { globalEnabled = true, audited = true, readError } = options
+    const remote = parsePluginConfigJSON(typeof initial === 'string' ? initial : JSON.stringify(initial))
+    const requests: string[] = []
+    const patches: string[] = []
+    let configDraft: Record<string, string> = {}
     let editingPlugin: (Omit<PluginEntry, 'config'> & { config: PluginConfigJSON }) | null = null
-    let configReadState                                                                    = 'loading'
-    let current                                                                            = true
-    const plugin: PluginEntry                                                              = {
-        id: 'fixture', path: '', configured: true, registered: false, enabled: false, effective_enabled: false,
-        supports_oauth: false, logo: '', config: {}, config_fields: fields, menus: [], metadata: null,
+    let configReadState = 'loading'
+    let current = true
+    const plugin: PluginEntry = {
+        id: 'fixture',
+        path: '',
+        configured: true,
+        registered: false,
+        enabled: false,
+        effective_enabled: false,
+        supports_oauth: false,
+        logo: '',
+        config: {},
+        config_fields: fields,
+        menus: [],
+        metadata: null,
     }
     apiClient.setConfig({ apiBase: 'https://fixture.invalid', sessionToken: '' })
-    instance.defaults.adapter = async (config) => {
+    instance.defaults.adapter = async config => {
         const { url, method } = config
         requests.push(`${method} ${url}`)
         let data: unknown
@@ -70,18 +77,18 @@ function editor(
             if (audited) {
                 headers = {
                     'X-CPA-Mutation-Result': JSON.stringify({
-                                                                mutation_id: config.headers['X-CPA-Mutation-ID'],
-                                                                request_id: 'fixture',
-                                                                outcome: 'succeeded',
-                                                                confirmed_effect: true,
-                                                                effects: [
-                                                                    {
-                                                                        kind: 'configuration.persisted',
-                                                                        target: 'configuration',
-                                                                    },
-                                                                ],
-                                                                audit_available: true,
-                                                            }),
+                        mutation_id: config.headers['X-CPA-Mutation-ID'],
+                        request_id: 'fixture',
+                        outcome: 'succeeded',
+                        confirmed_effect: true,
+                        effects: [
+                            {
+                                kind: 'configuration.persisted',
+                                target: 'configuration',
+                            },
+                        ],
+                        audit_available: true,
+                    }),
                 }
             }
         } else if (method === 'get' && url === '/plugins/fixture/config') {
@@ -100,12 +107,17 @@ function editor(
             }
             data = encodePluginConfigPatch(safe)
         } else if (method === 'get' && url === '/plugins') {
-            const enabled   = remote.enabled === 'true'
+            const enabled = remote.enabled === 'true'
             const effective = globalEnabled && enabled
-            data            = {
-                plugins_enabled: globalEnabled, plugins_dir: 'fixtures', plugins: [
+            data = {
+                plugins_enabled: globalEnabled,
+                plugins_dir: 'fixtures',
+                plugins: [
                     {
-                        ...plugin, enabled, registered: effective, effective_enabled: effective,
+                        ...plugin,
+                        enabled,
+                        registered: effective,
+                        effective_enabled: effective,
                     },
                 ],
             }
@@ -114,54 +126,86 @@ function editor(
         }
         return { config, data, headers, status: 200, statusText: 'OK' }
     }
-    const setConfigError      = mock((_value: unknown) => {
-    })
-    const setConfigReadState  = (value: string) => {
+    const setConfigError = mock((_value: unknown) => {})
+    const setConfigReadState = (value: string) => {
         configReadState = value
     }
-    const showNotification    = mock()
-    const setData             = mock()
-    const shared              = {
-        pluginsApi, isCurrentConnection: () => current,
-        configRequestSequence: { current: 0 }, requestSequence: { current: 0 },
-        authGeneration: apiClient.getAuthGeneration(), savingConfig: false,
+    const showNotification = mock()
+    const setData = mock()
+    const shared = {
+        pluginsApi,
+        isCurrentConnection: () => current,
+        configRequestSequence: { current: 0 },
+        requestSequence: { current: 0 },
+        authGeneration: apiClient.getAuthGeneration(),
+        savingConfig: false,
         setConfigDraft: (value: SetStateAction<Record<string, string>>) => {
             configDraft = typeof value === 'function' ? value(configDraft) : value
         },
         setEditingPlugin: (value: typeof editingPlugin) => {
             editingPlugin = value
         },
-        setConfigReadState, setConfigError, showNotification, setData,
-        setStatus: mock(), setRefreshing: mock(), setError: mock(), setSavingConfig: mock(),
-        getErrorMessage, t: (key: string) => key,
+        setConfigReadState,
+        setConfigError,
+        showNotification,
+        setData,
+        setStatus: mock(),
+        setRefreshing: mock(),
+        setError: mock(),
+        setSavingConfig: mock(),
+        getErrorMessage,
+        t: (key: string) => key,
         configInput: sourceCallback(file, 'configInput', {}),
         normalizeNumberInput: sourceCallback(file, 'normalizeNumberInput', {}),
         hasSavedPluginConfig: sourceCallback(file, 'hasSavedPluginConfig', {}),
-        pluginConfigFieldMatches, encodePluginConfigPatch, waitForPluginRuntimeState,
+        pluginConfigFieldMatches,
+        encodePluginConfigPatch,
+        waitForPluginRuntimeState,
     }
-    const publishPluginList   = sourceCallback(file, 'publishPluginList', shared)
-    const scope               = () => ({ ...shared, editingPlugin, configDraft, configReadState, publishPluginList })
-    const control             = (name: string) => {
+    const publishPluginList = sourceCallback(file, 'publishPluginList', shared)
+    const scope = () => ({ ...shared, editingPlugin, configDraft, configReadState, publishPluginList })
+    const control = (name: string) => {
         const values = scope()
-        const render = sourceInitializer<(field: PluginConfigField) => ReactElement<{
-            value?: string; checked?: boolean; onChange: (value: unknown) => void
-        }>>(file, 'renderConfigInput', {
-            ...values, React, Input: () => null, ToggleSwitch: () => null, Select: () => null, styles: {},
+        const render = sourceInitializer<
+            (field: PluginConfigField) => ReactElement<{
+                value?: string
+                checked?: boolean
+                onChange: (value: unknown) => void
+            }>
+        >(file, 'renderConfigInput', {
+            ...values,
+            React,
+            Input: () => null,
+            ToggleSwitch: () => null,
+            Select: () => null,
+            styles: {},
             handleConfigValueChange: sourceCallback(file, 'handleConfigValueChange', values),
         })
-        const field  = fields.find((item) => item.name === name) ??
-            { name, type: 'integer', enum_values: [], description: '' }
+        const field = fields.find(item => item.name === name) ?? {
+            name,
+            type: 'integer',
+            enum_values: [],
+            description: '',
+        }
         return render(field).props
     }
     return {
-        patches, requests, setConfigError, showNotification, setData,
+        patches,
+        requests,
+        setConfigError,
+        showNotification,
+        setData,
         open: () => sourceCallback<(value: PluginEntry) => Promise<void>>(file, 'openConfig', scope())(plugin),
-        control, change: (name: string, text: string) => control(name).onChange({ target: { value: text } }),
-        save: () => sourceCallback<() => Promise<void>>(file, 'handleSaveConfig', {
-            ...scope(), closeConfig: sourceCallback(file, 'closeConfig', scope()),
-            confirmPluginRuntime: sourceCallback(file, 'confirmPluginRuntime', scope()),
-            notifyConfigSaved: sourceCallback(file, 'notifyConfigSaved', scope()),
-        })(),
+        control,
+        change: (name: string, text: string) => control(name).onChange({ target: { value: text } }),
+        save: () =>
+            sourceCallback<() => Promise<void>>(file, 'handleSaveConfig', {
+                startPluginOperation: () => () => {},
+                ...scope(),
+                closeConfig: sourceCallback(file, 'closeConfig', scope()),
+                confirmPluginRuntime: sourceCallback(file, 'confirmPluginRuntime', scope()),
+                notifyConfigSaved: sourceCallback(file, 'notifyConfigSaved', scope()),
+            })(),
         remote: () => JSON.parse(encodePluginConfigPatch(remote)),
         draft: () => configDraft,
         changeConnection: () => {
@@ -172,7 +216,7 @@ function editor(
 
 test('renders existing arrays and leaves untouched fields and missing booleans unchanged', async () => {
     const initial = { priority: 3, mixed: [1, true, { x: 1 }], future: { keep: true }, label: '   ' }
-    const flow    = editor(initial)
+    const flow = editor(initial)
     await flow.open()
     expect(flow.control('mixed').value).toBe('[\n  1,\n  true,\n  {\n    "x": 1\n  }\n]')
     expect(flow.control('optional').checked).toBe(false)
@@ -189,14 +233,18 @@ test('confirms priority zero from the editable readback even when the list omits
     expect(flow.patches).toEqual(['{"priority":0}'])
     expect(flow.remote()).toEqual({ enabled: true, priority: 0, label: '', future: { keep: true } })
     expect(flow.requests).toEqual([
-                                      'get /plugins/fixture/config', 'patch /plugins/fixture/config', 'get /plugins',
-                                      'get /plugins/fixture/config',
-                                  ])
+        'get /plugins/fixture/config',
+        'patch /plugins/fixture/config',
+        'get /plugins',
+        'get /plugins/fixture/config',
+    ])
     expect(flow.showNotification).toHaveBeenCalledWith('plugin_management.save_waiting_global', 'info')
 })
 
 test('keeps exact numbers and their types when editing a neighboring string in nested JSON', async () => {
-    const flow = editor(`{"options":{"items":[9007199254740993,0.1234567890123456789,"9007199254740993",null,{"label":"old"}]}}`)
+    const flow = editor(
+        `{"options":{"items":[9007199254740993,0.1234567890123456789,"9007199254740993",null,{"label":"old"}]}}`
+    )
     await flow.open()
     const text = flow.control('options').value!
     expect(text).toContain('9007199254740993,')
@@ -271,28 +319,27 @@ test('deletes explicitly cleared structured values and preserves other string by
 })
 
 for (const audited of [false, true]) {
-    test(
-        `redacted readback ${audited ? 'uses the save receipt' : 'keeps an unconfirmed secret unverified'}`,
-        async () => {
-            const flow = editor({ 'api-key': 'old-synthetic-value' }, { audited })
-            await flow.open()
-            expect(flow.control('api-key').value).toBe(marker)
-            flow.change('api-key', 'new-synthetic-value')
-            await flow.save()
-            expect(flow.patches).toEqual(['{"api-key":"new-synthetic-value"}'])
-            if (audited) {
-                expect(flow.showNotification).toHaveBeenCalledWith('plugin_management.save_success', 'success')
-            } else {
-                expect(flow.showNotification).not.toHaveBeenCalled()
-                expect(flow.setConfigError).toHaveBeenLastCalledWith('plugin_management.config_check_failed')
-            }
-        },
-    )
+    test(`redacted readback ${audited ? 'uses the receipt' : 'leaves an unconfirmed secret unverified'}`, async () => {
+        const flow = editor({ 'api-key': 'old-synthetic-value' }, { audited })
+        await flow.open()
+        expect(flow.control('api-key').value).toBe(marker)
+        flow.change('api-key', 'new-synthetic-value')
+        await flow.save()
+        expect(flow.patches).toEqual(['{"api-key":"new-synthetic-value"}'])
+        if (audited) {
+            expect(flow.showNotification).toHaveBeenCalledWith('plugin_management.save_success', 'success')
+        } else {
+            expect(flow.showNotification).not.toHaveBeenCalled()
+            expect(flow.setConfigError).toHaveBeenLastCalledWith('plugin_management.config_check_failed')
+        }
+    })
 }
 
 for (const [language, array, object] of [
-    ['en', 'Enter a JSON array', 'Enter a JSON object'], ['zh-CN', '请输入 JSON 数组', '请输入 JSON 对象'],
-    ['zh-TW', '請輸入 JSON 陣列', '請輸入 JSON 物件'], ['ru', 'Введите JSON-массив', 'Введите JSON-объект'],
+    ['en', 'Enter a JSON array', 'Enter a JSON object'],
+    ['zh-CN', '请输入 JSON 数组', '请输入 JSON 对象'],
+    ['zh-TW', '請輸入 JSON 陣列', '請輸入 JSON 物件'],
+    ['ru', 'Введите JSON-массив', 'Введите JSON-объект'],
 ]) {
     test(`structured validation has ${language} messages`, () => {
         expect(i18n.t('plugin_management.expected_array', { lng: language })).toBe(array)
@@ -302,7 +349,7 @@ for (const [language, array, object] of [
 
 test('shows the server reason for an editable config error and does not send a write', async () => {
     const readError = 'Fixture plugin config read failed'
-    const flow      = editor({ label: 'keep' }, { readError })
+    const flow = editor({ label: 'keep' }, { readError })
     await flow.open()
     expect(flow.setConfigError).toHaveBeenLastCalledWith(readError)
     await flow.save()

@@ -379,7 +379,7 @@ function AccountInspectionSession({ onCredentialsChanged, authGeneration }: Acco
         scope: string; rows: AccountInspectionResult[]; total: number
     }>()
     const [logs, setLogs]                                         = useState<AccountInspectionLogEntry[]>([])
-    const [reads, setReads]                                       = useState<Partial<Record<ReadSection, ReadState>>>({})
+    const [reads, setReads] = useState<Partial<Record<ReadSection, ReadState>>>({})
     const readOwners                                              = useRef(new Map<ReadSection, symbol>())
     const [quotaTaskList, setQuotaTaskList]                       = useState<QuotaRefreshTaskList>()
     const [quotaTaskDetail, setQuotaTaskDetail]                   = useState<QuotaRefreshTask>()
@@ -401,7 +401,7 @@ function AccountInspectionSession({ onCredentialsChanged, authGeneration }: Acco
                                                                     (latestQuotaTask ? [latestQuotaTask] : [])
     const taskPreview                                             = quotaTasks.find((task) => task.id ===
                                                                                               selectedTaskId) ??
-                                                                    quotaTasks.find((task) => !isQuotaRefreshTaskTerminal(
+    quotaTasks.find((task) => !isQuotaRefreshTaskTerminal(
                                                                         task)) ?? quotaTasks[0]
     const selectedQuotaTask                                       = quotaTaskDetail &&
                                                                     quotaTaskDetail.id ===
@@ -1229,7 +1229,7 @@ function AccountInspectionSession({ onCredentialsChanged, authGeneration }: Acco
     const taskHistoryError           = reads.quotaTasks?.error || (quotaTaskList?.persistence_error ?
                                                                    t(
                                                                        'credentials.quota_task_history_unavailable',
-                                                                       { defaultValue: 'Saved task history is unavailable' },
+            { defaultValue: 'Saved task history is unavailable' },
                                                                    ) : '')
     const quotaTaskSheetStatus       = sheetDataStatus(
         Boolean(selectedQuotaTask?.targets.length),
@@ -1318,8 +1318,10 @@ function AccountInspectionSession({ onCredentialsChanged, authGeneration }: Acco
                                         'credentials.quota_task_latest',
                                         { defaultValue: 'Latest quota refresh task' },
                                     )}:{' '}
-                                    {status.refresh_queue.pending}{' '}{t('credentials.inspection_refresh_pending')} ·{' '}
-                                    {status.refresh_queue.skipped}{' '}{t('credentials.inspection_refresh_skipped')} ·{' '}
+                                    {status.refresh_queue.pending}{
+                                        ' '}{t('credentials.inspection_refresh_pending')} ·{' '}
+                                    {status.refresh_queue.skipped}{
+                                        ' '}{t('credentials.inspection_refresh_skipped')} ·{' '}
                                     {status.refresh_queue.failed}{' '}{t('credentials.inspection_refresh_failed_queue')}
                                 </span>
                             )}

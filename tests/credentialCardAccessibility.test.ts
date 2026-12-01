@@ -1,15 +1,15 @@
-import {CredentialCard} from '@/components/credentials/CredentialCard'
-import {IconBot} from '@/components/ui/icons'
-import {SelectionCheckbox} from '@/components/ui/SelectionCheckbox'
-import {ToggleSwitch} from '@/components/ui/ToggleSwitch'
+import { CredentialCard } from '@/components/credentials/CredentialCard'
+import { IconBot } from '@/components/ui/icons'
+import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import i18n from '@/i18n'
-import type {AuthFileCooldownSnapshot} from '@/types/authFile'
-import {formatDateTime} from '@/utils/format'
-import {getCooldownRemainingSeconds} from '@/utils/time/durations'
-import {describe, expect, test} from 'bun:test'
-import type {ChangeEvent, ReactElement, ReactNode} from 'react'
-import {Children, createElement, isValidElement} from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
+import type { AuthFileCooldownSnapshot } from '@/types/authFile'
+import { formatDateTime } from '@/utils/format'
+import { getCooldownRemainingSeconds } from '@/utils/time/durations'
+import { describe, expect, test } from 'bun:test'
+import type { ChangeEvent, ReactElement, ReactNode } from 'react'
+import { Children, createElement, isValidElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 interface CheckboxInputProps {
     id?: string
@@ -20,9 +20,9 @@ interface CheckboxInputProps {
 
 const findCheckboxInput = (tree: ReactElement): ReactElement<CheckboxInputProps> => {
     const children = Children.toArray((tree.props as { children?: ReactNode }).children)
-    const input    = children.find(
+    const input = children.find(
         (child): child is ReactElement<CheckboxInputProps> =>
-            isValidElement<CheckboxInputProps>(child) && child.type === 'input',
+            isValidElement<CheckboxInputProps>(child) && child.type === 'input'
     )
     if (!input) {
         throw new Error('checkbox input was not rendered')
@@ -42,12 +42,12 @@ const renderCard = (controlLabel: string) =>
             disabled: false,
             onToggle: () => undefined,
             disableControls: false,
-        }),
+        })
     )
 
 const cooldownSnapshot = (
     records: AuthFileCooldownSnapshot['records'],
-    receivedAtMs = Date.now(),
+    receivedAtMs = Date.now()
 ): AuthFileCooldownSnapshot => ({
     observedAt: '2026-09-16T12:00:00.000Z',
     receivedAtMs,
@@ -58,7 +58,7 @@ const renderCooldownCard = (
     snapshot: AuthFileCooldownSnapshot,
     onClearCooldown?: () => void,
     disableControls = false,
-    disabled        = false,
+    disabled = false
 ) =>
     renderToStaticMarkup(
         createElement(CredentialCard, {
@@ -69,21 +69,18 @@ const renderCooldownCard = (
             onClearCooldown,
             disableControls,
             disabled,
-        }),
+        })
     )
 
 const readAriaLabels = (markup: string): string[] =>
-    Array.from(markup.matchAll(/aria-label="(?<label>[^"]+)"/g), (match) => match[1] ?? '')
+    Array.from(markup.matchAll(/aria-label="(?<label>[^"]+)"/g), match => match[1] ?? '')
 
 describe('credential card accessibility', () => {
     test('renders credential-specific selection and status names in every locale', async () => {
         const originalLanguage = i18n.language
-        const expected         = {
+        const expected = {
             en: ['Select credential Devin devin:one', 'Enable or disable credential Devin devin:one'],
-            ru: [
-                'Выбрать учётные данные Devin devin:one',
-                'Включить или отключить учётные данные Devin devin:one',
-            ],
+            ru: ['Выбрать учётные данные Devin devin:one', 'Включить или отключить учётные данные Devin devin:one'],
             'zh-CN': ['选择凭证 Devin devin:one', '启用或禁用凭证 Devin devin:one'],
             'zh-TW': ['選取憑證 Devin devin:one', '啟用或停用憑證 Devin devin:one'],
         } as const
@@ -100,19 +97,21 @@ describe('credential card accessibility', () => {
 
     test('renders the models action as a localized icon button and honors disabled controls', async () => {
         const originalLanguage = i18n.language
-        const icon             = renderToStaticMarkup(createElement(IconBot, { size: 14 }))
+        const icon = renderToStaticMarkup(createElement(IconBot, { size: 14 }))
         try {
             for (const language of ['en', 'ru', 'zh-CN', 'zh-TW']) {
                 await i18n.changeLanguage(language)
                 const label = i18n.t('auth_files.models_button')
                 for (const disableControls of [false, true]) {
-                    const markup = renderToStaticMarkup(createElement(CredentialCard, {
-                        category: 'auth-file',
-                        title: 'account-and-token-must-not-name-controls',
-                        controlLabel: 'Codex codex:one',
-                        onModels: () => undefined,
-                        disableControls,
-                    }))
+                    const markup = renderToStaticMarkup(
+                        createElement(CredentialCard, {
+                            category: 'auth-file',
+                            title: 'account-and-token-must-not-name-controls',
+                            controlLabel: 'Codex codex:one',
+                            onModels: () => undefined,
+                            disableControls,
+                        })
+                    )
                     expect(markup).toContain('class="btn btn-secondary btn-sm"')
                     expect(markup).toContain(`title="${label}"`)
                     expect(markup).toContain(`aria-label="${label}: Codex codex:one"`)
@@ -128,13 +127,13 @@ describe('credential card accessibility', () => {
     })
 
     test('uses opaque runtime identity instead of account or token text', () => {
-        const first  = readAriaLabels(renderCard('Devin devin:first'))
+        const first = readAriaLabels(renderCard('Devin devin:first'))
         const second = readAriaLabels(renderCard('Devin devin:second'))
 
         expect(first).not.toEqual(second)
-        expect(first.every((label) => label.includes('devin:first'))).toBe(true)
-        expect(second.every((label) => label.includes('devin:second'))).toBe(true)
-        expect([...first, ...second].some((label) => label.includes('account-and-token'))).toBe(false)
+        expect(first.every(label => label.includes('devin:first'))).toBe(true)
+        expect(second.every(label => label.includes('devin:second'))).toBe(true)
+        expect([...first, ...second].some(label => label.includes('account-and-token'))).toBe(false)
     })
 
     test('uses a local received timestamp for cooldown countdowns', () => {
@@ -147,9 +146,9 @@ describe('credential card accessibility', () => {
 
     test('uses semantic details and escapes model cooldown keys', () => {
         const unknown = renderCooldownCard(cooldownSnapshot(null))
-        const empty   = renderCooldownCard(cooldownSnapshot([]))
-        const active  = renderCooldownCard(cooldownSnapshot(
-            [
+        const empty = renderCooldownCard(cooldownSnapshot([]))
+        const active = renderCooldownCard(
+            cooldownSnapshot([
                 {
                     scope: 'model',
                     modelKey: /* language=TEXT */ '<script>unsafe-as-text</script>',
@@ -157,7 +156,8 @@ describe('credential card accessibility', () => {
                     remainingSeconds: 10,
                     reason: 'constructor',
                 },
-            ]))
+            ])
+        )
 
         expect(unknown).toContain('<details')
         expect(unknown).toContain('<summary>')
@@ -169,32 +169,43 @@ describe('credential card accessibility', () => {
 
     test('shows HTTP status, backoff, deadline and observation time in every locale', async () => {
         const originalLanguage = i18n.language
-        const retryAt          = '2026-09-16T12:01:00.000Z'
-        const observedAt       = '2026-09-16T12:00:00.000Z'
-        const snapshot         = cooldownSnapshot([
-                                                      {
-                                                          scope: 'model',
-                                                          modelKey: 'gpt-test',
-                                                          retryAt,
-                                                          remainingSeconds: 60,
-                                                          reason: 'rate_limit',
-                                                          httpStatus: 429,
-                                                          backoffLevel: 2,
-                                                      },
-                                                  ])
+        const retryAt = '2026-09-16T12:01:00.000Z'
+        const observedAt = '2026-09-16T12:00:00.000Z'
+        const snapshot = cooldownSnapshot([
+            {
+                scope: 'model',
+                modelKey: 'gpt-test',
+                retryAt,
+                remainingSeconds: 60,
+                reason: 'rate_limit',
+                httpStatus: 429,
+                backoffLevel: 2,
+            },
+        ])
         try {
             for (const language of ['en', 'ru', 'zh-CN', 'zh-TW']) {
                 await i18n.changeLanguage(language)
                 const markup = renderCooldownCard(snapshot)
                 expect(markup).toContain(i18n.t('credentials.cooldown_http_status', { status: 429 }))
                 expect(markup).toContain(i18n.t('credentials.cooldown_backoff_level', { level: 2 }))
-                expect(markup).toContain(i18n.t('credentials.cooldown_deadline', {
-                    time: formatDateTime(retryAt, language),
-                }))
-                expect(markup).toContain(i18n.t('credentials.cooldown_observed_at', {
-                    time: formatDateTime(observedAt, language),
-                }))
+                expect(markup).toContain(
+                    i18n.t('credentials.cooldown_deadline', {
+                        time: formatDateTime(retryAt, language),
+                    })
+                )
+                expect(markup).toContain(
+                    i18n.t('credentials.cooldown_observed_at', {
+                        time: formatDateTime(observedAt, language),
+                    })
+                )
                 expect(markup).toContain(`dateTime="${retryAt}"`)
+                const note = i18n.t('credentials.cooldown_snapshot_hint')
+                const noteId = markup.match(/<summary aria-describedby="(?<id>[^"]+)"/)?.groups?.id
+                expect(noteId).toBeTruthy()
+                expect(markup.split(`id="${noteId}"`)[1]?.split('</div>')[0]).toContain(note)
+                const untimed = renderCooldownCard({ ...snapshot, observedAt: undefined })
+                expect(untimed).not.toContain(`dateTime="${observedAt}"`)
+                expect(untimed).toContain(note)
             }
         } finally {
             await i18n.changeLanguage(originalLanguage)
@@ -202,14 +213,19 @@ describe('credential card accessibility', () => {
     })
 
     test('retains elapsed cooldowns awaiting a refreshed snapshot without claiming credential recovery', () => {
-        const expired = renderCooldownCard(cooldownSnapshot([
-                                                                {
-                                                                    scope: 'credential',
-                                                                    retryAt: '2026-09-16T12:01:00.000Z',
-                                                                    remainingSeconds: 1,
-                                                                    reason: 'quota',
-                                                                },
-                                                            ], 0))
+        const expired = renderCooldownCard(
+            cooldownSnapshot(
+                [
+                    {
+                        scope: 'credential',
+                        retryAt: '2026-09-16T12:01:00.000Z',
+                        remainingSeconds: 1,
+                        reason: 'quota',
+                    },
+                ],
+                0
+            )
+        )
 
         expect(expired).not.toContain(i18n.t('credentials.cooldowns_empty'))
         expect(expired).not.toContain(i18n.t('credentials.inspection_status_normal'))
@@ -218,14 +234,14 @@ describe('credential card accessibility', () => {
     })
 
     test('offers local clearing only for active cooldowns with an action and honors disabled controls', () => {
-        const active  = cooldownSnapshot([
-                                             {
-                                                 scope: 'credential',
-                                                 retryAt: '2026-09-16T12:01:00.000Z',
-                                                 remainingSeconds: 60,
-                                                 reason: 'quota',
-                                             },
-                                         ])
+        const active = cooldownSnapshot([
+            {
+                scope: 'credential',
+                retryAt: '2026-09-16T12:01:00.000Z',
+                remainingSeconds: 60,
+                reason: 'quota',
+            },
+        ])
         const onClear = () => undefined
         expect(renderCooldownCard(active)).not.toContain(i18n.t('credentials.cooldown_clear'))
         expect(renderCooldownCard(cooldownSnapshot(null), onClear)).not.toContain('<button')
@@ -236,22 +252,24 @@ describe('credential card accessibility', () => {
         expect(enabled).toContain(i18n.t('credentials.cooldown_clear'))
         expect(enabled).toContain(i18n.t('credentials.cooldown_clear_aria', { name: 'Codex codex:one' }))
         expect(renderCooldownCard(active, onClear, true)).toMatch(/<button[^>]*disabled=""/)
-        expect(renderCooldownCard(active, onClear, false, true)).not.toContain(i18n.t(
-            'credentials.cooldown_clear_aria',
-            { name: 'Codex codex:one' },
-        ))
+        expect(renderCooldownCard(active, onClear, false, true)).not.toContain(
+            i18n.t('credentials.cooldown_clear_aria', { name: 'Codex codex:one' })
+        )
     })
 
     test('keeps native checkbox semantics and forwards checked state', () => {
         const changes: boolean[] = []
-        const selectionInput     = findCheckboxInput(
-            SelectionCheckbox({ checked: false, onChange: (checked) => changes.push(checked), ariaLabel: 'select' }),
+        const selectionInput = findCheckboxInput(
+            SelectionCheckbox({ checked: false, onChange: checked => changes.push(checked), ariaLabel: 'select' })
         )
-        const toggleInput        = findCheckboxInput(
+        const toggleInput = findCheckboxInput(
             ToggleSwitch({
-                             checked: true, onChange: (checked) => changes.push(checked), id: 'toggle-input',
-                             ariaLabel: 'toggle', ariaDescribedBy: 'toggle-description',
-                         }),
+                checked: true,
+                onChange: checked => changes.push(checked),
+                id: 'toggle-input',
+                ariaLabel: 'toggle',
+                ariaDescribedBy: 'toggle-description',
+            })
         )
 
         expect(selectionInput.props.type).toBe('checkbox')

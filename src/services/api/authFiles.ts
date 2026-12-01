@@ -56,6 +56,8 @@ export type AuthFileFieldsPatch = {
     request_retry?: number | null
     websockets?: boolean
     using_api?: boolean
+    use_siwc?: boolean
+    siwc_revision?: string
     excluded_models?: string[]
     model_aliases?: Array<Record<string, unknown>>
     request_scoped_errors?: Array<Record<string, unknown>>
@@ -221,6 +223,29 @@ const normalizeAuthFileItem = (
     const entry            = value as Record<string, unknown>
     const cooldownSnapshot = normalizeCooldownSnapshot(entry, observedAt, receivedAtMs)
     const name             = String(entry.name ?? '').trim()
+    const quotaPluginId    = normalizeString(entry.quota_plugin_id ?? entry.quotaPluginId)
+    const provider         = normalizeString(entry.type ?? entry.provider)?.toLowerCase()
+    const authorization    = entry.siwc_status ?? entry.siwcStatus
+    const siwcStatus       = provider === 'codex' &&
+                             (authorization ===
+                              'off' ||
+                              authorization ===
+                              'valid' ||
+                              authorization ===
+                              'expired' ||
+                              authorization ===
+                              'invalid') ?
+                             authorization : undefined
+    const siwcExpiry       = normalizeString(entry.siwc_expires_at ?? entry.siwcExpiresAt)
+    const siwcExpiresAt    = (siwcStatus === 'valid' || siwcStatus === 'expired') && siwcExpiry &&
+                             Number.isFinite(Date.parse(siwcExpiry)) ? siwcExpiry : undefined
+    const preference       = typeof entry.siwc_preference === 'object' && entry.siwc_preference !== null ?
+                             entry.siwc_preference as Record<string, unknown> : null
+    const revision         = normalizeString(preference?.revision)
+    const siwcPreference   = siwcStatus && revision && /^[a-f0-9]{64}$/.test(revision) &&
+                             typeof preference?.enabled === 'boolean' && typeof preference.can_enable === 'boolean' &&
+                             (preference.enabled || preference.can_enable) ?
+        { enabled: preference.enabled, canEnable: preference.can_enable, revision } : undefined
     if (!name) {
         return null
     }
@@ -230,8 +255,9 @@ const normalizeAuthFileItem = (
         name,
         type: typeof entry.type === 'string' ? entry.type : undefined,
         provider: typeof entry.provider === 'string' ? entry.provider : undefined,
-        supportsQuota: entry.supports_quota === true || entry.supportsQuota === true,
+        supportsQuota: Boolean(quotaPluginId) || entry.supports_quota === true || entry.supportsQuota === true,
         quotaProvider: normalizeString(entry.quota_provider ?? entry.quotaProvider),
+        quotaPluginId,
         size: normalizeNumber(entry.size),
         authIndex:
             typeof entry.auth_index === 'string' || typeof entry.auth_index === 'number'
@@ -264,6 +290,9 @@ const normalizeAuthFileItem = (
               : undefined,
         manualTokenRefreshAvailable:
             typeof entry.manual_refresh_available === 'boolean' ? entry.manual_refresh_available : undefined,
+        siwcStatus,
+        siwcExpiresAt,
+        siwcPreference,
         nextRetryAfter:
             typeof entry.next_retry_after === 'string' || typeof entry.next_retry_after === 'number'
             ? (entry.next_retry_after as string | number)
@@ -337,6 +366,7 @@ const mergeAuthFileItems = (left: AuthFileItem, right: AuthFileItem): AuthFileIt
             'request_retry', 'request-retry', 'requestRetry', 'websockets',
             'model_aliases', 'model-aliases', 'request_scoped_errors', 'request-scoped-errors',
             'cooldowns', 'cooldownSnapshot',
+            'siwc_status', 'siwcStatus', 'siwc_expires_at', 'siwcExpiresAt', 'siwc_preference', 'siwcPreference',
         ].includes(key)) {
             return
         }
@@ -806,8 +836,9 @@ const refreshAuthFileTokens = async (
 }
 
 export const authFilesApi = {
-    list: async (): Promise<AuthFilesResponse> =>
-        normalizeAuthFilesResponse(await apiClient.get<unknown>('/auth-files')),
+    list: async (signal?: AbortSignal): Promise<AuthFilesResponse> =>
+        normalizeAuthFilesResponse(await (signal ? apiClient.get<unknown>('/auth-files', { signal }) :
+                                          apiClient.get<unknown>('/auth-files'))),
 
     setStatus: async (
         name: string,

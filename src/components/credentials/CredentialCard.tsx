@@ -1,22 +1,23 @@
-import {Button} from '@/components/ui/Button'
-import {IconBot, IconDownload, IconPencil, IconRefreshCw, IconTimer, IconTrash2} from '@/components/ui/icons'
-import {SelectionCheckbox} from '@/components/ui/SelectionCheckbox'
-import {ToggleSwitch} from '@/components/ui/ToggleSwitch'
-import type {QuotaFreshness} from '@/types'
-import type {AuthFileCooldownSnapshot} from '@/types/authFile'
-import {formatDateTime} from '@/utils/format'
-import type {ParsedProviderError} from '@/utils/providerError'
-import {getNextAntigravityCountdownUpdateDelay, resolveAntigravityNowMs} from '@/utils/quota/antigravityCountdown'
-import {projectQuotaProgress} from '@/utils/quota/projection'
-import {buildResetDisplay} from '@/utils/quota/relativeTime'
-import {pickUrgentRecoveryRowId} from '@/utils/quota/resetSchedule'
-import {getCooldownRemainingSeconds} from '@/utils/time/durations'
-import {MINUTE_CLOCK, SECOND_CLOCK} from '@/utils/time/sharedClock'
-import type {StatusBarData, StatusBlockDetail} from '@/utils/usage'
-import {rateToColor} from '@/utils/usage'
+import { Button } from '@/components/ui/Button'
+import { IconBot, IconDownload, IconPencil, IconRefreshCw, IconTimer, IconTrash2 } from '@/components/ui/icons'
+import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
+import type { QuotaFreshness } from '@/types'
+import type { AuthFileCooldownSnapshot } from '@/types/authFile'
+import { ANTIGRAVITY_VERIFICATION_URL, type AntigravityVerification } from '@/types/quota'
+import { formatDateTime } from '@/utils/format'
+import type { ParsedProviderError } from '@/utils/providerError'
+import { getNextAntigravityCountdownUpdateDelay, resolveAntigravityNowMs } from '@/utils/quota/antigravityCountdown'
+import { projectQuotaProgress } from '@/utils/quota/projection'
+import { buildResetDisplay } from '@/utils/quota/relativeTime'
+import { pickUrgentRecoveryRowId } from '@/utils/quota/resetSchedule'
+import { getCooldownRemainingSeconds } from '@/utils/time/durations'
+import { MINUTE_CLOCK, SECOND_CLOCK } from '@/utils/time/sharedClock'
+import type { StatusBarData, StatusBlockDetail } from '@/utils/usage'
+import { rateToColor } from '@/utils/usage'
 import type React from 'react'
-import {useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore} from 'react'
-import {useTranslation} from 'react-i18next'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useTranslation } from 'react-i18next'
 import styles from './CredentialCard.module.scss'
 
 export interface QuotaItem {
@@ -126,6 +127,7 @@ interface CredentialCardProps {
     /** Download credential file */
     onDownload?: () => void
     onModels?: () => void
+    credentialActions?: React.ReactNode
     /** Last known runtime health from account inspection */
     runtimeState?: CredentialRuntimeState
     /** Backend cooldown snapshot for this credential; undefined means unsupported or omitted. */
@@ -138,6 +140,7 @@ interface CredentialCardProps {
     quotaSummary?: CredentialField[]
     /** Quota fetch error message */
     quotaError?: string
+    antigravityVerification?: AntigravityVerification
     quotaSubscriptionError?: string
     /** Quota is currently loading */
     quotaLoading?: boolean
@@ -215,14 +218,14 @@ function formatQuotaErrorMessage(error: string, t: ReturnType<typeof useTranslat
         t(quotaHttpStatusMessages[status] ?? 'credentials.quota_status_http_default', {
             status,
             defaultValue: match,
-        }),
+        })
     )
 }
 
 function refreshStatusLabel(
     status: string | undefined,
     freshness: QuotaFreshness | undefined,
-    t: ReturnType<typeof useTranslation>['t'],
+    t: ReturnType<typeof useTranslation>['t']
 ): string {
     if (status !== 'loading' && status !== 'error' && status !== 'banned' && status !== 'quota_exceeded') {
         if (freshness === 'partial') {
@@ -245,10 +248,7 @@ function refreshStatusLabel(
     }
 }
 
-function providerErrorScopeLabel(
-    scope: string,
-    t: ReturnType<typeof useTranslation>['t'],
-): string {
+function providerErrorScopeLabel(scope: string, t: ReturnType<typeof useTranslation>['t']): string {
     switch (scope) {
         case 'exact_model':
             return t('credentials.provider_error_scope_exact_model', { defaultValue: 'Exact model' })
@@ -267,10 +267,7 @@ function providerErrorScopeLabel(
     }
 }
 
-function quotaFreshnessLabel(
-    freshness: QuotaFreshness | undefined,
-    t: ReturnType<typeof useTranslation>['t'],
-): string {
+function quotaFreshnessLabel(freshness: QuotaFreshness | undefined, t: ReturnType<typeof useTranslation>['t']): string {
     switch (freshness) {
         case 'stale':
             return t('credentials.quota_freshness_stale', { defaultValue: '正在显示上次成功获取的配额' })
@@ -301,9 +298,9 @@ const cooldownReasonKeys: Record<string, string> = {
 
 function cooldownReasonLabel(reason: string, t: ReturnType<typeof useTranslation>['t']): string {
     const normalized = reason.trim().toLowerCase()
-    const key        = Object.prototype.hasOwnProperty.call(cooldownReasonKeys, normalized) ?
-                       cooldownReasonKeys[normalized] :
-                       undefined
+    const key = Object.prototype.hasOwnProperty.call(cooldownReasonKeys, normalized)
+        ? cooldownReasonKeys[normalized]
+        : undefined
     return key ? t(key) : t('credentials.cooldown_reason_unknown', { defaultValue: 'Cooldown reason unavailable' })
 }
 
@@ -321,7 +318,7 @@ function CredentialCooldowns({ snapshot, controlLabel, onClear, clearDisabled }:
         return (
             <details className={styles.cooldowns} open>
                 <summary>{t('credentials.cooldowns_title', { defaultValue: 'Cooldowns' })}</summary>
-                <div className={styles.cooldownUnknown} role='status'>
+                <div className={styles.cooldownUnknown} role="status">
                     {t('credentials.cooldowns_unknown', { defaultValue: 'Cooldown status is unavailable' })}
                 </div>
             </details>
@@ -332,53 +329,56 @@ function CredentialCooldowns({ snapshot, controlLabel, onClear, clearDisabled }:
         return (
             <details className={styles.cooldowns} open>
                 <summary>{t('credentials.cooldowns_title', { defaultValue: 'Cooldowns' })}</summary>
-                <div className={styles.cooldownEmpty} role='status'>
+                <div className={styles.cooldownEmpty} role="status">
                     {t('credentials.cooldowns_empty', { defaultValue: 'No active cooldown timers' })}
                 </div>
             </details>
         )
     }
 
-    return <ActiveCredentialCooldowns
-        snapshot={snapshot}
-        controlLabel={controlLabel}
-        onClear={onClear}
-        clearDisabled={clearDisabled}
-    />
+    return (
+        <ActiveCredentialCooldowns
+            snapshot={snapshot}
+            controlLabel={controlLabel}
+            onClear={onClear}
+            clearDisabled={clearDisabled}
+        />
+    )
 }
 
 function ActiveCredentialCooldowns({ snapshot, controlLabel, onClear, clearDisabled }: CredentialCooldownsProps) {
-    const { t, i18n }  = useTranslation()
-    const nowMs        = useSyncExternalStore(
-        SECOND_CLOCK.subscribe,
-        SECOND_CLOCK.getSnapshot,
-        SECOND_CLOCK.getServerSnapshot,
-    )
-    const cooldownRows = snapshot.records?.map((cooldown, index) => {
-        const remainingSeconds = getCooldownRemainingSeconds(
-            cooldown.remainingSeconds,
-            snapshot.receivedAtMs,
-            nowMs,
-        )
-        return { cooldown, index, remainingSeconds }
-    }) ?? []
+    const { t, i18n } = useTranslation()
+    const snapshotHintId = useId()
+    const nowMs = useSyncExternalStore(SECOND_CLOCK.subscribe, SECOND_CLOCK.getSnapshot, SECOND_CLOCK.getServerSnapshot)
+    const cooldownRows =
+        snapshot.records?.map((cooldown, index) => {
+            const remainingSeconds = getCooldownRemainingSeconds(
+                cooldown.remainingSeconds,
+                snapshot.receivedAtMs,
+                nowMs
+            )
+            return { cooldown, index, remainingSeconds }
+        }) ?? []
 
     if (cooldownRows.length === 0) {
         return null
     }
-    const canClear = onClear && cooldownRows.some((row) => row.remainingSeconds > 0)
+    const canClear = onClear && cooldownRows.some(row => row.remainingSeconds > 0)
 
     return (
         <details className={styles.cooldowns} open>
-            <summary>{t('credentials.cooldowns_title', { defaultValue: 'Cooldowns' })}</summary>
+            <summary aria-describedby={snapshotHintId}>
+                {t('credentials.cooldowns_title', { defaultValue: 'Cooldowns' })}
+            </summary>
             <div className={styles.cooldownList}>
                 {cooldownRows.map(({ cooldown, index, remainingSeconds }) => {
-                    const scopeLabel = cooldown.scope === 'model' ?
-                                       t('credentials.cooldown_scope_model', {
-                                           model: cooldown.modelKey,
-                                           defaultValue: 'Model {{model}}',
-                                       }) :
-                                       t('credentials.cooldown_scope_credential', { defaultValue: 'Credential' })
+                    const scopeLabel =
+                        cooldown.scope === 'model'
+                            ? t('credentials.cooldown_scope_model', {
+                                  model: cooldown.modelKey,
+                                  defaultValue: 'Model {{model}}',
+                              })
+                            : t('credentials.cooldown_scope_credential', { defaultValue: 'Credential' })
                     return (
                         <div
                             key={`${cooldown.scope}-${cooldown.modelKey ?? ''}-${cooldown.retryAt}-${index}`}
@@ -386,16 +386,14 @@ function ActiveCredentialCooldowns({ snapshot, controlLabel, onClear, clearDisab
                         >
                             <span className={styles.cooldownScope}>{scopeLabel}</span>
                             <span className={styles.cooldownRemaining}>
-                                {remainingSeconds <= 0 ?
-                                 t('credentials.cooldown_waiting_refresh') :
-                                 t('credentials.cooldown_remaining', {
-                                     seconds: remainingSeconds,
-                                     defaultValue: '{{seconds}}s remaining',
-                                 })}
+                                {remainingSeconds <= 0
+                                    ? t('credentials.cooldown_waiting_refresh')
+                                    : t('credentials.cooldown_remaining', {
+                                          seconds: remainingSeconds,
+                                          defaultValue: '{{seconds}}s remaining',
+                                      })}
                             </span>
-                            <span className={styles.cooldownReason}>
-                                {cooldownReasonLabel(cooldown.reason, t)}
-                            </span>
+                            <span className={styles.cooldownReason}>{cooldownReasonLabel(cooldown.reason, t)}</span>
                             {cooldown.httpStatus !== undefined && (
                                 <span className={styles.cooldownReason}>
                                     {t('credentials.cooldown_http_status', { status: cooldown.httpStatus })}
@@ -415,6 +413,9 @@ function ActiveCredentialCooldowns({ snapshot, controlLabel, onClear, clearDisab
                     )
                 })}
             </div>
+            <div id={snapshotHintId} className={styles.cooldownReason}>
+                {t('credentials.cooldown_snapshot_hint')}
+            </div>
             {(snapshot.observedAt || canClear) && (
                 <div className={styles.cooldownFooter}>
                     {snapshot.observedAt && (
@@ -426,8 +427,8 @@ function ActiveCredentialCooldowns({ snapshot, controlLabel, onClear, clearDisab
                     )}
                     {canClear && (
                         <Button
-                            variant='secondary'
-                            size='xs'
+                            variant="secondary"
+                            size="xs"
                             onClick={onClear}
                             disabled={clearDisabled}
                             aria-label={t('credentials.cooldown_clear_aria', { name: controlLabel })}
@@ -442,49 +443,51 @@ function ActiveCredentialCooldowns({ snapshot, controlLabel, onClear, clearDisab
 }
 
 export function CredentialCard({
-                                   category,
-                                   title,
-                                   runtimeOnly = false,
-                                   controlLabel,
-                                   highlightTitle,
-                                   alias,
-                                   onAliasChange,
-                                   badge,
-                                   planComparison,
-                                   fields,
-                                   tags,
-                                   disabled,
-                                   selected,
-                                   onSelect,
-                                   disableControls,
-                                   onEdit,
-                                   editButtonId,
-                                   onDelete,
-                                   onToggle,
-                                   onDownload,
-                                   onModels,
-                                   runtimeState,
-                                   cooldownSnapshot,
-                                   onClearCooldown,
-                                   quotaCapability,
-                                   quotaItems,
-                                   quotaSummary,
-                                   quotaError,
-                                   quotaSubscriptionError,
-                                   quotaLoading,
-                                   quotaFreshness,
-                                   quotaObservationWarning,
-                                   quotaSuccessfulEmpty,
-                                   stats,
-                                   statsError,
-                                   statusBar,
-                                   refreshState,
-                                   quotaResetState,
-                               }: CredentialCardProps) {
-    const { t, i18n }                                 = useTranslation()
+    category,
+    title,
+    runtimeOnly = false,
+    controlLabel,
+    highlightTitle,
+    alias,
+    onAliasChange,
+    badge,
+    planComparison,
+    fields,
+    tags,
+    disabled,
+    selected,
+    onSelect,
+    disableControls,
+    credentialActions,
+    onEdit,
+    editButtonId,
+    onDelete,
+    onToggle,
+    onDownload,
+    onModels,
+    runtimeState,
+    cooldownSnapshot,
+    onClearCooldown,
+    quotaCapability,
+    quotaItems,
+    quotaSummary,
+    quotaError,
+    antigravityVerification,
+    quotaSubscriptionError,
+    quotaLoading,
+    quotaFreshness,
+    quotaObservationWarning,
+    quotaSuccessfulEmpty,
+    stats,
+    statsError,
+    statusBar,
+    refreshState,
+    quotaResetState,
+}: CredentialCardProps) {
+    const { t, i18n } = useTranslation()
     const [activeStatusBucket, setActiveStatusBucket] = useState<number | null>(null)
-    const statusBarRef                                = useRef<HTMLDivElement | null>(null)
-    const statusBucketId                              = useId()
+    const statusBarRef = useRef<HTMLDivElement | null>(null)
+    const statusBucketId = useId()
     useEffect(() => {
         if (activeStatusBucket === null) {
             return
@@ -499,95 +502,98 @@ export function CredentialCard({
     }, [activeStatusBucket])
 
     const [editingAlias, setEditingAlias] = useState(false)
-    const [aliasInput, setAliasInput]     = useState('')
-    const [savingAlias, setSavingAlias]   = useState(false)
-    const subscriptionOnlyError           = quotaFreshness === 'partial' && Boolean(quotaSubscriptionError?.trim()) &&
-                                            quotaError?.trim() === quotaSubscriptionError?.trim()
-    const quotaErrorText                  = !subscriptionOnlyError && quotaError ?
-                                            formatQuotaErrorMessage(quotaError, t) :
-                                            ''
-    const freshnessLabel                  = subscriptionOnlyError ? t('credentials.quota_subscription_partial') :
-                                            quotaFreshnessLabel(quotaFreshness, t)
-    const displayFields                   = useMemo<CredentialField[] | undefined>(() => quotaSubscriptionError ? [
-        ...(fields ?? []),
-        {
-            id: 'subscription-query-status',
-            label: t('credentials.subscription_query_status'),
-            value: quotaSubscriptionError,
-            wrap: true,
-        },
-    ] : fields, [fields, quotaSubscriptionError, t])
-    const refreshResultLabel              = refreshStatusLabel(
-        refreshState?.isRefreshing || quotaLoading ? 'loading' :
-        quotaError && quotaFreshness !== 'partial' && refreshState?.status !== 'banned' &&
-        refreshState?.status !== 'quota_exceeded' ? 'error' : refreshState?.status,
+    const [aliasInput, setAliasInput] = useState('')
+    const [savingAlias, setSavingAlias] = useState(false)
+    const subscriptionOnlyError =
+        quotaFreshness === 'partial' &&
+        Boolean(quotaSubscriptionError?.trim()) &&
+        quotaError?.trim() === quotaSubscriptionError?.trim()
+    const quotaErrorText =
+        !antigravityVerification && !subscriptionOnlyError && quotaError ? formatQuotaErrorMessage(quotaError, t) : ''
+    const quotaStatus = antigravityVerification && refreshState?.status === 'banned' ? 'error' : refreshState?.status
+    const freshnessLabel = subscriptionOnlyError
+        ? t('credentials.quota_subscription_partial')
+        : quotaFreshnessLabel(quotaFreshness, t)
+    const displayFields = useMemo<CredentialField[] | undefined>(
+        () =>
+            quotaSubscriptionError
+                ? [
+                      ...(fields ?? []),
+                      {
+                          id: 'subscription-query-status',
+                          label: t('credentials.subscription_query_status'),
+                          value: quotaSubscriptionError,
+                          wrap: true,
+                      },
+                  ]
+                : fields,
+        [fields, quotaSubscriptionError, t]
+    )
+    const refreshResultLabel = refreshStatusLabel(
+        refreshState?.isRefreshing || quotaLoading
+            ? 'loading'
+            : quotaError && quotaFreshness !== 'partial' && quotaStatus !== 'banned' && quotaStatus !== 'quota_exceeded'
+              ? 'error'
+              : quotaStatus,
         quotaFreshness,
-        t,
+        t
     )
-    const hasQuotaItems                   = Boolean(quotaItems?.length)
-    const quotaStatusReasonShown          = Boolean(
-        quotaErrorText && (refreshState?.status === 'banned' || refreshState?.status === 'quota_exceeded'),
+    const hasQuotaItems = Boolean(quotaItems?.length)
+    const quotaStatusReasonShown = Boolean(
+        quotaErrorText && (quotaStatus === 'banned' || quotaStatus === 'quota_exceeded')
     )
-    const showFreshnessNotice             = Boolean(
-        (freshnessLabel || quotaObservationWarning) && !quotaStatusReasonShown,
-    )
-    const showQuotaSection                = Boolean(quotaCapability) ||
-                                            category ===
-                                            'auth-file' ||
-                                            Boolean(
-                                            quotaLoading ||
-                                            quotaError ||
-                                            quotaItems?.length ||
-                                            quotaSummary?.length ||
-                                            quotaFreshness ||
-                                            quotaObservationWarning ||
-                                            quotaSuccessfulEmpty ||
-                                            refreshState,
-                                            )
-    const displayStats                    = statusBar
-                                            ? { success: statusBar.totalSuccess, failure: statusBar.totalFailure }
-                                            : stats
-    const sharedNowMs                     = useSyncExternalStore(
+    const showFreshnessNotice = Boolean((freshnessLabel || quotaObservationWarning) && !quotaStatusReasonShown)
+    const showQuotaSection =
+        Boolean(quotaCapability) ||
+        category === 'auth-file' ||
+        Boolean(
+            quotaLoading ||
+            quotaError ||
+            antigravityVerification ||
+            quotaItems?.length ||
+            quotaSummary?.length ||
+            quotaFreshness ||
+            quotaObservationWarning ||
+            quotaSuccessfulEmpty ||
+            refreshState
+        )
+    const displayStats = statusBar ? { success: statusBar.totalSuccess, failure: statusBar.totalFailure } : stats
+    const sharedNowMs = useSyncExternalStore(
         MINUTE_CLOCK.subscribe,
         MINUTE_CLOCK.getSnapshot,
-        MINUTE_CLOCK.getServerSnapshot,
+        MINUTE_CLOCK.getServerSnapshot
     )
-    const providerError                   = runtimeState?.providerError
-    const providerResetAtMs               = providerError?.resetAt ? Date.parse(providerError.resetAt) : Number.NaN
-    const providerResetDisplay            = buildResetDisplay(
+    const providerError = runtimeState?.providerError
+    const providerResetAtMs = providerError?.resetAt ? Date.parse(providerError.resetAt) : Number.NaN
+    const providerResetDisplay = buildResetDisplay(
         undefined,
         Number.isFinite(providerResetAtMs) ? providerResetAtMs : null,
         sharedNowMs,
-        i18n.resolvedLanguage,
+        i18n.resolvedLanguage
     )
-    const retryAtMs                       = runtimeState?.nextRetryAfter ?
-                                            Date.parse(runtimeState.nextRetryAfter) :
-                                            Number.NaN
-    const retryDue                        = Number.isFinite(retryAtMs) && retryAtMs <= sharedNowMs
-    const liveResetTimestamps             = useMemo(
+    const retryAtMs = runtimeState?.nextRetryAfter ? Date.parse(runtimeState.nextRetryAfter) : Number.NaN
+    const retryDue = Number.isFinite(retryAtMs) && retryAtMs <= sharedNowMs
+    const liveResetTimestamps = useMemo(
         () =>
             (quotaItems ?? [])
-                .filter((item) => item.liveCountdown && Number.isFinite(item.resetAtMs))
-                .map((item) => item.resetAtMs as number),
-        [quotaItems],
+                .filter(item => item.liveCountdown && Number.isFinite(item.resetAtMs))
+                .map(item => item.resetAtMs as number),
+        [quotaItems]
     )
-    const liveServerTimeOffsetMs          = useMemo(
+    const liveServerTimeOffsetMs = useMemo(
         () =>
-            (quotaItems ?? []).find(
-                (item) => item.liveCountdown && Number.isFinite(item.serverTimeOffsetMs),
-            )?.serverTimeOffsetMs ?? 0,
-        [quotaItems],
+            (quotaItems ?? []).find(item => item.liveCountdown && Number.isFinite(item.serverTimeOffsetMs))
+                ?.serverTimeOffsetMs ?? 0,
+        [quotaItems]
     )
-    const [liveNowMs, setLiveNowMs]       = useState(() =>
-                                                         resolveAntigravityNowMs(Date.now(), liveServerTimeOffsetMs),
-    )
+    const [liveNowMs, setLiveNowMs] = useState(() => resolveAntigravityNowMs(Date.now(), liveServerTimeOffsetMs))
 
     useEffect(() => {
         if (liveResetTimestamps.length === 0) {
             return
         }
         let timeoutId: ReturnType<typeof setTimeout> | null = null
-        const updateCountdown                               = () => {
+        const updateCountdown = () => {
             const nowMs = resolveAntigravityNowMs(Date.now(), liveServerTimeOffsetMs)
             setLiveNowMs(nowMs)
             const delay = getNextAntigravityCountdownUpdateDelay(liveResetTimestamps, nowMs)
@@ -603,25 +609,28 @@ export function CredentialCard({
         }
     }, [liveResetTimestamps, liveServerTimeOffsetMs])
 
-    const quotaNowMs  = liveResetTimestamps.length > 0 ? liveNowMs : sharedNowMs
+    const quotaNowMs = liveResetTimestamps.length > 0 ? liveNowMs : sharedNowMs
     const urgentRowId = useMemo(
-        () => pickUrgentRecoveryRowId(
-            [
-                ...(quotaItems ?? []).flatMap((item) => item.percent !==
-                                                        null &&
-                                                        item.percent <
-                                                        100 &&
-                                                        typeof item.resetAtMs ===
-                                                        'number' &&
-                                                        Number.isFinite(item.resetAtMs) ?
-                    [{ rowId: item.id, atMs: item.resetAtMs }] :
-                    []),
-                ...(displayFields ?? []).flatMap((field) => typeof field.expiresAtMs ===
-                                                            'number' &&
-                                                            Number.isFinite(field.expiresAtMs) ?
-                    [{ rowId: field.id, atMs: field.expiresAtMs }] : []),
-            ], quotaNowMs),
-        [quotaItems, displayFields, quotaNowMs],
+        () =>
+            pickUrgentRecoveryRowId(
+                [
+                    ...(quotaItems ?? []).flatMap(item =>
+                        item.percent !== null &&
+                        item.percent < 100 &&
+                        typeof item.resetAtMs === 'number' &&
+                        Number.isFinite(item.resetAtMs)
+                            ? [{ rowId: item.id, atMs: item.resetAtMs }]
+                            : []
+                    ),
+                    ...(displayFields ?? []).flatMap(field =>
+                        typeof field.expiresAtMs === 'number' && Number.isFinite(field.expiresAtMs)
+                            ? [{ rowId: field.id, atMs: field.expiresAtMs }]
+                            : []
+                    ),
+                ],
+                quotaNowMs
+            ),
+        [quotaItems, displayFields, quotaNowMs]
     )
 
     const handleAliasEditStart = useCallback(() => {
@@ -629,25 +638,28 @@ export function CredentialCard({
         setEditingAlias(true)
     }, [alias])
 
-    const handleAliasEditConfirm = useCallback(async (event: React.FormEvent) => {
-        event.preventDefault()
-        if (!onAliasChange || disableControls || savingAlias) {
-            return
-        }
-        const trimmed = aliasInput.trim()
-        if (trimmed === (alias ?? '')) {
-            setEditingAlias(false)
-            return
-        }
-        setSavingAlias(true)
-        try {
-            if (await onAliasChange(trimmed)) {
-                setEditingAlias(false)
+    const handleAliasEditConfirm = useCallback(
+        async (event: React.SubmitEvent<HTMLFormElement>) => {
+            event.preventDefault()
+            if (!onAliasChange || disableControls || savingAlias) {
+                return
             }
-        } finally {
-            setSavingAlias(false)
-        }
-    }, [alias, aliasInput, disableControls, onAliasChange, savingAlias])
+            const trimmed = aliasInput.trim()
+            if (trimmed === (alias ?? '')) {
+                setEditingAlias(false)
+                return
+            }
+            setSavingAlias(true)
+            try {
+                if (await onAliasChange(trimmed)) {
+                    setEditingAlias(false)
+                }
+            } finally {
+                setSavingAlias(false)
+            }
+        },
+        [alias, aliasInput, disableControls, onAliasChange, savingAlias]
+    )
 
     return (
         <div className={`${styles.card} ${disabled ? styles.disabled : ''} ${selected ? styles.selected : ''}`}>
@@ -674,106 +686,115 @@ export function CredentialCard({
                     {highlightTitle ?? title}
                 </h3>
                 {onAliasChange &&
-                 (editingAlias ? (
-                     <form
-                         className={styles.aliasEdit}
-                         onSubmit={handleAliasEditConfirm}
-                         onKeyDown={(event) => {
-                             if (event.key === 'Escape' && !savingAlias) {
-                                 event.preventDefault()
-                                 setEditingAlias(false)
-                             }
-                         }}
-                     >
-                         <input
-                             className={styles.aliasInput}
-                             value={aliasInput}
-                             onChange={(e) => setAliasInput(e.target.value)}
-                             aria-label={t('credentials.edit_alias')}
-                             placeholder={t('credentials.alias_placeholder')}
-                             title={t('config_management.visual.api_keys.alias_error_format')}
-                             pattern='[A-Za-z0-9_\-]*'
-                             maxLength={20}
-                             disabled={disableControls || savingAlias}
-                             autoFocus
-                         />
-                         <Button type='submit' size='xs' loading={savingAlias} disabled={disableControls}>
-                             {t('common.save')}
-                         </Button>
-                         <Button type='button' variant='ghost' size='xs' disabled={savingAlias}
-                                 onClick={() => setEditingAlias(false)}>
-                             {t('common.cancel')}
-                         </Button>
-                     </form>
-                 ) : (
-                      <button
-                          type='button'
-                          className={styles.aliasButton}
-                          onClick={handleAliasEditStart}
-                          disabled={disableControls}
-                          title={t('credentials.edit_alias', { defaultValue: 'Edit alias' })}
-                      >
-                          <IconPencil size={10} />
-                          <span>{alias || t('credentials.set_alias', { defaultValue: 'Set alias' })}</span>
-                      </button>
-                  ))}
+                    (editingAlias ? (
+                        <form
+                            className={styles.aliasEdit}
+                            onSubmit={handleAliasEditConfirm}
+                            onKeyDown={event => {
+                                if (event.key === 'Escape' && !savingAlias) {
+                                    event.preventDefault()
+                                    setEditingAlias(false)
+                                }
+                            }}
+                        >
+                            <input
+                                className={styles.aliasInput}
+                                value={aliasInput}
+                                onChange={e => setAliasInput(e.target.value)}
+                                aria-label={t('credentials.edit_alias')}
+                                placeholder={t('credentials.alias_placeholder')}
+                                title={t('config_management.visual.api_keys.alias_error_format')}
+                                pattern="[A-Za-z0-9_\-]*"
+                                maxLength={20}
+                                disabled={disableControls || savingAlias}
+                                autoFocus
+                            />
+                            <Button type="submit" size="xs" loading={savingAlias} disabled={disableControls}>
+                                {t('common.save')}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                disabled={savingAlias}
+                                onClick={() => setEditingAlias(false)}
+                            >
+                                {t('common.cancel')}
+                            </Button>
+                        </form>
+                    ) : (
+                        <button
+                            type="button"
+                            className={styles.aliasButton}
+                            onClick={handleAliasEditStart}
+                            disabled={disableControls}
+                            title={t('credentials.edit_alias', { defaultValue: 'Edit alias' })}
+                        >
+                            <IconPencil size={10} />
+                            <span>{alias || t('credentials.set_alias', { defaultValue: 'Set alias' })}</span>
+                        </button>
+                    ))}
             </div>
 
-            {runtimeOnly && <div className={styles.fields}>
-                <span className={styles.tag}>{t('credentials.runtime_only_label')}</span>
-                <span className={styles.fieldValue}>{t('auth_files.runtime_only_readonly_hint')}</span>
-            </div>}
+            {runtimeOnly && (
+                <div className={styles.fields}>
+                    <span className={styles.tag}>{t('credentials.runtime_only_label')}</span>
+                    <span className={styles.fieldValue}>{t('auth_files.runtime_only_readonly_hint')}</span>
+                </div>
+            )}
 
             {/* Metadata fields */}
-            {displayFields && displayFields.length > 0 &&
-             (
-                 <div className={styles.fields}>
-                     {displayFields.map(
-                         (field) => {
-                             const expiry = buildResetDisplay(
-                                 null,
-                                 field.expiresAtMs,
-                                 sharedNowMs,
-                                 i18n.resolvedLanguage,
-                             )
-                             return (
-                                 <div
-                                     key={field.id}
-                                     className={`${styles.field} ${field.wrap ? styles.fieldWrap : ''}`}
-                                     data-field-id={field.id}
-                                 >
-                                <span className={styles.fieldLabel} title={field.description}
-                                      tabIndex={field.description ? 0 : undefined} aria-label={
-                                                                                       field.description ?
-                                                                                       `${
-                                                                                           field.label}: ${
-                                                                                           field.description}` :
-                                                                                       undefined}>{field.label}</span>
-                                     <span
-                                         className={`${styles.fieldValue} ${field.wrap ? styles.fieldValueWrap : ''}`}
-                                         title={field.value}
-                                     >
-                                    {field.value}
-                                         {field.id ===
-                                          urgentRowId &&
-                                          <span className={styles.quotaUrgentMarker}>{t(
-                                              'codex_quota.reset_credit_expiring_soon')}</span>}
-                                         {expiry?.relative && (
-                                             <span className={field.id === urgentRowId ?
-                                                              styles.quotaResetRelativeSoon :
-                                                              styles.quotaResetRelative}> · {expiry.relative}</span>
-                                         )}
+            {displayFields && displayFields.length > 0 && (
+                <div className={styles.fields}>
+                    {displayFields.map(field => {
+                        const expiry = buildResetDisplay(null, field.expiresAtMs, sharedNowMs, i18n.resolvedLanguage)
+                        return (
+                            <div
+                                key={field.id}
+                                className={`${styles.field} ${field.wrap ? styles.fieldWrap : ''}`}
+                                data-field-id={field.id}
+                            >
+                                <span
+                                    className={styles.fieldLabel}
+                                    title={field.description}
+                                    tabIndex={field.description ? 0 : undefined}
+                                    aria-label={field.description ? `${field.label}: ${field.description}` : undefined}
+                                >
+                                    {field.label}
                                 </span>
-                                 </div>
-                             )
-                         })}
-                 </div>
-             )}
+                                <span
+                                    className={`${styles.fieldValue} ${field.wrap ? styles.fieldValueWrap : ''}`}
+                                    title={field.value}
+                                >
+                                    {field.value}
+                                    {field.id === urgentRowId && (
+                                        <span className={styles.quotaUrgentMarker}>
+                                            {t('codex_quota.reset_credit_expiring_soon')}
+                                        </span>
+                                    )}
+                                    {expiry?.relative && (
+                                        <span
+                                            className={
+                                                field.id === urgentRowId
+                                                    ? styles.quotaResetRelativeSoon
+                                                    : styles.quotaResetRelative
+                                            }
+                                        >
+                                            {' '}
+                                            · {expiry.relative}
+                                        </span>
+                                    )}
+                                </span>
+                            </div>
+                        )
+                    })}
+                </div>
+            )}
 
             {/* Tags */}
             {tags && tags.length > 0 && (
                 <div className={styles.tags}>
-                    {tags.map((tag) => (
+                    {tags.map(tag => (
                         <span key={tag} className={styles.tag}>
                             {tag}
                         </span>
@@ -809,7 +830,7 @@ export function CredentialCard({
                     <div className={styles.runtimeHeader}>
                         <span className={styles.sectionLabel}>
                             {runtimeState.label ??
-                             t('credentials.inspection_runtime_status', { defaultValue: '运行状态' })}
+                                t('credentials.inspection_runtime_status', { defaultValue: '运行状态' })}
                         </span>
                         <span className={`${styles.runtimeStatus} ${runtimeStatusClass(runtimeState.status)}`}>
                             {t(`credentials.inspection_status_${runtimeState.status}`, {
@@ -817,114 +838,116 @@ export function CredentialCard({
                             })}
                         </span>
                     </div>
-                    {(runtimeState.reason || runtimeState.checkedAt || runtimeState.nextRetryAfter || providerError) &&
-                     (
-                         <div className={styles.runtimeDetails}>
-                             {runtimeState.reason && (
-                                 <span>
+                    {(runtimeState.reason ||
+                        runtimeState.checkedAt ||
+                        runtimeState.nextRetryAfter ||
+                        providerError) && (
+                        <div className={styles.runtimeDetails}>
+                            {runtimeState.reason && (
+                                <span>
                                     {t(`credentials.inspection_reason_${runtimeState.reason}`, {
                                         defaultValue: runtimeState.reason,
                                     })}
                                 </span>
-                             )}
-                             {providerError?.type && (
-                                 <span>
+                            )}
+                            {providerError?.type && (
+                                <span>
                                     {t('credentials.provider_error_type', { defaultValue: 'Type' })}{' '}
-                                     {providerError.type}
+                                    {providerError.type}
                                 </span>
-                             )}
-                             {providerError?.code && providerError.code !== providerError.type && (
-                                 <span>
+                            )}
+                            {providerError?.code && providerError.code !== providerError.type && (
+                                <span>
                                     {t('credentials.provider_error_code', { defaultValue: 'Code' })}{' '}
-                                     {providerError.code}
+                                    {providerError.code}
                                 </span>
-                             )}
-                             {providerError?.httpStatus && (
-                                 <span>
+                            )}
+                            {providerError?.httpStatus && (
+                                <span>
                                     {t('credentials.provider_error_http_status', { defaultValue: 'HTTP status' })}{' '}
-                                     {providerError.httpStatus}
+                                    {providerError.httpStatus}
                                 </span>
-                             )}
-                             {providerError?.model && (
-                                 <span>
+                            )}
+                            {providerError?.model && (
+                                <span>
                                     {t('credentials.provider_error_model', { defaultValue: 'Model' })}{' '}
-                                     {providerError.model}
+                                    {providerError.model}
                                 </span>
-                             )}
-                             {providerError?.effectScope && (
-                                 <span>
+                            )}
+                            {providerError?.effectScope && (
+                                <span>
                                     {t('credentials.provider_error_scope', { defaultValue: 'Scope' })}{' '}
-                                     {providerErrorScopeLabel(providerError.effectScope, t)}
+                                    {providerErrorScopeLabel(providerError.effectScope, t)}
                                 </span>
-                             )}
-                             {providerError?.effectKey && providerError.effectKey !== providerError.model && (
-                                 <span>
+                            )}
+                            {providerError?.effectKey && providerError.effectKey !== providerError.model && (
+                                <span>
                                     {t('credentials.provider_error_effect_key', { defaultValue: 'Affected key' })}{' '}
-                                     {providerError.effectKey}
+                                    {providerError.effectKey}
                                 </span>
-                             )}
-                             {providerError?.planType && (
-                                 <span>
+                            )}
+                            {providerError?.planType && (
+                                <span>
                                     {t('credentials.provider_error_plan', { defaultValue: 'Plan' })}{' '}
-                                     {providerError.planType}
+                                    {providerError.planType}
                                 </span>
-                             )}
-                             {providerError?.stateGeneration !== undefined && (
-                                 <span>
-                                    {t(
-                                        'credentials.provider_error_state_generation',
-                                        { defaultValue: 'State version' },
-                                    )}{' '}
-                                     {providerError.stateGeneration}
+                            )}
+                            {providerError?.stateGeneration !== undefined && (
+                                <span>
+                                    {t('credentials.provider_error_state_generation', {
+                                        defaultValue: 'State version',
+                                    })}{' '}
+                                    {providerError.stateGeneration}
                                 </span>
-                             )}
-                             {runtimeState.checkedAt && (
-                                 <time dateTime={runtimeState.checkedAt}>
-                                     {t('credentials.inspection_checked_at', { defaultValue: '检查时间' })}{' '}
-                                     {formatDateTime(runtimeState.checkedAt, i18n.language)}
-                                 </time>
-                             )}
-                             {runtimeState.nextRetryAfter && (
-                                 <time dateTime={runtimeState.nextRetryAfter}>
-                                     {t('credentials.provider_health_next_retry', {
-                                         defaultValue: '下次恢复/轮询',
-                                     })}{' '}
-                                     {retryDue ?
-                                      t('credentials.provider_error_retry_due', { defaultValue: 'Awaiting recheck' }) :
-                                      formatDateTime(runtimeState.nextRetryAfter, i18n.language)}
-                                 </time>
-                             )}
-                             {providerResetDisplay && (
-                                 <span>
+                            )}
+                            {runtimeState.checkedAt && (
+                                <time dateTime={runtimeState.checkedAt}>
+                                    {t('credentials.inspection_checked_at', { defaultValue: '检查时间' })}{' '}
+                                    {formatDateTime(runtimeState.checkedAt, i18n.language)}
+                                </time>
+                            )}
+                            {runtimeState.nextRetryAfter && (
+                                <time dateTime={runtimeState.nextRetryAfter}>
+                                    {t('credentials.provider_health_next_retry', {
+                                        defaultValue: '下次恢复/轮询',
+                                    })}{' '}
+                                    {retryDue
+                                        ? t('credentials.provider_error_retry_due', {
+                                              defaultValue: 'Awaiting recheck',
+                                          })
+                                        : formatDateTime(runtimeState.nextRetryAfter, i18n.language)}
+                                </time>
+                            )}
+                            {providerResetDisplay && (
+                                <span>
                                     {t('credentials.provider_error_reset_at', { defaultValue: 'Provider reset' })}{' '}
-                                     {providerResetDisplay.absolute}
-                                     {providerResetDisplay.relative ? ` · ${providerResetDisplay.relative}` : ''}
+                                    {providerResetDisplay.absolute}
+                                    {providerResetDisplay.relative ? ` · ${providerResetDisplay.relative}` : ''}
                                 </span>
-                             )}
-                             {!providerResetDisplay && providerError?.resetsInSeconds !== undefined && (
-                                 <span>
+                            )}
+                            {!providerResetDisplay && providerError?.resetsInSeconds !== undefined && (
+                                <span>
                                     {t('credentials.provider_error_reset_remaining', {
                                         seconds: providerError.resetsInSeconds,
                                         defaultValue: 'Provider reported {{seconds}} seconds remaining',
                                     })}
                                 </span>
-                             )}
-                         </div>
-                     )}
+                            )}
+                        </div>
+                    )}
                     {runtimeState.message && <div className={styles.runtimeMessage}>{runtimeState.message}</div>}
                     {providerError?.rawDetails && (
                         <details className={styles.runtimeRawDetails}>
                             <summary>
-                                {t(
-                                    'credentials.provider_error_raw_details',
-                                    { defaultValue: 'Original error details' },
-                                )}
+                                {t('credentials.provider_error_raw_details', {
+                                    defaultValue: 'Original error details',
+                                })}
                             </summary>
                             <pre>{providerError.rawDetails}</pre>
                         </details>
                     )}
                     {runtimeState.warning && (
-                        <div className={styles.runtimeWarning} role='status'>
+                        <div className={styles.runtimeWarning} role="status">
                             {runtimeState.warning}
                         </div>
                     )}
@@ -946,7 +969,11 @@ export function CredentialCard({
                     <div className={styles.sectionLabel}>
                         {t('credentials.request_stats_section', { defaultValue: '请求统计' })}
                     </div>
-                    {statsError && <div className={styles.statsError} role='status'>{statsError}</div>}
+                    {statsError && (
+                        <div className={styles.statsError} role="status">
+                            {statsError}
+                        </div>
+                    )}
                     {/* Badges read from statusBar so the left counts share the same
                      4h rolling window as the right-side success rate %. Previously
                      the left badges were cumulative while the right was windowed,
@@ -962,23 +989,25 @@ export function CredentialCard({
                         </div>
                     )}
                     {statusBar && (
-                        <div className={styles.statusBar} ref={statusBarRef}
-                             onPointerLeave={(event) => {
-                                 if (event.pointerType === 'mouse') {
-                                     setActiveStatusBucket(null)
-                                 }
-                             }}
-                             onBlur={(event) => {
-                                 if (!event.currentTarget.contains(event.relatedTarget)) {
-                                     setActiveStatusBucket(null)
-                                 }
-                             }}
-                             onKeyDown={(event) => {
-                                 if (event.key === 'Escape') {
-                                     event.stopPropagation();
-                                     setActiveStatusBucket(null)
-                                 }
-                             }}
+                        <div
+                            className={styles.statusBar}
+                            ref={statusBarRef}
+                            onPointerLeave={event => {
+                                if (event.pointerType === 'mouse') {
+                                    setActiveStatusBucket(null)
+                                }
+                            }}
+                            onBlur={event => {
+                                if (!event.currentTarget.contains(event.relatedTarget)) {
+                                    setActiveStatusBucket(null)
+                                }
+                            }}
+                            onKeyDown={event => {
+                                if (event.key === 'Escape') {
+                                    event.stopPropagation()
+                                    setActiveStatusBucket(null)
+                                }
+                            }}
                         >
                             <div className={styles.statusBlocks}>
                                 {statusBar.blockDetails.map((detail: StatusBlockDetail, idx: number) => {
@@ -988,38 +1017,38 @@ export function CredentialCard({
                                     // 时段,避免 "0/0 100%" 之类视觉噪声
                                     const rangeStr = `${formatDateTime(
                                         new Date(detail.startTime),
-                                        i18n.language,
+                                        i18n.language
                                     )} – ${formatDateTime(new Date(detail.endTime), i18n.language)}`
-                                    const tooltip  = isIdle
-                                                     ? `${rangeStr}\n${t('credentials.status_block_idle', {
-                                            defaultValue: 'No requests',
-                                        })}`
-                                                     : `${rangeStr}\n${t('common.success')}: ${detail.success}  ${t(
-                                            'common.failure',
-                                        )}: ${detail.failure}\n${t('credentials.status_block_tokens', {
-                                            defaultValue: 'Tokens',
-                                        })}: ${detail.totalTokens}`
+                                    const tooltip = isIdle
+                                        ? `${rangeStr}\n${t('credentials.status_block_idle', {
+                                              defaultValue: 'No requests',
+                                          })}`
+                                        : `${rangeStr}\n${t('common.success')}: ${detail.success}  ${t(
+                                              'common.failure'
+                                          )}: ${detail.failure}\n${t('credentials.status_block_tokens', {
+                                              defaultValue: 'Tokens',
+                                          })}: ${detail.totalTokens}`
                                     return (
                                         <div key={idx} className={styles.statusBlockWrapper}>
                                             <button
-                                                type='button'
+                                                type="button"
                                                 aria-label={rangeStr}
                                                 aria-expanded={activeStatusBucket === idx}
                                                 aria-controls={`${statusBucketId}-${idx}`}
                                                 aria-describedby={`${statusBucketId}-${idx}`}
-                                                onFocus={(event) => {
+                                                onFocus={event => {
                                                     if (event.currentTarget.matches(':focus-visible')) {
                                                         setActiveStatusBucket(idx)
                                                     }
                                                 }}
-                                                onPointerEnter={(event) => {
+                                                onPointerEnter={event => {
                                                     if (event.pointerType === 'mouse') {
                                                         setActiveStatusBucket(idx)
                                                     }
                                                 }}
-                                                onClick={() => setActiveStatusBucket((current) => current === idx ?
-                                                                                                  null :
-                                                                                                  idx)}
+                                                onClick={() =>
+                                                    setActiveStatusBucket(current => (current === idx ? null : idx))
+                                                }
                                                 className={`${styles.statusBlock} ${
                                                     isIdle ? styles.statusBlockIdle : ''
                                                 }`}
@@ -1027,9 +1056,12 @@ export function CredentialCard({
                                                     isIdle ? undefined : { backgroundColor: rateToColor(detail.rate) }
                                                 }
                                             />
-                                            <div id={`${statusBucketId}-${idx}`} role='tooltip'
-                                                 className={styles.statusBucketDetails}
-                                                 hidden={activeStatusBucket !== idx}>
+                                            <div
+                                                id={`${statusBucketId}-${idx}`}
+                                                role="tooltip"
+                                                className={styles.statusBucketDetails}
+                                                hidden={activeStatusBucket !== idx}
+                                            >
                                                 {tooltip}
                                             </div>
                                         </div>
@@ -1038,8 +1070,8 @@ export function CredentialCard({
                             </div>
                             <span className={`${styles.statusRate} ${statusRateClass(statusBar.successRate)}`}>
                                 {statusBar.totalSuccess > 0 || statusBar.totalFailure > 0
-                                 ? `${statusBar.successRate.toFixed(1)}%`
-                                 : '--'}
+                                    ? `${statusBar.successRate.toFixed(1)}%`
+                                    : '--'}
                             </span>
                         </div>
                     )}
@@ -1047,156 +1079,176 @@ export function CredentialCard({
             )}
 
             {/* Quota section */}
-            {showQuotaSection &&
-             (
-                 <div className={styles.quotaSection}>
-                     <div className={styles.quotaHeader}>
+            {showQuotaSection && (
+                <div className={styles.quotaSection}>
+                    <div className={styles.quotaHeader}>
                         <span className={styles.sectionLabel}>
                             {t('credentials.quota_section_title', { defaultValue: '配额信息' })}
                         </span>
-                     </div>
-                     {
-                         quotaCapability ?
-                         (
-                             <div className={styles.quotaUnsupported}>
-                                 {quotaCapability === 'meta_unavailable' ?
-                                  t('meta_quota.usage_unavailable') :
-                                  quotaCapability === 'kimi_ai_unavailable' ?
-                                  t('credentials.kimi_ai_quota_unavailable') :
-                                  t('credentials.quota_not_supported', {
-                                      defaultValue: '该凭证类型没有可查询的配额接口',
-                                  })}
-                             </div>
-                         ) :
-                         (
-                             <>
-                                 {refreshState?.status === 'banned' && (
-                                     <div className={styles.quotaStatusBanned}>
+                    </div>
+                    {quotaCapability ? (
+                        <div className={styles.quotaUnsupported}>
+                            {quotaCapability === 'meta_unavailable'
+                                ? t('meta_quota.usage_unavailable')
+                                : quotaCapability === 'kimi_ai_unavailable'
+                                  ? t('credentials.kimi_ai_quota_unavailable')
+                                  : t('credentials.quota_not_supported', {
+                                        defaultValue: '该凭证类型没有可查询的配额接口',
+                                    })}
+                        </div>
+                    ) : (
+                        <>
+                            {quotaStatus === 'banned' && (
+                                <div className={styles.quotaStatusBanned}>
                                     <span className={styles.quotaStatusTitle}>
                                         {t('credentials.quota_status_banned', { defaultValue: 'Account banned' })}
                                     </span>
-                                         <span className={styles.quotaStatusReason}>
+                                    <span className={styles.quotaStatusReason}>
                                         {quotaErrorText ||
-                                         t('credentials.quota_status_banned_reason', {
-                                             defaultValue:
-                                                 'Backend reported this account as unavailable ' +
-                                                 'for quota refresh',
-                                         })}
+                                            t('credentials.quota_status_banned_reason', {
+                                                defaultValue:
+                                                    'Backend reported this account as unavailable ' +
+                                                    'for quota refresh',
+                                            })}
                                     </span>
-                                     </div>
-                                 )}
-                                 {refreshState?.status === 'quota_exceeded' && (
-                                     <div className={styles.quotaStatusExceeded}>
+                                </div>
+                            )}
+                            {refreshState?.status === 'quota_exceeded' && (
+                                <div className={styles.quotaStatusExceeded}>
                                     <span className={styles.quotaStatusTitle}>
                                         {t('credentials.quota_status_exceeded', { defaultValue: 'Quota exceeded' })}
                                     </span>
-                                         <span className={styles.quotaStatusReason}>
+                                    <span className={styles.quotaStatusReason}>
                                         {quotaErrorText ||
-                                         t('credentials.quota_status_exceeded_reason', {
-                                             defaultValue:
-                                                 'Backend reported HTTP 402 or an equivalent ' +
-                                                 'quota exhaustion signal',
-                                         })}
+                                            t('credentials.quota_status_exceeded_reason', {
+                                                defaultValue:
+                                                    'Backend reported HTTP 402 or an equivalent ' +
+                                                    'quota exhaustion signal',
+                                            })}
                                     </span>
-                                     </div>
-                                 )}
-                                 {refreshState?.status === 'error' && !quotaError && (
-                                     <div className={styles.quotaStatusError}>
-                                         {t('credentials.quota_status_error', { defaultValue: 'Refresh failed' })}
-                                     </div>
-                                 )}
-                                 {showFreshnessNotice && (
-                                     <div
-                                         className={`${styles.quotaFreshnessNotice} ${
-                                             quotaFreshness === 'outdated' ? styles.quotaFreshnessOutdated : ''
-                                         }`}
-                                         role='status'
-                                     >
+                                </div>
+                            )}
+                            {quotaStatus === 'error' && !quotaError && !antigravityVerification && (
+                                <div className={styles.quotaStatusError}>
+                                    {t('credentials.quota_status_error', { defaultValue: 'Refresh failed' })}
+                                </div>
+                            )}
+                            {antigravityVerification && (
+                                <div className={styles.quotaError} role="status">
+                                    {t('antigravity_quota.account_verification_required', {
+                                        defaultValue: 'Antigravity requires account verification.',
+                                    })}
+                                    {antigravityVerification.url === ANTIGRAVITY_VERIFICATION_URL &&
+                                        !disableControls && (
+                                            <>
+                                                {' '}
+                                                <a
+                                                    href={ANTIGRAVITY_VERIFICATION_URL}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                >
+                                                    {t('antigravity_quota.verify_google_account', {
+                                                        defaultValue: 'Verify Google account',
+                                                    })}
+                                                </a>
+                                            </>
+                                        )}
+                                </div>
+                            )}
+                            {showFreshnessNotice && (
+                                <div
+                                    className={`${styles.quotaFreshnessNotice} ${
+                                        quotaFreshness === 'outdated' ? styles.quotaFreshnessOutdated : ''
+                                    }`}
+                                    role="status"
+                                >
                                     <span className={styles.quotaFreshnessTitle}>
                                         {quotaObservationWarning || freshnessLabel}
                                     </span>
-                                         {quotaObservationWarning && freshnessLabel && (
-                                             <span className={styles.quotaFreshnessDetail}>{freshnessLabel}</span>
-                                         )}
-                                         {quotaErrorText &&
-                                          <span className={styles.quotaFreshnessDetail}>{quotaErrorText}</span>}
-                                     </div>
-                                 )}
-                                 {quotaLoading && (
-                                     <div className={styles.quotaLoading} role='status'>
-                                         {hasQuotaItems || quotaSuccessfulEmpty ?
-                                          t('credentials.quota_updating_cached', {
+                                    {quotaObservationWarning && freshnessLabel && (
+                                        <span className={styles.quotaFreshnessDetail}>{freshnessLabel}</span>
+                                    )}
+                                    {quotaErrorText && (
+                                        <span className={styles.quotaFreshnessDetail}>{quotaErrorText}</span>
+                                    )}
+                                </div>
+                            )}
+                            {quotaLoading && (
+                                <div className={styles.quotaLoading} role="status">
+                                    {hasQuotaItems || quotaSuccessfulEmpty
+                                        ? t('credentials.quota_updating_cached', {
                                               defaultValue: '正在刷新，暂时显示上次结果',
-                                          }) :
-                                          t('common.loading')}
-                                     </div>
-                                 )}
-                                 {quotaError && !quotaStatusReasonShown && !showFreshnessNotice && (
-                                     <div className={styles.quotaError} title={quotaErrorText}>
-                                         {quotaErrorText}
-                                     </div>
-                                 )}
-                                 {quotaSummary && quotaSummary.length > 0 && (
-                                     <div className={styles.fields}>
-                                         {quotaSummary.map((field) => (
-                                             <div key={field.id} className={styles.field}>
-                                             <span className={styles.fieldLabel} title={field.description}
-                                                   tabIndex={field.description ? 0 : undefined}
-                                                   aria-label={field.description ?
-                                                               `${field.label}: ${field.description}` :
-                                                               undefined}>{field.label}</span>
-                                                 <span className={styles.fieldValue}
-                                                       title={field.value}>{field.value}</span>
-                                             </div>
-                                         ))}
-                                     </div>
-                                 )}
-                                 {
-                                     hasQuotaItems ?
-                                     (
-                                         quotaItems?.map(
-                                             (item) => {
-                                                 const resetDisplay      = buildResetDisplay(
-                                                     item.resetLabel,
-                                                     item.resetAtMs,
-                                                     quotaNowMs,
-                                                     i18n.resolvedLanguage,
-                                                 )
-                                                 const projectedProgress = projectQuotaProgress(
-                                                     item.percent,
-                                                     item.resetAtMs,
-                                                     quotaNowMs,
-                                                 )
-                                                 const displayPercent    = projectedProgress.percent
-                                                 const urgent            = item.id === urgentRowId
-                                                 return (
-                                                     <div
-                                                         key={item.id}
-                                                         className={styles.quotaRow}
-                                                         title={
-                                                             (
-                                                                 urgent ?
-                                                                 t(
-                                                                     'credentials.quota_soonest_recovery_hint',
-                                                                     {
-                                                                         defaultValue: (
-                                                                             'This limit recovers first ' +
-                                                                             'within the next hour'
-                                                                         ),
-                                                                     },
-                                                                 ) :
-                                                                 undefined
-                                                             )
-                                                         }
-                                                     >
-                                                         <div className={styles.quotaRowHeader}>
+                                          })
+                                        : t('common.loading')}
+                                </div>
+                            )}
+                            {!antigravityVerification &&
+                                quotaError &&
+                                !quotaStatusReasonShown &&
+                                !showFreshnessNotice && (
+                                    <div className={styles.quotaError} title={quotaErrorText}>
+                                        {quotaErrorText}
+                                    </div>
+                                )}
+                            {quotaSummary && quotaSummary.length > 0 && (
+                                <div className={styles.fields}>
+                                    {quotaSummary.map(field => (
+                                        <div key={field.id} className={styles.field}>
+                                            <span
+                                                className={styles.fieldLabel}
+                                                title={field.description}
+                                                tabIndex={field.description ? 0 : undefined}
+                                                aria-label={
+                                                    field.description
+                                                        ? `${field.label}: ${field.description}`
+                                                        : undefined
+                                                }
+                                            >
+                                                {field.label}
+                                            </span>
+                                            <span className={styles.fieldValue} title={field.value}>
+                                                {field.value}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            {hasQuotaItems ? (
+                                quotaItems?.map(item => {
+                                    const resetDisplay = buildResetDisplay(
+                                        item.resetLabel,
+                                        item.resetAtMs,
+                                        quotaNowMs,
+                                        i18n.resolvedLanguage
+                                    )
+                                    const projectedProgress = projectQuotaProgress(
+                                        item.percent,
+                                        item.resetAtMs,
+                                        quotaNowMs
+                                    )
+                                    const displayPercent = projectedProgress.percent
+                                    const urgent = item.id === urgentRowId
+                                    return (
+                                        <div
+                                            key={item.id}
+                                            className={styles.quotaRow}
+                                            title={
+                                                urgent
+                                                    ? t('credentials.quota_soonest_recovery_hint', {
+                                                          defaultValue:
+                                                              'This limit recovers first ' + 'within the next hour',
+                                                      })
+                                                    : undefined
+                                            }
+                                        >
+                                            <div className={styles.quotaRowHeader}>
                                                 <span className={styles.quotaModel}>
                                                     <span>{item.model}</span>
                                                     {item.detail && (
                                                         <span className={styles.quotaDetail}>{item.detail}</span>
                                                     )}
                                                 </span>
-                                                             <span className={styles.quotaMeta}>
+                                                <span className={styles.quotaMeta}>
                                                     {displayPercent !== null && (
                                                         <span className={styles.quotaPercent}>
                                                             {t('credentials.quota_remaining_value', {
@@ -1205,109 +1257,86 @@ export function CredentialCard({
                                                             })}
                                                         </span>
                                                     )}
-                                                                 {item.showReset !== false &&
-                                                                  (
-                                                                      resetDisplay ?
-                                                                      (
-                                                                          <span className={styles.quotaReset}>
-                                                            <span>
-                                                                {t('credentials.quota_reset_value', {
-                                                                    value: resetDisplay.absolute,
-                                                                    defaultValue: 'Renewal time {{value}}',
-                                                                })}
-                                                            </span>
-                                                                              {resetDisplay.relative && <span
-                                                                                  className={
-                                                                                      urgent ?
-                                                                                      styles.quotaResetRelativeSoon :
-                                                                                      styles.quotaResetRelative
-                                                                                  }
-                                                                              >
-                                                                    {resetDisplay.relative}
-                                                                </span>}
-                                                                              {urgent && (
-                                                                                  <span
-                                                                                      className={(
-                                                                                          styles.quotaUrgentMarker
-                                                                                      )}>
-                                                                    {t('credentials.quota_soonest_recovery', {
-                                                                        defaultValue: 'Soonest recovery',
+                                                    {item.showReset !== false &&
+                                                        (resetDisplay ? (
+                                                            <span className={styles.quotaReset}>
+                                                                <span>
+                                                                    {t('credentials.quota_reset_value', {
+                                                                        value: resetDisplay.absolute,
+                                                                        defaultValue: 'Renewal time {{value}}',
                                                                     })}
                                                                 </span>
-                                                                              )}
-                                                        </span>
-                                                                      ) :
-                                                                      (
-                                                                          <span
-                                                                              className={
-                                                                                  styles.quotaReset}>
-                                                            {t('credentials.quota_reset_unknown', {
-                                                                defaultValue: 'Renewal time -',
-                                                            })}
-                                                        </span>
-                                                                      ))}
+                                                                {resetDisplay.relative && (
+                                                                    <span
+                                                                        className={
+                                                                            urgent
+                                                                                ? styles.quotaResetRelativeSoon
+                                                                                : styles.quotaResetRelative
+                                                                        }
+                                                                    >
+                                                                        {resetDisplay.relative}
+                                                                    </span>
+                                                                )}
+                                                                {urgent && (
+                                                                    <span className={styles.quotaUrgentMarker}>
+                                                                        {t('credentials.quota_soonest_recovery', {
+                                                                            defaultValue: 'Soonest recovery',
+                                                                        })}
+                                                                    </span>
+                                                                )}
+                                                            </span>
+                                                        ) : (
+                                                            <span className={styles.quotaReset}>
+                                                                {t('credentials.quota_reset_unknown', {
+                                                                    defaultValue: 'Renewal time -',
+                                                                })}
+                                                            </span>
+                                                        ))}
                                                 </span>
-                                                         </div>
-                                                         {displayPercent !== null && (
-                                                             <div className={styles.quotaBar}>
-                                                                 <div
-                                                                     className={
-                                                                         `${styles.quotaBarFill} ` +
-                                                                         quotaBarClass(displayPercent)
-                                                                     }
-                                                                     style={{
-                                                                         width: `${Math.min(
-                                                                             displayPercent,
-                                                                             100,
-                                                                         )}%`,
-                                                                     }}
-                                                                 />
-                                                             </div>
-                                                         )}
-                                                     </div>
-                                                 )
-                                             })
-                                     ) :
-                                     quotaSummary?.length ? null : quotaSuccessfulEmpty ?
-                                                                   (
-                                                                       <div className={styles.quotaEmpty} role='status'>
-                                                                           {t('credentials.quota_successful_empty', {
-                                                                               defaultValue: '上游已确认当前没有配额数据',
-                                                                           })}
-                                                                       </div>
-                                                                   ) :
-                                                                   quotaLoading ||
-                                                                   showFreshnessNotice ||
-                                                                   (quotaError && !quotaStatusReasonShown) ? null :
-                                                                   refreshState && !refreshState.lastRefreshTime ? (
-                                                                       <div className={styles.quotaLoading}>
-                                                                           {t(
-                                                                               'credentials.quota_click_refresh_detail',
-                                                                               { defaultValue: '点击刷新按钮获取配额信息' },
-                                                                           )}
-                                                                       </div>
-                                                                   ) : quotaItems && quotaItems.length === 0 ? (
-                                                                       <div className={styles.quotaLoading}>
-                                                                           {t(
-                                                                               'credentials.quota_empty',
-                                                                               {
-                                                                                   defaultValue: (
-                                                                                       (
-                                                                                           'No quota data ' +
-                                                                                           'returned'
-                                                                                       )
-                                                                                   ),
-                                                                               },
-                                                                           )}
-                                                                       </div>
-                                                                   ) : (
-                                                                           <div className={styles.quotaLoading}>{t(
-                                                                               'credentials.quota_pending')}</div>
-                                                                       )}
-                             </>
-                         )}
-                 </div>
-             )}
+                                            </div>
+                                            {displayPercent !== null && (
+                                                <div className={styles.quotaBar}>
+                                                    <div
+                                                        className={
+                                                            `${styles.quotaBarFill} ` + quotaBarClass(displayPercent)
+                                                        }
+                                                        style={{
+                                                            width: `${Math.min(displayPercent, 100)}%`,
+                                                        }}
+                                                    />
+                                                </div>
+                                            )}
+                                        </div>
+                                    )
+                                })
+                            ) : quotaSummary?.length ? null : quotaSuccessfulEmpty ? (
+                                <div className={styles.quotaEmpty} role="status">
+                                    {t('credentials.quota_successful_empty', {
+                                        defaultValue: '上游已确认当前没有配额数据',
+                                    })}
+                                </div>
+                            ) : quotaLoading ||
+                              showFreshnessNotice ||
+                              (quotaError && !quotaStatusReasonShown) ? null : refreshState &&
+                              !refreshState.lastRefreshTime ? (
+                                <div className={styles.quotaLoading}>
+                                    {t('credentials.quota_click_refresh_detail', {
+                                        defaultValue: '点击刷新按钮获取配额信息',
+                                    })}
+                                </div>
+                            ) : quotaItems && quotaItems.length === 0 ? (
+                                <div className={styles.quotaLoading}>
+                                    {t('credentials.quota_empty', {
+                                        defaultValue: 'No quota data ' + 'returned',
+                                    })}
+                                </div>
+                            ) : (
+                                <div className={styles.quotaLoading}>{t('credentials.quota_pending')}</div>
+                            )}
+                        </>
+                    )}
+                </div>
+            )}
 
             {refreshState && (
                 <div className={styles.refreshSection}>
@@ -1362,11 +1391,12 @@ export function CredentialCard({
                     />
                 )}
                 <div className={styles.buttons}>
+                    {credentialActions}
                     {onEdit && (
                         <Button
                             id={editButtonId}
-                            variant='secondary'
-                            size='sm'
+                            variant="secondary"
+                            size="sm"
                             onClick={onEdit}
                             disabled={disableControls}
                             title={t(runtimeOnly ? 'common.view' : 'common.edit')}
@@ -1377,8 +1407,8 @@ export function CredentialCard({
                     )}
                     {onModels && (
                         <Button
-                            variant='secondary'
-                            size='sm'
+                            variant="secondary"
+                            size="sm"
                             onClick={onModels}
                             disabled={disableControls}
                             title={t('auth_files.models_button')}
@@ -1389,19 +1419,21 @@ export function CredentialCard({
                     )}
                     {refreshState && (
                         <Button
-                            variant='secondary'
-                            size='sm'
+                            variant="secondary"
+                            size="sm"
                             onClick={refreshState.onRefresh}
-                            disabled={disableControls ||
-                                      refreshState.disabled ||
-                                      refreshState.isRefreshing ||
-                                      quotaResetState?.isResetting}
+                            disabled={
+                                disableControls ||
+                                refreshState.disabled ||
+                                refreshState.isRefreshing ||
+                                quotaResetState?.isResetting
+                            }
                             title={
                                 refreshState.isRefreshing
-                                ? t('credentials.refreshing', { defaultValue: 'Refreshing...' })
-                                : t('auth_files.quota_refresh_hint', {
-                                    defaultValue: 'Refresh quota for this credential only',
-                                })
+                                    ? t('credentials.refreshing', { defaultValue: 'Refreshing...' })
+                                    : t('auth_files.quota_refresh_hint', {
+                                          defaultValue: 'Refresh quota for this credential only',
+                                      })
                             }
                             aria-label={t('auth_files.quota_refresh_hint', {
                                 defaultValue: 'Refresh quota for this credential only',
@@ -1413,8 +1445,8 @@ export function CredentialCard({
                     )}
                     {quotaResetState && (
                         <Button
-                            variant='secondary'
-                            size='sm'
+                            variant="secondary"
+                            size="sm"
                             onClick={quotaResetState.onReset}
                             loading={quotaResetState.isResetting}
                             disabled={disableControls || quotaResetState.disabled || refreshState?.isRefreshing}
@@ -1427,8 +1459,8 @@ export function CredentialCard({
                     )}
                     {onDownload && !runtimeOnly && (
                         <Button
-                            variant='secondary'
-                            size='sm'
+                            variant="secondary"
+                            size="sm"
                             onClick={onDownload}
                             disabled={disableControls}
                             title={t('auth_files.download_button')}
@@ -1438,8 +1470,8 @@ export function CredentialCard({
                     )}
                     {onDelete && !runtimeOnly && (
                         <Button
-                            variant='danger'
-                            size='sm'
+                            variant="danger"
+                            size="sm"
                             onClick={onDelete}
                             disabled={disableControls}
                             title={t('common.delete')}

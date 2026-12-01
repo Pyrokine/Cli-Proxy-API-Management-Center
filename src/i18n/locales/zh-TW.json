@@ -740,6 +740,7 @@
         "api_key_required": "請輸入 API 金鑰"
     },
     "auth_files": {
+        "delete_selected_confirm": "刪除憑證檔案 {{name}}？",
         "quota_reset_codex_cleanup_only": "僅清理本機冷卻",
         "quota_reset_codex_cleanup_confirm": "{{name}} 的重置次數已使用，本次僅清理本機冷卻，不會再次兌換",
         "quota_reset_codex_cleanup_failed": "重置次數已使用，{{name}} 的本機冷卻清理尚未完成：{{message}}",
@@ -892,7 +893,8 @@
         "priority_placeholder": "例如: 10 或 -1",
         "priority_hint": "僅支援整數；數值越大越先參與選擇，Weight 只在相同優先順序內生效",
         "weight_label": "憑證權重（weight）",
-        "weight_hint": "用於 weighted-round-robin 和 quota-aware 的回退加權路由；留空表示預設值 1，非正數表示不參與調度；可前往<settingsLink>路由策略</settingsLink>選擇調度方式",
+        "weight_hint":
+        "用於 weighted-round-robin 和 quota-aware 的回退加權路由；留空表示預設值 1，非正數表示不參與調度；可前往<settingsLink>路由策略</settingsLink>選擇調度方式",
         "weight_integer_error": "權重必須是整數",
         "weight_max_error": "權重不能超過 1,000,000",
         "excluded_models_label": "排除模型（excluded_models）",
@@ -967,7 +969,12 @@
         "fetch_failed": "查詢配額失敗"
     },
     "antigravity_quota": {
+        "group_gemini_models": "Gemini 模型",
+        "group_claude_gpt_models": "Claude 和 GPT 模型",
+        "weekly_group_exhausted": "同組週額度用盡，短時額度暫無法使用",
         "title": "Antigravity 配額",
+        "account_verification_required": "Antigravity 要求驗證此 Google 帳號",
+        "verify_google_account": "驗證 Google 帳號",
         "empty_title": "暫無 Antigravity 驗證",
         "empty_desc": "上傳 Antigravity 驗證檔案後即可檢視配額，",
         "idle": "點擊此處重新整理配額",
@@ -1020,7 +1027,11 @@
         "plan_max": "Max",
         "plan_max5": "Max 5x",
         "plan_max20": "Max 20x",
-        "plan_team": "團隊版"
+        "plan_team": "團隊版",
+        "dollar_balance": "美元餘額",
+        "dollar_balance_remaining": "餘額 {{amount}}",
+        "usage_spent_limit": "已用 {{spent}}，上限 {{limit}}",
+        "extra_usage_spend_limit_reached": "已達額外用量上限"
     },
     "codex_quota": {
         "reset_credit_expiring_soon": "即將到期",
@@ -1069,7 +1080,8 @@
         "reset_credits_expiry_failed": "主動重置過期時間取得失敗：{{message}}",
         "reset_credits_invalid_payload": "主動重置詳情回應格式無效",
         "reset_credits_details_missing": "上游未回傳主動重置詳情",
-        "reset_credits_details_empty": "上游確認目前沒有主動重置詳情"
+        "reset_credits_details_empty": "上游確認目前沒有主動重置詳情",
+        "plan_promax": "Pro 500"
     },
     "xai_quota": {
         "monthly_credits": "月度點數",
@@ -1311,7 +1323,7 @@
         "device_code_label": "裝置碼",
         "device_code_copy": "複製裝置碼",
         "kimi_oauth_button": "開始 Kimi 登入",
-        "kimi_oauth_hint": "透過裝置授權流程登入 Kimi 服務，自動取得並儲存驗證檔案，",
+        "kimi_oauth_hint": "使用 Kimi 中國站帳號完成裝置授權，面板隨後顯示已儲存的憑證",
         "kimi_oauth_url_label": "授權連結:",
         "kimi_open_link": "開啟連結",
         "kimi_copy_link": "複製連結",
@@ -1394,7 +1406,38 @@
         "remote_access_disabled": "遠端存取不支援此登入方式，請從本地（localhost）存取",
         "login_another_account": "登入另一個帳號",
         "view_auth_files": "檢視認證檔案",
-        "login_button": "登入"
+        "login_button": "登入",
+        "copilot_oauth_title": "GitHub Copilot",
+        "copilot_oauth_hint": "開啟 GitHub 裝置授權頁，使用要加入的 GitHub 帳號登入，再輸入面板顯示的裝置代碼",
+        "kimi_ai_oauth_hint": "使用 Kimi 國際站帳號完成裝置授權，面板隨後顯示已儲存的憑證",
+        "flow_expires_at": "授權有效至 {{time}}",
+        "session_proxy_label": "本次登入代理（選填）",
+        "session_proxy_hint": "留空沿用原設定，填寫代理位址只影響本次登入和成功儲存的對應憑證",
+        "session_proxy_invalid": "輸入 HTTP、HTTPS 或 SOCKS5 代理位址，或填入 direct 直接連線",
+        "session_proxy_active": "本次登入使用指定代理",
+        "session_proxy_inherit_action": "清除憑證獨立代理並使用全域設定",
+        "session_proxy_inherit": "重新登入成功後，此憑證使用全域代理設定",
+        "credential_target_changed": "未讀取到原憑證，請返回清單重新整理後重試",
+        "relogin_button": "重新授權",
+        "relogin_title": "重新授權 {{name}}",
+        "siwc_card_title": "ChatGPT 授權",
+        "siwc_card_off": "未啟用",
+        "siwc_card_valid": "有效",
+        "siwc_card_expired": "已到期",
+        "siwc_card_invalid": "已失效",
+        "siwc_card_expiry": "ChatGPT 授權到期時間",
+        "siwc_use_authorization": "使用 ChatGPT 授權",
+        "siwc_credential_changed": "憑證已更新，請重新整理清單並開啟憑證設定後儲存",
+        "siwc_preference_unavailable": "目前的憑證無法更改 ChatGPT 授權設定",
+        "siwc_button": "ChatGPT 繫結",
+        "siwc_title": "為 {{name}} 繫結 ChatGPT 授權",
+        "siwc_status_off": "ChatGPT 授權未啟用",
+        "siwc_status_valid": "ChatGPT 授權有效",
+        "siwc_status_invalid": "ChatGPT 授權已失效",
+        "siwc_status_unconfirmed": "未能確認 ChatGPT 授權狀態",
+        "siwc_not_bindable": "此憑證不支援繫結 ChatGPT 授權",
+        "siwc_callback_hint": "完成 ChatGPT 授權後，貼上瀏覽器網址列中的完整回呼位址",
+        "siwc_callback_invalid": "回呼位址與本次 ChatGPT 授權不符，請貼上完整位址"
     },
     "stats": {
         "success": "成功",
@@ -3259,6 +3302,7 @@
         "cooldown_backoff_level": "退避級別 {{level}}",
         "cooldown_deadline": "截止 {{time}}",
         "cooldown_observed_at": "更新於 {{time}}",
+        "cooldown_snapshot_hint": "倒數為估算，憑證與額度是否恢復以更新結果為準；退避級別用於計算重試等待時間",
         "cooldown_waiting_for_refresh": "計時已結束，等待下次重新整理確認狀態",
         "cooldown_reason_quota_exceeded": "配額已耗盡",
         "cooldown_reason_rate_limit": "觸發限流",
@@ -3462,7 +3506,8 @@
         "quota_not_supported": "此憑證類型不提供可查詢的配額",
         "kimi_ai_quota_unavailable": "Kimi 國際站額度暫時無法查詢，無法顯示使用百分比或續期時間",
         "api_key_not_configured": "未配置 API Key",
-        "inspection_runtime_hint": "帳號巡檢只呼叫 Provider 的配額、身份或訂閱介面，不傳送推理請求，也不重設路由狀態；每項結果綁定憑證代際和摘要並保存在後端 management-state.db",
+        "inspection_runtime_hint":
+            "帳號巡檢只呼叫 Provider 的配額、身份或訂閱介面，不傳送推理請求，也不重設路由狀態；每項結果綁定憑證代際和摘要並保存在後端 management-state.db",
         "inspection_results_tab": "巡檢結果",
         "inspection_probe": "Provider 安全探測",
         "inspection_probe_status_passed": "通過",
@@ -3551,6 +3596,9 @@
         "provider_error_raw_details": "原始錯誤詳情",
         "quota_older_than_runtime_error": "此額度快照早於最新模型錯誤",
         "quota_window_five_hour": "5 小時限額",
+        "quota_window_daily": "日限額",
+        "quota_window_weekly": "週限額",
+        "quota_window_monthly": "月限額",
         "quota_window_seven_day": "7 天限額",
         "quota_window_seven_day_oauth_apps": "7 天 OAuth 應用",
         "quota_window_seven_day_opus": "7 天 Opus",
@@ -4016,7 +4064,9 @@
         "gate_step2_text": "安裝後插件會在 CPA 行程內載入，具備存取請求和設定的能力",
         "gate_step3_prompt": "輸入 {{token}} 確認安裝",
         "stale": "重新整理失敗，目前顯示上次成功取得的外掛程式清單",
-        "install_partial": "外掛程式檔案及設定已儲存，請重新整理查看執行狀態"
+        "install_partial": "外掛程式檔案及設定已儲存，請重新整理查看執行狀態",
+        "operation_busy": "請等待目前的外掛操作結束",
+        "update_unavailable": "所選來源已無法提供此更新"
     },
     "plugin_resource": {
         "title": "插件頁面",
@@ -4025,5 +4075,10 @@
         "empty_src": "插件頁面路徑為空",
         "invalid_src": "插件頁面路徑無效",
         "load_failed": "載入插件頁面失敗"
+    },
+    "copilot_quota": {
+        "premium": "進階請求額度",
+        "unknown": "上游未回傳",
+        "unlimited": "不限次數"
     }
 }

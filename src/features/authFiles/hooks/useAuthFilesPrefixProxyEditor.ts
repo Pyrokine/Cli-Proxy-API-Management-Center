@@ -57,6 +57,7 @@ export type PrefixProxyEditorField =
     | 'modelAliasesText'
     | 'requestRulesText'
 export type PrefixProxyEditorFieldValue = string
+export type PrefixProxyBooleanField = 'usingApi' | 'websockets' | 'useSiwc'
 
 export type PrefixProxyEditorState = {
     fileName: string
@@ -94,6 +95,8 @@ export type PrefixProxyEditorState = {
     supportsUsingApi: boolean
     usingApi: boolean
     usingApiTouched: boolean
+    siwcPreference?: AuthFileItem['siwcPreference']
+    useSiwc?: boolean
     excludedModelsText: string
     excludedModelsTouched: boolean
 }
@@ -415,6 +418,13 @@ export const buildAuthFileFieldsPatch = (
         }
     }
 
+    const { siwcPreference, useSiwc } = editor
+    if (editor.authIndex != null && siwcPreference && typeof useSiwc === 'boolean' &&
+        useSiwc !== siwcPreference.enabled && (!useSiwc || siwcPreference.canEnable)) {
+        patch.use_siwc      = useSiwc
+        patch.siwc_revision = siwcPreference.revision
+    }
+
     if (editor.supportsUsingApi && editor.usingApiTouched) {
         const originalUsingApi = readAuthFileUsingApi(original as AuthFileItem)
         if (editor.usingApi !== originalUsingApi) {
@@ -711,6 +721,7 @@ export function useAuthFilesPrefixProxyEditor(options: UseAuthFilesPrefixProxyEd
                                              ),
                                              usingApi: readAuthFileUsingApi(json as AuthFileItem),
                                              usingApiTouched: false,
+                                             siwcPreference: authIndex == null ? undefined : file.siwcPreference,
                                              excludedModelsText: formatExcludedModelsText(
                                                  normalizeExcludedModelsValue(
                                                      json.excluded_models ?? json['excluded-models'],
@@ -790,10 +801,16 @@ export function useAuthFilesPrefixProxyEditor(options: UseAuthFilesPrefixProxyEd
         })
     }
 
-    const handlePrefixProxyBooleanChange = (field: 'usingApi' | 'websockets', value: boolean) => {
+    const handlePrefixProxyBooleanChange = (field: PrefixProxyBooleanField, value: boolean) => {
         setPrefixProxyEditor((prev) => {
             if (disableControls || !isCurrentEditor() || !prev || prev.readOnly || prev.loading || prev.saving) {
                 return prev
+            }
+            if (field === 'useSiwc') {
+                if (!prev.siwcPreference || (value && !prev.siwcPreference.canEnable && !prev.siwcPreference.enabled)) {
+                    return prev
+                }
+                return { ...prev, useSiwc: value }
             }
             return field === 'websockets'
                    ? { ...prev, websockets: value, websocketsTouched: true }
@@ -861,7 +878,12 @@ export function useAuthFilesPrefixProxyEditor(options: UseAuthFilesPrefixProxyEd
             if (!isCurrentEditor(request)) {
                 return
             }
-            const errorMessage = err instanceof Error ? err.message : ''
+            const status       = err && typeof err === 'object' && 'status' in err ? err.status : undefined
+            const errorMessage = payload.use_siwc !== undefined && status === 412 ?
+                                 t('auth_login.siwc_credential_changed') :
+                                 payload.use_siwc !== undefined && status === 409 ?
+                                 t('auth_login.siwc_preference_unavailable') :
+                                 err instanceof Error ? err.message : ''
             showNotification(`${t('notification.update_failed')}: ${errorMessage}`, 'error')
             setPrefixProxyEditor((prev) => (isCurrentEditor(request) && isEditorIdentity(prev, name, authIndex)
                                             ? { ...prev, saving: false } : prev))

@@ -4,14 +4,19 @@ import {buildPluginQuotaIdentity} from '@/components/credentials/pluginQuota'
 import {AuthFileCardWithQuota} from '@/components/credentials/VendorSection'
 import {Pagination} from '@/components/ui/Pagination'
 import {downloadAuthFilesBatch} from '@/features/authFiles/batchDownload'
+import {normalizeAuthFilesResponse} from '@/services/api/authFiles'
+import {useAuthStore} from '@/stores/useAuthStore'
 import {useQuotaStore} from '@/stores/useQuotaStore'
+import {useTimezoneStore} from '@/stores/useTimezoneStore'
 import type {XaiBillingSummary} from '@/types'
 import type {AuthFileItem} from '@/types/authFile'
 import {quotaCredentialKey} from '@/utils/quota/credentialKey'
 import {createSharedClock} from '@/utils/time/sharedClock'
 import {describe, expect, test} from 'bun:test'
+import {createInstance} from 'i18next'
 import React, {type ReactElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
+import {I18nextProvider} from 'react-i18next'
 import ts from 'typescript'
 import {sourceCallback, sourceExpression, sourceInitializer} from './sourceCallbacks'
 
@@ -165,14 +170,15 @@ describe('credential recovery ordering in the consolidated page', () => {
         const state                    = emptyState()
         const plugin                   = { ...file('plugin'), supportsQuota: true }
         const claude                   = file('claude')
-        state.pluginQuota[key(plugin)] = {
+        const pluginObservation        = {
             identity: 'earlier-connection', loading: false, payload: {
                 groups: [{ buckets: [{ remainingFraction: 0.1, resetTime: new Date(now + 1000).toISOString() }] }],
             },
         }
+        state.pluginQuota[key(plugin)] = { [String(plugin.authIndex)]: pluginObservation }
         state.claudeQuota[key(claude)] = { status: 'success', windows: [window(now + 2000)] }
         expect(sortAuthFilesByRecovery([plugin, claude], state, now, 7)).toEqual([claude, plugin])
-        state.pluginQuota[key(plugin)].identity = buildPluginQuotaIdentity(plugin, 7, JSON.stringify([0, 0, 0]))
+        pluginObservation.identity = buildPluginQuotaIdentity(plugin, 7, JSON.stringify([0, 0, 0]))
         expect(sortAuthFilesByRecovery([plugin, claude], state, now, 7)).toEqual([plugin, claude])
         expect(sortAuthFilesByRecovery([plugin, claude], state, now, 8)).toEqual([claude, plugin])
         expect(sortAuthFilesByRecovery([{ ...plugin, updatedAt: 'new-revision' }, claude], state, now, 7))
@@ -342,6 +348,66 @@ describe('credential recovery ordering in the consolidated page', () => {
         expect(html).toContain('quota-grid')
         expect(html).toContain('codex')
         expect(html).toContain('claude')
+    })
+
+    test('shows the server-reported SIWC state and expiry in the credential card', async () => {
+        const expiry           = '2026-11-26T15:00:00.123456789Z'
+        const auth             = useAuthStore.getInitialState()
+        const timezone         = useTimezoneStore.getState()
+        const originalFeatures = auth.serverFeatures
+        const originalTimezone = timezone.timezone
+        const noAction         = async () => {
+        }
+        try {
+            timezone.timezone = 'Asia/Shanghai'
+            for (const language of ['en', 'ru', 'zh-CN', 'zh-TW']) {
+                const messages = await Bun.file(new URL(`../src/i18n/locales/${language}.json`, import.meta.url)).json()
+                const i18n     = createInstance()
+                await i18n.init({
+                                    lng: language,
+                                    fallbackLng: false,
+                                    resources: { [language]: { translation: messages } },
+                                })
+                const render        = (state?: 'valid' | 'expired' | 'off' | 'invalid') => {
+                    const { files } = normalizeAuthFilesResponse({
+                                                                     files: [
+                                                                         {
+                                                                             ...file('codex'),
+                                                                             siwc_status: state,
+                                                                             siwc_expires_at: expiry,
+                                                                         },
+                                                                     ],
+                                                                 })
+                    return renderToStaticMarkup(
+                        <I18nextProvider i18n={i18n}>
+                            <AuthFileCardWithQuota file={files[0]} position={1} scheduler={scheduler}
+                                                   disableControls={false} onToggle={noAction} onRefresh={noAction}
+                                                   onEdit={noAction} onDelete={noAction} onDownload={noAction} />
+                        </I18nextProvider>,
+                    )
+                }
+                auth.serverFeatures = { codex_siwc: true }
+                for (const state of ['valid', 'expired', 'off', 'invalid'] as const) {
+                    const html = render(state)
+                    expect(html).toContain('data-field-id="siwc-status"')
+                    expect(html).toContain(messages.auth_login.siwc_card_title)
+                    expect(html).toContain(`title="${messages.auth_login[`siwc_card_${state}`]}"`)
+                    if (state === 'valid' || state === 'expired') {
+                        expect(html).toContain('data-field-id="siwc-expiry"')
+                        expect(html).toContain(messages.auth_login.siwc_card_expiry)
+                        expect(html).toContain('23:00:00')
+                    } else {
+                        expect(html).not.toContain('data-field-id="siwc-expiry"')
+                    }
+                }
+                expect(render()).not.toContain('data-field-id="siwc-status"')
+                auth.serverFeatures = {}
+                expect(render('valid')).not.toContain('data-field-id="siwc-status"')
+            }
+        } finally {
+            auth.serverFeatures = originalFeatures
+            timezone.timezone   = originalTimezone
+        }
     })
 
     test('connects file actions and the original editor mutation callback without losing the auth-index', async () => {

@@ -4,6 +4,13 @@
 
 export type QuotaFreshness = 'fresh' | 'stale' | 'partial' | 'outdated'
 
+export const ANTIGRAVITY_VERIFICATION_URL = 'https://accounts.google.com/signin/continue'
+
+export interface AntigravityVerification {
+    authIndex: string
+    url?: typeof ANTIGRAVITY_VERIFICATION_URL
+}
+
 export interface QuotaCacheMetadata {
     fileName: string
     type: string
@@ -17,6 +24,7 @@ export interface QuotaCacheMetadata {
     lastSuccessAt?: string | null
     lastError?: string
     lastErrorAt?: string | null
+    antigravityVerification?: AntigravityVerification
     retryAt?: string | null
     successfulEmpty: boolean
     lastRefreshAt?: string | null
@@ -25,10 +33,12 @@ export interface QuotaCacheMetadata {
 
 // Claude API payload types
 export interface ClaudeExtraUsage {
-    is_enabled: boolean
-    monthly_limit: number
-    used_credits: number
+    is_enabled: boolean | null
+    monthly_limit: number | null
+    used_credits: number | null
     utilization: number | null
+    currency?: string
+    spendLimitReached?: boolean
 }
 
 export interface ClaudeUsageLimit {
@@ -37,10 +47,10 @@ export interface ClaudeUsageLimit {
     resets_at?: string | null
     is_active?: boolean | null
     scope?: {
-                model?: {
-                            display_name?: string | null
-                        } | null
-            } | null
+        model?: {
+            display_name?: string | null
+        } | null
+    } | null
 }
 
 export interface ClaudeQuotaWindow {
@@ -51,6 +61,7 @@ export interface ClaudeQuotaWindow {
     resetLabel: string
     resetAtMs?: number | null
     periodHours?: number | null
+    dollarAmounts?: { remaining: number | null; used: number | null; limit: number | null }
 }
 
 export interface ClaudeResetGrant {
@@ -87,8 +98,10 @@ export interface ClaudeQuotaState {
 // Quota state types
 export interface AntigravityQuotaGroup {
     description?: string
+    weeklyRestricted?: boolean
     id: string
     label: string
+    windowLabel?: { period?: 'five_hour' | 'daily' | 'weekly' | 'monthly'; prefix?: string; window?: string }
     models: string[]
     remainingFraction: number
     resetTime?: string
@@ -180,6 +193,14 @@ export interface CodexQuotaState {
     rateLimitResetCreditsError?: string
     error?: string
     errorStatus?: number
+}
+
+export interface CopilotQuotaState {
+    status: 'success'
+    percentRemaining: number | null
+    remaining: number | null
+    entitlement: number | null
+    unlimited: boolean | null
 }
 
 export interface DevinQuotaWindow {

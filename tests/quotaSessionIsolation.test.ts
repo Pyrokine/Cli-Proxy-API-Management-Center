@@ -1,3 +1,8 @@
+import {mapAntigravity, mapCopilot} from '@/components/credentials/hooks/useBackendQuotaRegistration'
+import {buildPluginQuotaIdentity} from '@/components/credentials/pluginQuota'
+import {normalizeAuthFilesResponse} from '@/services/api/authFiles'
+import {apiClient} from '@/services/api/client'
+import {quotaApi} from '@/services/api/quota'
 import {
     captureQuotaRequestClaim,
     commitQuotaSnapshot,
@@ -8,7 +13,7 @@ import {
     useQuotaStore,
 } from '@/stores/useQuotaStore'
 import type {QuotaCacheMetadata} from '@/types'
-import {beforeEach, describe, expect, test} from 'bun:test'
+import {beforeEach, describe, expect, spyOn, test} from 'bun:test'
 
 const metadata = (
     fileName: string,
@@ -77,6 +82,162 @@ describe(
                                                                            lastError: 'invalid payload',
                                                                            backendStateRevision: 2,
                                                                        })
+        })
+
+        test(
+            'publishes verification only with an accepted current Antigravity snapshot and leaves quota rows intact',
+            () => {
+                const key          = 'antigravity::fixture.json'
+                const quota        = mapAntigravity({
+                                                        quota: {
+                                                            groups: [
+                                                                {
+                                                                    displayName: 'Fixture',
+                                                                    buckets: [
+                                                                        {
+                                                                            window: 'weekly',
+                                                                            remainingFraction: 1,
+                                                                        },
+                                                                    ],
+                                                                },
+                                                            ],
+                                                        },
+                                                    })
+                const initial      = metadata('fixture.json', 1, 1, { type: 'antigravity' })
+                const verification = metadata('fixture.json', 1, 2, {
+                    type: 'antigravity', status: 'banned', freshness: 'stale',
+                    antigravityVerification: { authIndex: 'first' },
+                })
+                const claim        = captureQuotaRequestClaim(3)
+                expect(commitQuotaSnapshot(claim, 3, {
+                    key, metadata: initial, payload: { provider: 'antigravity', value: quota },
+                })).toBe('committed')
+                expect(commitQuotaSnapshot(claim, 4, { key, metadata: verification })).toBe('stale_request')
+                expect(commitQuotaSnapshot(claim, 3, { key, metadata: verification })).toBe('committed')
+                expect(useQuotaStore.getState().quotaMetadata[key].antigravityVerification)
+                    .toEqual({ authIndex: 'first' })
+                expect(useQuotaStore.getState().antigravityQuota[key]).toBe(quota)
+
+                expect(() => mapAntigravity({
+                                                quota: { groups: [] },
+                                                codeAssist: { paidTier: { id: 'g1-ultra-tier' } },
+                                            })).toThrow('Antigravity')
+                expect(() => mapAntigravity({
+                                                quota: { buckets: [{ remainingFraction: 1.01 }] },
+                                                codeAssist: { paidTier: { id: 'g1-ultra-tier' } },
+                                            })).toThrow('Antigravity')
+                expect(mapAntigravity({ quota: { buckets: [{ remainingFraction: 0 }] } }).groups[0].remainingFraction)
+                    .toBe(0)
+                expect(commitQuotaSnapshot(claim, 3, {
+                    key, metadata: { ...initial, backendStateRevision: 3 }, failure: 'invalid quota payload',
+                })).toBe('committed')
+                expect(useQuotaStore.getState().quotaMetadata[key]).toMatchObject({
+                                                                                      status: 'error',
+                                                                                      freshness: 'stale',
+                                                                                  })
+                expect(useQuotaStore.getState().quotaMetadata[key].antigravityVerification).toBeUndefined()
+                expect(useQuotaStore.getState().antigravityQuota[key]).toBe(quota)
+                expect(commitQuotaSnapshot(claim, 3, { key, metadata: verification })).toBe('older_backend_version')
+                useQuotaStore.getState().clearQuotaSubjects([key])
+                expect(commitQuotaSnapshot(claim, 3, { key, metadata: verification })).toBe('stale_subject')
+                expect(useQuotaStore.getState().quotaMetadata[key]).toBeUndefined()
+                useQuotaStore.getState().clearQuotaCache()
+                expect(commitQuotaSnapshot(claim, 3, { key, metadata: verification })).toBe('stale_request')
+            },
+        )
+
+        test('keeps Antigravity short window data when the same group’s weekly limit blocks it', () => {
+            const short = { displayName: '5-hour limit remaining', remainingFraction: 1, disabled: true }
+            const quota = mapAntigravity({
+                                             quota: {
+                                                 groups: [
+                                                     {
+                                                         displayName: 'Fixture A',
+                                                         buckets: [short, { window: 'weekly', remainingFraction: 0 }],
+                                                     },
+                                                     {
+                                                         displayName: 'Fixture B',
+                                                         buckets: [
+                                                             short,
+                                                             { window: 'Unrecognized Window', remainingFraction: 0 },
+                                                         ],
+                                                     },
+                                                 ],
+                                             },
+                                         })
+            expect(quota.groups[0]).toMatchObject({ periodHours: 5, weeklyRestricted: true, remainingFraction: 1 })
+            expect(quota.groups[1]).toMatchObject({ periodHours: 5, weeklyRestricted: false, remainingFraction: 1 })
+            expect(quota.groups.find((group) => group.periodHours === null)?.label)
+                .toContain('Unrecognized Window')
+        })
+
+  test('keeps Copilot zero and unknown beside a precise known value for the same bound credential', () => {
+    const key = 'copilot::device.json::one';
+    const payload = mapCopilot({ percent_remaining: 42.125, remaining: 0, entitlement: null, unlimited: false });
+    expect(payload).toEqual({
+      status: 'success',
+      percentRemaining: 42.125,
+      remaining: 0,
+      entitlement: null,
+      unlimited: false,
+    });
+    expect(mapCopilot({ percent_remaining: 0 })).toMatchObject({ percentRemaining: 0, remaining: null });
+    expect(mapCopilot({ percent_remaining: 110, remaining: -1, unlimited: 'false' })).toMatchObject({
+      percentRemaining: null,
+      remaining: null,
+      unlimited: null,
+    });
+    const claim = captureQuotaRequestClaim(3);
+    expect(
+      commitQuotaSnapshot(claim, 3, {
+        key,
+        metadata: metadata('device.json', 1, 1, { type: 'copilot' }),
+        payload: { provider: 'copilot', value: payload },
+      })
+    ).toBe('committed');
+    expect(
+      commitQuotaSnapshot(captureQuotaRequestClaim(3), 3, {
+        key,
+        metadata: metadata('device.json', 1, 2, { type: 'copilot' }),
+        failure: 'synthetic unavailable',
+      })
+    ).toBe('committed');
+    expect(useQuotaStore.getState().copilotQuota[key]).toEqual(payload);
+    expect(useQuotaStore.getState().quotaMetadata[key].freshness).toBe('stale');
+    useQuotaStore.getState().clearQuotaSubjects([key]);
+    expect(useQuotaStore.getState().copilotQuota[key]).toBeUndefined();
+    expect(commitQuotaSnapshot(claim, 4, { key, metadata: metadata('device.json', 1, 3) })).toBe('stale_request');
+  });
+
+        test('uses the published plugin identity for a Copilot credential without guessing a provider', async () => {
+            const [file] = normalizeAuthFilesResponse({
+                                                          files: [
+                                                              {
+                                                                  name: 'fixture.json',
+                                                                  type: 'copilot',
+                                                                  auth_index: 'index-2',
+                                                                  quota_plugin_id: 'fixture-quota',
+                                                              },
+                                                          ],
+                                                      }).files
+            expect(file).toMatchObject({ supportsQuota: true, quotaPluginId: 'fixture-quota', authIndex: 'index-2' })
+            expect(buildPluginQuotaIdentity(file, 1, 'one')).not.toBe(
+                buildPluginQuotaIdentity({ ...file, quotaPluginId: 'fixture-other' }, 1, 'one'),
+            )
+            const post = spyOn(apiClient, 'post').mockResolvedValue({ groups: [] })
+            try {
+                await quotaApi.fetchCredential(
+                    String(file.authIndex),
+                    file.quotaProvider,
+                    { pluginId: file.quotaPluginId },
+                )
+                expect(post.mock.calls[0].slice(0, 2)).toEqual([
+                                                                   '/plugins/fixture-quota/quota',
+                                                                   { auth_index: 'index-2' },
+                                                               ])
+            } finally {
+                post.mockRestore()
+            }
         })
 
         test('invalidates one subject without cancelling an unrelated snapshot', () => {

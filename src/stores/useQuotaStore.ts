@@ -7,6 +7,7 @@ import type {
     AntigravityQuotaState,
     ClaudeQuotaState,
     CodexQuotaState,
+    CopilotQuotaState,
     DevinQuotaState,
     GeminiCliQuotaState,
     KimiQuotaState,
@@ -53,6 +54,7 @@ export type QuotaCachePayload =
     | { provider: 'antigravity'; value: AntigravityQuotaState }
     | { provider: 'claude'; value: ClaudeQuotaState }
     | { provider: 'codex'; value: CodexQuotaState }
+    | { provider: 'copilot'; value: CopilotQuotaState }
     | { provider: 'devin'; value: DevinQuotaState }
     | { provider: 'gemini-cli'; value: GeminiCliQuotaState }
     | { provider: 'kimi'; value: KimiQuotaState }
@@ -74,12 +76,13 @@ interface QuotaStoreState {
     antigravityQuota: Record<string, AntigravityQuotaState>
     claudeQuota: Record<string, ClaudeQuotaState>
     codexQuota: Record<string, CodexQuotaState>
+    copilotQuota: Record<string, CopilotQuotaState>
     devinQuota: Record<string, DevinQuotaState>
     geminiCliQuota: Record<string, GeminiCliQuotaState>
     kimiQuota: Record<string, KimiQuotaState>
     metaQuota: Record<string, MetaQuotaState>
     xaiQuota: Record<string, XaiQuotaState>
-    pluginQuota: Record<string, PluginQuotaResult>
+    pluginQuota: Record<string, Record<string, PluginQuotaResult>>
     advanceQuotaSubjects: (keys: string[]) => void
     clearQuotaSubjects: (keys: string[]) => void
     clearQuotaCache: () => void
@@ -111,6 +114,7 @@ const quotaDataKeys = (state: QuotaStoreState): Set<string> => new Set([
                                                                            ...Object.keys(state.antigravityQuota),
                                                                            ...Object.keys(state.claudeQuota),
                                                                            ...Object.keys(state.codexQuota),
+                                                                           ...Object.keys(state.copilotQuota),
                                                                            ...Object.keys(state.devinQuota),
                                                                            ...Object.keys(state.geminiCliQuota),
                                                                            ...Object.keys(state.kimiQuota),
@@ -138,6 +142,7 @@ const invalidateQuotaSubjects = (state: QuotaStoreState, keys: Set<string>): Par
         antigravityQuota: withoutKeys(state.antigravityQuota, keys),
         claudeQuota: withoutKeys(state.claudeQuota, keys),
         codexQuota: withoutKeys(state.codexQuota, keys),
+        copilotQuota: withoutKeys(state.copilotQuota, keys),
         devinQuota: withoutKeys(state.devinQuota, keys),
         geminiCliQuota: withoutKeys(state.geminiCliQuota, keys),
         kimiQuota: withoutKeys(state.kimiQuota, keys),
@@ -154,6 +159,7 @@ export const useQuotaStore = create<QuotaStoreState>((set) => ({
     antigravityQuota: {},
     claudeQuota: {},
     codexQuota: {},
+    copilotQuota: {},
     devinQuota: {},
     geminiCliQuota: {},
     kimiQuota: {},
@@ -189,6 +195,7 @@ export const useQuotaStore = create<QuotaStoreState>((set) => ({
             antigravityQuota: {},
             claudeQuota: {},
             codexQuota: {},
+            copilotQuota: {},
             devinQuota: {},
             geminiCliQuota: {},
             kimiQuota: {},
@@ -241,6 +248,7 @@ const hasQuotaData = (state: QuotaStoreState, key: string): boolean =>
     key in state.antigravityQuota ||
     key in state.claudeQuota ||
     key in state.codexQuota ||
+    key in state.copilotQuota ||
     key in state.devinQuota ||
     key in state.geminiCliQuota ||
     key in state.kimiQuota ||
@@ -298,6 +306,7 @@ export const commitQuotaSnapshot = (
             freshness: lastKnownGood ? 'stale' as const : 'outdated' as const,
             lastError: snapshot.failure,
             lastErrorAt: snapshot.metadata.fetchedAt ?? snapshot.metadata.lastErrorAt,
+            antigravityVerification: snapshot.metadata.antigravityVerification,
             fetchedAt: snapshot.metadata.fetchedAt,
             retryAt: snapshot.metadata.retryAt,
             lastRefreshAt: snapshot.metadata.lastRefreshAt,
@@ -308,6 +317,7 @@ export const commitQuotaSnapshot = (
         let antigravityQuota = replaceData ? withoutKeys(state.antigravityQuota, keys) : state.antigravityQuota
         let claudeQuota      = replaceData ? withoutKeys(state.claudeQuota, keys) : state.claudeQuota
         let codexQuota       = replaceData ? withoutKeys(state.codexQuota, keys) : state.codexQuota
+        let copilotQuota     = replaceData ? withoutKeys(state.copilotQuota, keys) : state.copilotQuota
         let devinQuota       = replaceData ? withoutKeys(state.devinQuota, keys) : state.devinQuota
         let geminiCliQuota   = replaceData ? withoutKeys(state.geminiCliQuota, keys) : state.geminiCliQuota
         let kimiQuota        = replaceData ? withoutKeys(state.kimiQuota, keys) : state.kimiQuota
@@ -323,6 +333,9 @@ export const commitQuotaSnapshot = (
                 break
             case 'codex':
                 codexQuota = { ...codexQuota, [snapshot.key]: snapshot.payload.value }
+                break
+            case 'copilot':
+                copilotQuota = { ...copilotQuota, [snapshot.key]: snapshot.payload.value }
                 break
             case 'devin':
                 devinQuota = { ...devinQuota, [snapshot.key]: snapshot.payload.value }
@@ -357,6 +370,7 @@ export const commitQuotaSnapshot = (
             antigravityQuota,
             claudeQuota,
             codexQuota,
+            copilotQuota,
             devinQuota,
             geminiCliQuota,
             kimiQuota,
@@ -397,6 +411,7 @@ export const markQuotaSnapshotRejected = (
                     freshness: lastKnownGood ? 'stale' : 'outdated',
                     lastError: error,
                     lastErrorAt: failedAt,
+                    antigravityVerification: previous?.antigravityVerification,
                 },
             },
         }
@@ -429,6 +444,7 @@ export const markQuotaRequestFailed = (
                 freshness: lastKnownGood ? 'stale' : 'outdated',
                 lastError: error,
                 lastErrorAt: failedAt,
+                antigravityVerification: undefined,
             }
             changed             = true
         }
@@ -462,6 +478,7 @@ export const reconcileQuotaSubjects = (
                 freshness: lastKnownGood ? 'stale' : 'outdated',
                 lastError: 'Quota status response omitted this credential',
                 lastErrorAt: omittedAt,
+                antigravityVerification: undefined,
             }
             changed             = true
         }

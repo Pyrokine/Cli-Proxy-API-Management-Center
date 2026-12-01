@@ -11,6 +11,7 @@ export type AuthFileType =
     | 'aistudio'
     | 'claude'
     | 'codex'
+    | 'copilot'
     | 'antigravity'
     | 'xai'
     | 'devin'
@@ -68,6 +69,7 @@ export interface AuthFileItem {
     authIndex?: string | number | null
     supportsQuota?: boolean
     quotaProvider?: string
+    quotaPluginId?: string
     runtimeOnly?: boolean | string
     disabled?: boolean
     unavailable?: boolean
@@ -77,6 +79,9 @@ export interface AuthFileItem {
     updatedAt?: string | number
     lastRefresh?: string | number
     manualTokenRefreshAvailable?: boolean
+    siwcStatus?: 'off' | 'valid' | 'expired' | 'invalid'
+    siwcExpiresAt?: string
+    siwcPreference?: { enabled: boolean; canEnable: boolean; revision: string }
     nextRetryAfter?: string | number
     modified?: number
     priority?: number

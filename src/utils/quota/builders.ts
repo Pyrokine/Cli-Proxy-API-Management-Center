@@ -389,29 +389,57 @@ export function buildClaudeQuotaWindows(
 ): ClaudeQuotaWindow[] {
     const windows: ClaudeQuotaWindow[] = []
     const fableLimit                   = findFableLimit(usage)
+    const balanceKeys                  = new Set<string>()
 
-    for (const definition of claudeWindowDefinitions) {
-        const window       = asRecord(usage[definition.key])
-        const isCreditPool = definition.key === 'iguana_necktie' &&
-                             ['limit_dollars', 'used_dollars', 'remaining_dollars']
-                                 .some((key) => numberValue(window?.[key]) !== null)
-        if (definition.key === 'iguana_necktie' && fableLimit && !isCreditPool) {
+    for (const [key, raw] of Object.entries(usage)) {
+        const balance = asRecord(raw)
+        if (!balance || (key !== 'iguana_necktie' && (
+            claudeWindowDefinitions.some((definition) => definition.key === key) ||
+            !['limit_dollars', 'used_dollars', 'remaining_dollars', 'utilization', 'resets_at'].every(
+                (field) => Object.prototype.hasOwnProperty.call(balance, field),
+            )
+        ))) {
             continue
         }
-        const usedPercent = numberValue(window?.utilization)
-        if (!window || (usedPercent === null && !isCreditPool)) {
+        const remaining = numberValue(balance.remaining_dollars)
+        const used      = numberValue(balance.used_dollars)
+        const limit     = numberValue(balance.limit_dollars)
+        if ([remaining, used, limit].every((amount) => amount === null)) {
             continue
         }
-        const reset    = stringValue(window.resets_at)
-        const labelKey = isCreditPool ? 'claude_quota.cloud_session_credits' : definition.labelKey
+        const reset    = stringValue(balance.resets_at)
+        const labelKey = key === 'iguana_necktie' ? 'claude_quota.cloud_session_credits' : 'claude_quota.dollar_balance'
+        balanceKeys.add(key)
         windows.push({
-                         id: isCreditPool ? 'cloud-session-credits' : definition.id,
+                         id: key === 'iguana_necktie' ? 'cloud-session-credits' : `dollar-${key}`,
                          label: translate(labelKey),
                          labelKey,
+                         usedPercent: numberValue(balance.utilization),
+                         resetLabel: formatQuotaResetTime(reset ?? undefined),
+                         resetAtMs: resolveResetMs([reset]),
+                         periodHours: null,
+                         dollarAmounts: { remaining, used, limit },
+                     })
+    }
+
+    for (const definition of claudeWindowDefinitions) {
+        if (balanceKeys.has(definition.key) || (definition.key === 'iguana_necktie' && fableLimit)) {
+            continue
+        }
+        const window      = asRecord(usage[definition.key])
+        const usedPercent = numberValue(window?.utilization)
+        if (!window || usedPercent === null) {
+            continue
+        }
+        const reset = stringValue(window.resets_at)
+        windows.push({
+                         id: definition.id,
+                         label: translate(definition.labelKey),
+                         labelKey: definition.labelKey,
                          usedPercent,
                          resetLabel: formatQuotaResetTime(reset ?? undefined),
                          resetAtMs: resolveResetMs([reset]),
-                         periodHours: isCreditPool ? null : definition.periodHours,
+                         periodHours: definition.periodHours,
                      })
     }
 

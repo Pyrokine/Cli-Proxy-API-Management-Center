@@ -1,31 +1,33 @@
 import i18n from '@/i18n'
-import {accountInspectionApi} from '@/services/api/accountInspection'
-import {apiKeyAliasApi, apiKeysApi} from '@/services/api/apiKeys'
-import {authFilesApi} from '@/services/api/authFiles'
-import {apiClient} from '@/services/api/client'
-import {configApi} from '@/services/api/config'
-import {logsApi} from '@/services/api/logs'
-import {modelCatalogApi} from '@/services/api/modelCatalog'
-import {modelPricesApi} from '@/services/api/modelPrices'
-import {modelsApi} from '@/services/api/models'
-import {oauthApi} from '@/services/api/oauth'
-import {pluginsApi, pluginStoreApi} from '@/services/api/plugins'
-import {providersApi} from '@/services/api/providers'
-import {quotaApi} from '@/services/api/quota'
-import {rateLimitsApi} from '@/services/api/rateLimits'
-import {updateApi} from '@/services/api/update'
-import {usageApi} from '@/services/api/usage'
-import {vertexApi} from '@/services/api/vertex'
-import type {ApiError, ManagementMutationResult} from '@/types/api'
-import {AxiosError, type AxiosInstance} from 'axios'
-import {afterEach, expect, test} from 'bun:test'
-import {readdirSync, readFileSync} from 'node:fs'
+import { accountInspectionApi } from '@/services/api/accountInspection'
+import { apiKeyAliasApi, apiKeysApi } from '@/services/api/apiKeys'
+import { authFilesApi } from '@/services/api/authFiles'
+import { apiClient } from '@/services/api/client'
+import { configApi } from '@/services/api/config'
+import { logsApi } from '@/services/api/logs'
+import { modelCatalogApi } from '@/services/api/modelCatalog'
+import { modelPricesApi } from '@/services/api/modelPrices'
+import { modelsApi } from '@/services/api/models'
+import { oauthApi } from '@/services/api/oauth'
+import { pluginsApi, pluginStoreApi } from '@/services/api/plugins'
+import { providersApi } from '@/services/api/providers'
+import { quotaApi } from '@/services/api/quota'
+import { rateLimitsApi } from '@/services/api/rateLimits'
+import { updateApi } from '@/services/api/update'
+import { usageApi } from '@/services/api/usage'
+import { vertexApi } from '@/services/api/vertex'
+import type { ApiError, ManagementMutationResult } from '@/types/api'
+import { AxiosError, type AxiosInstance } from 'axios'
+import { afterEach, expect, test } from 'bun:test'
+import { readdirSync, readFileSync } from 'node:fs'
 import ts from 'typescript'
-import {sourceInitializer} from './sourceCallbacks'
+import { sourceInitializer } from './sourceCallbacks'
 
-const instance = (apiClient as unknown as {
-    instance: AxiosInstance
-}).instance
+const instance = (
+    apiClient as unknown as {
+        instance: AxiosInstance
+    }
+).instance
 
 const adapter = instance.defaults.adapter
 
@@ -96,11 +98,12 @@ const cases: Array<{ name: string; readback: string; send: () => Promise<unknown
     {
         name: 'OAuth callback',
         readback: '/auth-files',
-        send: () => oauthApi.submitCallback(
-            'synthetic',
-            'https://callback.synthetic.invalid?code=synthetic',
-            'synthetic-nonce',
-        ),
+        send: () =>
+            oauthApi.submitCallback(
+                'synthetic',
+                'https://callback.synthetic.invalid?code=synthetic',
+                'synthetic-nonce'
+            ),
     },
     {
         name: 'OAuth cancel',
@@ -108,7 +111,6 @@ const cases: Array<{ name: string; readback: string; send: () => Promise<unknown
         send: () => oauthApi.cancelSession('synthetic-state', 'synthetic-nonce'),
     },
     { name: 'cookie auth', readback: '/auth-files', send: () => oauthApi.iflowCookieAuth('synthetic-cookie') },
-    { name: 'quota fetch', readback: '/quota/status', send: () => quotaApi.fetchCredential('synthetic-index') },
     { name: 'quota refresh', readback: '/quota/status', send: () => quotaApi.refresh(), queued: true },
     {
         name: 'quota pause',
@@ -162,7 +164,7 @@ const acknowledged = {
 }
 
 afterEach(() => {
-    instance.defaults.adapter = adapter;
+    instance.defaults.adapter = adapter
     apiClient.setConfig({ apiBase: '', sessionToken: '' })
 })
 
@@ -170,27 +172,30 @@ for (const item of cases) {
     for (const outcome of ['succeeded', 'rejected', 'partial', 'uncertain'] as const) {
         test(`${item.name} consumes ${outcome} with its native GET and never replays the write`, async () => {
             const calls: Array<[string, string]> = []
-            let mutationId                       = ''
-            const confirmed                      = outcome === 'succeeded' || outcome === 'partial'
-            const initialStatus                  = item.name === 'price recalculation' ?
-                                                   'started' :
-                                                   item.name === 'backend update' ?
-                                                   'downloading' :
-                                                   item.name === 'inspection' ?
-                                                   'running' :
-                                                   item.name === 'quota refresh' ? 'queued' : 'ok'
-            const body                           = { ...acknowledged, status: initialStatus }
-            const receipt                        = (): ManagementMutationResult => ({
+            let mutationId = ''
+            const confirmed = outcome === 'succeeded' || outcome === 'partial'
+            const initialStatus =
+                item.name === 'price recalculation'
+                    ? 'started'
+                    : item.name === 'backend update'
+                      ? 'downloading'
+                      : item.name === 'inspection'
+                        ? 'running'
+                        : item.name === 'quota refresh'
+                          ? 'queued'
+                          : 'ok'
+            const body = { ...acknowledged, status: initialStatus }
+            const receipt = (): ManagementMutationResult => ({
                 mutation_id: mutationId,
                 request_id: 'synthetic-request',
                 outcome,
                 confirmed_effect: confirmed,
-                effects: confirmed ?
-                    [{ kind: item.queued ? 'task.queued' : 'configuration.persisted', target: 'configuration' }] :
-                    [],
+                effects: confirmed
+                    ? [{ kind: item.queued ? 'task.queued' : 'configuration.persisted', target: 'configuration' }]
+                    : [],
                 audit_available: true,
             })
-            instance.defaults.adapter            = async (config) => {
+            instance.defaults.adapter = async config => {
                 const url = config.url ?? ''
                 calls.push([config.method ?? '', url])
                 if (config.method === 'get') {
@@ -218,7 +223,7 @@ for (const item of cases) {
                 }
             } else {
                 try {
-                    await item.send();
+                    await item.send()
                     // noinspection ExceptionCaughtLocallyJS
                     throw new Error('Expected unconfirmed result')
                 } catch (error) {
@@ -237,33 +242,27 @@ for (const item of cases) {
 
 for (const recovery of ['unknown', 'unavailable'] as const) {
     test(`a disconnected settings write retains ${recovery}, original error and native resource readback`, async () => {
-        const calls: string[]     = []
-        let id                    = ''
-        instance.defaults.adapter = async (config) => {
+        const calls: string[] = []
+        let id = ''
+        instance.defaults.adapter = async config => {
             calls.push(`${config.method} ${config.url}`)
             if (config.method === 'put') {
-                id = String(config.headers['X-CPA-Mutation-ID']);
+                id = String(config.headers['X-CPA-Mutation-ID'])
                 throw new AxiosError('synthetic disconnect', 'ERR_NETWORK', config)
             }
             if (config.url?.startsWith('/mutations/')) {
-                throw new AxiosError(
-                    'record unavailable',
-                    'ERR_BAD_RESPONSE',
+                throw new AxiosError('record unavailable', 'ERR_BAD_RESPONSE', config, undefined, {
                     config,
-                    undefined,
-                    {
-                        config,
-                        data: { status: recovery },
-                        headers: {},
-                        status: recovery === 'unknown' ? 404 : 503,
-                        statusText: 'Unavailable',
-                    },
-                )
+                    data: { status: recovery },
+                    headers: {},
+                    status: recovery === 'unknown' ? 404 : 503,
+                    statusText: 'Unavailable',
+                })
             }
             return { config, data: resource, headers: {}, status: 200, statusText: 'OK' }
         }
         try {
-            await configApi.updateDebug(true);
+            await configApi.updateDebug(true)
             // noinspection ExceptionCaughtLocallyJS
             throw new Error('Expected failure')
         } catch (error) {
@@ -277,9 +276,9 @@ for (const recovery of ['unknown', 'unavailable'] as const) {
 }
 
 test('a legacy response still performs native readback without requiring the new receipt protocol', async () => {
-    const calls: string[]     = []
-    instance.defaults.adapter = async (config) => {
-        calls.push(`${config.method} ${config.url}`);
+    const calls: string[] = []
+    instance.defaults.adapter = async config => {
+        calls.push(`${config.method} ${config.url}`)
         return {
             config,
             data: config.method === 'get' ? resource : acknowledged,
@@ -292,8 +291,101 @@ test('a legacy response still performs native readback without requiring the new
     expect(calls).toEqual(['put /debug', 'get /config'])
 })
 
+test.each([
+    { label: 'audited', outcome: 'partial', status: 207, accepts: true },
+    { label: 'legacy', status: 207, accepts: true },
+    { label: 'uncertain', outcome: 'uncertain', status: 207 },
+    { label: 'without a 207 status', outcome: 'partial', status: 200 },
+    { label: 'with failed readback', outcome: 'partial', status: 207, readbackFails: true },
+    { label: 'without explicit deleted names', outcome: 'partial', status: 207, deletedFiles: [] },
+    { label: 'with conflicting names', outcome: 'partial', status: 207, deletedFiles: ['retained.json'] },
+] as const)('batch credential deletion: $label', async options => {
+    const names: [string, string] = ['synthetic.json', 'retained.json']
+    const body = {
+        status: 'partial',
+        deleted: 1,
+        files: [...(options.deletedFiles ?? [names[0]])],
+        failed: [{ name: names[1], error: 'synthetic file deletion failed' }],
+    }
+    const outcome = 'outcome' in options ? options.outcome : undefined
+    const calls: string[] = []
+    let id = ''
+    const receipt = () => ({
+        mutation_id: id,
+        request_id: 'synthetic-delete-request',
+        outcome,
+        confirmed_effect: outcome === 'partial',
+        effects: outcome === 'partial' ? [{ kind: 'credential.deleted', target: 'credential' }] : [],
+        audit_available: true,
+    })
+    instance.defaults.adapter = async config => {
+        calls.push(`${config.method} ${config.url}`)
+        if (config.method === 'delete') {
+            expect(JSON.parse(config.data)).toEqual({ names })
+            id = String(config.headers['X-CPA-Mutation-ID'])
+            return {
+                config,
+                data: body,
+                headers: outcome ? { 'X-CPA-Mutation-Result': JSON.stringify(receipt()) } : {},
+                status: options.status,
+                statusText: 'Synthetic deletion',
+            }
+        }
+        if ('readbackFails' in options) {
+            throw new Error('synthetic list readback failed')
+        }
+        return {
+            config,
+            data: config.url?.startsWith('/mutations/') ? receipt() : { files: [{ name: names[1] }] },
+            headers: {},
+            status: 200,
+            statusText: 'OK',
+        }
+    }
+
+    const deletion = authFilesApi.deleteFiles(names)
+    if ('accepts' in options) {
+        expect(await deletion).toEqual(body)
+    } else {
+        await expect(deletion).rejects.toMatchObject({
+            status: options.status,
+            data: body,
+            mutation: { result: { outcome } },
+        })
+        if ('readbackFails' in options) {
+            await expect(deletion).rejects.toThrow('synthetic list readback failed')
+        }
+    }
+    expect(calls).toEqual([
+        'delete /auth-files',
+        ...(outcome === 'uncertain' ? [`get /mutations/${id}`] : []),
+        'get /auth-files',
+    ])
+})
+
+test('a legacy status-only single credential deletion confirms the requested name', async () => {
+    const calls: string[] = []
+    instance.defaults.adapter = async config => {
+        calls.push(`${config.method} ${config.url}`)
+        return {
+            config,
+            data: config.method === 'get' ? resource : { status: 'ok' },
+            headers: {},
+            status: 200,
+            statusText: 'OK',
+        }
+    }
+    expect(await authFilesApi.deleteFile('synthetic.json')).toEqual({
+        status: 'ok',
+        deleted: 1,
+        files: ['synthetic.json'],
+        failed: [],
+    })
+    expect(calls).toEqual(['delete /auth-files', 'get /auth-files'])
+})
+
 test('an empty-message readback failure remains a visible failed confirmation', async () => {
-    instance.defaults.adapter = async (config) => {
+    instance.defaults.adapter = async config => {
         if (config.method === 'get') {
             throw new Error('')
         }
@@ -303,56 +395,155 @@ test('an empty-message readback failure remains a visible failed confirmation', 
             data: acknowledged,
             headers: {
                 'X-CPA-Mutation-Result': JSON.stringify({
-                                                            mutation_id: id,
-                                                            request_id: 'synthetic-request',
-                                                            outcome: 'succeeded',
-                                                            confirmed_effect: true,
-                                                            effects: [
-                                                                {
-                                                                    kind: 'configuration.persisted',
-                                                                    target: 'configuration',
-                                                                },
-                                                            ],
-                                                            audit_available: true,
-                                                        }),
+                    mutation_id: id,
+                    request_id: 'synthetic-request',
+                    outcome: 'succeeded',
+                    confirmed_effect: true,
+                    effects: [
+                        {
+                            kind: 'configuration.persisted',
+                            target: 'configuration',
+                        },
+                    ],
+                    audit_available: true,
+                }),
             },
             status: 200,
             statusText: 'OK',
         }
     }
-    expect(configApi.updateDebug(true)).rejects.toHaveProperty('mutation.result.outcome', 'succeeded')
+    await expect(configApi.updateDebug(true)).rejects.toHaveProperty('mutation.result.outcome', 'succeeded')
+})
+
+test('reading quota returns the query result without checking for a confirmed write', async () => {
+    const data = { data: { windows: [] } }
+    const calls: string[] = []
+    instance.defaults.adapter = async config => {
+        calls.push(`${config.method} ${config.url}`)
+        return {
+            config,
+            data,
+            status: 200,
+            statusText: 'OK',
+            headers: {
+                'X-CPA-Mutation-Result': JSON.stringify({
+                    mutation_id: String(config.headers['X-CPA-Mutation-ID']),
+                    request_id: 'synthetic-quota-request',
+                    outcome: 'uncertain',
+                    confirmed_effect: false,
+                    effects: [],
+                    audit_available: true,
+                }),
+            },
+        }
+    }
+    expect(await quotaApi.fetchCredential('synthetic-index')).toEqual(data)
+    expect(calls).toEqual(['post /quota/fetch'])
 })
 
 test('every ordinary management write registers resource readback or its specialized receipt consumer', () => {
-    const directory         = new URL('../src/services/api/', import.meta.url)
-    const readonlyPosts     = new Set(['/api-call', '/config.yaml/validate'])
+    const directory = new URL('../src/services/api/', import.meta.url)
+    const readonlyPosts = new Set(['/api-call', '/config.yaml/validate', '/quota/fetch'])
     const missing: string[] = []
-    let registered          = 0
-    for (const name of readdirSync(directory).filter((file) => file.endsWith('.ts'))) {
-        const text  = readFileSync(new URL(name, directory), 'utf8')
-        const tree  = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true)
+    let registered = 0
+    let providerReadbackRegistered = false
+    for (const name of readdirSync(directory).filter(file => file.endsWith('.ts'))) {
+        const text = readFileSync(new URL(name, directory), 'utf8')
+        const tree = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true)
         const visit = (node: ts.Node) => {
-            if (ts.isCallExpression(node) &&
+            if (name === 'providers.ts' && ts.isCallExpression(node)) {
+                const expression = node.expression
+                if (ts.isIdentifier(expression) && expression.text === 'saveProviderConfig') {
+                    const [method, endpoint, , readback] = node.arguments
+                    if (
+                        method &&
+                        ts.isStringLiteralLike(method) &&
+                        ['post', 'patch'].includes(method.text) &&
+                        readback &&
+                        (ts.isArrowFunction(readback) ||
+                            (ts.isPropertyAccessExpression(readback) &&
+                                readback.expression.getText(tree) === 'providersApi' &&
+                                readback.name.text.startsWith('get')))
+                    ) {
+                        registered += 1
+                    } else {
+                        missing.push(`${name}: ${endpoint?.getText(tree) ?? expression.text}`)
+                    }
+                }
+                if (ts.isElementAccessExpression(expression) && expression.getText(tree) === 'apiClient[method]') {
+                    const options = node.arguments[2]
+                    providerReadbackRegistered =
+                        options !== undefined &&
+                        ts.isObjectLiteralExpression(options) &&
+                        options.properties.some(
+                            property =>
+                                ts.isPropertyAssignment(property) &&
+                                property.name.getText(tree) === 'mutationReadback' &&
+                                ts.isArrowFunction(property.initializer)
+                        )
+                }
+            }
+            if (
+                ts.isCallExpression(node) &&
                 ts.isPropertyAccessExpression(node.expression) &&
-                node.expression.expression.getText(tree) ===
-                'apiClient' &&
-                ['post', 'put', 'patch', 'delete', 'postForm'].includes(node.expression.name.text)) {
+                node.expression.expression.getText(tree) === 'apiClient' &&
+                ['post', 'put', 'patch', 'delete', 'postForm'].includes(node.expression.name.text)
+            ) {
                 const endpoint = node.arguments[0]
-                const path     = ts.isStringLiteralLike(endpoint) ? endpoint.text : endpoint.getText(tree)
-                if (!readonlyPosts.has(path)) {
-                    const options     = node.arguments[node.expression.name.text === 'delete' ? 1 : 2]
-                    const specialized = path === '/config.yaml' || path === '/auth-files/status' ||
-                                        path === 'OAUTH_MODEL_ALIAS_ENDPOINT'
-                    const expected    = specialized ? 'onMutationReceipt' : 'mutationReadback'
-                    if (options && ts.isObjectLiteralExpression(options) && options.properties.some((property) => {
-                        if (!ts.isPropertyAssignment(property) || property.name.getText(tree) !== expected) {
-                            return false
+                const path = ts.isStringLiteralLike(endpoint) ? endpoint.text : endpoint.getText(tree)
+                const pluginQuotaRead =
+                    name === 'quota.ts' &&
+                    node.expression.name.text === 'post' &&
+                    path === '`/plugins/${encodeURIComponent(options.pluginId)}/quota`'
+                if (!readonlyPosts.has(path) && !pluginQuotaRead) {
+                    const argument = node.arguments[node.expression.name.text === 'delete' ? 1 : 2]
+                    let options: ts.Expression | undefined = argument
+                    if (argument && ts.isIdentifier(argument)) {
+                        options = undefined
+                        for (let scope: ts.Node | undefined = node.parent; scope && !options; scope = scope.parent) {
+                            if (!ts.isBlock(scope)) {
+                                continue
+                            }
+                            const declaration = scope.statements
+                                .filter(statement => statement.pos < node.pos && ts.isVariableStatement(statement))
+                                .flatMap(statement =>
+                                    ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : []
+                                )
+                                .find(
+                                    candidate =>
+                                        ts.isIdentifier(candidate.name) && candidate.name.text === argument.text
+                                )
+                            options = declaration?.initializer
                         }
-                        const readback = property.initializer
-                        return ts.isArrowFunction(readback) ||
-                               (name === 'plugins.ts' && expected === 'mutationReadback' &&
-                                ts.isCallExpression(readback) && readback.expression.getText(tree) === 'readPluginList')
-                    })) {
+                    }
+                    const specialized =
+                        path === '/config.yaml' ||
+                        path === '/auth-files/status' ||
+                        path === 'OAUTH_MODEL_ALIAS_ENDPOINT'
+                    const expected = specialized ? 'onMutationReceipt' : 'mutationReadback'
+                    if (
+                        options &&
+                        ts.isObjectLiteralExpression(options) &&
+                        options.properties.some(property => {
+                            if (!ts.isPropertyAssignment(property) || property.name.getText(tree) !== expected) {
+                                return false
+                            }
+                            const readback = property.initializer
+                            if (ts.isArrowFunction(readback)) {
+                                return true
+                            }
+                            if (expected !== 'mutationReadback' || !ts.isCallExpression(readback)) {
+                                return false
+                            }
+                            const factory = readback.expression.getText(tree)
+                            return (
+                                (name === 'plugins.ts' && factory === 'readPluginList') ||
+                                (name === 'oauth.ts' &&
+                                    factory === 'readBackStartedSession' &&
+                                    (path === '/oauth/start' || path === '/oauth/siwc/bind'))
+                            )
+                        })
+                    ) {
                         registered += 1
                     } else {
                         missing.push(`${name}: ${path}`)
@@ -363,16 +554,17 @@ test('every ordinary management write registers resource readback or its special
         }
         visit(tree)
     }
-    expect(registered).toBe(84)
+    expect(providerReadbackRegistered).toBe(true)
     expect(missing).toEqual([])
+    expect(registered).toBe(87)
 })
 
 test('a confirmed receipt preserves the native reset identity validation', async () => {
-    instance.defaults.adapter = async (config) => {
+    instance.defaults.adapter = async config => {
         if (config.method === 'get') {
             return { config, data: resource, headers: {}, status: 200, statusText: 'OK' }
         }
-        const id     = String(config.headers['X-CPA-Mutation-ID'])
+        const id = String(config.headers['X-CPA-Mutation-ID'])
         const result = {
             mutation_id: id,
             request_id: 'synthetic-request',
@@ -400,66 +592,63 @@ for (const [field, matches] of [
     ['installed', 'true'],
     ['installed', 1],
 ] as const) {
-    test(
-        `panel no-op ${field}=${matches} preserves uncertain receipt without replaying publication`,
-        async () => {
-            const calls: string[]     = []
-            let id                    = ''
-            const result              = () => ({
-                mutation_id: id,
-                request_id: 'synthetic-panel-request',
-                outcome: 'uncertain',
-                confirmed_effect: false,
-                effects: [],
-                audit_available: true,
-            })
-            instance.defaults.adapter = async (config) => {
-                calls.push(`${config.method} ${config.url}`)
-                if (config.method === 'post') {
-                    id = String(config.headers['X-CPA-Mutation-ID'])
-                    return {
-                        config,
-                        data: { status: 'ok', message: 'Management panel updated' },
-                        headers: { 'X-CPA-Mutation-Result': JSON.stringify(result()) },
-                        status: 200,
-                        statusText: 'OK',
-                    }
-                }
-                if (config.url?.startsWith('/mutations/')) {
-                    return { config, data: result(), headers: {}, status: 200, statusText: 'OK' }
-                }
-                expect(config.url).toBe('/panel-update')
-                expect(config.params).toEqual({ version: 'v0.0.0-synthetic' })
+    test(`panel no-op ${field}=${matches} preserves uncertain receipt without replaying publication`, async () => {
+        const calls: string[] = []
+        let id = ''
+        const result = () => ({
+            mutation_id: id,
+            request_id: 'synthetic-panel-request',
+            outcome: 'uncertain',
+            confirmed_effect: false,
+            effects: [],
+            audit_available: true,
+        })
+        instance.defaults.adapter = async config => {
+            calls.push(`${config.method} ${config.url}`)
+            if (config.method === 'post') {
+                id = String(config.headers['X-CPA-Mutation-ID'])
                 return {
                     config,
-                    data: { ...resource, [field]: matches },
-                    headers: {},
+                    data: { status: 'ok', message: 'Management panel updated' },
+                    headers: { 'X-CPA-Mutation-Result': JSON.stringify(result()) },
                     status: 200,
                     statusText: 'OK',
                 }
             }
-            if (matches === true) {
-                const current = await updateApi.panelUpdate('v0.0.0-synthetic')
-                expect(current.alreadyCurrent).toBe(true)
-                expect(current.mutation?.result?.outcome).toBe('uncertain')
-                expect(current.mutation?.result?.effects).toEqual([])
-                expect(current.mutation?.mutation_id).toBe(id)
-                expect(current.mutation?.request_id).toBe('synthetic-panel-request')
-            } else {
-                expect(updateApi.panelUpdate('v0.0.0-synthetic')).rejects.toHaveProperty(
-                    'mutation.result.outcome',
-                    'uncertain',
-                )
+            if (config.url?.startsWith('/mutations/')) {
+                return { config, data: result(), headers: {}, status: 200, statusText: 'OK' }
             }
-            expect(calls).toEqual(['post /panel-update', `get /mutations/${id}`, 'get /panel-update'])
-        },
-    )
+            expect(config.url).toBe('/panel-update')
+            expect(config.params).toEqual({ version: 'v0.0.0-synthetic' })
+            return {
+                config,
+                data: { ...resource, [field]: matches },
+                headers: {},
+                status: 200,
+                statusText: 'OK',
+            }
+        }
+        if (matches === true) {
+            const current = await updateApi.panelUpdate('v0.0.0-synthetic')
+            expect(current.alreadyCurrent).toBe(true)
+            expect(current.mutation?.result?.outcome).toBe('uncertain')
+            expect(current.mutation?.result?.effects).toEqual([])
+            expect(current.mutation?.mutation_id).toBe(id)
+            expect(current.mutation?.request_id).toBe('synthetic-panel-request')
+        } else {
+            expect(updateApi.panelUpdate('v0.0.0-synthetic')).rejects.toHaveProperty(
+                'mutation.result.outcome',
+                'uncertain'
+            )
+        }
+        expect(calls).toEqual(['post /panel-update', `get /mutations/${id}`, 'get /panel-update'])
+    })
 }
 
 test('a header-less legacy panel update retains its prior body contract without requiring the new GET', async () => {
-    let count                 = 0
-    instance.defaults.adapter = async (config) => {
-        count += 1;
+    let count = 0
+    instance.defaults.adapter = async config => {
+        count += 1
         return {
             config,
             data: { status: 'ok', message: 'legacy acknowledgement' },
@@ -469,40 +658,36 @@ test('a header-less legacy panel update retains its prior body contract without 
         }
     }
     expect(await updateApi.panelUpdate()).toMatchObject({
-                                                            status: 'ok',
-                                                            message: 'legacy acknowledgement',
-                                                            alreadyCurrent: false,
-                                                        })
+        status: 'ok',
+        message: 'legacy acknowledgement',
+        alreadyCurrent: false,
+    })
     expect(count).toBe(1)
 })
 
-test(
-    'the actual panel confirmation shows the verified target and retains both identities and unavailable audit state',
-    () => {
-        const result  = {
-            alreadyCurrent: true,
-            mutation: {
-                mutation_id: 'synthetic-change-id',
-                request_id: 'synthetic-request-id',
-                recovery: 'unavailable',
-            },
-        }
-        const message = sourceInitializer<string>(
-            'components/system/VersionHistoryModal.tsx',
-            'panelMessage',
-            { result, tag: 'v0.0.0-synthetic', t: i18n.t.bind(i18n) },
-        )
-        for (const value of
-            [
-                'v0.0.0-synthetic',
-                'synthetic-change-id',
-                'synthetic-request-id',
-                i18n.t('common.mutation_unavailable'),
-            ]) {
-            expect(message).toContain(value)
-        }
-    },
-)
+test('panel confirmation shows the verified target, both identities and unavailable audit state', () => {
+    const result = {
+        alreadyCurrent: true,
+        mutation: {
+            mutation_id: 'synthetic-change-id',
+            request_id: 'synthetic-request-id',
+            recovery: 'unavailable',
+        },
+    }
+    const message = sourceInitializer<string>('components/system/VersionHistoryModal.tsx', 'panelMessage', {
+        result,
+        tag: 'v0.0.0-synthetic',
+        t: i18n.t.bind(i18n),
+    })
+    for (const value of [
+        'v0.0.0-synthetic',
+        'synthetic-change-id',
+        'synthetic-request-id',
+        i18n.t('common.mutation_unavailable'),
+    ]) {
+        expect(message).toContain(value)
+    }
+})
 
 for (const state of [
     { ...resource, installed: false },
@@ -510,9 +695,9 @@ for (const state of [
     { ...resource, digest: 'invalid-digest' },
 ]) {
     test(`panel target confirmation validates installed=${state.installed}, digest=${state.digest}`, async () => {
-        let id                    = ''
-        let writes                = 0
-        const result              = () => ({
+        let id = ''
+        let writes = 0
+        const result = () => ({
             mutation_id: id,
             request_id: 'synthetic-panel-request',
             outcome: 'uncertain',
@@ -520,10 +705,10 @@ for (const state of [
             effects: [],
             audit_available: true,
         })
-        instance.defaults.adapter = async (config) => {
+        instance.defaults.adapter = async config => {
             if (config.method === 'post') {
-                writes += 1;
-                id = String(config.headers['X-CPA-Mutation-ID']);
+                writes += 1
+                id = String(config.headers['X-CPA-Mutation-ID'])
                 return {
                     config,
                     data: { status: 'ok' },
@@ -540,10 +725,7 @@ for (const state of [
                 statusText: 'OK',
             }
         }
-        expect(updateApi.panelUpdate('v0.0.0-synthetic')).rejects.toHaveProperty(
-            'mutation.result.outcome',
-            'uncertain',
-        )
+        expect(updateApi.panelUpdate('v0.0.0-synthetic')).rejects.toHaveProperty('mutation.result.outcome', 'uncertain')
         expect(writes).toBe(1)
     })
 }

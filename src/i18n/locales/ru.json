@@ -764,12 +764,16 @@
         "api_key_required": "Введите ключ API"
     },
     "auth_files": {
+        "delete_selected_confirm": "Удалить файл учётных данных {{name}}?",
         "quota_reset_codex_cleanup_only": "Очистить только локальное ожидание",
-        "quota_reset_codex_cleanup_confirm": "Кредит сброса для {{name}} уже использован. Очистите локальное ожидание без повторного обмена.",
-        "quota_reset_codex_cleanup_failed": "Кредит сброса использован; локальная очистка {{name}} не завершена: {{message}}",
+        "quota_reset_codex_cleanup_confirm":
+            "Кредит сброса для {{name}} уже использован. Очистите локальное ожидание без повторного обмена.",
+        "quota_reset_codex_cleanup_failed":
+            "Кредит сброса использован; локальная очистка {{name}} не завершена: {{message}}",
         "quota_reset_codex_cleanup_success": "Локальное ожидание для {{name}} очищено",
         "excluded_models_custom_rules": "Шаблоны и пользовательские исключения",
-        "excluded_models_source_hint": "Выберите поддерживаемые этим аккаунтом модели. Шаблоны и пользовательские правила доступны ниже.",
+        "excluded_models_source_hint":
+            "Выберите поддерживаемые этим аккаунтом модели. Шаблоны и пользовательские правила доступны ниже.",
         "excluded_models_clear_matching": "Снять найденные исключения",
         "excluded_models_exclude_matching": "Исключить найденные модели",
         "excluded_models_search": "Поиск поддерживаемых моделей",
@@ -818,7 +822,8 @@
         "page_size_unit": "элементов",
         "view_mode_paged": "Постранично",
         "view_mode_all": "Показать все",
-        "too_many_files_warning": "Слишком много учётных данных. Полный список может повлиять на производительность, используйте постраничный режим.",
+        "too_many_files_warning":
+"Слишком много учётных данных. Полный список может повлиять на производительность, используйте постраничный режим.",
         "filter_all": "Все",
         "filter_qwen": "Qwen",
         "filter_gemini": "Gemini",
@@ -882,14 +887,16 @@
         "proxy_url_placeholder": "socks5://username:password@proxy_ip:port/",
         "priority_label": "Приоритет (priority)",
         "priority_placeholder": "например: 10 или -1",
-        "priority_hint": "Только целые числа. Сначала рассматриваются большие значения; Weight действует только внутри одного приоритета.",
+        "priority_hint":
+"Только целые числа. Сначала рассматриваются большие значения; Weight действует только внутри одного приоритета.",
         "weight_label": "Вес учётных данных (weight)",
         "weight_hint": "Используется алгоритмом weighted-round-robin и резервной взвешенной маршрутизацией quota-aware. Пустое значение означает 1; неположительное исключает учётные данные. Откройте <settingsLink>стратегию маршрутизации</settingsLink>, чтобы выбрать алгоритм.",
         "weight_integer_error": "Вес должен быть целым числом.",
         "weight_max_error": "Вес не должен превышать 1 000 000.",
         "excluded_models_label": "Исключённые модели (excluded_models)",
         "excluded_models_placeholder": "Одно правило на строку, например model-a, gpt-5-* или *-preview",
-        "excluded_models_hint": "Одно правило на строку. Запятая входит в ID модели; пробелы обрезаются, дубликаты сохраняют первое написание.",
+        "excluded_models_hint":
+        "Одно правило на строку. Запятая входит в ID модели; пробелы обрезаются, дубликаты сохраняют первое написание.",
         "excluded_models_count": "Исключено моделей: {{count}}",
         "excluded_models_wildcard_hint": "Модель исключена правилом с подстановочным знаком",
         "disable_cooling_label": "Отключение охлаждения (disable_cooling)",
@@ -900,12 +907,15 @@
         "cooling_enable": "Включить охлаждение",
         "cooling_disable": "Отключить охлаждение",
         "request_retry_label": "Дополнительные раунды повторных попыток",
-        "request_retry_hint": "Пустое поле или отрицательное число наследует настройки; 0 отключает дополнительные повторные попытки",
+        "request_retry_hint":
+            "Пустое поле или отрицательное число наследует настройки; 0 отключает дополнительные повторные попытки",
         "request_retry_invalid": "Введите безопасное целое число или оставьте поле пустым для наследования настроек",
         "using_api_label": "Использовать официальный API xAI (using_api)",
         "disable_cooling_placeholder": "например: true / false / 1 / 0",
-        "disable_cooling_hint": "Поддерживает boolean, числа 0/не 0 и строки true/false/1/0; непарсируемые значения игнорируются.",
-        "prefix_proxy_invalid_json": "Этот файл авторизации не является JSON-объектом, поэтому поля нельзя редактировать.",
+        "disable_cooling_hint":
+            "Поддерживает boolean, числа 0/не 0 и строки true/false/1/0; непарсируемые значения игнорируются.",
+        "prefix_proxy_invalid_json":
+            "Этот файл авторизации не является JSON-объектом, поэтому поля нельзя редактировать.",
         "prefix_proxy_saved_success": "Файл авторизации \"{{name}}\" успешно обновлён",
         "card_tools_title": "Инструменты",
         "quota_refresh_single": "Обновить квоту",
@@ -913,35 +923,46 @@
         "quota_refresh_success": "Квота для \"{{name}}\" обновлена",
         "quota_refresh_failed": "Не удалось обновить квоту для \"{{name}}\": {{message}}",
         "quota_reset_manual_title": "Сбросить состояние квоты",
-        "quota_reset_manual_confirm": "Очистить состояние квоты и охлаждения на сервере для \"{{name}}\"? Это не меняет реальную квоту upstream-аккаунта.",
+        "quota_reset_manual_confirm":
+"Очистить состояние квоты и охлаждения на сервере для \"{{name}}\"? Это не меняет реальную квоту upstream-аккаунта.",
         "quota_reset_manual_confirm_button": "Сбросить состояние",
         "quota_reset_manual_hint": "Очистить состояние квоты и охлаждения на сервере для этих учётных данных",
         "quota_reset_codex_title": "Сбросить квоту",
         "quota_reset_codex_hint": "Проверить доступные сбросы, затем подтвердить использование одного сброса квоты",
-        "quota_reset_codex_check_failed": "Не удалось проверить доступные сбросы для «{{name}}»: {{message}}. Запрос сброса не отправлен.",
-        "quota_reset_codex_check_invalid": "Сервер не вернул действительный результат проверки сбросов для этих учётных данных. Проверьте, что сервер обновлён.",
-        "quota_reset_codex_already_submitted": "Этот сброс обрабатывается или уже отправлен. Проверьте результат перед новым сбросом.",
+        "quota_reset_codex_check_failed":
+            "Не удалось проверить доступные сбросы для «{{name}}»: {{message}}. Запрос сброса не отправлен.",
+        "quota_reset_codex_check_invalid":
+"Сервер не вернул действительный результат проверки сбросов для этих учётных данных. Проверьте, что сервер обновлён.",
+        "quota_reset_codex_already_submitted":
+            "Этот сброс обрабатывается или уже отправлен. Проверьте результат перед новым сбросом.",
         "quota_reset_codex_confirm": "Доступные сбросы для «{{name}}» проверены. После подтверждения они будут проверены снова, и один сброс будет использован для квоты Codex.",
         "quota_reset_codex_confirm_button": "Использовать один сброс",
         "quota_reset_codex_success": "Квота Codex для «{{name}}» сброшена",
-        "quota_reset_codex_failed": "Не удалось подтвердить сброс для «{{name}}»: {{message}}. Обновите квоту, чтобы проверить результат.",
-        "quota_reset_codex_refresh_failed": "Квота сброшена, но загрузить актуальное использование не удалось: {{message}}",
+        "quota_reset_codex_failed":
+            "Не удалось подтвердить сброс для «{{name}}»: {{message}}. Обновите квоту, чтобы проверить результат.",
+        "quota_reset_codex_refresh_failed":
+            "Квота сброшена, но загрузить актуальное использование не удалось: {{message}}",
         "quota_reset_invalid_response": "Результат сброса не соответствует выбранному аккаунту",
         "quota_reset_codex_unavailable_zero": "Доступных ручных сбросов не осталось",
         "quota_reset_codex_unavailable_missing": "Провайдер не вернул количество доступных ручных сбросов",
         "quota_reset_codex_unavailable_invalid": "Количество доступных ручных сбросов имеет неверный формат",
-        "quota_reset_codex_unavailable_conflict": "Количество доступных ручных сбросов различается в ответах провайдера",
+        "quota_reset_codex_unavailable_conflict":
+            "Количество доступных ручных сбросов различается в ответах провайдера",
         "quota_reset_manual_success": "Состояние квоты для \"{{name}}\" сброшено",
         "quota_reset_manual_failed": "Не удалось сбросить состояние квоты для \"{{name}}\": {{message}}",
-        "quota_reset_manual_missing_auth_index": "В файле авторизации отсутствует auth_index, состояние квоты нельзя сбросить",
+        "quota_reset_manual_missing_auth_index":
+            "В файле авторизации отсутствует auth_index, состояние квоты нельзя сбросить",
         "delete_problem_button": "Удалить проблемные",
         "delete_problem_button_with_type": "Удалить проблемные файлы {{type}}",
         "delete_problem_confirm": "Удалить все проблемные файлы авторизации? Это действие нельзя отменить!",
-        "delete_problem_filtered_confirm": "Удалить все проблемные файлы авторизации {{type}}? Это действие нельзя отменить!",
+        "delete_problem_filtered_confirm":
+            "Удалить все проблемные файлы авторизации {{type}}? Это действие нельзя отменить!",
         "delete_problem_success": "Удалено проблемных файлов авторизации: {{count}}",
         "delete_problem_filtered_success": "Удалено проблемных файлов авторизации {{type}}: {{count}}",
-        "delete_problem_partial": "Удаление проблемных файлов авторизации завершено: успешных {{success}}, ошибок {{failed}}",
-        "delete_problem_filtered_partial": "Удаление проблемных файлов авторизации {{type}} завершено: успешных {{success}}, ошибок {{failed}}",
+        "delete_problem_partial":
+            "Удаление проблемных файлов авторизации завершено: успешных {{success}}, ошибок {{failed}}",
+        "delete_problem_filtered_partial":
+            "Удаление проблемных файлов авторизации {{type}} завершено: успешных {{success}}, ошибок {{failed}}",
         "delete_problem_none": "Нет проблемных файлов авторизации для удаления при текущем фильтре",
         "delete_problem_filtered_none": "Нет проблемных файлов авторизации {{type}} для удаления при текущем фильтре",
         "problem_filter_label": "Фильтр проблем",
@@ -966,22 +987,28 @@
         "note_display": "Заметка",
         "headers_label": "Пользовательские заголовки запроса (headers)",
         "headers_placeholder": "{\n  \"Header-Name\": \"value\"\n}",
-        "headers_hint": "Введите пользовательские HTTP-заголовки как JSON-объект, например {\"X-My-Header\": \"value\"}.",
+        "headers_hint":
+            "Введите пользовательские HTTP-заголовки как JSON-объект, например {\"X-My-Header\": \"value\"}.",
         "headers_invalid_json": "Пользовательские заголовки должны быть валидным JSON.",
         "headers_invalid_object": "Пользовательские заголовки должны быть JSON-объектом.",
         "headers_invalid_value": "Значение каждого пользовательского заголовка должно быть строкой.",
-        "headers_sensitive_name": "Заголовки Authorization, cookie, token, secret, password и key нельзя редактировать здесь.",
+        "headers_sensitive_name":
+            "Заголовки Authorization, cookie, token, secret, password и key нельзя редактировать здесь.",
         "model_aliases_label": "Псевдонимы моделей учётных данных (model_aliases)",
         "request_rules_label": "Правила ошибок учётных данных (request_scoped_errors)",
         "policy_array_hint": "Введите массив JSON; пустое поле или [] наследует общие настройки.",
         "policy_invalid_json": "Введите корректный JSON.",
-        "model_aliases_invalid": "Для каждого псевдонима нужны уникальные name и alias; fork и force-mapping должны быть булевыми.",
-        "request_rules_invalid": "Для каждого правила нужны HTTP-статус, текст match или match-regexr и поддерживаемое действие.",
+        "model_aliases_invalid":
+            "Для каждого псевдонима нужны уникальные name и alias; fork и force-mapping должны быть булевыми.",
+        "request_rules_invalid":
+            "Для каждого правила нужны HTTP-статус, текст match или match-regexr и поддерживаемое действие.",
         "prefix_proxy_html_challenge": "Загруженное содержимое является HTML-страницей проверки, а не JSON-объектом авторизации. Повторите авторизацию или замените файл перед редактированием полей.",
         "delete_filtered_result_button": "Удалить результаты фильтра",
-        "delete_filtered_result_confirm": "Удалить файлы авторизации из текущих результатов фильтра? Это действие нельзя отменить.",
+        "delete_filtered_result_confirm":
+            "Удалить файлы авторизации из текущих результатов фильтра? Это действие нельзя отменить.",
         "delete_filtered_result_none": "В текущих результатах фильтра нет файлов авторизации для удаления",
-        "delete_filtered_result_partial": "Удаление результатов фильтра завершено: успешно {{success}}, с ошибкой {{failed}}",
+        "delete_filtered_result_partial":
+            "Удаление результатов фильтра завершено: успешно {{success}}, с ошибкой {{failed}}",
         "delete_filtered_result_success": "Удалено файлов авторизации из результатов фильтра: {{count}}",
         "disabled_filter_only": "Показывать только отключенные учетные данные"
     },
@@ -992,7 +1019,12 @@
         "fetch_failed": "Не удалось получить данные о квоте"
     },
     "antigravity_quota": {
+        "group_gemini_models": "Модели Gemini",
+        "group_claude_gpt_models": "Модели Claude и GPT",
+        "weekly_group_exhausted": "Недельный лимит группы исчерпан, поэтому короткое окно недоступно.",
         "title": "Квота Antigravity",
+        "account_verification_required": "Для Antigravity нужно подтвердить аккаунт Google.",
+        "verify_google_account": "Подтвердить аккаунт Google",
         "empty_title": "Файлы авторизации Antigravity отсутствуют",
         "empty_desc": "Загрузите учётные данные Antigravity, чтобы увидеть оставшуюся квоту.",
         "idle": "Не загружено. Нажмите \"Обновить квоту\".",
@@ -1045,7 +1077,11 @@
         "plan_max": "Max",
         "plan_max5": "Max 5x",
         "plan_max20": "Max 20x",
-        "plan_team": "Team"
+        "plan_team": "Team",
+        "dollar_balance": "Баланс в долларах",
+        "dollar_balance_remaining": "Остаток: {{amount}}",
+        "usage_spent_limit": "Использовано {{spent}}, лимит {{limit}}",
+        "extra_usage_spend_limit_reached": "Достигнут лимит дополнительного использования"
     },
     "codex_quota": {
         "reset_credit_expiring_soon": "Скоро истекает",
@@ -1094,7 +1130,8 @@
         "reset_credits_expiry_failed": "Не удалось загрузить срок действия ручных сбросов: {{message}}",
         "reset_credits_invalid_payload": "Недопустимый ответ с деталями ручных сбросов",
         "reset_credits_details_missing": "Провайдер не вернул детали ручных сбросов",
-        "reset_credits_details_empty": "Доступных деталей ручных сбросов сейчас нет"
+        "reset_credits_details_empty": "Доступных деталей ручных сбросов сейчас нет",
+        "plan_promax": "Pro 500"
     },
     "xai_quota": {
         "monthly_credits": "Месячные кредиты",
@@ -1281,10 +1318,12 @@
         "upgrade_required_desc": "Текущая версия сервера не поддерживает API псевдонимов моделей OAuth. Обновите CLI Proxy API (CPA) до последней версии."
     },
     "auth_login": {
-        "devin_session_hint": "Сеанс входа Devin действует 5 минут. Завершите обратный вызов за это время. Требуется CLIProxyAPI v7.3.1 или новее.",
+        "devin_session_hint":
+"Сеанс входа Devin действует 5 минут. Завершите обратный вызов за это время. Требуется CLIProxyAPI v7.3.1 или новее.",
         "codex_oauth_title": "Codex OAuth",
         "codex_oauth_button": "Начать вход Codex",
-        "codex_oauth_hint": "Выполните вход в сервис Codex через OAuth и автоматически получите/сохраните файлы авторизации.",
+        "codex_oauth_hint":
+            "Выполните вход в сервис Codex через OAuth и автоматически получите/сохраните файлы авторизации.",
         "codex_oauth_url_label": "URL авторизации:",
         "codex_open_link": "Открыть ссылку",
         "codex_copy_link": "Скопировать ссылку",
@@ -1295,7 +1334,8 @@
         "codex_oauth_polling_error": "Не удалось проверить статус аутентификации:",
         "anthropic_oauth_title": "Anthropic OAuth",
         "anthropic_oauth_button": "Начать вход Anthropic",
-        "anthropic_oauth_hint": "Выполните вход в сервис Anthropic (Claude) через OAuth и автоматически получите/сохраните файлы авторизации.",
+        "anthropic_oauth_hint":
+        "Выполните вход в сервис Anthropic (Claude) через OAuth и автоматически получите/сохраните файлы авторизации.",
         "anthropic_oauth_url_label": "URL авторизации:",
         "anthropic_open_link": "Открыть ссылку",
         "anthropic_copy_link": "Скопировать ссылку",
@@ -1306,7 +1346,8 @@
         "anthropic_oauth_polling_error": "Не удалось проверить статус аутентификации:",
         "antigravity_oauth_title": "Antigravity OAuth",
         "antigravity_oauth_button": "Начать вход Antigravity",
-        "antigravity_oauth_hint": "Выполните вход в сервис Antigravity (Google) через OAuth и автоматически получите/сохраните файлы авторизации.",
+        "antigravity_oauth_hint":
+"Выполните вход в сервис Antigravity (Google) через OAuth и автоматически получите/сохраните файлы авторизации.",
         "antigravity_oauth_url_label": "URL авторизации:",
         "antigravity_open_link": "Открыть ссылку",
         "antigravity_copy_link": "Скопировать ссылку",
@@ -1317,7 +1358,8 @@
         "antigravity_oauth_polling_error": "Не удалось проверить статус аутентификации:",
         "gemini_cli_oauth_title": "Gemini CLI OAuth",
         "gemini_cli_oauth_button": "Начать вход Gemini CLI",
-        "gemini_cli_oauth_hint": "Выполните вход в сервис Google Gemini CLI через OAuth и автоматически получите/сохраните файлы авторизации.",
+        "gemini_cli_oauth_hint":
+        "Выполните вход в сервис Google Gemini CLI через OAuth и автоматически получите/сохраните файлы авторизации.",
         "gemini_cli_project_id_label": "Google Cloud Project ID (необязательно):",
         "gemini_cli_project_id_placeholder": "Оставьте пустым, чтобы выбрать первый доступный проект автоматически",
         "gemini_cli_project_id_hint": "Необязательно. Если не указано, система автоматически выберет первый доступный проект вашей учётной записи. Введите ALL, чтобы получить все проекты.",
@@ -1336,7 +1378,7 @@
         "device_code_label": "Код устройства",
         "device_code_copy": "Скопировать код устройства",
         "kimi_oauth_button": "Начать вход Kimi",
-        "kimi_oauth_hint": "Выполните вход в сервис Kimi через поток авторизации устройства и автоматически получите/сохраните файлы авторизации.",
+        "kimi_oauth_hint": "Авторизуйте устройство с помощью аккаунта Kimi China. Сохранённые данные появятся здесь.",
         "kimi_oauth_url_label": "URL авторизации:",
         "kimi_open_link": "Открыть ссылку",
         "kimi_copy_link": "Скопировать ссылку",
@@ -1347,7 +1389,8 @@
         "kimi_oauth_polling_error": "Не удалось проверить статус аутентификации:",
         "xai_oauth_title": "xAI OAuth",
         "xai_oauth_button": "Начать вход xAI",
-        "xai_oauth_hint": "Выполните вход в xAI Grok через OAuth и автоматически получите и сохраните файлы авторизации.",
+        "xai_oauth_hint":
+            "Выполните вход в xAI Grok через OAuth и автоматически получите и сохраните файлы авторизации.",
         "xai_oauth_url_label": "URL авторизации:",
         "xai_open_link": "Открыть ссылку",
         "xai_copy_link": "Скопировать ссылку",
@@ -1360,7 +1403,8 @@
         "xai_callback_placeholder": "Вставьте код со страницы Grok или полный callback URL",
         "xai_callback_hint": "Grok иногда показывает только код на странице. Вставьте этот код напрямую, приложение автоматически отправит его как http://127.0.0.1:56121/callback?...",
         "xai_callback_required": "Сначала вставьте код со страницы Grok или полный callback URL.",
-        "xai_callback_state_missing": "Отсутствует state для этого входа xAI. Запустите вход xAI заново и затем отправьте код.",
+        "xai_callback_state_missing":
+            "Отсутствует state для этого входа xAI. Запустите вход xAI заново и затем отправьте код.",
         "devin_callback_placeholder": "Вставьте полный URL перенаправления Devin",
         "devin_callback_hint": "Вставьте полный URL из этой попытки входа, включая code и state.",
         "devin_callback_invalid": "Некорректный callback URL Devin.",
@@ -1368,7 +1412,8 @@
         "devin_oauth_cancel_error": "Не удалось отменить сеанс входа Devin.",
         "qwen_oauth_title": "Qwen OAuth",
         "qwen_oauth_button": "Начать вход Qwen",
-        "qwen_oauth_hint": "Выполните вход в сервис Qwen через поток авторизации устройства и автоматически получите/сохраните файлы авторизации.",
+        "qwen_oauth_hint":
+"Выполните вход в сервис Qwen через поток авторизации устройства и автоматически получите/сохраните файлы авторизации.",
         "qwen_oauth_url_label": "URL авторизации:",
         "qwen_open_link": "Открыть ссылку",
         "qwen_copy_link": "Скопировать ссылку",
@@ -1392,7 +1437,8 @@
         "view_auth_files": "Открыть файлы авторизации",
         "iflow_oauth_title": "iFlow OAuth",
         "iflow_oauth_button": "Начать вход iFlow",
-        "iflow_oauth_hint": "Выполните вход в сервис iFlow через OAuth и автоматически получите/сохраните файлы авторизации.",
+        "iflow_oauth_hint":
+            "Выполните вход в сервис iFlow через OAuth и автоматически получите/сохраните файлы авторизации.",
         "iflow_oauth_url_label": "URL авторизации:",
         "iflow_open_link": "Открыть ссылку",
         "iflow_copy_link": "Скопировать ссылку",
@@ -1411,7 +1457,8 @@
         "iflow_cookie_status_error": "Ошибка входа по cookie:",
         "iflow_cookie_status_duplicate": "Дублирующая конфигурация:",
         "iflow_cookie_start_error": "Не удалось отправить вход по cookie:",
-        "iflow_cookie_config_duplicate": "Такая конфигурация уже существует. Удалите файл и повторите, если хотите перезаписать.",
+        "iflow_cookie_config_duplicate":
+            "Такая конфигурация уже существует. Удалите файл и повторите, если хотите перезаписать.",
         "iflow_cookie_required": "Сначала укажите значение cookie.",
         "iflow_cookie_result_title": "Результат входа по cookie",
         "iflow_cookie_result_email": "Аккаунт",
@@ -1419,7 +1466,44 @@
         "iflow_cookie_result_path": "Путь сохранения",
         "iflow_cookie_result_type": "Тип",
         "remote_access_disabled": "Этот способ входа недоступен при удалённом доступе. Подключитесь с localhost.",
-        "login_button": "Войти"
+        "login_button": "Войти",
+        "copilot_oauth_title": "GitHub Copilot",
+        "copilot_oauth_hint":
+        "Откройте страницу авторизации устройства GitHub, войдите в нужный аккаунт и введите код, показанный здесь.",
+        "kimi_ai_oauth_hint":
+            "Авторизуйте устройство с помощью аккаунта Kimi International. Сохранённые данные появятся здесь.",
+        "flow_expires_at": "Срок авторизации истекает: {{time}}",
+        "session_proxy_label": "Прокси для этого входа (необязательно)",
+        "session_proxy_hint":
+"Оставьте поле пустым, чтобы сохранить текущую настройку. Прокси применяется к этому входу и сохраняемым данным.",
+        "session_proxy_invalid": "Введите URL прокси HTTP, HTTPS или SOCKS5 либо direct для прямого подключения.",
+        "session_proxy_active": "Для этого входа используется указанный прокси.",
+        "session_proxy_inherit_action": "Удалить прокси этих учётных данных и использовать общую настройку",
+        "session_proxy_inherit": "После повторной авторизации эти данные будут использовать общие настройки прокси.",
+        "credential_target_changed": "Исходные учётные данные не подтверждены. Обновите список и повторите попытку.",
+        "relogin_button": "Авторизовать снова",
+        "relogin_title": "Повторная авторизация: {{name}}",
+        "siwc_card_title": "Авторизация ChatGPT",
+        "siwc_card_off": "Выключена",
+        "siwc_card_valid": "Действует",
+        "siwc_card_expired": "Срок истёк",
+        "siwc_card_invalid": "Недействительна",
+        "siwc_card_expiry": "Срок действия авторизации ChatGPT",
+        "siwc_use_authorization": "Использовать авторизацию ChatGPT",
+        "siwc_credential_changed":
+            "Данные учётной записи изменились. Обновите список и заново откройте настройки перед сохранением.",
+        "siwc_preference_unavailable": "Настройка авторизации ChatGPT недоступна для этой учётной записи.",
+        "siwc_button": "Привязка ChatGPT",
+        "siwc_title": "Привязка авторизации ChatGPT: {{name}}",
+        "siwc_status_off": "Авторизация ChatGPT выключена.",
+        "siwc_status_valid": "Авторизация ChatGPT действительна.",
+        "siwc_status_invalid": "Авторизация ChatGPT недействительна.",
+        "siwc_status_unconfirmed": "Не удалось подтвердить статус авторизации ChatGPT.",
+        "siwc_not_bindable": "Для этих учётных данных привязка ChatGPT недоступна.",
+        "siwc_callback_hint":
+            "После авторизации в ChatGPT вставьте полный адрес обратного вызова из адресной строки браузера.",
+        "siwc_callback_invalid":
+            "Адрес обратного вызова не соответствует текущей авторизации ChatGPT. Вставьте полный адрес."
     },
     "usage_stats": {
         "request_events_pricing_region_missing": "Провайдер не сообщил фактический регион тарификации",
@@ -3247,7 +3331,8 @@
         "quota_interval_minutes": "Интервал опроса (минуты; 0 отключает)",
         "quota_max_interval_minutes": "Максимальный интервал (минуты)",
         "quota_config_invalid": "Интервал 0 отключает опрос; при включении задайте не менее 1 минуты и максимум не менее 5 минут и не меньше интервала, в пределах поддерживаемой длительности.",
-        "quota_enable_warning": "После включения сервер будет периодически запрашивать квоту. Проверьте частоту опроса.",
+        "quota_enable_warning":
+            "После включения сервер будет периодически запрашивать квоту. Проверьте частоту опроса.",
         "provider_group_disabled": "Группа провайдера отключена",
         "recent_success_window_unavailable": "Период подсчёта успешных запросов ещё не загружен",
         "recent_success_window": "Успешные запросы с {{from}} до последнего успешного обновления",
@@ -3307,7 +3392,8 @@
         "oauth_excluded_manage": "Исключения моделей",
         "switch_project_on_quota": "Смена проекта при исчерпании квоты (сохранённое значение)",
         "switch_preview_on_quota": "Смена на предварительную модель (сохранённое значение)",
-        "settings_sync_hint": "Эта настройка синхронизирована со страницей конфигурации и записывается в конфиг сервиса.",
+        "settings_sync_hint":
+            "Эта настройка синхронизирована со страницей конфигурации и записывается в конфиг сервиса.",
         "quota_poll_interval": "Интервал опроса квоты",
         "quota_poll_max_interval": "Максимальный интервал опроса",
         "timezone": "Часовой пояс",
@@ -3361,6 +3447,7 @@
         "cooldown_backoff_level": "Уровень задержки {{level}}",
         "cooldown_deadline": "До {{time}}",
         "cooldown_observed_at": "Обновлено {{time}}",
+        "cooldown_snapshot_hint": "Время отсчёта приблизительное. Доступность учётных данных и квоты уточняется после обновления. Уровень задержки используется при расчёте ожидания перед повторной попыткой.",
         "cooldown_waiting_for_refresh": "Таймер завершён; ожидается следующее обновление для подтверждения статуса",
         "cooldown_reason_quota_exceeded": "Квота исчерпана",
         "cooldown_reason_rate_limit": "Ограничение запросов",
@@ -3419,8 +3506,10 @@
         "batch_refresh_skipped_disabled": "Пропущено отключённых учётных данных: {{count}}. Кнопка обновления на карточке по-прежнему может вручную проверить один отключённый аккаунт.",
         "batch_refresh_none_supported": "Для выбранных учётных данных квота недоступна либо они отключены",
         "batch_refresh_skipped_unsupported": "Пропущено учётных данных без доступной квоты: {{count}}",
-        "batch_refresh_requires_all_identities": "Некоторые аккаунты используют общую квоту. Перед обновлением выберите все аккаунты с этой квотой.",
-        "batch_file_action_requires_all_identities": "Этот файл используется несколькими аккаунтами. Перед скачиванием или удалением выберите их все.",
+        "batch_refresh_requires_all_identities":
+            "Некоторые аккаунты используют общую квоту. Перед обновлением выберите все аккаунты с этой квотой.",
+        "batch_file_action_requires_all_identities":
+            "Этот файл используется несколькими аккаунтами. Перед скачиванием или удалением выберите их все.",
         "status_update_in_progress": "Состояние учётных данных уже обновляется",
         "batch_status_invalid_response": "Не удалось подтвердить изменение состояния",
         "batch_status_partial": "Обновлено аккаунтов: {{success}} из {{total}}; {{details}}",
@@ -3513,7 +3602,8 @@
         "manual_token_refresh_success": "Авторизация для «{{name}}» обновлена",
         "manual_token_refresh_failed": "Не удалось обновить авторизацию для «{{name}}»: {{message}}",
         "manual_token_refresh_all": "Обновить авторизацию всех аккаунтов",
-        "manual_token_refresh_confirm": "Обновить авторизацию включённых аккаунтов? Для этого будут отправлены запросы провайдерам.",
+        "manual_token_refresh_confirm":
+            "Обновить авторизацию включённых аккаунтов? Для этого будут отправлены запросы провайдерам.",
         "manual_token_refresh_results": "Результаты обновления авторизации",
         "manual_token_refresh_identity": "Идентификатор аккаунта",
         "manual_token_refresh_all_none": "Нет аккаунтов для обновления авторизации",
@@ -3523,7 +3613,8 @@
         "inspection_logs": "Логи проверки",
         "inspection_logs_empty": "Логи проверки отсутствуют",
         "inspection_logs_count": "Показано {{shown}} / {{total}}, сохранено сервером",
-        "inspection_empty_disabled_hidden": "Текущий фильтр скрывает отключённые аккаунты: {{count}}. Включите показ отключённых аккаунтов, чтобы увидеть их.",
+        "inspection_empty_disabled_hidden":
+"Текущий фильтр скрывает отключённые аккаунты: {{count}}. Включите показ отключённых аккаунтов, чтобы увидеть их.",
         "inspection_panel_subtitle": "Результаты, логи и состояние квот backend сохраняются на сервере",
         "inspection_log_level_info": "Инфо",
         "inspection_log_level_warn": "Предупреждение",
@@ -3564,9 +3655,11 @@
         "usage_auth_index_unavailable": "Текущая конфигурация не вернула идентификатор для статистики запросов",
         "usage_data_stale": "Обновление статистики не удалось. Показан последний результат.",
         "usage_load_failed": "Не удалось загрузить статистику запросов",
-        "usage_collection_disabled": "Статистика использования отключена. Данные о недавних запросах могут быть неполными.",
+        "usage_collection_disabled":
+            "Статистика использования отключена. Данные о недавних запросах могут быть неполными.",
         "quota_not_supported": "Для этого типа учётных данных нельзя запросить квоту",
-        "kimi_ai_quota_unavailable": "Квота международной версии Kimi недоступна: процент использования и дата обновления неизвестны",
+        "kimi_ai_quota_unavailable":
+            "Квота международной версии Kimi недоступна: процент использования и дата обновления неизвестны",
         "api_key_not_configured": "API key не настроен",
         "inspection_runtime_hint": "Проверка аккаунтов вызывает только API квот, профиля или подписки провайдера, не отправляет запросы к модели и не сбрасывает состояние маршрутизации. Каждый результат привязан к поколению и хешу учётных данных и сохраняется в backend management-state.db.",
         "inspection_results_tab": "Результаты проверки",
@@ -3575,7 +3668,8 @@
         "inspection_probe_status_failed": "Ошибка",
         "inspection_probe_status_inconclusive": "Нет однозначного результата",
         "inspection_probe_status_outdated": "Устарело",
-        "inspection_result_outdated_retry": "Учётные данные или результат проверки изменились. Перед включением повторите проверку.",
+        "inspection_result_outdated_retry":
+            "Учётные данные или результат проверки изменились. Перед включением повторите проверку.",
         "inspection_probe_revision": "Ревизия проверки",
         "inspection_auth_generation": "Поколение учётных данных",
         "inspection_credential_digest": "Хеш учётных данных",
@@ -3625,7 +3719,8 @@
         "inspection_status_filter": "Фильтр статуса",
         "quota_open_config": "Открыть конфиг",
         "provider_health_title": "Обзор состояния Provider",
-        "provider_health_hint": "Сводит проверку аккаунтов, опрос quota, рабочие запросы и время cooldown. Детали остаются в результатах проверки.",
+        "provider_health_hint":
+"Сводит проверку аккаунтов, опрос quota, рабочие запросы и время cooldown. Детали остаются в результатах проверки.",
         "provider_health_empty": "Нет данных о состоянии provider",
         "provider_health_status_healthy": "Норма",
         "provider_health_status_warning": "Внимание",
@@ -3657,6 +3752,9 @@
         "provider_error_raw_details": "Исходные сведения об ошибке",
         "quota_older_than_runtime_error": "Снимок квоты старше последней ошибки модели",
         "quota_window_five_hour": "Лимит на 5 часов",
+        "quota_window_daily": "Дневной лимит",
+        "quota_window_weekly": "Недельный лимит",
+        "quota_window_monthly": "Месячный лимит",
         "quota_window_seven_day": "Лимит на 7 дней",
         "quota_window_seven_day_oauth_apps": "OAuth apps за 7 дней",
         "quota_window_seven_day_opus": "Opus за 7 дней",
@@ -3997,7 +4095,8 @@
     "plugin_management": {
         "invalid_config_response": "Некорректный ответ конфигурации плагина.",
         "runtime_timeout": "Плагин не перешёл в ожидаемое состояние за 15 секунд",
-        "runtime_check_failed": "Изменения сохранены, но состояние плагина не подтверждено: {{message}}. Обновите данные для проверки.",
+        "runtime_check_failed":
+            "Изменения сохранены, но состояние плагина не подтверждено: {{message}}. Обновите данные для проверки.",
         "invalid_number": "Введите корректное число для {{field}}; целочисленные поля требуют целого числа",
         "title": "Управление плагинами",
         "description": "Просмотр состояния динамических плагинов, пунктов меню и объявленных полей конфигурации.",
@@ -4012,7 +4111,8 @@
         "configured": "Настроен",
         "not_configured": "Не настроен",
         "no_menus": "Нет меню",
-        "no_config_fields": "Плагин не объявляет визуальные поля. Полную конфигурацию можно изменить в исходном режиме.",
+        "no_config_fields":
+            "Плагин не объявляет визуальные поля. Полную конфигурацию можно изменить в исходном режиме.",
         "global_enabled": "Глобальный переключатель плагинов",
         "plugins_dir": "Каталог плагинов",
         "total_plugins": "Плагины",
@@ -4043,10 +4143,13 @@
         "delete_confirm": "Удалить {{name}}? Все файлы плагина, включая другие версии, и его настройки будут удалены.",
         "delete_success": "Плагин удалён",
         "delete_failed": "Не удалось удалить плагин",
-        "delete_restart_required": "Файлы и настройки плагина удалены. Перезапустите CPA, чтобы выгрузить работающий плагин.",
+        "delete_restart_required":
+            "Файлы и настройки плагина удалены. Перезапустите CPA, чтобы выгрузить работающий плагин.",
         "expected_object": "Введите JSON-объект",
-        "save_waiting_global": "Настройки плагина сохранены. Включите глобальный переключатель плагинов, чтобы активировать плагин.",
-        "config_check_failed": "Не удалось подтвердить сохранение. Откройте редактор заново, чтобы проверить текущие настройки.",
+        "save_waiting_global":
+            "Настройки плагина сохранены. Включите глобальный переключатель плагинов, чтобы активировать плагин.",
+        "config_check_failed":
+            "Не удалось подтвердить сохранение. Откройте редактор заново, чтобы проверить текущие настройки.",
         "delete_partial": "Файлы и настройки плагина удалены. Обновите список, чтобы проверить состояние плагина."
     },
     "compat": {
@@ -4092,8 +4195,10 @@
         "install_confirm_message": "Подтвердите установку или обновление плагина",
         "install_version_label": "Версия",
         "install_version_latest": "Последняя версия",
-        "install_version_hint": "Оставьте поле пустым для установки версии из источника плагина или укажите тег GitHub release",
-        "install_version_invalid": "Версия должна начинаться с цифры или v и цифры и содержать только буквы, цифры, точки, знаки плюс и дефисы",
+        "install_version_hint":
+            "Оставьте поле пустым для установки версии из источника плагина или укажите тег GitHub release",
+        "install_version_invalid":
+        "Версия должна начинаться с цифры или v и цифры и содержать только буквы, цифры, точки, знаки плюс и дефисы",
         "release_versions_label": "Версии GitHub release",
         "release_versions_reload": "Загрузить снова",
         "release_versions_placeholder": "Выберите тег GitHub release",
@@ -4104,10 +4209,13 @@
         "prerelease": "Пре-релиз",
         "gate_title": "Подтверждение стороннего плагина",
         "gate_step1_text": "Это сторонний плагин. Его код не относится к официальному источнику.",
-        "gate_step2_text": "После установки плагин загружается внутри процесса CPA и может получать доступ к запросам и конфигурации.",
+        "gate_step2_text":
+            "После установки плагин загружается внутри процесса CPA и может получать доступ к запросам и конфигурации.",
         "gate_step3_prompt": "Введите {{token}}, чтобы подтвердить установку",
         "stale": "Не удалось обновить список. Показан последний успешно загруженный список плагинов.",
-        "install_partial": "Файлы и настройки плагина сохранены. Обновите список, чтобы проверить состояние плагина."
+        "install_partial": "Файлы и настройки плагина сохранены. Обновите список, чтобы проверить состояние плагина.",
+        "operation_busy": "Дождитесь завершения текущей операции с плагинами",
+        "update_unavailable": "Выбранный источник больше не предлагает это обновление"
     },
     "plugin_resource": {
         "title": "Страница плагина",
@@ -4116,5 +4224,10 @@
         "empty_src": "Путь страницы плагина пуст",
         "invalid_src": "Недопустимый путь страницы плагина",
         "load_failed": "Не удалось загрузить страницу плагина"
+    },
+    "copilot_quota": {
+        "premium": "Премиум-запросы",
+        "unknown": "Нет данных от провайдера",
+        "unlimited": "Без ограничений"
     }
 }

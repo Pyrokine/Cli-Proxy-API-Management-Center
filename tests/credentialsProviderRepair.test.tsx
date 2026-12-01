@@ -258,7 +258,7 @@ for (const provider of
             await sourceCallback<() => Promise<void>>(oauthFile, 'handleCancel', {
                 oauthState: 'synthetic-state', nonceRef, provider, oauthApi, t, attemptsRef: { current: attempts },
                 setCallbackSubmitting: Stub, setCancelSubmitting: Stub, setError: Stub,
-                setOauthState: Stub, setUserCode: Stub, onCancel, startPolling,
+                scopedSession: { current: null }, setOauthState: Stub, setUserCode: Stub, onCancel, startPolling,
             })()
             expect(cancel).toHaveBeenCalledWith('synthetic-state', 'synthetic-nonce', expect.any(AbortSignal))
             expect(previous.signal.aborted).toBeTrue()

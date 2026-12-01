@@ -247,10 +247,11 @@ describe(
             expect(oauthLoginActionSource).toContain('attemptsRef.current.get(provider)?.isCurrent()')
             expect(oauthLoginActionSource).toContain('if (status === \'error\' && !canContinueAfterError)')
             expect(oauthLoginActionSource).toContain('if (status === \'waiting\' || canContinueAfterError)')
-            expect(oauthLoginActionSource).toContain('onClick={resumePolling}')
+            expect(oauthLoginActionSource).toContain('onClick={() => resumePolling(sessionDetails)}')
             expectSourceToContain(
                 oauthLoginActionSource,
-                'disabled={cancelSubmitting || !callbackUrl.trim() || (!plugin && provider === \'devin\' && canContinueAfterError)}',
+                ('disabled={cancelSubmitting || !callbackUrl.trim() || (!plugin && provider === \'devin\' && ' +
+                    'canContinueAfterError)}'),
             )
         })
 
@@ -261,7 +262,8 @@ describe(
 
             expectSourceToContain(
                 submitBody,
-                'await oauthApi.submitCallback(provider, redirectUrl, nonceRef.current, attempt.signal, plugin)',
+                ('await oauthApi.submitCallback(provider, redirectUrl, nonceRef.current, attempt.signal, ' +
+                    'Boolean(plugin))'),
             )
             expect(submitBody).toContain('if (attempt.isCurrent())')
             expect(submitBody).toContain('setCallbackAccepted(true)')
@@ -529,7 +531,7 @@ describe(
         test('preserves list focus across auth-index refreshes and model subroutes', () => {
             expectSourceToContain(
                 vendorSectionSource,
-                'const cardIdentity = [\n            item.configIndex,\n            item.entryIndex ?? \'root\',',
+                "const cardIdentity = [item.configIndex, item.entryIndex ?? 'root'].join('-')"
             )
             expect(vendorSectionSource).not.toContain('authIndex || \'config\'')
             expect(providerEditShellSource).toContain('initialFocusId={presentation?.childReturnFocusId}')
@@ -682,8 +684,10 @@ describe('provider request and discovery contracts', () => {
                 'signal.aborted)'
             ),
         )
-        expect(claudeModelsPageSource).toContain('const fetchModels = useCallback(async (signal: AbortSignal)')
-        expect(claudeModelsPageSource).toMatch(/maskedCredentialHeaderNames,\s+signal,\s+\)/)
+        expect(claudeModelsPageSource).toMatch(
+            /const fetchModels\s*=\s*useCallback\(\s*async\s*\(signal:\s*AbortSignal\)\s*=>/
+        )
+        expect(claudeModelsPageSource).toMatch(/maskedCredentialHeaderNames,\s*signal,?\s*\)/)
     })
 
     test('keeps proxy and abort signal without reusing authentication on OpenAI discovery fallback', async () => {
@@ -1269,12 +1273,13 @@ describe('provider request and discovery contracts', () => {
             new URL('../src/pages/AiProvidersOpenAIEditPage.tsx', import.meta.url),
             'utf8',
         )
-        expect(claudeSource).toContain('proxyUrl: form.proxyUrl?.trim() || undefined')
+        expect(claudeSource).toContain('form.proxyUrl, form.originalProxyUrl, controller.signal')
         expect(claudeSource).toContain('form.authIndex?.trim() ?? \'\'')
         expect(claudeSource).toContain('onApiKeyChange={updateApiKey}')
         expect(providerFormFieldsSource).toContain('onApiKeyChange(event.target.value)')
         expect(claudeSource).toContain('maskedHeaderNames: maskedCredentialHeaderNames')
-        expect(claudeLayoutSource).toContain('authIndex: existing.authIndex')
+        expect(claudeLayoutSource).toContain('providersApi.patchClaudeConfig(stableIndex, payload, existing)')
+        expect(claudeLayoutSource).toContain('setConfigs(nextList)')
         expect(claudeLayoutSource).toContain('findProviderConfigIndexByAuthIndex(configs, form.authIndex')
         expect(claudeLayoutSource).toContain('originalAuthIndex: data.authIndex')
         expect(openaiSource).toContain('const controlsDisabled = saving || disableControls || isTesting')

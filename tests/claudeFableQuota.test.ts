@@ -140,31 +140,75 @@ describe('Claude Fable quota', () => {
         }
     })
 
-    test('retains disabled and unknown extra-usage amounts without fabricating a percentage', () => {
-        const convert = sourceCallback<(state: ClaudeQuotaState) => Array<{
-            id: string;
-            percent: number | null;
-            detail?: string
-        }>>(
-            'hooks/useCredentialQuota.ts', 'fromUsedQuotaWindows', { i18n },
-        )
-        for (const enabled of [false, true]) {
-            const state  = mapClaude({
-                                         usage: {
-                                             extra_usage: {
-                                                 is_enabled: enabled,
-                                                 monthly_limit: 0,
-                                                 used_credits: 0,
-                                                 utilization: null,
-                                             },
-                                         },
-                                     })
-            const [item] = convert(state)
-            expect(item).toMatchObject({ id: 'extra-usage', percent: null })
-            expect(item.detail).toContain(i18n.t(enabled ? 'common.enabled' : 'common.disabled'))
-        }
-        expect(() => mapClaude({ usage: { extra_usage: { is_enabled: true } } })).toThrow()
-    })
+  test('retains disabled and unknown extra-usage amounts without fabricating a percentage', () => {
+    const convert = sourceCallback<
+      (state: ClaudeQuotaState) => Array<{
+        id: string;
+        percent: number | null;
+        detail?: string;
+      }>
+    >('hooks/useCredentialQuota.ts', 'fromUsedQuotaWindows', { i18n });
+    for (const enabled of [false, true]) {
+      const state = mapClaude({
+        usage: {
+          extra_usage: {
+            is_enabled: enabled,
+            monthly_limit: 0,
+            used_credits: 0,
+            utilization: null,
+          },
+        },
+      });
+      const [item] = convert(state);
+      expect(item).toMatchObject({ id: 'extra-usage', percent: null });
+      expect(item.detail).toContain(i18n.t(enabled ? 'common.enabled' : 'common.disabled'));
+    }
+    expect(convert(mapClaude({ usage: { extra_usage: { is_enabled: true } } }))[0]).toMatchObject({
+      id: 'extra-usage',
+      percent: null,
+      detail: i18n.t('common.enabled'),
+    });
+    expect(() => mapClaude({ usage: { extra_usage: {} } })).toThrow();
+  });
+
+  test('keeps a second dollar balance separate, preserves zero, and ignores undocumented utilization', () => {
+    const convert = sourceCallback<(state: ClaudeQuotaState) => Array<{ id: string; detail?: string }>>(
+      'hooks/useCredentialQuota.ts',
+      'fromUsedQuotaWindows',
+      { i18n }
+    );
+    const state = mapClaude({
+      usage: {
+        iguana_necktie: {
+          limit_dollars: 10,
+          remaining_dollars: 3,
+          resets_at: '2099-01-01T00:00:00Z',
+        },
+        additional_credit_balance: {
+          limit_dollars: 20,
+          used_dollars: 0,
+          remaining_dollars: 20,
+          utilization: 0,
+          resets_at: null,
+        },
+        unrelated: { utilization: 10 },
+      },
+    });
+    expect(state.windows.map((window) => ({ id: window.id, reset: window.resetAtMs }))).toEqual([
+      {
+        id: 'cloud-session-credits',
+        reset: Date.parse('2099-01-01T00:00:00Z'),
+      },
+      {
+        id: 'dollar-additional_credit_balance',
+        reset: null,
+      },
+    ]);
+    const usd = new Intl.NumberFormat(i18n.language, { style: 'currency', currency: 'USD' });
+    expect(convert(state)[1]).toMatchObject({ id: 'dollar-additional_credit_balance', percent: null });
+    expect(convert(state)[1].detail).toContain(usd.format(0));
+    expect(convert(state)[1].detail).toContain(usd.format(20));
+  });
 
     test('preserves cloud-session credit reset without inventing a remaining percentage', () => {
         const reset   = '2099-07-28T10:00:00Z'

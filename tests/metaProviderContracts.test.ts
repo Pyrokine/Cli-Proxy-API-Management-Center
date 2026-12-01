@@ -125,9 +125,9 @@ describe('Meta Muse provider contracts', () => {
     })
 
     test('carries device-code nonce and abort signal through Meta and international Kimi OAuth', async () => {
-        const get        = spyOn(apiClient, 'get').mockResolvedValue({ status: 'wait' })
+        const get = spyOn(apiClient, 'get').mockResolvedValue({ status: 'wait' })
         const controller = new AbortController()
-        const headers    = { 'X-CPA-OAuth-Token': 'nonce-a' }
+        const headers = { 'X-CPA-OAuth-Token': 'nonce-a' }
         try {
             for (const provider of ['meta', 'kimi-ai'] as const) {
                 await oauthApi.startAuth(provider, { nonce: 'nonce-a', signal: controller.signal })
@@ -144,10 +144,14 @@ describe('Meta Muse provider contracts', () => {
                 headers,
                 signal: controller.signal,
             })
-            expect(oauthActionSource).toContain('setUserCode(response.user_code?.trim() ?? \'\')')
             expectSourceToContain(
                 oauthActionSource,
-                'const supportsCallback = plugin || CALLBACK_SUPPORTED.includes(provider)',
+                "const userCode = typeof response.user_code === 'string' ? response.user_code.trim() : ''"
+            )
+            expect(oauthActionSource).toContain('setUserCode(userCode)')
+            expectSourceToContain(
+                oauthActionSource,
+                'const supportsCallback = siwc || plugin || CALLBACK_SUPPORTED.includes(provider)'
             )
             expect(oauthActionSource).toContain('{userCode && (')
         } finally {

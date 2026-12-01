@@ -189,6 +189,11 @@
     flex-wrap: wrap;
 }
 
+.oauthLogo {
+    flex: none;
+    object-fit: contain;
+}
+
 .detailRow {
     background: color-mix(in srgb, var(--bg-secondary) 72%, transparent);
 

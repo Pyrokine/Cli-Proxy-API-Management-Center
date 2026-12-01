@@ -1,32 +1,39 @@
-import {type AuthFileMutation, authFileSelectionKey} from '@/components/credentials/credentialsDataLifecycle'
-import {Button} from '@/components/ui/Button'
-import {IconChevronDown, IconChevronUp, IconKey, IconLogIn, IconPlus, IconUpload} from '@/components/ui/icons'
-import {Input} from '@/components/ui/Input'
-import {MultiSelect} from '@/components/ui/MultiSelect'
-import {Pagination} from '@/components/ui/Pagination'
-import {Select} from '@/components/ui/Select'
-import {AuthFileModelsModal} from '@/features/authFiles/components/AuthFileModelsModal'
-import {AuthFilesPrefixProxyEditorModal} from '@/features/authFiles/components/AuthFilesPrefixProxyEditorModal'
-import {formatAuthFileDisplayName, formatModified, inferProviderFromAuthFileName} from '@/features/authFiles/constants'
+import { type AuthFileMutation, authFileSelectionKey } from '@/components/credentials/credentialsDataLifecycle'
+import { Button } from '@/components/ui/Button'
+import { IconChevronDown, IconChevronUp, IconKey, IconLogIn, IconPlus, IconUpload } from '@/components/ui/icons'
+import { Input } from '@/components/ui/Input'
+import { Modal } from '@/components/ui/Modal'
+import { MultiSelect } from '@/components/ui/MultiSelect'
+import { Pagination } from '@/components/ui/Pagination'
+import { Select } from '@/components/ui/Select'
+import { AuthFileModelsModal } from '@/features/authFiles/components/AuthFileModelsModal'
+import { AuthFilesPrefixProxyEditorModal } from '@/features/authFiles/components/AuthFilesPrefixProxyEditorModal'
+import {
+    formatAuthFileDisplayName,
+    formatModified,
+    inferProviderFromAuthFileName,
+    normalizeAuthFileProvider,
+} from '@/features/authFiles/constants'
 import {
     isRuntimeOnlyAuthFile,
     useAuthFilesPrefixProxyEditor,
 } from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
-import {deriveAuthFileIdentity} from '@/features/authFiles/identity'
-import {useCredentialQuota} from '@/hooks/useCredentialQuota'
-import {useLocalStorage} from '@/hooks/useLocalStorage'
-import {createProviderEditModalState, providerEditTriggerId} from '@/hooks/useProviderEditPresentation'
-import type {AccountInspectionResult} from '@/services/api/accountInspection'
-import {authFilesApi} from '@/services/api/authFiles'
-import {apiClient} from '@/services/api/client'
-import type {OAuthProvider} from '@/services/api/oauth'
-import {quotaApi} from '@/services/api/quota'
-import type {SummaryApiKeyStats, SummaryTimePoint} from '@/services/api/usage'
-import {useAuthFileRefreshStore} from '@/stores/useAuthFileRefreshStore'
-import {authFileStatusRequestKey, useAuthFileStatusStore} from '@/stores/useAuthFileStatusStore'
-import {useNotificationStore} from '@/stores/useNotificationStore'
-import {areQuotaSubjectsCurrent, captureQuotaRequestClaim, useQuotaStore} from '@/stores/useQuotaStore'
-import {useTimezoneStore} from '@/stores/useTimezoneStore'
+import { deriveAuthFileIdentity } from '@/features/authFiles/identity'
+import { useCredentialQuota } from '@/hooks/useCredentialQuota'
+import { useLocalStorage } from '@/hooks/useLocalStorage'
+import { createProviderEditModalState, providerEditTriggerId } from '@/hooks/useProviderEditPresentation'
+import type { AccountInspectionResult } from '@/services/api/accountInspection'
+import { authFilesApi } from '@/services/api/authFiles'
+import { apiClient } from '@/services/api/client'
+import type { OAuthProvider } from '@/services/api/oauth'
+import { quotaApi } from '@/services/api/quota'
+import type { SummaryApiKeyStats, SummaryTimePoint } from '@/services/api/usage'
+import { useAuthFileRefreshStore } from '@/stores/useAuthFileRefreshStore'
+import { authFileStatusRequestKey, useAuthFileStatusStore } from '@/stores/useAuthFileStatusStore'
+import { useAuthStore } from '@/stores/useAuthStore'
+import { useNotificationStore } from '@/stores/useNotificationStore'
+import { areQuotaSubjectsCurrent, captureQuotaRequestClaim, useQuotaStore } from '@/stores/useQuotaStore'
+import { useTimezoneStore } from '@/stores/useTimezoneStore'
 import type {
     ClaudeResetGrants,
     CodexRateLimitResetCredit,
@@ -36,33 +43,33 @@ import type {
     OpenAIProviderConfig,
     ProviderKeyConfig,
 } from '@/types'
-import type {AuthFileItem} from '@/types/authFile'
-import {formatDateTime, maskApiKey} from '@/utils/format'
-import {isModelScopedProviderError, parseProviderError} from '@/utils/providerError'
+import type { AuthFileItem } from '@/types/authFile'
+import { formatDateTime, maskApiKey } from '@/utils/format'
+import { isModelScopedProviderError, parseProviderError } from '@/utils/providerError'
 import {
     type CodexResetCreditAvailability,
     type CodexResetCreditProbe,
     parseCodexResetCreditProbe,
     runCodexResetCreditAction,
 } from '@/utils/quota/codexResetCredits'
-import {quotaCredentialKey} from '@/utils/quota/credentialKey'
-import {normalizePlanType} from '@/utils/quota/parsers'
-import {resolveCodexPlanType, resolveCodexSubscriptionActiveUntil} from '@/utils/quota/resolvers'
-import {calculateStatusBarDataFromRecentRequests, calculateStatusBarDataFromSummaryPoints} from '@/utils/usage'
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {useLocation, useNavigate} from 'react-router'
-import {apiKeyMatchesStatus, buildManualKeyCardItems, type ManualKeyCardItem} from './apiKeyStatus'
-import {compareAuthFilesBySafeIdentity, filterAuthFiles} from './authFileListLogic'
-import {CookieAuthFlow} from './CookieAuthFlow'
-import {CredentialCard, type CredentialField, type CredentialRuntimeState} from './CredentialCard'
-import type {VendorData} from './hooks/useCredentialsData'
-import {useVendorActions} from './hooks/useVendorActions'
-import type {VendorDefinition} from './hooks/useVendorRegistry'
-import {OAuthLoginAction} from './OAuthLoginAction'
-import {buildPluginQuotaIdentity, parsePluginQuota, type PluginQuotaResult} from './pluginQuota'
+import { quotaCredentialKey } from '@/utils/quota/credentialKey'
+import { normalizePlanType } from '@/utils/quota/parsers'
+import { resolveCodexPlanType, resolveCodexSubscriptionActiveUntil } from '@/utils/quota/resolvers'
+import { calculateStatusBarDataFromRecentRequests, calculateStatusBarDataFromSummaryPoints } from '@/utils/usage'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
+import { apiKeyMatchesStatus, buildManualKeyCardItems, type ManualKeyCardItem } from './apiKeyStatus'
+import { compareAuthFilesBySafeIdentity, filterAuthFiles } from './authFileListLogic'
+import { CookieAuthFlow } from './CookieAuthFlow'
+import { CredentialCard, type CredentialField, type CredentialRuntimeState } from './CredentialCard'
+import type { VendorData } from './hooks/useCredentialsData'
+import { useVendorActions } from './hooks/useVendorActions'
+import type { VendorDefinition } from './hooks/useVendorRegistry'
+import { OAuthLoginAction } from './OAuthLoginAction'
+import { buildPluginQuotaIdentity, isPluginQuotaFile, parsePluginQuota, type PluginQuotaResult } from './pluginQuota'
 import styles from './VendorSection.module.scss'
-import {VertexImportFlow} from './VertexImportFlow'
+import { VertexImportFlow } from './VertexImportFlow'
 
 interface QuotaSchedulerLike {
     getLastRefreshTime: (name: string) => Date | null
@@ -112,7 +119,10 @@ const wildcardToRegExp = (pattern: string): RegExp | null => {
     if (!normalized) {
         return null
     }
-    const escaped = normalized.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')
+    const escaped = normalized
+        .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '.*')
+        .replace(/\?/g, '.')
     return new RegExp(escaped, 'i')
 }
 
@@ -125,8 +135,8 @@ const matchesSearchQuery = (value: string, query: string, wildcard: RegExp | nul
 
 const joinSearchTokens = (items: Array<string | number | null | undefined | false>): string =>
     items
-        .flatMap((item) => String(item ?? '').split(/\s+/))
-        .map((item) => item.trim())
+        .flatMap(item => String(item ?? '').split(/\s+/))
+        .map(item => item.trim())
         .filter(Boolean)
         .join(' ')
 
@@ -141,10 +151,10 @@ const authFileQuotaKey = (file: AuthFileItem): string =>
 
 const modelSearchTokens = (models?: GeminiKeyConfig['models']): string[] =>
     Array.isArray(models)
-    ? models
-        .flatMap((model) => [model.name, model.alias, model.testModel])
-        .filter((item): item is string => typeof item === 'string' && item.trim() !== '')
-    : []
+        ? models
+              .flatMap(model => [model.name, model.alias, model.testModel])
+              .filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+        : []
 
 const backendMaskedApiKey = (key: string): string => {
     if (key.length > 8) {
@@ -178,9 +188,10 @@ function parseDateLike(value: string | number | null | undefined): Date | null {
     if (value === null || value === undefined || value === '') {
         return null
     }
-    const date = typeof value === 'number' ?
-                 new Date(value > 1_000_000_000_000 ? value : value * 1000) :
-                 new Date(value.replace(/(?<fraction>\.\d{3})\d+/, '$1'))
+    const date =
+        typeof value === 'number'
+            ? new Date(value > 1_000_000_000_000 ? value : value * 1000)
+            : new Date(value.replace(/(?<fraction>\.\d{3})\d+/, '$1'))
     return Number.isNaN(date.getTime()) ? null : date
 }
 
@@ -206,9 +217,11 @@ function formatPlanLabel(plan: string, t: ReturnType<typeof useTranslation>['t']
     }
     if (provider === 'codex') {
         const translated = t(`codex_quota.plan_${normalized}`, { defaultValue: '' })
-        if (translated) {
-            return translated
-        }
+        return translated || plan
+    }
+    if (provider === 'claude') {
+        const tier = normalized === 'max5x' ? 'max5' : normalized === 'max20x' ? 'max20' : normalized
+        return t(`claude_quota.plan_${tier}`, { defaultValue: plan })
     }
     if (provider === 'xai') {
         if (normalized === 'xpremiumplus') {
@@ -220,8 +233,9 @@ function formatPlanLabel(plan: string, t: ReturnType<typeof useTranslation>['t']
         }
     }
     if (provider === 'antigravity') {
-        const translated = t(`antigravity_quota.plan_${normalized}`, { defaultValue: '' }) ||
-                           t(`antigravity_quota.plan_${normalized.replace(/lite$/, '_lite')}`, { defaultValue: '' })
+        const translated =
+            t(`antigravity_quota.plan_${normalized}`, { defaultValue: '' }) ||
+            t(`antigravity_quota.plan_${normalized.replace(/lite$/, '_lite')}`, { defaultValue: '' })
         if (translated) {
             return translated
         }
@@ -239,12 +253,13 @@ function comparePlanRank(current: string, next: string): 'upgrade' | 'downgrade'
         prolite: 3,
         business_premium: 3,
         pro: 4,
+        promax: 5,
         team: 5,
         max: 6,
         ultra: 7,
     }
-    const currentRank                   = ranks[current]
-    const nextRank                      = ranks[next]
+    const currentRank = ranks[current]
+    const nextRank = ranks[next]
     if (currentRank === undefined || nextRank === undefined || currentRank === nextRank) {
         return null
     }
@@ -253,7 +268,7 @@ function comparePlanRank(current: string, next: string): 'upgrade' | 'downgrade'
 
 function formatCodexResetCreditCount(
     count: CodexResetCreditCountState | undefined,
-    t: ReturnType<typeof useTranslation>['t'],
+    t: ReturnType<typeof useTranslation>['t']
 ): string {
     switch (count?.state) {
         case 'known':
@@ -261,9 +276,7 @@ function formatCodexResetCreditCount(
         case 'invalid':
             return t('codex_quota.reset_credits_count_invalid', { defaultValue: 'Invalid value' })
         case 'conflict': {
-            const values = count.evidence
-                                .map((item) => `${item.source}: ${item.value}`)
-                                .join(', ')
+            const values = count.evidence.map(item => `${item.source}: ${item.value}`).join(', ')
             return t('codex_quota.reset_credits_count_conflict', {
                 values,
                 defaultValue: 'Conflicting values ({{values}})',
@@ -277,7 +290,7 @@ function formatCodexResetCreditCount(
 function formatCodexResetCreditExpiry(
     credit: CodexRateLimitResetCredit,
     language: string,
-    t: ReturnType<typeof useTranslation>['t'],
+    t: ReturnType<typeof useTranslation>['t']
 ): string {
     const formatted = credit.expiresAt ? (formatDateLike(credit.expiresAt, language) ?? '') : ''
     switch (credit.expiryState) {
@@ -297,7 +310,7 @@ function formatCodexResetCreditExpiry(
 
 function codexResetCreditAvailabilityMessage(
     availability: CodexResetCreditAvailability,
-    t: ReturnType<typeof useTranslation>['t'],
+    t: ReturnType<typeof useTranslation>['t']
 ): string | null {
     switch (availability) {
         case 'none':
@@ -316,7 +329,7 @@ function codexResetCreditAvailabilityMessage(
 function codexResetCreditDetailsMessage(
     state: CodexResetCreditDetailsState | undefined,
     error: string | undefined,
-    t: ReturnType<typeof useTranslation>['t'],
+    t: ReturnType<typeof useTranslation>['t']
 ): string | null {
     switch (state) {
         case 'error':
@@ -345,7 +358,7 @@ function buildClaudeResetGrantFields(
     status: ClaudeResetGrants | undefined,
     language: string,
     t: ReturnType<typeof useTranslation>['t'],
-    now: number = Date.now(),
+    now: number = Date.now()
 ): CredentialField[] {
     const countLabel = t('claude_quota.reset_grants_remaining')
     if (!status || status.state !== 'present') {
@@ -353,8 +366,11 @@ function buildClaudeResetGrantFields(
             {
                 id: 'claude-reset-grants',
                 label: countLabel,
-                value: t(status?.state === 'invalid' ?
-                         'codex_quota.reset_credits_count_invalid' : 'codex_quota.reset_credits_count_missing'),
+                value: t(
+                    status?.state === 'invalid'
+                        ? 'codex_quota.reset_credits_count_invalid'
+                        : 'codex_quota.reset_credits_count_missing'
+                ),
             },
         ]
     }
@@ -367,34 +383,42 @@ function buildClaudeResetGrantFields(
     ]
     if (!status.eligible) {
         fields.push({
-                        id: 'claude-reset-eligibility', label: t('common.status'),
-                        value: t('claude_quota.reset_grants_ineligible'),
-                    })
+            id: 'claude-reset-eligibility',
+            label: t('common.status'),
+            value: t('claude_quota.reset_grants_ineligible'),
+        })
     }
-    const grants = [...status.grants].sort((left, right) =>
-                                               (left.endsAt ? Date.parse(left.endsAt) : Infinity) -
-                                               (right.endsAt ? Date.parse(right.endsAt) : Infinity))
+    const grants = [...status.grants].sort(
+        (left, right) =>
+            (left.endsAt ? Date.parse(left.endsAt) : Infinity) - (right.endsAt ? Date.parse(right.endsAt) : Infinity)
+    )
     for (const [index, grant] of grants.entries()) {
-        const endsAt   = formatDateLike(grant.endsAt, language)
+        const endsAt = formatDateLike(grant.endsAt, language)
         const endsAtMs = grant.endsAt ? Date.parse(grant.endsAt) : null
-        const expiry   = endsAtMs !== null && endsAtMs <= now ?
-                         t('codex_quota.reset_credit_expiry_expired', { value: endsAt }) :
-                         endsAt ?? t('codex_quota.reset_credit_expiry_missing')
+        const expiry =
+            endsAtMs !== null && endsAtMs <= now
+                ? t('codex_quota.reset_credit_expiry_expired', { value: endsAt })
+                : (endsAt ?? t('codex_quota.reset_credit_expiry_missing'))
         const startsAt = formatDateLike(grant.startsAt, language)
-        const state    = grant.paused ? t('claude_quota.reset_grant_paused') :
-                         !grant.usableNow ? t('claude_quota.reset_grant_unavailable') : null
+        const state = grant.paused
+            ? t('claude_quota.reset_grant_paused')
+            : !grant.usableNow
+              ? t('claude_quota.reset_grant_unavailable')
+              : null
         fields.push({
-                        id: `claude-reset-grant-${grant.id}`,
-                        label: grant.label || t('claude_quota.reset_grant_number', { index: index + 1 }),
-                        expiresAtMs: endsAtMs,
-                        value: [
-                            t('claude_quota.reset_grant_count', { left: grant.resetsLeft, total: grant.resetsTotal }),
-                            startsAt ? t('claude_quota.reset_grant_starts', { value: startsAt }) : null,
-                            expiry,
-                            state,
-                        ].filter(Boolean).join(' · '),
-                        wrap: true,
-                    })
+            id: `claude-reset-grant-${grant.id}`,
+            label: grant.label || t('claude_quota.reset_grant_number', { index: index + 1 }),
+            expiresAtMs: endsAtMs,
+            value: [
+                t('claude_quota.reset_grant_count', { left: grant.resetsLeft, total: grant.resetsTotal }),
+                startsAt ? t('claude_quota.reset_grant_starts', { value: startsAt }) : null,
+                expiry,
+                state,
+            ]
+                .filter(Boolean)
+                .join(' · '),
+            wrap: true,
+        })
     }
     for (const [id, instant, label] of [
         ['weekly', status.weeklyResetsAt, 'claude_quota.reset_grant_weekly'],
@@ -409,231 +433,236 @@ function buildClaudeResetGrantFields(
 }
 
 export function VendorSection({
-                                  vendor,
-                                  data,
-                                  aliases = {},
-                                  onAliasChange,
-                                  disableControls,
-                                  onRefresh,
-                                  onAuthFileMutation,
-                                  searchQuery = '',
-                                  statusFilter = 'all',
-                                  initialListPreferences,
-                                  typeFilter = 'all',
-                                  selectedItems,
-                                  onToggleSelect,
-                                  onSelectVendorFiles,
-                                  onVisibleAuthFilesChange,
-                                  quotaStatusMap = {},
-                                  authIndexUsageStats = {},
-                                  authIndexTimeSeries = {},
-                                  authIndexUsageWindow,
-                                  authIndexUsageLoadFailed = false,
-                                  usageStatisticsEnabled = true,
-                                  accountHealthByAuthIndex = {},
-                                  accountHealthLoadFailed = false,
-                                  scheduler,
-                              }: VendorSectionProps) {
-    const { t }                             = useTranslation()
-    const navigate                          = useNavigate()
-    const location                          = useLocation()
-    const [expanded, setExpanded]           = useState(data.apiKeys.length > 0 || data.authFiles.length > 0)
-    const [userToggled, setUserToggled]     = useState(false)
-    const [activeFlow, setActiveFlow]       = useState<ActiveFlow>(null)
-    const fileInputRef                      = useRef<HTMLInputElement>(null)
+    vendor,
+    data,
+    aliases = {},
+    onAliasChange,
+    disableControls,
+    onRefresh,
+    onAuthFileMutation,
+    searchQuery = '',
+    statusFilter = 'all',
+    initialListPreferences,
+    typeFilter = 'all',
+    selectedItems,
+    onToggleSelect,
+    onSelectVendorFiles,
+    onVisibleAuthFilesChange,
+    quotaStatusMap = {},
+    authIndexUsageStats = {},
+    authIndexTimeSeries = {},
+    authIndexUsageWindow,
+    authIndexUsageLoadFailed = false,
+    usageStatisticsEnabled = true,
+    accountHealthByAuthIndex = {},
+    accountHealthLoadFailed = false,
+    scheduler,
+}: VendorSectionProps) {
+    const { t } = useTranslation()
+    const navigate = useNavigate()
+    const location = useLocation()
+    const [expanded, setExpanded] = useState(data.apiKeys.length > 0 || data.authFiles.length > 0)
+    const [userToggled, setUserToggled] = useState(false)
+    const allowSessionProxy = useAuthStore(state => state.serverFeatures.oauth_session_proxy === true)
+    const [activeFlow, setActiveFlow] = useState<ActiveFlow>(null)
+    const fileInputRef = useRef<HTMLInputElement>(null)
     const [modelsFileKey, setModelsFileKey] = useState<string | null>(null)
 
     type SortField = 'default' | 'name' | 'type' | 'status' | 'requests' | 'priority'
     type SortDir = 'asc' | 'desc'
-    const [sortField, setSortField]                 = useLocalStorage<SortField>(
+    const [sortField, setSortField] = useLocalStorage<SortField>(
         `cpa-credentials-${vendor.id}-sort`,
-        initialListPreferences?.sortMode === 'priority' ?
-        'priority' :
-        initialListPreferences?.sortMode === 'default' ?
-        'default' :
-        'name',
+        initialListPreferences?.sortMode === 'priority'
+            ? 'priority'
+            : initialListPreferences?.sortMode === 'default'
+              ? 'default'
+              : 'name'
     )
-    const [sortDir, setSortDir]                     = useLocalStorage<SortDir>(
-        `cpa-credentials-${vendor.id}-direction`,
-        'asc',
-    )
-    const [resourceQuery, setResourceQuery]         = useLocalStorage<string>(
+    const [sortDir, setSortDir] = useLocalStorage<SortDir>(`cpa-credentials-${vendor.id}-direction`, 'asc')
+    const [resourceQuery, setResourceQuery] = useLocalStorage<string>(
         `cpa-credentials-${vendor.id}-resource-filter`,
-        '',
+        ''
     )
-    const [resourceSort, setResourceSort]           = useLocalStorage<string>(
+    const [resourceSort, setResourceSort] = useLocalStorage<string>(
         `cpa-credentials-${vendor.id}-resource-sort`,
-        'priority',
+        'priority'
     )
     const [resourceDirection, setResourceDirection] = useLocalStorage<SortDir>(
         `cpa-credentials-${vendor.id}-resource-direction`,
-        'asc',
+        'asc'
     )
-    const [storedModels, setSelectedModels]         = useLocalStorage<unknown>(
+    const [storedModels, setSelectedModels] = useLocalStorage<unknown>(
         `cpa-credentials-${vendor.id}-resource-models`,
-        [],
+        []
     )
-    const selectedModels                            = useMemo(() => {
+    const selectedModels = useMemo(() => {
         if (!Array.isArray(storedModels)) {
             console.warn('Invalid credential model filter preferences')
             return []
         }
         return [
-            ...new Set(storedModels.filter((model): model is string => typeof model === 'string')
-                                   .map((model) => model.trim()).filter(Boolean)),
+            ...new Set(
+                storedModels
+                    .filter((model): model is string => typeof model === 'string')
+                    .map(model => model.trim())
+                    .filter(Boolean)
+            ),
         ]
     }, [storedModels])
-    const modelFilterOptions                        = useMemo(() => [
-        ...new Set(data.apiKeys.flatMap((config) => modelSearchTokens(config.models))),
-    ].sort().map((model) => ({ value: model, label: model })), [data.apiKeys])
+    const modelFilterOptions = useMemo(
+        () =>
+            [...new Set(data.apiKeys.flatMap(config => modelSearchTokens(config.models)))]
+                .sort()
+                .map(model => ({ value: model, label: model })),
+        [data.apiKeys]
+    )
 
     const {
-              deleteApiKey,
-              toggleApiKey,
-              toggleAuthFile,
-              deleteAuthFile,
-              downloadAuthFile,
-              uploadAuthFile,
-              uploadInFlight,
-          } = useVendorActions(vendor.id, onRefresh, onAuthFileMutation)
+        deleteApiKey,
+        toggleApiKey,
+        toggleAuthFile,
+        deleteAuthFile,
+        downloadAuthFile,
+        uploadAuthFile,
+        uploadInFlight,
+    } = useVendorActions(vendor.id, onRefresh, onAuthFileMutation)
     const {
-              prefixProxyEditor,
-              prefixProxyDirty,
-              openPrefixProxyEditor,
-              closePrefixProxyEditor,
-              handlePrefixProxyChange,
-              handlePrefixProxyBooleanChange,
-              handlePrefixProxyOverridesChange,
-              handlePrefixProxySave,
-          } = useAuthFilesPrefixProxyEditor(
-        {
-            disableControls,
-            completeMutation: (name, fields, authIndex) => onAuthFileMutation(
-                {
-                    kind: 'fields',
-                    name,
-                    authIndex,
-                    fields,
-                }),
-        })
+        prefixProxyEditor,
+        prefixProxyDirty,
+        openPrefixProxyEditor,
+        closePrefixProxyEditor,
+        handlePrefixProxyChange,
+        handlePrefixProxyBooleanChange,
+        handlePrefixProxyOverridesChange,
+        handlePrefixProxySave,
+    } = useAuthFilesPrefixProxyEditor({
+        disableControls,
+        completeMutation: (name, fields, authIndex) =>
+            onAuthFileMutation({
+                kind: 'fields',
+                name,
+                authIndex,
+                fields,
+            }),
+    })
 
-    const VendorIcon           = vendor.icon
-    const manualKeyItems       = useMemo(
-        () => buildManualKeyCardItems(vendor.id, data.apiKeys),
-        [data.apiKeys, vendor.id],
+    const VendorIcon = vendor.icon
+    const manualKeyItems = useMemo(() => buildManualKeyCardItems(vendor.id, data.apiKeys), [data.apiKeys, vendor.id])
+    const aliasFor = useCallback(
+        (item: ManualKeyCardItem) => (item.aliasRef ? aliases[item.aliasRef] : undefined),
+        [aliases]
     )
-    const aliasFor             = useCallback(
-        (item: ManualKeyCardItem) => item.aliasRef ? aliases[item.aliasRef] : undefined,
-        [aliases],
-    )
-    const apiKeyCount          = manualKeyItems.length
-    const showResourceControls = typeFilter !==
-                                 'auth-file' &&
-                                 (apiKeyCount > 0 || selectedModels.length > 0 || resourceQuery.length > 0)
-    const authFileCount        = data.authFiles.length
-    const totalCount           = apiKeyCount + authFileCount
+    const apiKeyCount = manualKeyItems.length
+    const showResourceControls =
+        typeFilter !== 'auth-file' && (apiKeyCount > 0 || selectedModels.length > 0 || resourceQuery.length > 0)
+    const authFileCount = data.authFiles.length
+    const totalCount = apiKeyCount + authFileCount
 
     // Search filtering
-    const rawQuery        = searchQuery.trim()
-    const query           = rawQuery.toLowerCase()
-    const wildcardQuery   = useMemo(() => wildcardToRegExp(rawQuery), [rawQuery])
+    const rawQuery = searchQuery.trim()
+    const query = rawQuery.toLowerCase()
+    const wildcardQuery = useMemo(() => wildcardToRegExp(rawQuery), [rawQuery])
     const filteredApiKeys = useMemo(() => {
         if (typeFilter === 'auth-file') {
             return []
         }
-        return manualKeyItems.filter((item) => {
-            const runtimeStatus = item.authIndex ? accountHealthByAuthIndex[item.authIndex] : undefined
-            if (!apiKeyMatchesStatus(item, statusFilter, runtimeStatus)) {
-                return false
-            }
-            if (selectedModels.length &&
-                !selectedModels.some((model) => modelSearchTokens(item.config.models).includes(model))) {
-                return false
-            }
-            if (!query && !resourceQuery.trim()) {
-                return true
-            }
+        return manualKeyItems
+            .filter(item => {
+                const runtimeStatus = item.authIndex ? accountHealthByAuthIndex[item.authIndex] : undefined
+                if (!apiKeyMatchesStatus(item, statusFilter, runtimeStatus)) {
+                    return false
+                }
+                if (
+                    selectedModels.length &&
+                    !selectedModels.some(model => modelSearchTokens(item.config.models).includes(model))
+                ) {
+                    return false
+                }
+                if (!query && !resourceQuery.trim()) {
+                    return true
+                }
 
-            const config     = item.config
-            const entry      = vendor.id === 'openai' && item.entryIndex !== undefined
-                               ? (config as OpenAIProviderConfig).apiKeyEntries[item.entryIndex]
-                               : undefined
-            const searchable = joinSearchTokens([
-                                                    vendor.label,
-                                                    vendor.id,
-                                                    'name' in config ? config.name : undefined,
-                                                    config.baseUrl,
-                                                    config.prefix,
-                                                    entry?.proxyUrl,
-                                                    item.entryIndex !== undefined ? item.entryIndex + 1 : undefined,
-                                                    aliasFor(item),
-                                                    ...apiKeySearchTokens(item.apiKey),
-                                                    ...modelSearchTokens(config.models),
-                                                    runtimeStatus?.status,
-                                                    runtimeStatus?.reason,
-                                                ])
-            return matchesSearchQuery(searchable, query, wildcardQuery) &&
-                   searchable.toLowerCase().includes(resourceQuery.trim().toLowerCase())
-        }).sort((left, right) => {
-            const direction = resourceDirection === 'asc' ? 1 : -1
-            const leftName  = aliasFor(left) || (left.config as OpenAIProviderConfig).name || maskApiKey(left.apiKey)
-            const rightName = aliasFor(right) || (right.config as OpenAIProviderConfig).name || maskApiKey(right.apiKey)
-            const order     = resourceSort === 'priority'
-                              ?
-                              (left.config.priority ?? Number.MAX_SAFE_INTEGER) -
-                              (right.config.priority ?? Number.MAX_SAFE_INTEGER)
-                              :
-                              resourceSort === 'recent-success'
-                              ?
-                              (authIndexUsageStats[left.authIndex ?? '']?.success ?? 0) -
-                              (authIndexUsageStats[right.authIndex ?? '']?.success ?? 0)
-                              :
-                              leftName.localeCompare(rightName)
-            return direction *
-                   order ||
-                   leftName.localeCompare(rightName) ||
-                   left.configIndex -
-                   right.configIndex ||
-                   (left.entryIndex ?? 0) -
-                   (right.entryIndex ?? 0)
-        })
+                const config = item.config
+                const entry =
+                    vendor.id === 'openai' && item.entryIndex !== undefined
+                        ? (config as OpenAIProviderConfig).apiKeyEntries[item.entryIndex]
+                        : undefined
+                const searchable = joinSearchTokens([
+                    vendor.label,
+                    vendor.id,
+                    'name' in config ? config.name : undefined,
+                    config.baseUrl,
+                    config.prefix,
+                    entry?.proxyUrl,
+                    item.entryIndex !== undefined ? item.entryIndex + 1 : undefined,
+                    aliasFor(item),
+                    ...apiKeySearchTokens(item.apiKey),
+                    ...modelSearchTokens(config.models),
+                    runtimeStatus?.status,
+                    runtimeStatus?.reason,
+                ])
+                return (
+                    matchesSearchQuery(searchable, query, wildcardQuery) &&
+                    searchable.toLowerCase().includes(resourceQuery.trim().toLowerCase())
+                )
+            })
+            .sort((left, right) => {
+                const direction = resourceDirection === 'asc' ? 1 : -1
+                const leftName = aliasFor(left) || (left.config as OpenAIProviderConfig).name || maskApiKey(left.apiKey)
+                const rightName =
+                    aliasFor(right) || (right.config as OpenAIProviderConfig).name || maskApiKey(right.apiKey)
+                const order =
+                    resourceSort === 'priority'
+                        ? (left.config.priority ?? Number.MAX_SAFE_INTEGER) -
+                          (right.config.priority ?? Number.MAX_SAFE_INTEGER)
+                        : resourceSort === 'recent-success'
+                          ? (authIndexUsageStats[left.authIndex ?? '']?.success ?? 0) -
+                            (authIndexUsageStats[right.authIndex ?? '']?.success ?? 0)
+                          : leftName.localeCompare(rightName)
+                return (
+                    direction * order ||
+                    leftName.localeCompare(rightName) ||
+                    left.configIndex - right.configIndex ||
+                    (left.entryIndex ?? 0) - (right.entryIndex ?? 0)
+                )
+            })
     }, [
-                                        accountHealthByAuthIndex,
-                                        authIndexUsageStats,
-                                        selectedModels,
-                                        resourceQuery,
-                                        resourceSort,
-                                        resourceDirection,
-                                        aliasFor,
-                                        manualKeyItems,
-                                        query,
-                                        statusFilter,
-                                        typeFilter,
-                                        vendor.id,
-                                        vendor.label,
-                                        wildcardQuery,
-                                    ])
+        accountHealthByAuthIndex,
+        authIndexUsageStats,
+        selectedModels,
+        resourceQuery,
+        resourceSort,
+        resourceDirection,
+        aliasFor,
+        manualKeyItems,
+        query,
+        statusFilter,
+        typeFilter,
+        vendor.id,
+        vendor.label,
+        wildcardQuery,
+    ])
 
-    const filteredAuthFiles = useMemo(() => filterAuthFiles(data.authFiles, {
-        searchQuery: rawQuery, statusFilter, typeFilter, quotaStatusMap,
-        vendorId: vendor.id, vendorLabel: vendor.label, t,
-    }), [
-                                          data.authFiles,
-                                          rawQuery,
-                                          statusFilter,
-                                          typeFilter,
-                                          quotaStatusMap,
-                                          t,
-                                          vendor.id,
-                                          vendor.label,
-                                      ])
+    const filteredAuthFiles = useMemo(
+        () =>
+            filterAuthFiles(data.authFiles, {
+                searchQuery: rawQuery,
+                statusFilter,
+                typeFilter,
+                quotaStatusMap,
+                vendorId: vendor.id,
+                vendorLabel: vendor.label,
+                t,
+            }),
+        [data.authFiles, rawQuery, statusFilter, typeFilter, quotaStatusMap, t, vendor.id, vendor.label]
+    )
 
     const filteredTotal = filteredApiKeys.length + filteredAuthFiles.length
 
     // Sort auth files
     const sortedAuthFiles = useMemo(() => {
         const files = [...filteredAuthFiles]
-        const dir   = sortDir === 'asc' ? 1 : -1
+        const dir = sortDir === 'asc' ? 1 : -1
         files.sort((a, b) => {
             switch (sortField) {
                 case 'default':
@@ -662,39 +691,28 @@ export function VendorSection({
     }, [filteredAuthFiles, sortField, sortDir])
 
     // Pagination state (auth files only — API keys are typically few)
-    const PAGE_SIZE_OPTIONS                       = [
-        ...new Set([
-                       initialListPreferences?.pageSize ?? 24,
-                       24,
-                       48,
-                       96,
-                   ]),
-    ].sort((
-               a,
-               b,
-           ) => a -
-                b)
-    const [authFilePage, setAuthFilePage]         = useState(1)
+    const PAGE_SIZE_OPTIONS = [...new Set([initialListPreferences?.pageSize ?? 24, 24, 48, 96])].sort((a, b) => a - b)
+    const [authFilePage, setAuthFilePage] = useState(1)
     const [authFilePageSize, setAuthFilePageSize] = useLocalStorage<number>(
         `cpa-credentials-${vendor.id}-file-page-size`,
-        initialListPreferences?.pageSize ?? 24,
+        initialListPreferences?.pageSize ?? 24
     )
-    const [apiKeyPage, setApiKeyPage]             = useState(1)
-    const [apiKeyPageSize, setApiKeyPageSize]     = useLocalStorage<number>(
+    const [apiKeyPage, setApiKeyPage] = useState(1)
+    const [apiKeyPageSize, setApiKeyPageSize] = useLocalStorage<number>(
         `cpa-credentials-${vendor.id}-key-page-size`,
-        initialListPreferences?.pageSize ?? 24,
+        initialListPreferences?.pageSize ?? 24
     )
 
     // Reset pagination when a list filter changes
-    const filterSignature                                       = JSON.stringify([
-                                                                                     query,
-                                                                                     statusFilter,
-                                                                                     typeFilter,
-                                                                                     selectedModels,
-                                                                                     resourceQuery,
-                                                                                     resourceSort,
-                                                                                     resourceDirection,
-                                                                                 ])
+    const filterSignature = JSON.stringify([
+        query,
+        statusFilter,
+        typeFilter,
+        selectedModels,
+        resourceQuery,
+        resourceSort,
+        resourceDirection,
+    ])
     const [previousFilterSignature, setPreviousFilterSignature] = useState(filterSignature)
     if (previousFilterSignature !== filterSignature) {
         setPreviousFilterSignature(filterSignature)
@@ -703,9 +721,9 @@ export function VendorSection({
     }
 
     const authFilePageCount = Math.max(1, Math.ceil(sortedAuthFiles.length / authFilePageSize))
-    const apiKeyPageCount   = Math.max(1, Math.ceil(filteredApiKeys.length / apiKeyPageSize))
-    const safeAuthFilePage  = Math.min(authFilePage, authFilePageCount)
-    const safeApiKeyPage    = Math.min(apiKeyPage, apiKeyPageCount)
+    const apiKeyPageCount = Math.max(1, Math.ceil(filteredApiKeys.length / apiKeyPageSize))
+    const safeAuthFilePage = Math.min(authFilePage, authFilePageCount)
+    const safeApiKeyPage = Math.min(apiKeyPage, apiKeyPageCount)
 
     const paginatedAuthFiles = useMemo(() => {
         const start = (safeAuthFilePage - 1) * authFilePageSize
@@ -723,7 +741,7 @@ export function VendorSection({
         if (!selectedItems || filteredAuthFileKeys.length === 0) {
             return false
         }
-        return filteredAuthFileKeys.every((key) => selectedItems.has(key))
+        return filteredAuthFileKeys.every(key => selectedItems.has(key))
     }, [selectedItems, filteredAuthFileKeys])
 
     const handleVendorSelectToggle = useCallback(() => {
@@ -739,7 +757,7 @@ export function VendorSection({
     }, [filteredApiKeys, safeApiKeyPage, apiKeyPageSize])
 
     const showAuthFilePagination = sortedAuthFiles.length > PAGE_SIZE_OPTIONS[0]
-    const showApiKeyPagination   = filteredApiKeys.length > PAGE_SIZE_OPTIONS[0]
+    const showApiKeyPagination = filteredApiKeys.length > PAGE_SIZE_OPTIONS[0]
 
     // Auto-expand vendors with credentials, collapse empty ones (until user manually toggles)
     const [prevTotalCount, setPrevTotalCount] = useState(totalCount)
@@ -750,12 +768,12 @@ export function VendorSection({
         }
     }
 
-    const hasAnyAction   =
-              Boolean(vendor.editRoute) ||
-              vendor.oauthProviders.length > 0 ||
-              vendor.supportsFileUpload ||
-              vendor.supportsJsonImport ||
-              vendor.supportsCookieAuth
+    const hasAnyAction =
+        Boolean(vendor.editRoute) ||
+        vendor.oauthProviders.length > 0 ||
+        vendor.supportsFileUpload ||
+        vendor.supportsJsonImport ||
+        vendor.supportsCookieAuth
     const createButtonId = providerEditTriggerId(vendor.id, 'new')
 
     const toggleFlow = useCallback(
@@ -772,7 +790,7 @@ export function VendorSection({
             }
             setActiveFlow(flow)
         },
-        [activeFlow],
+        [activeFlow]
     )
 
     const handleOAuthSuccess = useCallback(() => {
@@ -805,7 +823,7 @@ export function VendorSection({
                 </>
             )
         },
-        [query, wildcardQuery],
+        [query, wildcardQuery]
     )
 
     const openProviderEditor = useCallback(
@@ -814,23 +832,18 @@ export function VendorSection({
                 state: createProviderEditModalState(location, returnFocusId),
             })
         },
-        [location, navigate],
+        [location, navigate]
     )
 
     const resolveRuntimeState = useCallback(
         (item: ManualKeyCardItem): CredentialRuntimeState => {
             const authIndex = item.authIndex?.trim()
-            const health    = authIndex ? accountHealthByAuthIndex[authIndex] : undefined
-            const warning   = accountHealthLoadFailed
-                              ? t(
-                    health ? 'credentials.inspection_data_stale' : 'credentials.inspection_load_failed',
-                    {
-                        defaultValue: health
-                                      ? '巡检数据刷新失败，正在显示上次结果'
-                                      : '巡检数据加载失败',
-                    },
-                )
-                              : undefined
+            const health = authIndex ? accountHealthByAuthIndex[authIndex] : undefined
+            const warning = accountHealthLoadFailed
+                ? t(health ? 'credentials.inspection_data_stale' : 'credentials.inspection_load_failed', {
+                      defaultValue: health ? '巡检数据刷新失败，正在显示上次结果' : '巡检数据加载失败',
+                  })
+                : undefined
 
             if (vendor.id === 'openai' && item.disabled) {
                 return {
@@ -866,13 +879,11 @@ export function VendorSection({
                 status: health.status,
                 reason: health.reason || undefined,
                 checkedAt: health.checked_at,
-                message: advice
-                         ? t(`credentials.inspection_advice_${advice}`, { defaultValue: advice })
-                         : undefined,
+                message: advice ? t(`credentials.inspection_advice_${advice}`, { defaultValue: advice }) : undefined,
                 warning,
             }
         },
-        [accountHealthByAuthIndex, accountHealthLoadFailed, t, vendor.id],
+        [accountHealthByAuthIndex, accountHealthLoadFailed, t, vendor.id]
     )
 
     const resolveUsageError = useCallback(
@@ -891,73 +902,63 @@ export function VendorSection({
             if (!authIndexUsageLoadFailed) {
                 return undefined
             }
-            const hasPreviousData = Boolean(
-                authIndexUsageStats[authIndex] || authIndexTimeSeries[authIndex]?.length,
-            )
-            return t(
-                hasPreviousData ? 'credentials.usage_data_stale' : 'credentials.usage_load_failed',
-                {
-                    defaultValue: hasPreviousData
-                                  ? '请求统计刷新失败，正在显示上次结果'
-                                  : '请求统计加载失败',
-                },
-            )
+            const hasPreviousData = Boolean(authIndexUsageStats[authIndex] || authIndexTimeSeries[authIndex]?.length)
+            return t(hasPreviousData ? 'credentials.usage_data_stale' : 'credentials.usage_load_failed', {
+                defaultValue: hasPreviousData ? '请求统计刷新失败，正在显示上次结果' : '请求统计加载失败',
+            })
         },
-        [authIndexTimeSeries, authIndexUsageLoadFailed, authIndexUsageStats, t, usageStatisticsEnabled],
+        [authIndexTimeSeries, authIndexUsageLoadFailed, authIndexUsageStats, t, usageStatisticsEnabled]
     )
 
     // --- Render API key card ---
 
-    const manualStatusRequests = useAuthFileStatusStore((state) => state.requests)
+    const manualStatusRequests = useAuthFileStatusStore(state => state.requests)
 
     const renderApiKeyCard = (item: ManualKeyCardItem) => {
-        const authIndex      = item.authIndex?.trim()
-        const statusChanging = Boolean(authIndex &&
-                                       manualStatusRequests.has(authFileStatusRequestKey(
-                                           apiClient.getAuthGeneration(),
-                                           '',
-                                           authIndex,
-                                       )))
-        const onToggle       = authIndex && (vendor.id !== 'openai' || item.entryIndex !== undefined) ?
-                               (enabled: boolean) => void toggleApiKey(authIndex, !enabled) :
-                               undefined
-        const stats          = authIndex ? authIndexUsageStats[authIndex] : undefined
-        const series         = authIndex ? authIndexTimeSeries[authIndex] : undefined
-        const statusBar      = authIndex && authIndexUsageWindow &&
-                               ((usageStatisticsEnabled && !authIndexUsageLoadFailed) || series !== undefined)
-                               ? calculateStatusBarDataFromSummaryPoints(
-                series ?? [],
-                authIndexUsageWindow.startMs,
-                authIndexUsageWindow.bucketDurationMs,
-                authIndexUsageWindow.bucketCount,
-            )
-                               : undefined
-        const runtimeState   = resolveRuntimeState(item)
-        const statsError     = resolveUsageError(item)
-        const cardIdentity   = [
-            item.configIndex,
-            item.entryIndex ?? 'root',
-        ].join('-')
-        const controlLabel   = `${vendor.label} ${authIndex || cardIdentity}`
-        const editButtonId   = providerEditTriggerId(vendor.id, cardIdentity)
-        const onEdit         = vendor.editRoute
-                               ? () => openProviderEditor(`${vendor.editRoute}/${item.configIndex}`, editButtonId)
-                               : undefined
-        const { aliasRef }   = item
-        const alias          = aliasFor(item)
-        const changeAlias    = onAliasChange && aliasRef ? (next: string) => onAliasChange(aliasRef, next) : undefined
-        const keyTitle       = alias || maskApiKey(item.apiKey)
+        const authIndex = item.authIndex?.trim()
+        const statusChanging = Boolean(
+            authIndex &&
+            manualStatusRequests.has(authFileStatusRequestKey(apiClient.getAuthGeneration(), '', authIndex))
+        )
+        const onToggle =
+            authIndex && (vendor.id !== 'openai' || item.entryIndex !== undefined)
+                ? (enabled: boolean) => void toggleApiKey(authIndex, !enabled)
+                : undefined
+        const stats = authIndex ? authIndexUsageStats[authIndex] : undefined
+        const series = authIndex ? authIndexTimeSeries[authIndex] : undefined
+        const statusBar =
+            authIndex &&
+            authIndexUsageWindow &&
+            ((usageStatisticsEnabled && !authIndexUsageLoadFailed) || series !== undefined)
+                ? calculateStatusBarDataFromSummaryPoints(
+                      series ?? [],
+                      authIndexUsageWindow.startMs,
+                      authIndexUsageWindow.bucketDurationMs,
+                      authIndexUsageWindow.bucketCount
+                  )
+                : undefined
+        const runtimeState = resolveRuntimeState(item)
+        const statsError = resolveUsageError(item)
+        const cardIdentity = [item.configIndex, item.entryIndex ?? 'root'].join('-')
+        const controlLabel = `${vendor.label} ${authIndex || cardIdentity}`
+        const editButtonId = providerEditTriggerId(vendor.id, cardIdentity)
+        const onEdit = vendor.editRoute
+            ? () => openProviderEditor(`${vendor.editRoute}/${item.configIndex}`, editButtonId)
+            : undefined
+        const { aliasRef } = item
+        const alias = aliasFor(item)
+        const changeAlias = onAliasChange && aliasRef ? (next: string) => onAliasChange(aliasRef, next) : undefined
+        const keyTitle = alias || maskApiKey(item.apiKey)
 
         if (vendor.id === 'openai') {
-            const provider       = item.config as OpenAIProviderConfig
-            const entry          = item.entryIndex !== undefined
-                                   ? provider.apiKeyEntries[item.entryIndex]
-                                   : undefined
-            const title          = keyTitle ||
-                                   provider.name ||
-                                   t('credentials.api_key_not_configured', {
-                                       defaultValue: '未配置 API Key',
-                                   })
+            const provider = item.config as OpenAIProviderConfig
+            const entry = item.entryIndex !== undefined ? provider.apiKeyEntries[item.entryIndex] : undefined
+            const title =
+                keyTitle ||
+                provider.name ||
+                t('credentials.api_key_not_configured', {
+                    defaultValue: '未配置 API Key',
+                })
             const tags: string[] = [
                 `${provider.models?.length ?? 0} ${t('credentials.models')}`,
                 `${provider.apiKeyEntries.length} ${t('credentials.api_keys')}`,
@@ -969,7 +970,7 @@ export function VendorSection({
             return (
                 <CredentialCard
                     key={`api-${vendor.id}-${cardIdentity}-${authIndex ?? ''}-${aliasRef ?? ''}`}
-                    category='api-key'
+                    category="api-key"
                     title={title}
                     controlLabel={controlLabel}
                     highlightTitle={highlightMatch(title)}
@@ -977,21 +978,21 @@ export function VendorSection({
                     onAliasChange={changeAlias}
                     badge={{ label: 'API', color: 'var(--text-secondary)', bgColor: 'var(--bg-tertiary)' }}
                     fields={[
-                        ...(provider.name ?
-                            [
-                                {
-                                    id: 'provider-name',
-                                    label: t('credentials.inspection_provider'),
-                                    value: provider.name,
-                                },
-                            ] :
-                            []),
+                        ...(provider.name
+                            ? [
+                                  {
+                                      id: 'provider-name',
+                                      label: t('credentials.inspection_provider'),
+                                      value: provider.name,
+                                  },
+                              ]
+                            : []),
                         ...(provider.baseUrl
                             ? [{ id: 'base-url', label: t('common.base_url'), value: provider.baseUrl }]
                             : []),
-                        ...(provider.prefix ?
-                            [{ id: 'prefix', label: t('common.prefix'), value: provider.prefix }] :
-                            []),
+                        ...(provider.prefix
+                            ? [{ id: 'prefix', label: t('common.prefix'), value: provider.prefix }]
+                            : []),
                         ...(entry?.proxyUrl
                             ? [{ id: 'proxy-url', label: t('common.proxy_url'), value: entry.proxyUrl }]
                             : []),
@@ -1005,7 +1006,7 @@ export function VendorSection({
                     tags={tags.length ? tags : undefined}
                     disabled={entry ? Boolean(entry.disabled) : runtimeState.status === 'disabled'}
                     runtimeState={runtimeState}
-                    quotaCapability='unsupported'
+                    quotaCapability="unsupported"
                     stats={stats}
                     statsError={statsError}
                     statusBar={statusBar}
@@ -1018,17 +1019,20 @@ export function VendorSection({
             )
         }
 
-        const key            = item.config as GeminiKeyConfig & ProviderKeyConfig
+        const key = item.config as GeminiKeyConfig & ProviderKeyConfig
         const tags: string[] = [
             `${key.models?.length ?? 0} ${t('credentials.models')}`,
             `${Object.keys(key.headers ?? {}).length} ${t('common.custom_headers_label')}`,
         ]
-        const cloakMode      = key.cloak?.mode?.trim()
+        const cloakMode = key.cloak?.mode?.trim()
         if (vendor.id === 'claude' && cloakMode) {
-            tags.push(t('credentials.cloak', {
-                mode: ['auto', 'always', 'never'].includes(cloakMode)
-                      ? t(`ai_providers.claude_cloak_mode_${cloakMode}`) : cloakMode,
-            }))
+            tags.push(
+                t('credentials.cloak', {
+                    mode: ['auto', 'always', 'never'].includes(cloakMode)
+                        ? t(`ai_providers.claude_cloak_mode_${cloakMode}`)
+                        : cloakMode,
+                })
+            )
         }
         if (key.websockets) {
             tags.push('WebSocket')
@@ -1036,14 +1040,16 @@ export function VendorSection({
         if (vendor.id === 'xai' && key.disableCooling) {
             tags.push(t('ai_providers.xai_disable_cooling_label'))
         }
-        const title = keyTitle || t('credentials.api_key_not_configured', {
-            defaultValue: '未配置 API Key',
-        })
+        const title =
+            keyTitle ||
+            t('credentials.api_key_not_configured', {
+                defaultValue: '未配置 API Key',
+            })
 
         return (
             <CredentialCard
                 key={`api-${vendor.id}-${cardIdentity}-${authIndex ?? ''}-${aliasRef ?? ''}`}
-                category='api-key'
+                category="api-key"
                 title={title}
                 controlLabel={controlLabel}
                 highlightTitle={highlightMatch(title)}
@@ -1064,7 +1070,7 @@ export function VendorSection({
                 tags={tags.length ? tags : undefined}
                 disabled={item.disabled}
                 runtimeState={{ ...runtimeState, label: t('credentials.latest_inspection_status') }}
-                quotaCapability='unsupported'
+                quotaCapability="unsupported"
                 stats={stats}
                 statsError={statsError}
                 statusBar={statusBar}
@@ -1084,7 +1090,7 @@ export function VendorSection({
                 className={styles.header}
                 onClick={() => {
                     setUserToggled(true)
-                    setExpanded((prev) => !prev)
+                    setExpanded(prev => !prev)
                 }}
             >
                 <div className={styles.headerLeft}>
@@ -1101,26 +1107,26 @@ export function VendorSection({
                 </div>
 
                 {hasAnyAction && (
-                    <div className={styles.headerActions} onClick={(e) => e.stopPropagation()}>
+                    <div className={styles.headerActions} onClick={e => e.stopPropagation()}>
                         {onSelectVendorFiles && filteredAuthFileKeys.length > 0 && (
                             <label className={styles.vendorSelectAll} title={t('credentials.batch_select_vendor')}>
                                 <input
-                                    type='checkbox'
+                                    type="checkbox"
                                     checked={vendorAllSelected}
                                     onChange={handleVendorSelectToggle}
                                 />
                                 <span>
                                     {vendorAllSelected
-                                     ? t('credentials.batch_deselect_all')
-                                     : t('credentials.batch_select_all')}
+                                        ? t('credentials.batch_deselect_all')
+                                        : t('credentials.batch_select_all')}
                                 </span>
                             </label>
                         )}
                         {vendor.createRoute && (
                             <Button
                                 id={createButtonId}
-                                variant='secondary'
-                                size='xs'
+                                variant="secondary"
+                                size="xs"
                                 onClick={() => openProviderEditor(vendor.createRoute!, createButtonId)}
                                 disabled={disableControls}
                             >
@@ -1128,30 +1134,32 @@ export function VendorSection({
                                 <span>{t('credentials.manual_config')}</span>
                             </Button>
                         )}
-                        {vendor.oauthProviders.map((provider) => {
+                        {vendor.oauthProviders.map(provider => {
                             const open = activeFlow?.type === 'oauth' && activeFlow.provider === provider
                             return (
                                 <Button
                                     key={provider}
-                                    variant='secondary'
-                                    size='xs'
+                                    variant="secondary"
+                                    size="xs"
                                     onClick={() => toggleFlow({ type: 'oauth', provider })}
                                     disabled={disableControls}
                                     aria-expanded={open}
                                 >
                                     {!open && <IconLogIn size={11} />}
-                                    <span>{open ?
-                                           t('common.close') :
-                                           t(`auth_login.${provider.replace('-', '_')}_oauth_title`, {
-                                               defaultValue: `OAuth (${provider})`,
-                                           })}</span>
+                                    <span>
+                                        {open
+                                            ? t('common.close')
+                                            : t(`auth_login.${provider.replace('-', '_')}_oauth_title`, {
+                                                  defaultValue: `OAuth (${provider})`,
+                                              })}
+                                    </span>
                                 </Button>
                             )
                         })}
                         {vendor.supportsFileUpload && (
                             <Button
-                                variant='secondary'
-                                size='xs'
+                                variant="secondary"
+                                size="xs"
                                 onClick={() => fileInputRef.current?.click()}
                                 disabled={disableControls || uploadInFlight}
                             >
@@ -1161,8 +1169,8 @@ export function VendorSection({
                         )}
                         {vendor.supportsJsonImport && (
                             <Button
-                                variant='secondary'
-                                size='xs'
+                                variant="secondary"
+                                size="xs"
                                 onClick={() => toggleFlow({ type: 'json-import' })}
                                 disabled={disableControls}
                             >
@@ -1172,8 +1180,8 @@ export function VendorSection({
                         )}
                         {vendor.supportsCookieAuth && (
                             <Button
-                                variant='secondary'
-                                size='xs'
+                                variant="secondary"
+                                size="xs"
                                 onClick={() => toggleFlow({ type: 'cookie' })}
                                 disabled={disableControls}
                             >
@@ -1191,6 +1199,7 @@ export function VendorSection({
                     <OAuthLoginAction
                         key={activeFlow.provider}
                         provider={activeFlow.provider}
+                        allowSessionProxy={allowSessionProxy && activeFlow.provider !== 'copilot'}
                         disableControls={disableControls}
                         onSuccess={handleOAuthSuccess}
                         onCancel={handleFlowCancel}
@@ -1199,10 +1208,11 @@ export function VendorSection({
             )}
 
             {activeFlow?.type === 'cookie' && (
-                <CookieAuthFlow key={apiClient.getAuthGeneration()}
-                                disableControls={disableControls}
-                                onSuccess={handleFlowSuccess}
-                                onCancel={handleFlowCancel}
+                <CookieAuthFlow
+                    key={apiClient.getAuthGeneration()}
+                    disableControls={disableControls}
+                    onSuccess={handleFlowSuccess}
+                    onCancel={handleFlowCancel}
                 />
             )}
 
@@ -1218,9 +1228,9 @@ export function VendorSection({
             {vendor.supportsFileUpload && (
                 <input
                     ref={fileInputRef}
-                    type='file'
+                    type="file"
                     hidden
-                    onChange={(e) => {
+                    onChange={e => {
                         const file = e.target.files?.[0]
                         if (file) {
                             void uploadAuthFile(file)
@@ -1235,19 +1245,20 @@ export function VendorSection({
 
             {/* No search results */}
             {expanded &&
-             totalCount > 0 &&
-             filteredTotal === 0 &&
-             (query || statusFilter !== 'all' || typeFilter !== 'all') && (
-                 <div className={styles.emptyBody}>
-                     {query
-                      ? t('credentials.no_search_results', { query: searchQuery })
-                      : t('credentials.no_filter_results')}
-                 </div>
-             )}
+                totalCount > 0 &&
+                filteredTotal === 0 &&
+                (query || statusFilter !== 'all' || typeFilter !== 'all') && (
+                    <div className={styles.emptyBody}>
+                        {query
+                            ? t('credentials.no_search_results', { query: searchQuery })
+                            : t('credentials.no_filter_results')}
+                    </div>
+                )}
 
             <AuthFileModelsModal
-                file={data.authFiles.find((file) => authFileSelectionKey(file) === modelsFileKey) ?? null}
-                onClose={() => setModelsFileKey(null)} />
+                file={data.authFiles.find(file => authFileSelectionKey(file) === modelsFileKey) ?? null}
+                onClose={() => setModelsFileKey(null)}
+            />
             {/* Credential cards */}
             <AuthFilesPrefixProxyEditorModal
                 editor={prefixProxyEditor}
@@ -1262,38 +1273,59 @@ export function VendorSection({
 
             {expanded && (filteredTotal > 0 || showResourceControls) && (
                 <div className={styles.body}>
-                    {showResourceControls && <div className={styles.resourceToolbar}>
-                        <Input value={resourceQuery} onChange={(event) => setResourceQuery(event.target.value)}
-                               placeholder={t('common.search')} aria-label={`${vendor.label} ${t('common.search')}`}
-                               disabled={disableControls} />
-                        <MultiSelect options={modelFilterOptions} values={selectedModels} onChange={setSelectedModels}
-                                     placeholder={t('credentials.filter_models')} disabled={disableControls} />
-                        <Select value={resourceSort} onChange={setResourceSort}
-                                options={['name', 'priority', 'recent-success'].map((value) => ({
+                    {showResourceControls && (
+                        <div className={styles.resourceToolbar}>
+                            <Input
+                                value={resourceQuery}
+                                onChange={event => setResourceQuery(event.target.value)}
+                                placeholder={t('common.search')}
+                                aria-label={`${vendor.label} ${t('common.search')}`}
+                                disabled={disableControls}
+                            />
+                            <MultiSelect
+                                options={modelFilterOptions}
+                                values={selectedModels}
+                                onChange={setSelectedModels}
+                                placeholder={t('credentials.filter_models')}
+                                disabled={disableControls}
+                            />
+                            <Select
+                                value={resourceSort}
+                                onChange={setResourceSort}
+                                options={['name', 'priority', 'recent-success'].map(value => ({
                                     value,
                                     label: t(`ai_providers.sort_by_${value.replace('-', '_')}`),
                                 }))}
-                                disabled={disableControls} ariaLabel={t('auth_files.sort_label')} />
-                        <Button variant='secondary' size='sm' disabled={disableControls}
-                                onClick={() => setResourceDirection((value) => value === 'asc' ? 'desc' : 'asc')}
-                                aria-label={t('credentials.sort_direction')}>
-                            {resourceDirection === 'asc' ? '↑' : '↓'}
-                        </Button>
-                    </div>}
-                    {showResourceControls && resourceSort === 'recent-success' && <div className='hint' role='status'>
-                        {authIndexUsageWindow ? t('credentials.recent_success_window', {
-                            from: formatDateTime(new Date(authIndexUsageWindow.startMs)),
-                        }) : t('credentials.recent_success_window_unavailable')}
-                    </div>}
+                                disabled={disableControls}
+                                ariaLabel={t('auth_files.sort_label')}
+                            />
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={disableControls}
+                                onClick={() => setResourceDirection(value => (value === 'asc' ? 'desc' : 'asc'))}
+                                aria-label={t('credentials.sort_direction')}
+                            >
+                                {resourceDirection === 'asc' ? '↑' : '↓'}
+                            </Button>
+                        </div>
+                    )}
+                    {showResourceControls && resourceSort === 'recent-success' && (
+                        <div className="hint" role="status">
+                            {authIndexUsageWindow
+                                ? t('credentials.recent_success_window', {
+                                      from: formatDateTime(new Date(authIndexUsageWindow.startMs)),
+                                  })
+                                : t('credentials.recent_success_window_unavailable')}
+                        </div>
+                    )}
                     {filteredApiKeys.length > 0 && (
                         <div className={styles.group}>
                             <div className={styles.groupTitle}>
                                 {t('credentials.api_keys')}
                                 <span className={styles.groupCount}>{filteredApiKeys.length}</span>
                             </div>
-                            <div className={styles.grid}>
-                                {paginatedApiKeys.map(renderApiKeyCard)}
-                            </div>
+                            <div className={styles.grid}>{paginatedApiKeys.map(renderApiKeyCard)}</div>
                             {showApiKeyPagination && (
                                 <Pagination
                                     total={filteredApiKeys.length}
@@ -1301,7 +1333,7 @@ export function VendorSection({
                                     pageSize={apiKeyPageSize}
                                     pageSizeOptions={PAGE_SIZE_OPTIONS}
                                     onPageChange={setApiKeyPage}
-                                    onPageSizeChange={(size) => {
+                                    onPageSizeChange={size => {
                                         setApiKeyPageSize(size)
                                         setApiKeyPage(1)
                                     }}
@@ -1316,34 +1348,29 @@ export function VendorSection({
                                 {t('credentials.auth_files')}
                                 <span className={styles.groupCount}>{filteredAuthFiles.length}</span>
                                 <div className={styles.sortControls}>
-                                    {([
-                                        'default',
-                                        'name',
-                                        'type',
-                                        'status',
-                                        'requests',
-                                        'priority',
-                                    ] as SortField[]).map((field) => (
-                                        <button
-                                            key={field}
-                                            type='button'
-                                            className={`${styles.sortButton} ${
-                                                sortField === field ? styles.sortActive : ''
-                                            }`}
-                                            onClick={() => {
-                                                if (sortField === field) {
-                                                    setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
-                                                } else {
-                                                    setSortField(field)
-                                                    setSortDir(field === 'requests' ? 'desc' : 'asc')
-                                                }
-                                                setAuthFilePage(1)
-                                            }}
-                                        >
-                                            {t(`credentials.sort_${field}`, { defaultValue: field })}
-                                            {sortField === field && (sortDir === 'asc' ? ' \u2191' : ' \u2193')}
-                                        </button>
-                                    ))}
+                                    {(['default', 'name', 'type', 'status', 'requests', 'priority'] as SortField[]).map(
+                                        field => (
+                                            <button
+                                                key={field}
+                                                type="button"
+                                                className={`${styles.sortButton} ${
+                                                    sortField === field ? styles.sortActive : ''
+                                                }`}
+                                                onClick={() => {
+                                                    if (sortField === field) {
+                                                        setSortDir(d => (d === 'asc' ? 'desc' : 'asc'))
+                                                    } else {
+                                                        setSortField(field)
+                                                        setSortDir(field === 'requests' ? 'desc' : 'asc')
+                                                    }
+                                                    setAuthFilePage(1)
+                                                }}
+                                            >
+                                                {t(`credentials.sort_${field}`, { defaultValue: field })}
+                                                {sortField === field && (sortDir === 'asc' ? ' \u2191' : ' \u2193')}
+                                            </button>
+                                        )
+                                    )}
                                 </div>
                             </div>
                             <div className={styles.grid}>
@@ -1351,33 +1378,33 @@ export function VendorSection({
                                     <div key={`af-${file.name}-${String(file.authIndex ?? index)}`}>
                                         <AuthFileCardWithQuota
                                             file={file}
-                                            persistedStatusBar={authIndexUsageWindow &&
-                                                                ((usageStatisticsEnabled &&
-                                                                  !authIndexUsageLoadFailed) ||
-                                                                 authIndexTimeSeries[String(file.authIndex ??
-                                                                                            file['auth_index'] ??
-                                                                                            '').trim()] !==
-                                                                 undefined)
-                                                                ?
-                                                                calculateStatusBarDataFromSummaryPoints(
-                                                                    authIndexTimeSeries[String(file.authIndex ??
-                                                                    file['auth_index'] ??
-                                                                    '').trim()] ?? [],
-                                                                    authIndexUsageWindow.startMs,
-                                                                    authIndexUsageWindow.bucketDurationMs,
-                                                                    authIndexUsageWindow.bucketCount,
-                                                                )
-                                                                :
-                                                                undefined}
+                                            persistedStatusBar={
+                                                authIndexUsageWindow &&
+                                                ((usageStatisticsEnabled && !authIndexUsageLoadFailed) ||
+                                                    authIndexTimeSeries[
+                                                        String(file.authIndex ?? file['auth_index'] ?? '').trim()
+                                                    ] !== undefined)
+                                                    ? calculateStatusBarDataFromSummaryPoints(
+                                                          authIndexTimeSeries[
+                                                              String(file.authIndex ?? file['auth_index'] ?? '').trim()
+                                                          ] ?? [],
+                                                          authIndexUsageWindow.startMs,
+                                                          authIndexUsageWindow.bucketDurationMs,
+                                                          authIndexUsageWindow.bucketCount
+                                                      )
+                                                    : undefined
+                                            }
                                             position={(safeAuthFilePage - 1) * authFilePageSize + index + 1}
                                             scheduler={scheduler}
                                             disableControls={disableControls}
                                             onToggle={toggleAuthFile}
                                             onRefresh={onRefresh}
                                             selected={selectedItems?.has(authFileSelectionKey(file))}
-                                            onSelect={onToggleSelect ?
-                                                      () => onToggleSelect(authFileSelectionKey(file)) :
-                                                      undefined}
+                                            onSelect={
+                                                onToggleSelect
+                                                    ? () => onToggleSelect(authFileSelectionKey(file))
+                                                    : undefined
+                                            }
                                             onEdit={openPrefixProxyEditor}
                                             onDelete={deleteAuthFile}
                                             onDownload={downloadAuthFile}
@@ -1393,7 +1420,7 @@ export function VendorSection({
                                     pageSize={authFilePageSize}
                                     pageSizeOptions={PAGE_SIZE_OPTIONS}
                                     onPageChange={setAuthFilePage}
-                                    onPageSizeChange={(size) => {
+                                    onPageSizeChange={size => {
                                         setAuthFilePageSize(size)
                                         setAuthFilePage(1)
                                     }}
@@ -1426,175 +1453,196 @@ interface AuthFileCardWithQuotaProps {
 }
 
 export function AuthFileCardWithQuota({
-                                          file,
-                                          persistedStatusBar,
-                                          position,
-                                          scheduler,
-                                          disableControls,
-                                          onToggle,
-                                          onRefresh,
-                                          onEdit,
-                                          onDelete,
-                                          onDownload,
-                                          onModels,
-                                          selected,
-                                          onSelect,
-                                      }: AuthFileCardWithQuotaProps) {
-    const { t, i18n }                                     = useTranslation()
-    const timezoneLabel                                   = useTimezoneStore((state) => state.timezone) ||
-                                                            Intl.DateTimeFormat().resolvedOptions().timeZone
-    const resetCreditExpiryLabel                          = `${t(
-        'codex_quota.reset_credits_expiry_label',
-        { defaultValue: 'Manual reset expiry' },
-    )} (${timezoneLabel})`
-    const showNotification                                = useNotificationStore((s) => s.showNotification)
-    const showConfirmation                                = useNotificationStore((s) => s.showConfirmation)
+    file,
+    persistedStatusBar,
+    position,
+    scheduler,
+    disableControls,
+    onToggle,
+    onRefresh,
+    onEdit,
+    onDelete,
+    onDownload,
+    onModels,
+    selected,
+    onSelect,
+}: AuthFileCardWithQuotaProps) {
+    const { t, i18n } = useTranslation()
+    const timezoneLabel = useTimezoneStore(state => state.timezone) || Intl.DateTimeFormat().resolvedOptions().timeZone
+    const resetCreditExpiryLabel = `${t('codex_quota.reset_credits_expiry_label', {
+        defaultValue: 'Manual reset expiry',
+    })} (${timezoneLabel})`
+    const showNotification = useNotificationStore(s => s.showNotification)
+    const showConfirmation = useNotificationStore(s => s.showConfirmation)
     const [quotaResetGeneration, setQuotaResetGeneration] = useState<number | null>(null)
-    const codexResetController                            = useRef<AbortController | null>(null)
-    const [codexResetProbe, setCodexResetProbe]           = useState<{
-                                                                         identity: string;
-                                                                         probe: CodexResetCreditProbe
-                                                                     } | null>(null)
+    const codexResetController = useRef<AbortController | null>(null)
+    const [codexResetProbe, setCodexResetProbe] = useState<{
+        identity: string
+        probe: CodexResetCreditProbe
+    } | null>(null)
     const [codexCleanupIdentity, setCodexCleanupIdentity] = useState<string | null>(null)
-    const resetControlsDisabledRef                        = useRef(false)
-    const tokenRefreshRequest                             = useAuthFileRefreshStore((state) => state.request)
-    const [pluginQuota, setPluginQuota]                   = useState<PluginQuotaResult | null>(null)
-    const pluginQuotaController                           = useRef<AbortController | null>(null)
-    const quotaProvider                                   = authFileQuotaProvider(file)
-    const authIndex                                       = String(file.authIndex ?? file['auth_index'] ?? '').trim()
-    const quotaKey                                        = authFileQuotaKey(file)
-    const cachedPluginQuota                               = useQuotaStore((state) => state.pluginQuota[quotaKey])
-    const pluginQuotaGeneration                           = useQuotaStore((state) => JSON.stringify(
-        [
+    const resetControlsDisabledRef = useRef(false)
+    const tokenRefreshRequest = useAuthFileRefreshStore(state => state.request)
+    const [pluginQuota, setPluginQuota] = useState<PluginQuotaResult | null>(null)
+    const pluginQuotaController = useRef<AbortController | null>(null)
+    const quotaProvider = authFileQuotaProvider(file)
+    const authIndex = String(file.authIndex ?? file['auth_index'] ?? '').trim()
+    const quotaKey = authFileQuotaKey(file)
+    const cachedPluginQuota = useQuotaStore(state => state.pluginQuota[quotaKey]?.[authIndex])
+    const pluginQuotaGeneration = useQuotaStore(state =>
+        JSON.stringify([
             state.cacheGeneration,
-            state.subjectVersions[quotaKey]?.localGeneration ??
-            0,
-            state.subjectVersions[quotaKey]?.backendGeneration ??
-            0,
-        ]))
-    const isPluginQuota                                   = file.supportsQuota === true
-    const authGeneration                                  = apiClient.getAuthGeneration()
-    const statusChanging                                  = useAuthFileStatusStore((state) =>
-                                                                                       state.requests.has(
-                                                                                           authFileStatusRequestKey(
-                                                                                               authGeneration,
-                                                                                               file.name,
-                                                                                               authIndex,
-                                                                                           )))
-    const tokenRefreshBusy                                = tokenRefreshRequest?.generation === authGeneration
-    const quotaResetting                                  = quotaResetGeneration === authGeneration
-    const pluginQuotaIdentity                             = buildPluginQuotaIdentity(
-        file,
-        authGeneration,
-        pluginQuotaGeneration,
+            state.subjectVersions[quotaKey]?.localGeneration ?? 0,
+            state.subjectVersions[quotaKey]?.backendGeneration ?? 0,
+        ])
     )
-    const pluginQuotaIdentityRef                          = useRef(pluginQuotaIdentity)
-    pluginQuotaIdentityRef.current                        = pluginQuotaIdentity
-    const currentPluginQuota                              = useMemo(() => {
-        const result = pluginQuota?.identity === pluginQuotaIdentity ? pluginQuota :
-                       cachedPluginQuota?.identity === pluginQuotaIdentity ? cachedPluginQuota : null
-        return result ? {
-            ...result,
-            data: result.payload === undefined ? undefined : parsePluginQuota(result.payload, i18n.language),
-        } : null
+    const isPluginQuota = isPluginQuotaFile(file)
+    const authGeneration = apiClient.getAuthGeneration()
+    const serverFeatures = useAuthStore(state => state.serverFeatures)
+    const [oauthAction, setOAuthAction] = useState<{
+        mode: 'relogin' | 'siwc'
+        generation: number
+        identity: string
+    }>()
+    const rawProvider = normalizeAuthFileProvider(file.type ?? file.provider)
+    const reloginProvider =
+        rawProvider === 'anthropic' ? 'claude' : rawProvider === 'gemini' ? 'gemini-cli' : rawProvider
+    const fileTarget = Boolean(
+        authIndex &&
+        !isRuntimeOnlyAuthFile(file) &&
+        /\.json$/i.test(file.name) &&
+        !/[/\\]/.test(file.name) &&
+        !['api_key', 'api-key', 'apikey'].includes(String(file.account_type ?? ''))
+    )
+    const canRelogin =
+        fileTarget &&
+        serverFeatures.oauth_targeted_relogin === true &&
+        Array.isArray(serverFeatures.oauth_targeted_relogin_providers) &&
+        serverFeatures.oauth_targeted_relogin_providers.includes(reloginProvider)
+    const canBindSiwc = fileTarget && rawProvider === 'codex' && serverFeatures.codex_siwc === true
+    const oauthMode =
+        oauthAction?.generation === authGeneration &&
+        oauthAction.identity === quotaKey &&
+        (oauthAction.mode === 'siwc' ? canBindSiwc : canRelogin)
+            ? oauthAction.mode
+            : undefined
+    const statusChanging = useAuthFileStatusStore(state =>
+        state.requests.has(authFileStatusRequestKey(authGeneration, file.name, authIndex))
+    )
+    const tokenRefreshBusy = tokenRefreshRequest?.generation === authGeneration
+    const quotaResetting = quotaResetGeneration === authGeneration
+    const pluginQuotaIdentity = buildPluginQuotaIdentity(file, authGeneration, pluginQuotaGeneration)
+    const pluginQuotaIdentityRef = useRef(pluginQuotaIdentity)
+    pluginQuotaIdentityRef.current = pluginQuotaIdentity
+    const currentPluginQuota = useMemo(() => {
+        const result =
+            pluginQuota?.identity === pluginQuotaIdentity
+                ? pluginQuota
+                : cachedPluginQuota?.identity === pluginQuotaIdentity
+                  ? cachedPluginQuota
+                  : null
+        return result
+            ? {
+                  ...result,
+                  data: result.payload === undefined ? undefined : parsePluginQuota(result.payload, i18n.language),
+              }
+            : null
     }, [cachedPluginQuota, i18n.language, pluginQuota, pluginQuotaIdentity])
     useEffect(() => () => pluginQuotaController.current?.abort(), [pluginQuotaIdentity])
     useEffect(
         () => () => codexResetController.current?.abort(),
-        [pluginQuotaIdentity, disableControls, tokenRefreshBusy, statusChanging],
+        [pluginQuotaIdentity, disableControls, tokenRefreshBusy, statusChanging]
     )
     resetControlsDisabledRef.current = disableControls || file.disabled === true || tokenRefreshBusy || statusChanging
     const {
-              items: quotaItems,
-              lastError: quotaError,
-              loading: quotaLoading,
-              freshness: quotaFreshness,
-              observedAt: quotaObservedAt,
-              successfulEmpty: quotaSuccessfulEmpty,
-              planType: quotaPlanType,
-              prepaidBalance: quotaPrepaidBalance,
-              metaSubscriptionActive,
-              premium: quotaPremium,
-              subscriptionActiveUntil: quotaSubscriptionActiveUntil,
-              subscriptionError: quotaSubscriptionError,
-              creditBalance: quotaCreditBalance,
-              creditsUnlimited: quotaCreditsUnlimited,
-              claudeResetGrants: quotaClaudeResetGrants,
-              manualResetCount: cachedQuotaManualResetCount,
-              resetCreditExpiries: cachedQuotaResetCreditExpiries,
-              resetCreditDetailsState: cachedQuotaResetCreditDetailsState,
-              resetCreditExpiriesError: cachedQuotaResetCreditExpiriesError,
-          }                          = useCredentialQuota(quotaProvider, file.name, authIndex)
-    const recentStatusBar            = useMemo(
+        items: quotaItems,
+        lastError: quotaError,
+        antigravityVerification,
+        loading: quotaLoading,
+        freshness: quotaFreshness,
+        observedAt: quotaObservedAt,
+        successfulEmpty: quotaSuccessfulEmpty,
+        planType: quotaPlanType,
+        prepaidBalance: quotaPrepaidBalance,
+        metaSubscriptionActive,
+        premium: quotaPremium,
+        subscriptionActiveUntil: quotaSubscriptionActiveUntil,
+        subscriptionError: quotaSubscriptionError,
+        creditBalance: quotaCreditBalance,
+        creditsUnlimited: quotaCreditsUnlimited,
+        claudeResetGrants: quotaClaudeResetGrants,
+        manualResetCount: cachedQuotaManualResetCount,
+        resetCreditExpiries: cachedQuotaResetCreditExpiries,
+        resetCreditDetailsState: cachedQuotaResetCreditDetailsState,
+        resetCreditExpiriesError: cachedQuotaResetCreditExpiriesError,
+    } = useCredentialQuota(quotaProvider, file.name, authIndex)
+    const recentStatusBar = useMemo(
         () => calculateStatusBarDataFromRecentRequests(file.recentRequests ?? []),
-        [file.recentRequests],
+        [file.recentRequests]
     )
-    const success                    = Number(file.success ?? 0)
-    const failure                    = Number(file.failed ?? 0)
-    const stats                      = success > 0 || failure > 0 ? { success, failure } : undefined
-    const statusBar                  = persistedStatusBar ?? recentStatusBar
+    const success = Number(file.success ?? 0)
+    const failure = Number(file.failed ?? 0)
+    const stats = success > 0 || failure > 0 ? { success, failure } : undefined
+    const statusBar = persistedStatusBar ?? recentStatusBar
 
-    const lastRefreshTime                      = scheduler.getLastRefreshTime(quotaKey)
-    const nextRefreshTime                      = scheduler.getNextRefreshTime(quotaKey)
-    const isRefreshing                         = scheduler.isRefreshing(quotaKey)
-    const schedulerStatus                      = scheduler.getStatus(quotaKey)
-    const providerLabel                        = authFileProviderLabel(file)
-    const controlLabel                         = `${providerLabel || t('credentials.auth_files')} ${
-        authIndex || `#${position}`
-    }`
-    const isCodexProvider                      = quotaProvider.toLowerCase().includes('codex')
-    const isMetaProvider                       = ['meta', 'muse'].includes(quotaProvider.toLowerCase())
-    const isKimiAIProvider                     = quotaProvider.toLowerCase() === 'kimi-ai'
-    const isDevinProvider                      = ['devin', 'cognition'].includes(quotaProvider.toLowerCase())
-    const providerError                        = parseProviderError(file.runtimeError ?? file.statusMessage)
-    const runtimeObservedAt                    = providerError?.observedAt ?? dateLikeToISOString(file.updatedAt)
-    const runtimeObservedAtMs                  = parseDateLike(runtimeObservedAt)?.getTime()
-    const quotaObservedAtMs                    = parseDateLike(quotaObservedAt)?.getTime()
-    const currentCodexResetProbe               = codexResetProbe?.identity ===
-                                                 pluginQuotaIdentity &&
-                                                 Date.parse(codexResetProbe.probe.checkedAt) >=
-                                                 (quotaObservedAtMs ?? -Infinity)
-                                                 ? codexResetProbe.probe : null
-    const quotaManualResetCount                = currentCodexResetProbe?.availableCount ?? cachedQuotaManualResetCount
-    const quotaResetCreditExpiries             = currentCodexResetProbe?.credits ?? cachedQuotaResetCreditExpiries
-    const quotaResetCreditDetailsState         = currentCodexResetProbe?.detailsState ??
-                                                 cachedQuotaResetCreditDetailsState
-    const quotaResetCreditExpiriesError        = currentCodexResetProbe ?
-                                                 undefined :
-                                                 cachedQuotaResetCreditExpiriesError
-    const quotaPredatesRuntimeError            =
-              isModelScopedProviderError(providerError) &&
-              runtimeObservedAtMs !== undefined &&
-              quotaObservedAtMs !== undefined &&
-              quotaObservedAtMs < runtimeObservedAtMs
-    const effectiveQuotaFreshness              = quotaPredatesRuntimeError
-                                                 ? quotaItems?.length || quotaSuccessfulEmpty
-                                                   ? 'stale'
-                                                   : 'outdated'
-                                                 : quotaFreshness
-    const quotaObservationWarning              = quotaPredatesRuntimeError
-                                                 ? t('credentials.quota_older_than_runtime_error', {
-            defaultValue: 'This quota snapshot predates the latest model error',
-        })
-                                                 : undefined
-    const runtimeStatus                        = String(file.status ?? '').trim().toLowerCase()
+    const lastRefreshTime = scheduler.getLastRefreshTime(quotaKey)
+    const nextRefreshTime = scheduler.getNextRefreshTime(quotaKey)
+    const isRefreshing = scheduler.isRefreshing(quotaKey)
+    const schedulerStatus = scheduler.getStatus(quotaKey)
+    const providerLabel = authFileProviderLabel(file)
+    const controlLabel = `${providerLabel || t('credentials.auth_files')} ${authIndex || `#${position}`}`
+    const isCodexProvider = quotaProvider.toLowerCase().includes('codex')
+    const isMetaProvider = ['meta', 'muse'].includes(quotaProvider.toLowerCase())
+    const isKimiAIProvider = quotaProvider.toLowerCase() === 'kimi-ai'
+    const isDevinProvider = ['devin', 'cognition'].includes(quotaProvider.toLowerCase())
+    const providerError = parseProviderError(file.runtimeError ?? file.statusMessage)
+    const runtimeObservedAt = providerError?.observedAt ?? dateLikeToISOString(file.updatedAt)
+    const runtimeObservedAtMs = parseDateLike(runtimeObservedAt)?.getTime()
+    const quotaObservedAtMs = parseDateLike(quotaObservedAt)?.getTime()
+    const currentCodexResetProbe =
+        codexResetProbe?.identity === pluginQuotaIdentity &&
+        Date.parse(codexResetProbe.probe.checkedAt) >= (quotaObservedAtMs ?? -Infinity)
+            ? codexResetProbe.probe
+            : null
+    const quotaManualResetCount = currentCodexResetProbe?.availableCount ?? cachedQuotaManualResetCount
+    const quotaResetCreditExpiries = currentCodexResetProbe?.credits ?? cachedQuotaResetCreditExpiries
+    const quotaResetCreditDetailsState = currentCodexResetProbe?.detailsState ?? cachedQuotaResetCreditDetailsState
+    const quotaResetCreditExpiriesError = currentCodexResetProbe ? undefined : cachedQuotaResetCreditExpiriesError
+    const quotaPredatesRuntimeError =
+        isModelScopedProviderError(providerError) &&
+        runtimeObservedAtMs !== undefined &&
+        quotaObservedAtMs !== undefined &&
+        quotaObservedAtMs < runtimeObservedAtMs
+    const effectiveQuotaFreshness = quotaPredatesRuntimeError
+        ? quotaItems?.length || quotaSuccessfulEmpty
+            ? 'stale'
+            : 'outdated'
+        : quotaFreshness
+    const quotaObservationWarning = quotaPredatesRuntimeError
+        ? t('credentials.quota_older_than_runtime_error', {
+              defaultValue: 'This quota snapshot predates the latest model error',
+          })
+        : undefined
+    const runtimeStatus = String(file.status ?? '')
+        .trim()
+        .toLowerCase()
     const runtimeState: CredentialRuntimeState = {
         status:
-            file.disabled || runtimeStatus === 'disabled' ?
-            'disabled' :
-            file.unavailable || runtimeStatus === 'error' || runtimeStatus === 'unavailable' ?
-            'unavailable' :
-            runtimeStatus === 'active' ?
-            'normal' :
-            'unknown',
+            file.disabled || runtimeStatus === 'disabled'
+                ? 'disabled'
+                : file.unavailable || runtimeStatus === 'error' || runtimeStatus === 'unavailable'
+                  ? 'unavailable'
+                  : runtimeStatus === 'active'
+                    ? 'normal'
+                    : 'unknown',
         reason:
-            file.disabled || runtimeStatus === 'disabled' ?
-            'disabled' :
-            file.unavailable || runtimeStatus === 'error' || runtimeStatus === 'unavailable' ?
-            'provider_error' :
-            runtimeStatus === 'active' ?
-            'ok' :
-            'unknown',
+            file.disabled || runtimeStatus === 'disabled'
+                ? 'disabled'
+                : file.unavailable || runtimeStatus === 'error' || runtimeStatus === 'unavailable'
+                  ? 'provider_error'
+                  : runtimeStatus === 'active'
+                    ? 'ok'
+                    : 'unknown',
         checkedAt: runtimeObservedAt,
         nextRetryAfter: providerError?.nextRetryAfter ?? dateLikeToISOString(file.nextRetryAfter),
         message: providerError?.message ?? (file.statusMessage?.trim() || undefined),
@@ -1607,7 +1655,11 @@ export function AuthFileCardWithQuota({
             return
         }
         try {
-            await scheduler.refreshNow(quotaKey)
+            if (quotaProvider === 'copilot') {
+                await scheduler.refreshMany([quotaKey])
+            } else {
+                await scheduler.refreshNow(quotaKey)
+            }
             if (isCurrent()) {
                 await onRefresh()
             }
@@ -1617,46 +1669,57 @@ export function AuthFileCardWithQuota({
                 showNotification(`${t('notification.refresh_failed')}: ${message}`, 'error')
             }
         }
-    }, [authGeneration, onRefresh, quotaKey, scheduler, showNotification, t])
+    }, [authGeneration, onRefresh, quotaKey, quotaProvider, scheduler, showNotification, t])
 
     const handlePluginQuotaRefresh = useCallback(async () => {
-        if (file.disabled || apiClient.getAuthGeneration() !== authGeneration ||
-            pluginQuotaIdentityRef.current !== pluginQuotaIdentity) {
+        if (
+            !isPluginQuota ||
+            apiClient.getAuthGeneration() !== authGeneration ||
+            pluginQuotaIdentityRef.current !== pluginQuotaIdentity
+        ) {
             return
         }
         if (!authIndex) {
             setPluginQuota({
-                               identity: pluginQuotaIdentity,
-                               loading: false,
-                               error: t('plugin_quota.missing_auth_index'),
-                           })
+                identity: pluginQuotaIdentity,
+                loading: false,
+                error: t('plugin_quota.missing_auth_index'),
+            })
             return
         }
-        const claim             = captureQuotaRequestClaim(authGeneration)
+        const claim = captureQuotaRequestClaim(authGeneration)
         const backendGeneration = useQuotaStore.getState().subjectVersions[quotaKey]?.backendGeneration ?? 0
         pluginQuotaController.current?.abort()
-        const controller              = new AbortController()
+        const controller = new AbortController()
         pluginQuotaController.current = controller
-        const isCurrent               = () => !controller.signal.aborted &&
-                                              pluginQuotaController.current === controller &&
-                                              pluginQuotaIdentityRef.current === pluginQuotaIdentity &&
-                                              (useQuotaStore.getState().subjectVersions[quotaKey]?.backendGeneration ??
-                                               0) === backendGeneration &&
-                                              areQuotaSubjectsCurrent(claim, apiClient.getAuthGeneration(), [quotaKey])
-        const commit                  = (result: PluginQuotaResult) => {
+        const isCurrent = () =>
+            !controller.signal.aborted &&
+            pluginQuotaController.current === controller &&
+            pluginQuotaIdentityRef.current === pluginQuotaIdentity &&
+            (useQuotaStore.getState().subjectVersions[quotaKey]?.backendGeneration ?? 0) === backendGeneration &&
+            areQuotaSubjectsCurrent(claim, apiClient.getAuthGeneration(), [quotaKey])
+        const commit = (result: PluginQuotaResult) => {
             if (isCurrent()) {
-                useQuotaStore.setState((state) => ({ pluginQuota: { ...state.pluginQuota, [quotaKey]: result } }))
+                useQuotaStore.setState(state => ({
+                    pluginQuota: {
+                        ...state.pluginQuota,
+                        [quotaKey]: { ...state.pluginQuota[quotaKey], [authIndex]: result },
+                    },
+                }))
                 setPluginQuota(null)
             }
         }
         setPluginQuota({
-                           identity: pluginQuotaIdentity,
-                           payload: currentPluginQuota?.payload,
-                           lastRefresh: currentPluginQuota?.lastRefresh,
-                           loading: true,
-                       })
+            identity: pluginQuotaIdentity,
+            payload: currentPluginQuota?.payload,
+            lastRefresh: currentPluginQuota?.lastRefresh,
+            loading: true,
+        })
         try {
-            const payload = await quotaApi.fetchCredential(authIndex, file.quotaProvider, { signal: controller.signal })
+            const payload = await quotaApi.fetchCredential(authIndex, file.quotaProvider, {
+                signal: controller.signal,
+                pluginId: file.quotaPluginId,
+            })
             try {
                 parsePluginQuota(payload, i18n.language)
             } catch (error) {
@@ -1666,273 +1729,301 @@ export function AuthFileCardWithQuota({
             commit({ identity: pluginQuotaIdentity, payload, lastRefresh: new Date(), loading: false })
         } catch (error) {
             commit({
-                       identity: pluginQuotaIdentity,
-                       payload: currentPluginQuota?.payload,
-                       lastRefresh: currentPluginQuota?.lastRefresh,
-                       loading: false,
-                       error: error instanceof Error ? error.message : t('plugin_quota.fetch_failed'),
-                   })
+                identity: pluginQuotaIdentity,
+                payload: currentPluginQuota?.payload,
+                lastRefresh: currentPluginQuota?.lastRefresh,
+                loading: false,
+                error: error instanceof Error ? error.message : t('plugin_quota.fetch_failed'),
+            })
         } finally {
             if (pluginQuotaController.current === controller) {
                 pluginQuotaController.current = null
             }
         }
     }, [
-                                                     authGeneration,
-                                                     authIndex,
-                                                     currentPluginQuota,
-                                                     file.disabled,
-                                                     file.quotaProvider,
-                                                     i18n.language,
-                                                     pluginQuotaIdentity,
-                                                     quotaKey,
-                                                     t,
-                                                 ])
+        authGeneration,
+        authIndex,
+        currentPluginQuota,
+        file.quotaPluginId,
+        file.quotaProvider,
+        i18n.language,
+        isPluginQuota,
+        pluginQuotaIdentity,
+        quotaKey,
+        t,
+    ])
 
-    const handleResetQuota = useCallback(async (recovering = false) => {
-        if (!isCodexProvider || isPluginQuota || resetControlsDisabledRef.current || quotaResetting ||
-            codexResetController.current) {
-            return
-        }
-        if (!authIndex) {
-            showNotification(t('auth_files.quota_reset_manual_missing_auth_index'), 'error')
-            return
-        }
-        const claim                   = captureQuotaRequestClaim(authGeneration)
-        const backendGeneration       = useQuotaStore.getState().subjectVersions[quotaKey]?.backendGeneration ?? 0
-        const controller              = new AbortController()
-        codexResetController.current  = controller
-        const confirmationBeforeCheck = useNotificationStore.getState().confirmation.options
-        let confirmAction: (() => Promise<void>) | undefined
-        const isCurrent               = () => !controller.signal.aborted &&
-                                              codexResetController.current ===
-                                              controller &&
-                                              (confirmAction !==
-                                               undefined ||
-                                               useNotificationStore.getState().confirmation.options ===
-                                               confirmationBeforeCheck) &&
-                                              !resetControlsDisabledRef.current &&
-                                              pluginQuotaIdentityRef.current ===
-                                              pluginQuotaIdentity &&
-                                              useAuthFileRefreshStore.getState().request?.generation !==
-                                              authGeneration &&
-                                              !useAuthFileStatusStore.getState().requests.has(authFileStatusRequestKey(
-                                                  authGeneration,
-                                                  file.name,
-                                                  authIndex,
-                                              )) &&
-                                              (useQuotaStore.getState().subjectVersions[quotaKey]?.backendGeneration ??
-                                               0) ===
-                                              backendGeneration &&
-                                              areQuotaSubjectsCurrent(claim, apiClient.getAuthGeneration(), [quotaKey])
-        let checkedGeneration: number | undefined
-        let confirming                = false
-        let submitted                 = false
-        let unsubscribe: (() => void) | undefined
-        const finish                  = () => {
-            unsubscribe?.()
-            unsubscribe = undefined
-            if (controller.signal.aborted && confirmAction &&
-                useNotificationStore.getState().confirmation.options?.onConfirm === confirmAction) {
-                useNotificationStore.getState().hideConfirmation()
-            }
-            if (codexResetController.current === controller) {
-                codexResetController.current = null
-                setQuotaResetGeneration((previous) => previous === authGeneration ? null : previous)
-            }
-        }
-        controller.signal.addEventListener('abort', finish, { once: true })
-        const readAvailableCount       = async () => {
-            if (!isCurrent()) {
-                throw new Error(t('common.connection_changed'))
-            }
-            const payload = await quotaApi.fetchCredential(authIndex, 'codex', {
-                purpose: 'codex_reset_credit', signal: controller.signal,
-            })
-            if (!isCurrent()) {
-                throw new Error(t('common.connection_changed'))
-            }
-            const probe = parseCodexResetCreditProbe(payload, authIndex)
-            if (!probe) {
-                throw new Error(t('auth_files.quota_reset_codex_check_invalid'))
-            }
-            if ((backendGeneration > 0 && probe.generation !== backendGeneration) ||
-                (checkedGeneration !== undefined && probe.generation !== checkedGeneration)) {
-                throw new Error(t('common.connection_changed'))
-            }
-            checkedGeneration = probe.generation
-            setCodexResetProbe({ identity: pluginQuotaIdentity, probe })
-            const reason = codexResetCreditAvailabilityMessage(probe.availability, t)
-            if (reason) {
-                throw new Error(reason)
-            }
-            return probe.availableCount
-        }
-        const clearResetCreditSnapshot = () => {
-            setCodexResetProbe(null)
-            useQuotaStore.setState((state) => {
-                const current = state.codexQuota[quotaKey]
-                return current ? {
-                    codexQuota: {
-                        ...state.codexQuota, [quotaKey]: {
-                            ...current,
-                            rateLimitResetCreditsAvailableCount: undefined,
-                            rateLimitResetCreditsApplicableAvailableCount: undefined,
-                            rateLimitResetCredits: undefined,
-                            rateLimitResetCreditDetailsState: 'missing',
-                            rateLimitResetCreditsError: undefined,
-                        },
-                    },
-                } : {}
-            })
-        }
-        const name                     = formatAuthFileDisplayName(file.name)
-        setQuotaResetGeneration(authGeneration)
-        try {
-            if (!recovering) {
-                await readAvailableCount()
-            }
-            if (!isCurrent()) {
-                finish()
+    const handleResetQuota = useCallback(
+        async (recovering = false) => {
+            if (
+                !isCodexProvider ||
+                isPluginQuota ||
+                resetControlsDisabledRef.current ||
+                quotaResetting ||
+                codexResetController.current
+            ) {
                 return
             }
-            setQuotaResetGeneration(null)
-            confirmAction = async () => {
-                if (submitted || confirming) {
-                    throw new Error(t('auth_files.quota_reset_codex_already_submitted'))
+            if (!authIndex) {
+                showNotification(t('auth_files.quota_reset_manual_missing_auth_index'), 'error')
+                return
+            }
+            const claim = captureQuotaRequestClaim(authGeneration)
+            const backendGeneration = useQuotaStore.getState().subjectVersions[quotaKey]?.backendGeneration ?? 0
+            const controller = new AbortController()
+            codexResetController.current = controller
+            const confirmationBeforeCheck = useNotificationStore.getState().confirmation.options
+            let confirmAction: (() => Promise<void>) | undefined
+            const isCurrent = () =>
+                !controller.signal.aborted &&
+                codexResetController.current === controller &&
+                (confirmAction !== undefined ||
+                    useNotificationStore.getState().confirmation.options === confirmationBeforeCheck) &&
+                !resetControlsDisabledRef.current &&
+                pluginQuotaIdentityRef.current === pluginQuotaIdentity &&
+                useAuthFileRefreshStore.getState().request?.generation !== authGeneration &&
+                !useAuthFileStatusStore
+                    .getState()
+                    .requests.has(authFileStatusRequestKey(authGeneration, file.name, authIndex)) &&
+                (useQuotaStore.getState().subjectVersions[quotaKey]?.backendGeneration ?? 0) === backendGeneration &&
+                areQuotaSubjectsCurrent(claim, apiClient.getAuthGeneration(), [quotaKey])
+            let checkedGeneration: number | undefined
+            let confirming = false
+            let submitted = false
+            let unsubscribe: (() => void) | undefined
+            const finish = () => {
+                unsubscribe?.()
+                unsubscribe = undefined
+                if (
+                    controller.signal.aborted &&
+                    confirmAction &&
+                    useNotificationStore.getState().confirmation.options?.onConfirm === confirmAction
+                ) {
+                    useNotificationStore.getState().hideConfirmation()
                 }
+                if (codexResetController.current === controller) {
+                    codexResetController.current = null
+                    setQuotaResetGeneration(previous => (previous === authGeneration ? null : previous))
+                }
+            }
+            controller.signal.addEventListener('abort', finish, { once: true })
+            const readAvailableCount = async () => {
                 if (!isCurrent()) {
                     throw new Error(t('common.connection_changed'))
                 }
-                confirming = true
-                setQuotaResetGeneration(authGeneration)
-                try {
-                    if (recovering) {
-                        submitted = true
-                        await authFilesApi.clearLocalCooldown(authIndex)
-                    } else {
-                        const availability = await runCodexResetCreditAction(readAvailableCount, async () => {
-                            if (!isCurrent()) {
-                                throw new Error(t('common.connection_changed'))
-                            }
-                            submitted = true
-                            await quotaApi.reset(authIndex, { signal: controller.signal })
-                        })
-                        const reason       = codexResetCreditAvailabilityMessage(availability, t)
-                        if (reason) {
-                            // noinspection ExceptionCaughtLocallyJS
-                            throw new Error(reason)
-                        }
-                    }
-                    if (!isCurrent()) {
-                        // noinspection ExceptionCaughtLocallyJS
-                        throw new Error(t('common.connection_changed'))
-                    }
-                    clearResetCreditSnapshot()
-                    if (recovering) {
-                        setCodexCleanupIdentity(null)
-                    }
-                } catch (error) {
-                    if (isCurrent()) {
-                        const data     = (error as {
-                                                       data?: {
-                                                           consumed?: unknown;
-                                                           phase?: unknown;
-                                                           auth_index?: unknown
-                                                       }
-                                                   } | null)?.data
-                        const consumed = submitted &&
-                                         data?.consumed ===
-                                         true &&
-                                         data.phase ===
-                                         'local_cleanup' &&
-                                         data.auth_index ===
-                                         authIndex
-                        if (consumed) {
-                            setCodexCleanupIdentity(pluginQuotaIdentity)
-                            clearResetCreditSnapshot()
-                        }
-                        const message = error instanceof Error ? error.message : String(error)
-                        showNotification(t(consumed || recovering ?
-                                           'auth_files.quota_reset_codex_cleanup_failed' :
-                                           submitted ? 'auth_files.quota_reset_codex_failed' :
-                                           'auth_files.quota_reset_codex_check_failed', { name, message }), 'error')
-                        if (useNotificationStore.getState().confirmation.options?.onConfirm === confirmAction) {
-                            useNotificationStore.setState((state) => ({
-                                confirmation: {
-                                    ...state.confirmation,
-                                    options: { ...state.confirmation.options!, confirmDisabled: true },
-                                },
-                            }))
-                        }
-                    }
-                    finish()
-                    throw error
-                } finally {
-                    confirming = false
-                }
-                try {
-                    showNotification(t(recovering ?
-                                       'auth_files.quota_reset_codex_cleanup_success' :
-                                       'auth_files.quota_reset_codex_success', { name }), 'success')
-                    await scheduler.refreshNow(quotaKey)
-                    if (isCurrent()) {
-                        await onRefresh()
-                    }
-                } catch (error) {
-                    if (isCurrent()) {
-                        const message = error instanceof Error ? error.message : String(error)
-                        showNotification(t('auth_files.quota_reset_codex_refresh_failed', { message }), 'warning')
-                    }
-                } finally {
-                    finish()
-                }
-                const currentConfirmation = useNotificationStore.getState().confirmation
-                if (currentConfirmation.isOpen && currentConfirmation.options?.onConfirm !== confirmAction) {
+                const payload = await quotaApi.fetchCredential(authIndex, 'codex', {
+                    purpose: 'codex_reset_credit',
+                    signal: controller.signal,
+                })
+                if (!isCurrent()) {
                     throw new Error(t('common.connection_changed'))
                 }
-            }
-            showConfirmation({
-                                 title: t(recovering ?
-                                          'auth_files.quota_reset_codex_cleanup_only' :
-                                          'auth_files.quota_reset_codex_title'),
-                                 message: t(recovering ?
-                                            'auth_files.quota_reset_codex_cleanup_confirm' :
-                                            'auth_files.quota_reset_codex_confirm', { name }),
-                                 confirmText: t(recovering ?
-                                                'auth_files.quota_reset_codex_cleanup_only' :
-                                                'auth_files.quota_reset_codex_confirm_button'),
-                                 cancelText: t('common.cancel'),
-                                 onConfirm: confirmAction,
-                                 onCancel: () => controller.abort(),
-                             })
-            unsubscribe = useNotificationStore.subscribe((state) => {
-                if (state.confirmation.options?.onConfirm !== confirmAction) {
-                    controller.abort()
+                const probe = parseCodexResetCreditProbe(payload, authIndex)
+                if (!probe) {
+                    throw new Error(t('auth_files.quota_reset_codex_check_invalid'))
                 }
-            })
-        } catch (error) {
-            if (isCurrent()) {
-                const message = error instanceof Error ? error.message : String(error)
-                showNotification(t('auth_files.quota_reset_codex_check_failed', { name, message }), 'error')
+                if (
+                    (backendGeneration > 0 && probe.generation !== backendGeneration) ||
+                    (checkedGeneration !== undefined && probe.generation !== checkedGeneration)
+                ) {
+                    throw new Error(t('common.connection_changed'))
+                }
+                checkedGeneration = probe.generation
+                setCodexResetProbe({ identity: pluginQuotaIdentity, probe })
+                const reason = codexResetCreditAvailabilityMessage(probe.availability, t)
+                if (reason) {
+                    throw new Error(reason)
+                }
+                return probe.availableCount
             }
-            finish()
-        }
-    }, [
-                                             authGeneration,
-                                             authIndex,
-                                             file.name,
-                                             isCodexProvider,
-                                             isPluginQuota,
-                                             onRefresh,
-                                             pluginQuotaIdentity,
-                                             quotaKey,
-                                             quotaResetting,
-                                             scheduler,
-                                             showConfirmation,
-                                             showNotification,
-                                             t,
-                                         ])
+            const clearResetCreditSnapshot = () => {
+                setCodexResetProbe(null)
+                useQuotaStore.setState(state => {
+                    const current = state.codexQuota[quotaKey]
+                    return current
+                        ? {
+                              codexQuota: {
+                                  ...state.codexQuota,
+                                  [quotaKey]: {
+                                      ...current,
+                                      rateLimitResetCreditsAvailableCount: undefined,
+                                      rateLimitResetCreditsApplicableAvailableCount: undefined,
+                                      rateLimitResetCredits: undefined,
+                                      rateLimitResetCreditDetailsState: 'missing',
+                                      rateLimitResetCreditsError: undefined,
+                                  },
+                              },
+                          }
+                        : {}
+                })
+            }
+            const name = formatAuthFileDisplayName(file.name)
+            setQuotaResetGeneration(authGeneration)
+            try {
+                if (!recovering) {
+                    await readAvailableCount()
+                }
+                if (!isCurrent()) {
+                    finish()
+                    return
+                }
+                setQuotaResetGeneration(null)
+                confirmAction = async () => {
+                    if (submitted || confirming) {
+                        throw new Error(t('auth_files.quota_reset_codex_already_submitted'))
+                    }
+                    if (!isCurrent()) {
+                        throw new Error(t('common.connection_changed'))
+                    }
+                    confirming = true
+                    setQuotaResetGeneration(authGeneration)
+                    try {
+                        if (recovering) {
+                            submitted = true
+                            await authFilesApi.clearLocalCooldown(authIndex)
+                        } else {
+                            const availability = await runCodexResetCreditAction(readAvailableCount, async () => {
+                                if (!isCurrent()) {
+                                    throw new Error(t('common.connection_changed'))
+                                }
+                                submitted = true
+                                await quotaApi.reset(authIndex, { signal: controller.signal })
+                            })
+                            const reason = codexResetCreditAvailabilityMessage(availability, t)
+                            if (reason) {
+                                // noinspection ExceptionCaughtLocallyJS
+                                throw new Error(reason)
+                            }
+                        }
+                        if (!isCurrent()) {
+                            // noinspection ExceptionCaughtLocallyJS
+                            throw new Error(t('common.connection_changed'))
+                        }
+                        clearResetCreditSnapshot()
+                        if (recovering) {
+                            setCodexCleanupIdentity(null)
+                        }
+                    } catch (error) {
+                        if (isCurrent()) {
+                            const data = (
+                                error as {
+                                    data?: {
+                                        consumed?: unknown
+                                        phase?: unknown
+                                        auth_index?: unknown
+                                    }
+                                } | null
+                            )?.data
+                            const consumed =
+                                submitted &&
+                                data?.consumed === true &&
+                                data.phase === 'local_cleanup' &&
+                                data.auth_index === authIndex
+                            if (consumed) {
+                                setCodexCleanupIdentity(pluginQuotaIdentity)
+                                clearResetCreditSnapshot()
+                            }
+                            const message = error instanceof Error ? error.message : String(error)
+                            showNotification(
+                                t(
+                                    consumed || recovering
+                                        ? 'auth_files.quota_reset_codex_cleanup_failed'
+                                        : submitted
+                                          ? 'auth_files.quota_reset_codex_failed'
+                                          : 'auth_files.quota_reset_codex_check_failed',
+                                    { name, message }
+                                ),
+                                'error'
+                            )
+                            if (useNotificationStore.getState().confirmation.options?.onConfirm === confirmAction) {
+                                useNotificationStore.setState(state => ({
+                                    confirmation: {
+                                        ...state.confirmation,
+                                        options: { ...state.confirmation.options!, confirmDisabled: true },
+                                    },
+                                }))
+                            }
+                        }
+                        finish()
+                        throw error
+                    } finally {
+                        confirming = false
+                    }
+                    try {
+                        showNotification(
+                            t(
+                                recovering
+                                    ? 'auth_files.quota_reset_codex_cleanup_success'
+                                    : 'auth_files.quota_reset_codex_success',
+                                { name }
+                            ),
+                            'success'
+                        )
+                        await scheduler.refreshNow(quotaKey)
+                        if (isCurrent()) {
+                            await onRefresh()
+                        }
+                    } catch (error) {
+                        if (isCurrent()) {
+                            const message = error instanceof Error ? error.message : String(error)
+                            showNotification(t('auth_files.quota_reset_codex_refresh_failed', { message }), 'warning')
+                        }
+                    } finally {
+                        finish()
+                    }
+                    const currentConfirmation = useNotificationStore.getState().confirmation
+                    if (currentConfirmation.isOpen && currentConfirmation.options?.onConfirm !== confirmAction) {
+                        throw new Error(t('common.connection_changed'))
+                    }
+                }
+                showConfirmation({
+                    title: t(
+                        recovering ? 'auth_files.quota_reset_codex_cleanup_only' : 'auth_files.quota_reset_codex_title'
+                    ),
+                    message: t(
+                        recovering
+                            ? 'auth_files.quota_reset_codex_cleanup_confirm'
+                            : 'auth_files.quota_reset_codex_confirm',
+                        { name }
+                    ),
+                    confirmText: t(
+                        recovering
+                            ? 'auth_files.quota_reset_codex_cleanup_only'
+                            : 'auth_files.quota_reset_codex_confirm_button'
+                    ),
+                    cancelText: t('common.cancel'),
+                    onConfirm: confirmAction,
+                    onCancel: () => controller.abort(),
+                })
+                unsubscribe = useNotificationStore.subscribe(state => {
+                    if (state.confirmation.options?.onConfirm !== confirmAction) {
+                        controller.abort()
+                    }
+                })
+            } catch (error) {
+                if (isCurrent()) {
+                    const message = error instanceof Error ? error.message : String(error)
+                    showNotification(t('auth_files.quota_reset_codex_check_failed', { name, message }), 'error')
+                }
+                finish()
+            }
+        },
+        [
+            authGeneration,
+            authIndex,
+            file.name,
+            isCodexProvider,
+            isPluginQuota,
+            onRefresh,
+            pluginQuotaIdentity,
+            quotaKey,
+            quotaResetting,
+            scheduler,
+            showConfirmation,
+            showNotification,
+            t,
+        ]
+    )
 
     const handleClearCooldown = useCallback(() => {
         const isCurrent = () => apiClient.getAuthGeneration() === authGeneration
@@ -1941,42 +2032,39 @@ export function AuthFileCardWithQuota({
         }
         const name = formatAuthFileDisplayName(file.name)
         showConfirmation({
-                             title: t('credentials.cooldown_clear'),
-                             message: t('credentials.cooldown_clear_confirm', { name }),
-                             confirmText: t('credentials.cooldown_clear'),
-                             cancelText: t('common.cancel'),
-                             onConfirm: async () => {
-                                 if (!isCurrent()) {
-                                     throw new Error(t('common.connection_changed'))
-                                 }
-                                 try {
-                                     await authFilesApi.clearLocalCooldown(authIndex)
-                                     if (!isCurrent()) {
-                                         // noinspection ExceptionCaughtLocallyJS
-                                         throw new Error(t('common.connection_changed'))
-                                     }
-                                     await onRefresh()
-                                     if (!isCurrent()) {
-                                         // noinspection ExceptionCaughtLocallyJS
-                                         throw new Error(t('common.connection_changed'))
-                                     }
-                                     showNotification(t('credentials.cooldown_clear_success', { name }), 'success')
-                                 } catch (error) {
-                                     if (!isCurrent()) {
-                                         throw new Error(t('common.connection_changed'), { cause: error })
-                                     }
-                                     const message = error instanceof Error ? error.message : String(error)
-                                     showNotification(
-                                         t('credentials.cooldown_clear_failed', { name, message }),
-                                         'error',
-                                     )
-                                     throw error
-                                 }
-                             },
-                         })
+            title: t('credentials.cooldown_clear'),
+            message: t('credentials.cooldown_clear_confirm', { name }),
+            confirmText: t('credentials.cooldown_clear'),
+            cancelText: t('common.cancel'),
+            onConfirm: async () => {
+                if (!isCurrent()) {
+                    throw new Error(t('common.connection_changed'))
+                }
+                try {
+                    await authFilesApi.clearLocalCooldown(authIndex)
+                    if (!isCurrent()) {
+                        // noinspection ExceptionCaughtLocallyJS
+                        throw new Error(t('common.connection_changed'))
+                    }
+                    await onRefresh()
+                    if (!isCurrent()) {
+                        // noinspection ExceptionCaughtLocallyJS
+                        throw new Error(t('common.connection_changed'))
+                    }
+                    showNotification(t('credentials.cooldown_clear_success', { name }), 'success')
+                } catch (error) {
+                    if (!isCurrent()) {
+                        throw new Error(t('common.connection_changed'), { cause: error })
+                    }
+                    const message = error instanceof Error ? error.message : String(error)
+                    showNotification(t('credentials.cooldown_clear_failed', { name, message }), 'error')
+                    throw error
+                }
+            },
+        })
     }, [authGeneration, authIndex, file.name, onRefresh, showConfirmation, showNotification, t])
 
-    const refreshState           = {
+    const refreshState = {
         lastRefreshTime,
         nextRefreshTime,
         isRefreshing,
@@ -1984,7 +2072,7 @@ export function AuthFileCardWithQuota({
         status: schedulerStatus,
         onRefresh: () => void handleQuotaRefresh(),
     }
-    const pluginRefreshState     = {
+    const pluginRefreshState = {
         lastRefreshTime: currentPluginQuota?.lastRefresh ?? null,
         nextRefreshTime: null,
         isRefreshing: currentPluginQuota?.loading ?? false,
@@ -1993,78 +2081,84 @@ export function AuthFileCardWithQuota({
         status: currentPluginQuota?.error ? 'error' : currentPluginQuota?.data ? 'success' : 'idle',
         onRefresh: () => void handlePluginQuotaRefresh(),
     }
-    const pluginQuotaSummary     = currentPluginQuota?.data ? [
-        ...(currentPluginQuota.data.plan ? [
-            {
-                id: 'plugin-plan',
-                label: t('plugin_quota.plan_label'),
-                value: currentPluginQuota.data.plan,
-            },
-        ] : []),
-        ...currentPluginQuota.data.summary,
-    ] : undefined
-    const displayedQuotaPlanType = isPluginQuota ? currentPluginQuota?.data?.plan ?? null : quotaPlanType
-    const cleanupPending         = codexCleanupIdentity === pluginQuotaIdentity
+    const pluginQuotaSummary = currentPluginQuota?.data
+        ? [
+              ...(currentPluginQuota.data.plan
+                  ? [
+                        {
+                            id: 'plugin-plan',
+                            label: t('plugin_quota.plan_label'),
+                            value: currentPluginQuota.data.plan,
+                        },
+                    ]
+                  : []),
+              ...currentPluginQuota.data.summary,
+          ]
+        : undefined
+    const displayedQuotaPlanType = isPluginQuota ? (currentPluginQuota?.data?.plan ?? null) : quotaPlanType
+    const cleanupPending = codexCleanupIdentity === pluginQuotaIdentity
     // noinspection JSUnusedGlobalSymbols
-    const quotaResetState        =
-              {
-                  isResetting: quotaResetting,
-                  // noinspection JSUnusedGlobalSymbols
-                  onReset: () => void handleResetQuota(cleanupPending),
-                  label: cleanupPending ? t('auth_files.quota_reset_codex_cleanup_only') : undefined,
-                  disabled: !authIndex || file.disabled || tokenRefreshBusy || statusChanging || quotaResetting,
-                  title:
-                      !authIndex ?
-                      t('auth_files.quota_reset_manual_missing_auth_index') :
-                      cleanupPending
-                      ?
-                      t(
-                          'auth_files.quota_reset_codex_cleanup_confirm',
-                          {
-                              name:
-                                  formatAuthFileDisplayName(
-                                      file.name),
-                          },
-                      )
-                      :
-                      t(
-                          'auth_files.quota_reset_codex_hint'),
-              }
+    const quotaResetState = {
+        isResetting: quotaResetting,
+        // noinspection JSUnusedGlobalSymbols
+        onReset: () => void handleResetQuota(cleanupPending),
+        label: cleanupPending ? t('auth_files.quota_reset_codex_cleanup_only') : undefined,
+        disabled: !authIndex || file.disabled || tokenRefreshBusy || statusChanging || quotaResetting,
+        title: !authIndex
+            ? t('auth_files.quota_reset_manual_missing_auth_index')
+            : cleanupPending
+              ? t('auth_files.quota_reset_codex_cleanup_confirm', {
+                    name: formatAuthFileDisplayName(file.name),
+                })
+              : t('auth_files.quota_reset_codex_hint'),
+    }
 
-    const identity                  = deriveAuthFileIdentity(file)
-    const modifiedStr               = formatModified(file)
+    const identity = deriveAuthFileIdentity(file)
+    const modifiedStr = formatModified(file)
     const fields: CredentialField[] = []
-    const planLabelProvider         = isMetaProvider ?
-                                      'meta' :
-                                      providerLabel.toLowerCase().includes('codex') ?
-                                      'codex' :
-                                      providerLabel.toLowerCase().includes('xai') ||
-                                      providerLabel.toLowerCase().includes('grok') ?
-                                      'xai' :
-                                      providerLabel.toLowerCase().includes('antigravity') ?
-                                      'antigravity' :
-                                      undefined
+    const planLabelProvider = isMetaProvider
+        ? 'meta'
+        : providerLabel.toLowerCase().includes('codex')
+          ? 'codex'
+          : providerLabel.toLowerCase().includes('xai') || providerLabel.toLowerCase().includes('grok')
+            ? 'xai'
+            : providerLabel.toLowerCase().includes('antigravity')
+              ? 'antigravity'
+              : quotaProvider.toLowerCase() === 'claude'
+                ? 'claude'
+                : undefined
     if (identity.secondary) {
         fields.push({
-                        id: 'file-name',
-                        label: t('auth_files.file_name', { defaultValue: 'File' }),
-                        value: identity.secondary,
-                    })
+            id: 'file-name',
+            label: t('auth_files.file_name', { defaultValue: 'File' }),
+            value: identity.secondary,
+        })
     }
     if (providerLabel) {
         fields.push({
-                        id: 'provider',
-                        label: t('credentials.inspection_provider', { defaultValue: '供应商' }),
-                        value: providerLabel,
-                    })
+            id: 'provider',
+            label: t('credentials.inspection_provider', { defaultValue: '供应商' }),
+            value: providerLabel,
+        })
+    }
+    if (rawProvider === 'codex' && serverFeatures.codex_siwc === true && file.siwcStatus) {
+        fields.push({
+            id: 'siwc-status',
+            label: t('auth_login.siwc_card_title'),
+            value: t(`auth_login.siwc_card_${file.siwcStatus}`),
+        })
+        const expiry = formatDateLike(file.siwcExpiresAt, i18n.language)
+        if (expiry) {
+            fields.push({ id: 'siwc-expiry', label: t('auth_login.siwc_card_expiry'), value: expiry })
+        }
     }
     if (file.weight !== undefined) {
         fields.push({
-                        id: 'weight',
-                        label: t('ai_providers.weight_label'),
-                        value: String(file.weight),
-                        description: t('ai_providers.weight_hint'),
-                    })
+            id: 'weight',
+            label: t('ai_providers.weight_label'),
+            value: String(file.weight),
+            description: t('ai_providers.weight_hint'),
+        })
     }
     if (file.priority !== undefined) {
         fields.push({ id: 'priority', label: t('auth_files.priority_display'), value: String(file.priority) })
@@ -2079,64 +2173,72 @@ export function AuthFileCardWithQuota({
         fields.push({ id: 'modified', label: t('auth_files.file_modified'), value: modifiedStr })
     }
     if (isCodexProvider && !isPluginQuota) {
-        const liveSubscriptionLabel     = formatDateLike(quotaSubscriptionActiveUntil, i18n.language)
-        const recordedSubscriptionLabel = liveSubscriptionLabel ? null :
-                                          formatDateLike(resolveCodexSubscriptionActiveUntil(file), i18n.language)
+        const liveSubscriptionLabel = formatDateLike(quotaSubscriptionActiveUntil, i18n.language)
+        const recordedSubscriptionLabel = liveSubscriptionLabel
+            ? null
+            : formatDateLike(resolveCodexSubscriptionActiveUntil(file), i18n.language)
         if (liveSubscriptionLabel || recordedSubscriptionLabel) {
             fields.push({
-                            id: 'subscription-active-until',
-                            label: liveSubscriptionLabel ?
-                                   t('credentials.subscription_active_until') :
-                                   t('credentials.subscription_recorded_until'),
-                            value: liveSubscriptionLabel ?? recordedSubscriptionLabel ?? '',
-                        })
+                id: 'subscription-active-until',
+                label: liveSubscriptionLabel
+                    ? t('credentials.subscription_active_until')
+                    : t('credentials.subscription_recorded_until'),
+                value: liveSubscriptionLabel ?? recordedSubscriptionLabel ?? '',
+            })
         }
         if (quotaCreditsUnlimited === true || (quotaCreditBalance !== null && quotaCreditBalance !== undefined)) {
             fields.push({
-                            id: 'codex-credit-balance',
-                            label: t('codex_quota.credit_balance_label'),
-                            value: quotaCreditsUnlimited ? t('codex_quota.credit_unlimited') : quotaCreditBalance ?? '',
-                        })
+                id: 'codex-credit-balance',
+                label: t('codex_quota.credit_balance_label'),
+                value: quotaCreditsUnlimited ? t('codex_quota.credit_unlimited') : (quotaCreditBalance ?? ''),
+            })
         }
         fields.push({
-                        id: 'reset-credits-available',
-                        label: t('codex_quota.reset_credits_label'),
-                        value: formatCodexResetCreditCount(quotaManualResetCount, t),
-                    })
-        if (quotaManualResetCount?.state === 'known' && quotaManualResetCount.value > 0 &&
-            effectiveQuotaFreshness !== 'fresh') {
+            id: 'reset-credits-available',
+            label: t('codex_quota.reset_credits_label'),
+            value: formatCodexResetCreditCount(quotaManualResetCount, t),
+        })
+        if (
+            quotaManualResetCount?.state === 'known' &&
+            quotaManualResetCount.value > 0 &&
+            effectiveQuotaFreshness !== 'fresh'
+        ) {
             fields.push({
-                            id: 'reset-credits-status', label: t('codex_quota.reset_action_label'),
-                            value: t('codex_quota.reset_credits_refresh_required'), wrap: true,
-                        })
+                id: 'reset-credits-status',
+                label: t('codex_quota.reset_action_label'),
+                value: t('codex_quota.reset_credits_refresh_required'),
+                wrap: true,
+            })
         }
         quotaResetCreditExpiries?.forEach((credit, index) => {
-            const creditLabel    = t('codex_quota.reset_credit_number', {
+            const creditLabel = t('codex_quota.reset_credit_number', {
                 index: index + 1,
                 defaultValue: 'Reset {{index}}',
             })
             const creditIdentity = credit.id.trim() || 'credit'
             fields.push({
-                            id: `reset-credit-expiry-${creditIdentity}-${index}`,
-                            label: resetCreditExpiryLabel,
-                            value: `${creditLabel} ${formatCodexResetCreditExpiry(credit, i18n.language, t)}`,
-                            expiresAtMs: credit.expiryState === 'valid' || credit.expiryState === 'expired' ?
-                                         parseDateLike(credit.expiresAt)?.getTime() ?? null : null,
-                            wrap: true,
-                        })
+                id: `reset-credit-expiry-${creditIdentity}-${index}`,
+                label: resetCreditExpiryLabel,
+                value: `${creditLabel} ${formatCodexResetCreditExpiry(credit, i18n.language, t)}`,
+                expiresAtMs:
+                    credit.expiryState === 'valid' || credit.expiryState === 'expired'
+                        ? (parseDateLike(credit.expiresAt)?.getTime() ?? null)
+                        : null,
+                wrap: true,
+            })
         })
         const resetCreditDetailsMessage = codexResetCreditDetailsMessage(
             quotaResetCreditDetailsState,
             quotaResetCreditExpiriesError,
-            t,
+            t
         )
         if (resetCreditDetailsMessage) {
             fields.push({
-                            id: 'reset-credit-expiry-details',
-                            label: resetCreditExpiryLabel,
-                            value: resetCreditDetailsMessage,
-                            wrap: true,
-                        })
+                id: 'reset-credit-expiry-details',
+                label: resetCreditExpiryLabel,
+                value: resetCreditDetailsMessage,
+                wrap: true,
+            })
         }
     }
     if (!isPluginQuota && quotaProvider.toLowerCase() === 'claude') {
@@ -2144,52 +2246,50 @@ export function AuthFileCardWithQuota({
     }
     if (!isPluginQuota && quotaKey.startsWith('xai::') && quotaPrepaidBalance) {
         fields.push({
-                        id: 'xai-prepaid-balance',
-                        label: t('xai_quota.prepaid'),
-                        value: quotaPrepaidBalance,
-                    })
+            id: 'xai-prepaid-balance',
+            label: t('xai_quota.prepaid'),
+            value: quotaPrepaidBalance,
+        })
     }
     if (isMetaProvider && !isPluginQuota && quotaPlanType) {
         fields.push({
-                        id: 'meta-plan-source',
-                        label: t('meta_quota.plan_source'),
-                        value: t('meta_quota.saved_account'),
-                    })
+            id: 'meta-plan-source',
+            label: t('meta_quota.plan_source'),
+            value: t('meta_quota.saved_account'),
+        })
     }
     if (isDevinProvider && !isPluginQuota) {
         const planEndLabel = formatDateLike(quotaSubscriptionActiveUntil, i18n.language)
         if (planEndLabel) {
             fields.push({
-                            id: 'plan-end',
-                            label: t('credentials.subscription_active_until', { defaultValue: 'Plan until' }),
-                            value: planEndLabel,
-                        })
+                id: 'plan-end',
+                label: t('credentials.subscription_active_until', { defaultValue: 'Plan until' }),
+                value: planEndLabel,
+            })
         }
     }
 
-    const providerKey            = providerLabel.toLowerCase()
-    const allowAuthFilePlan      = !isPluginQuota && providerKey.includes('codex')
-    const resolvedPlan           = allowAuthFilePlan ? resolveCodexPlanType(file) : null
+    const providerKey = providerLabel.toLowerCase()
+    const allowAuthFilePlan = !isPluginQuota && providerKey.includes('codex')
+    const resolvedPlan = allowAuthFilePlan ? resolveCodexPlanType(file) : null
     const normalizedResolvedPlan = resolvedPlan ? normalizePlanType(resolvedPlan) : null
-    const normalizedQuotaPlan    = displayedQuotaPlanType ? normalizePlanType(displayedQuotaPlanType) : null
-    const planChangeDirection    =
-              normalizedResolvedPlan && normalizedQuotaPlan
-              ? comparePlanRank(normalizedResolvedPlan, normalizedQuotaPlan)
-              : null
-    const planComparison         =
-              resolvedPlan && displayedQuotaPlanType && planChangeDirection
-              ?
-                  {
-                      direction: t(`version_history.${planChangeDirection}`),
-                      configured: formatPlanLabel(resolvedPlan, t, planLabelProvider),
-                      quota: formatPlanLabel(displayedQuotaPlanType, t, planLabelProvider),
-                  }
-              :
-              null
+    const normalizedQuotaPlan = displayedQuotaPlanType ? normalizePlanType(displayedQuotaPlanType) : null
+    const planChangeDirection =
+        normalizedResolvedPlan && normalizedQuotaPlan
+            ? comparePlanRank(normalizedResolvedPlan, normalizedQuotaPlan)
+            : null
+    const planComparison =
+        resolvedPlan && displayedQuotaPlanType && planChangeDirection
+            ? {
+                  direction: t(`version_history.${planChangeDirection}`),
+                  configured: formatPlanLabel(resolvedPlan, t, planLabelProvider),
+                  quota: formatPlanLabel(displayedQuotaPlanType, t, planLabelProvider),
+              }
+            : null
 
     return (
         <CredentialCard
-            category='auth-file'
+            category="auth-file"
             runtimeOnly={isRuntimeOnlyAuthFile(file)}
             title={identity.primary || formatAuthFileDisplayName(file.name)}
             controlLabel={controlLabel}
@@ -2214,21 +2314,18 @@ export function AuthFileCardWithQuota({
                 }
                 // Priority 0: use plan/tier from the backend credential snapshot
                 if (displayedQuotaPlanType) {
-                    const key           = normalizePlanType(displayedQuotaPlanType) ??
-                                          displayedQuotaPlanType.toLowerCase()
-                    const colors        = tierColors[key] ??
-                        { color: 'var(--text-secondary)', bg: 'var(--bg-tertiary)' }
-                    const isPremiumPlan = quotaPremium ===
-                                          true ||
-                                          PREMIUM_CODEX_PLAN_TYPES.has(key) ||
-                                          key ===
-                                          'ultra' ||
-                                          key ===
-                                          'ultralite' ||
-                                          (planLabelProvider === 'xai' && key === 'xpremiumplus')
+                    const key = normalizePlanType(displayedQuotaPlanType) ?? displayedQuotaPlanType.toLowerCase()
+                    const colors = tierColors[key] ?? { color: 'var(--text-secondary)', bg: 'var(--bg-tertiary)' }
+                    const isPremiumPlan =
+                        quotaPremium === true ||
+                        PREMIUM_CODEX_PLAN_TYPES.has(key) ||
+                        key === 'ultra' ||
+                        key === 'ultralite' ||
+                        (planLabelProvider === 'xai' && key === 'xpremiumplus')
                     return {
-                        label: isPluginQuota ? displayedQuotaPlanType :
-                               formatPlanLabel(displayedQuotaPlanType, t, planLabelProvider),
+                        label: isPluginQuota
+                            ? displayedQuotaPlanType
+                            : formatPlanLabel(displayedQuotaPlanType, t, planLabelProvider),
                         color: colors.color,
                         bgColor: colors.bg,
                         ...(isPremiumPlan
@@ -2238,9 +2335,8 @@ export function AuthFileCardWithQuota({
                 }
                 // Priority 1: resolve from auth file content (JWT token)
                 if (resolvedPlan) {
-                    const key                = normalizePlanType(resolvedPlan) ?? resolvedPlan.toLowerCase()
-                    const colors             = tierColors[key] ??
-                        { color: 'var(--text-secondary)', bg: 'var(--bg-tertiary)' }
+                    const key = normalizePlanType(resolvedPlan) ?? resolvedPlan.toLowerCase()
+                    const colors = tierColors[key] ?? { color: 'var(--text-secondary)', bg: 'var(--bg-tertiary)' }
                     const isPremiumCodexPlan = PREMIUM_CODEX_PLAN_TYPES.has(key)
                     return {
                         label: formatPlanLabel(resolvedPlan, t, planLabelProvider),
@@ -2262,16 +2358,28 @@ export function AuthFileCardWithQuota({
             planComparison={planComparison ?? undefined}
             disabled={file.disabled}
             disableControls={disableControls || statusChanging || quotaResetting}
-            quotaCapability={isPluginQuota ? undefined : isMetaProvider ? 'meta_unavailable' : isKimiAIProvider ?
-                                                                                               'kimi_ai_unavailable' :
-                                                                                               undefined}
+            quotaCapability={
+                isPluginQuota
+                    ? undefined
+                    : isMetaProvider
+                      ? 'meta_unavailable'
+                      : isKimiAIProvider
+                        ? 'kimi_ai_unavailable'
+                        : undefined
+            }
             quotaItems={isPluginQuota ? currentPluginQuota?.data?.items : quotaItems}
             quotaSummary={isPluginQuota ? pluginQuotaSummary : undefined}
             quotaError={isPluginQuota ? currentPluginQuota?.error : quotaError}
+            antigravityVerification={isPluginQuota ? undefined : antigravityVerification}
             quotaSubscriptionError={isPluginQuota ? undefined : quotaSubscriptionError}
             quotaLoading={isPluginQuota ? currentPluginQuota?.loading : quotaLoading}
-            quotaFreshness={isPluginQuota ? currentPluginQuota?.error && currentPluginQuota.data ? 'stale' : undefined :
-                            effectiveQuotaFreshness}
+            quotaFreshness={
+                isPluginQuota
+                    ? currentPluginQuota?.error && currentPluginQuota.data
+                        ? 'stale'
+                        : undefined
+                    : effectiveQuotaFreshness
+            }
             quotaObservationWarning={isPluginQuota ? undefined : quotaObservationWarning}
             quotaSuccessfulEmpty={isPluginQuota ? false : quotaSuccessfulEmpty}
             stats={stats}
@@ -2279,15 +2387,82 @@ export function AuthFileCardWithQuota({
             runtimeState={runtimeState}
             cooldownSnapshot={file.cooldownSnapshot}
             onClearCooldown={authIndex ? handleClearCooldown : undefined}
-            refreshState={isPluginQuota ?
-                          pluginRefreshState :
-                          isMetaProvider || isKimiAIProvider ? undefined : refreshState}
+            refreshState={
+                isPluginQuota ? pluginRefreshState : isMetaProvider || isKimiAIProvider ? undefined : refreshState
+            }
             quotaResetState={isCodexProvider && !isPluginQuota ? quotaResetState : undefined}
-            onToggle={(enabled) => void onToggle(file, !enabled)}
+            onToggle={enabled => void onToggle(file, !enabled)}
             onEdit={() => void onEdit(file)}
             onDelete={() => void onDelete(file.name)}
             onDownload={() => void onDownload(file.name)}
             onModels={onModels}
+            credentialActions={
+                <>
+                    {canRelogin && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={disableControls || statusChanging || tokenRefreshBusy}
+                            aria-label={t('auth_login.relogin_title', { name: identity.primary || file.name })}
+                            onClick={() =>
+                                setOAuthAction({
+                                    mode: 'relogin',
+                                    generation: authGeneration,
+                                    identity: quotaKey,
+                                })
+                            }
+                        >
+                            {t('auth_login.relogin_button')}
+                        </Button>
+                    )}
+                    {canBindSiwc && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={disableControls || statusChanging || tokenRefreshBusy}
+                            aria-label={t('auth_login.siwc_title', { name: identity.primary || file.name })}
+                            onClick={() =>
+                                setOAuthAction({
+                                    mode: 'siwc',
+                                    generation: authGeneration,
+                                    identity: quotaKey,
+                                })
+                            }
+                        >
+                            {t('auth_login.siwc_button')}
+                        </Button>
+                    )}
+                    {oauthMode && (
+                        <Modal
+                            open
+                            closeDisabled
+                            onClose={() => setOAuthAction(undefined)}
+                            closeOnEscape={false}
+                            closeOnOverlay={false}
+                            title={t(oauthMode === 'siwc' ? 'auth_login.siwc_title' : 'auth_login.relogin_title', {
+                                name: identity.primary || file.name,
+                            })}
+                        >
+                            <OAuthLoginAction
+                                key={JSON.stringify([authGeneration, quotaKey, oauthMode])}
+                                provider={oauthMode === 'siwc' ? 'codex' : reloginProvider}
+                                target={{ name: file.name, authIndex }}
+                                siwc={oauthMode === 'siwc'}
+                                allowSessionProxy={serverFeatures.oauth_session_proxy === true}
+                                disableControls={disableControls || statusChanging || tokenRefreshBusy}
+                                onSuccess={() => {
+                                    void onRefresh().catch(() => {
+                                        if (apiClient.getAuthGeneration() === authGeneration) {
+                                            showNotification(t('notification.refresh_failed'), 'error')
+                                        }
+                                    })
+                                }}
+                                onCancel={() => setOAuthAction(undefined)}
+                            />
+                        </Modal>
+                    )}
+                </>
+            }
             selected={selected}
             onSelect={onSelect}
         />

@@ -68,6 +68,29 @@ describe('auth-file credential overrides', () => {
         expect(patch(editor({ disable_cooling: true, request_retry: 4 }))).toEqual({})
     })
 
+  test('only enables an existing usable ChatGPT authorization for the selected credential', () => {
+    const revision = 'b'.repeat(64);
+    const siwcPreference = { enabled: false, canEnable: true, revision };
+    expect(patch(editor({}, { authIndex: 'codex-a', siwcPreference }))).toEqual({});
+    expect(patch(editor({}, { authIndex: 'codex-a', siwcPreference, useSiwc: true }))).toEqual({
+      use_siwc: true,
+      siwc_revision: revision,
+    });
+    expect(patch(editor({}, { siwcPreference, useSiwc: true }))).toEqual({});
+    expect(
+      patch(
+        editor(
+          {},
+          {
+            authIndex: 'codex-a',
+            siwcPreference: { ...siwcPreference, canEnable: false },
+            useSiwc: true,
+          }
+        )
+      )
+    ).toEqual({});
+  });
+
     test('distinguishes inherit from explicit cooling enable and retry zero', () => {
         expect(patch(editor({}, {
             disableCooling: false, disableCoolingTouched: true,
@@ -744,6 +767,29 @@ describe('auth-file override hook lifecycle', () => {
                                           },
                                       ])
 
+            render()
+            const revision = 'a'.repeat(64)
+            const target   = normalize({
+                                           type: 'codex', auth_index: 'codex-a', siwc_status: 'valid',
+                                           siwc_preference: { enabled: true, can_enable: true, revision },
+                                       })
+            await hook.openPrefixProxyEditor(target)
+            render()
+            expect(hook.prefixProxyEditor?.siwcPreference).toEqual({ enabled: true, canEnable: true, revision })
+            expect(hook.prefixProxyDirty).toBe(false)
+            hook.handlePrefixProxyBooleanChange('useSiwc', false)
+            render()
+            expect(hook.prefixProxyDirty).toBe(true)
+            request.mockRejectedValueOnce(Object.assign(new Error('changed'), { status: 412 }))
+            await hook.handlePrefixProxySave()
+            expect(request).toHaveBeenLastCalledWith('/auth-files/fields', {
+                name: target.name, 'auth-index': 'codex-a', use_siwc: false, siwc_revision: revision,
+            }, { mutationReadback: expect.any(Function) })
+            render()
+            expect(hook.prefixProxyEditor?.useSiwc).toBe(false)
+            expect(hook.prefixProxyEditor?.saving).toBe(false)
+            expect(mutations).toHaveLength(1)
+            hook.closePrefixProxyEditor()
             render()
             await hook.openPrefixProxyEditor({ name: 'meta.json', type: 'meta' })
             render()

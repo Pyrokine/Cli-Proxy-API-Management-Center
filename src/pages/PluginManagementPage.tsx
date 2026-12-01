@@ -13,6 +13,7 @@ import {encodePluginConfigPatch, pluginConfigFieldMatches, type PluginConfigJSON
 import {
     type PluginConfigField,
     type PluginEntry,
+    type PluginOAuthEntry,
     pluginsApi,
     pluginStoreApi,
     type PluginStoreEntry,
@@ -21,18 +22,27 @@ import {useAuthStore, useNotificationStore} from '@/stores'
 import type {ApiError, ManagementMutationReceipt} from '@/types/api'
 import {getErrorMessage} from '@/utils/helpers'
 import {safeExternalUrl} from '@/utils/validation'
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import {useTranslation} from 'react-i18next'
 import {Link, useNavigate} from 'react-router'
 import styles from './PluginManagementPage.module.scss'
+import {beginPluginOperation, isPluginOperationBusy, subscribePluginOperations} from './pluginOperations'
 import {waitForPluginRuntimeState} from './pluginPolling'
-import {buildPluginResourceRoute, getPluginLogo, resolvePluginAssetURL} from './pluginResources'
+import {
+    buildPluginResourceRoute,
+    findPluginStoreUpdate,
+    getPluginLogo,
+    pluginStoreUpdateTarget,
+    resolvePluginAssetURL,
+    safePluginStoreLink,
+} from './pluginResources'
 
 type PluginPageStatus = 'loading' | 'ready' | 'empty' | 'error'
 
 type PluginBadgeTone = 'success' | 'warning' | 'muted' | 'error'
 type PluginList = Awaited<ReturnType<typeof pluginsApi.list>>
 type EditablePlugin = Omit<PluginEntry, 'config'> & { config: PluginConfigJSON }
+type PluginOAuthSelection = { id: string; provider: string; authGeneration: number; exact: boolean }
 
 const EMPTY_PLUGIN_STORE_ENTRIES: PluginStoreEntry[] = []
 
@@ -62,6 +72,14 @@ function hasSavedPluginConfig(receipt?: ManagementMutationReceipt): boolean {
 
 function pluginTitle(plugin: PluginEntry): string {
     return plugin.metadata?.name?.trim() || plugin.id
+}
+
+function oauthEntryLabel(plugin: PluginEntry, entry: PluginOAuthEntry): string {
+    const label     = entry.name ?? entry.identifier
+    const duplicate = plugin.oauth_provider_entries?.some(
+        (other) => other !== entry && (other.name ?? other.identifier) === label,
+    )
+    return duplicate ? `${label} (${entry.identifier})` : label
 }
 
 function statusTone(plugin: PluginEntry, pluginsEnabled: boolean): PluginBadgeTone {
@@ -110,6 +128,16 @@ export function PluginManagementPage() {
     const connectionStatus                    = useAuthStore((state) => state.connectionStatus)
     const authGeneration                      = useAuthStore(() => apiClient.getAuthGeneration())
     const { showNotification }                = useNotificationStore()
+    const operationBusy                       = useSyncExternalStore(
+        subscribePluginOperations, () => isPluginOperationBusy(authGeneration),
+    )
+    const startPluginOperation                = useCallback(() => {
+        const release = beginPluginOperation(authGeneration)
+        if (!release) {
+            showNotification(t('plugin_store.operation_busy'), 'warning')
+        }
+        return release
+    }, [authGeneration, showNotification, t])
     const mountedRef                          = useRef(true)
     const [pageGeneration, setPageGeneration] = useState(authGeneration)
     const isCurrentConnection                 = useCallback(
@@ -121,7 +149,7 @@ export function PluginManagementPage() {
         authGeneration: number
     }) | null>(null)
     const requestSequence                             = useRef(0)
-    const [oauthSelection, setOAuthSelection]         = useState<{ id: string; authGeneration: number } | null>(null)
+    const [oauthSelection, setOAuthSelection]         = useState<PluginOAuthSelection | null>(null)
     const [status, setStatus]                         = useState<PluginPageStatus>('loading')
     const [error, setError]                           = useState<string | null>(null)
     const [refreshing, setRefreshing]                 = useState(false)
@@ -139,6 +167,7 @@ export function PluginManagementPage() {
                                                                      apiBase: string
                                                                      authGeneration: number
                                                                      entries: PluginStoreEntry[]
+                                                                     failedSources: Set<string>
                                                                      error: string
                                                                  } | null>(null)
 
@@ -162,19 +191,25 @@ export function PluginManagementPage() {
         setStoreLogos(null)
     }
 
-    const currentData       = status !== 'error' && data?.authGeneration === apiClient.getAuthGeneration() ? data : null
-    const plugins           = currentData?.plugins ?? []
-    const pluginsEnabled    = currentData?.plugins_enabled ?? false
-    const pluginsDir        = currentData?.plugins_dir || 'plugins'
-    const oauthPlugin       = pluginsEnabled && oauthSelection?.authGeneration === currentData?.authGeneration
-                              ?
-                              plugins.find((plugin) => plugin.id ===
-                                                       oauthSelection?.id &&
-                                                       plugin.effective_enabled &&
-                                                       plugin.supports_oauth &&
-                                                       plugin.oauth_provider)
-                              :
-                              undefined
+    const currentData      = status !== 'error' && data?.authGeneration === apiClient.getAuthGeneration() ? data : null
+    const plugins          = currentData?.plugins ?? []
+    const pluginsEnabled   = currentData?.plugins_enabled ?? false
+    const pluginsDir       = currentData?.plugins_dir || 'plugins'
+    const exactPluginOAuth = currentData?.oauth_plugin_selection === true
+    const oauthPlugin      = pluginsEnabled && connectionStatus === 'connected' && oauthSelection &&
+                             oauthSelection.authGeneration === currentData?.authGeneration &&
+                             oauthSelection.exact === exactPluginOAuth ?
+                             plugins.find((plugin) => plugin.id ===
+                                                      oauthSelection.id &&
+                                                      plugin.effective_enabled &&
+                                                      plugin.supports_oauth) :
+                             undefined
+    const oauthEntry       = oauthPlugin?.oauth_provider_entries?.find(
+        (entry) => entry.identifier === oauthSelection?.provider,
+    )
+    if (oauthSelection && !oauthEntry) {
+        setOAuthSelection(null)
+    }
     const needsStoreLogos   = plugins.some((plugin) => !plugin.logo?.trim() && !plugin.metadata?.logo?.trim())
     const currentStoreLogos = storeLogos?.apiBase === apiBase && storeLogos.authGeneration === authGeneration
                               ? storeLogos : null
@@ -220,21 +255,21 @@ export function PluginManagementPage() {
         }
     }, [authGeneration, isCurrentConnection, t])
 
+    const readPlugins = useEffectEvent(() => {
+        void fetchPlugins({ silent: currentData !== null })
+    })
     useEffect(() => {
-        const requests = requestSequence
-        const timer    = window.setTimeout(() => {
-            void fetchPlugins()
-        }, 0)
-        return () => {
-            window.clearTimeout(timer)
-            ++requests.current
+        if (operationBusy) {
+            return
         }
-    }, [fetchPlugins, apiBase, authGeneration])
+        const timer = window.setTimeout(() => {
+            readPlugins()
+        }, 0)
+        return () => window.clearTimeout(timer)
+    }, [apiBase, authGeneration, operationBusy])
 
     useEffect(() => {
-        if (connectionStatus !== 'connected' || !currentData?.plugins.some(
-            (plugin) => !plugin.logo?.trim() && !plugin.metadata?.logo?.trim(),
-        )) {
+        if (connectionStatus !== 'connected' || !currentData?.plugins.length || operationBusy) {
             return
         }
         const controller = new AbortController()
@@ -244,18 +279,38 @@ export function PluginManagementPage() {
                                    throw new Error('Invalid plugin store response')
                                }
                                if (!controller.signal.aborted && isCurrentConnection()) {
-                                   setStoreLogos({ apiBase, authGeneration, entries: response.plugins, error: '' })
+                                   setStoreLogos({
+                                                     apiBase, authGeneration, entries: response.plugins, error: '',
+                        failedSources: new Set(response.source_errors?.map(({ source_id }) => source_id)),
+                                                 })
                                }
                            })
                            .catch((err: unknown) => {
                                if (!controller.signal.aborted && isCurrentConnection()) {
-                                   setStoreLogos({ apiBase, authGeneration, entries: [], error: getErrorMessage(err) })
+                                   setStoreLogos({
+                                                     apiBase, authGeneration, entries: [], failedSources: new Set(),
+                                                     error: getErrorMessage(err),
+                                                 })
                                }
                            })
         return () => controller.abort()
-    }, [apiBase, connectionStatus, currentData, isCurrentConnection, authGeneration])
+    }, [apiBase, connectionStatus, currentData, isCurrentConnection, authGeneration, operationBusy])
 
-    useHeaderRefresh(fetchPlugins)
+    const refreshPlugins = useCallback(async () => {
+        if (!isCurrentConnection()) {
+            return
+        }
+        const release = startPluginOperation()
+        if (!release) {
+            return
+        }
+        try {
+            await fetchPlugins({ silent: true })
+        } finally {
+            release()
+        }
+    }, [fetchPlugins, isCurrentConnection, startPluginOperation])
+    useHeaderRefresh(refreshPlugins)
 
     const openConfig = useCallback(async (plugin: PluginEntry) => {
         if (!isCurrentConnection()) {
@@ -335,6 +390,10 @@ export function PluginManagementPage() {
             if (!isCurrentConnection()) {
                 return
             }
+            const release = startPluginOperation()
+            if (!release) {
+                return
+            }
             setSavingPluginID(plugin.id)
             let acknowledged = false
             let initial: PluginList | undefined
@@ -360,12 +419,21 @@ export function PluginManagementPage() {
                                                                                     'warning' : 'error')
                 }
             } finally {
+                release()
                 if (isCurrentConnection()) {
                     setSavingPluginID((current) => current === plugin.id ? null : current)
                 }
             }
         },
-        [confirmPluginRuntime, isCurrentConnection, notifyConfigSaved, publishPluginList, showNotification, t],
+        [
+            confirmPluginRuntime,
+            isCurrentConnection,
+            notifyConfigSaved,
+            publishPluginList,
+            showNotification,
+            startPluginOperation,
+            t,
+        ],
     )
 
     const closeDelete = useCallback(() => {
@@ -379,7 +447,11 @@ export function PluginManagementPage() {
         if (!deletePluginTarget || !isCurrentConnection()) {
             return
         }
-        const { id } = deletePluginTarget
+        const { id }  = deletePluginTarget
+        const release = startPluginOperation()
+        if (!release) {
+            return
+        }
         setDeletingPluginID(id)
         let stillListed = true
         try {
@@ -420,11 +492,12 @@ export function PluginManagementPage() {
                 }
             }
         } finally {
+            release()
             if (isCurrentConnection()) {
                 setDeletingPluginID((current) => current === deletePluginTarget.id ? null : current)
             }
         }
-    }, [deletePluginTarget, isCurrentConnection, publishPluginList, showNotification, t])
+    }, [deletePluginTarget, isCurrentConnection, publishPluginList, showNotification, startPluginOperation, t])
 
     const handleConfigValueChange = useCallback((field: string, value: string) => {
         if (isCurrentConnection()) {
@@ -491,6 +564,10 @@ export function PluginManagementPage() {
                 return
             }
 
+            const release = startPluginOperation()
+            if (!release) {
+                return
+            }
             setSavingConfig(true)
             let acknowledged = false
             let saved        = false
@@ -554,6 +631,7 @@ export function PluginManagementPage() {
                     }
                 }
             } finally {
+                release()
                 if (isCurrentConnection()) {
                     setSavingConfig(false)
                 }
@@ -561,7 +639,7 @@ export function PluginManagementPage() {
         },
         [
             closeConfig, configDraft, configReadState, confirmPluginRuntime, editingPlugin, isCurrentConnection,
-            notifyConfigSaved, publishPluginList, showNotification, t,
+            notifyConfigSaved, publishPluginList, showNotification, startPluginOperation, t,
         ],
     )
 
@@ -695,35 +773,71 @@ export function PluginManagementPage() {
                     <div className={styles.actionCell}>
                         <ToggleSwitch
                             checked={plugin.enabled}
-                            disabled={savingPluginID === plugin.id}
+                            disabled={operationBusy || savingPluginID === plugin.id}
                             onChange={(next) => void handleTogglePlugin(plugin, next)}
                             ariaLabel={t('plugin_management.toggle_plugin', { id: plugin.id })}
                         />
+                        {(() => {
+                            const update = currentStoreLogos &&
+                                           findPluginStoreUpdate(
+                                               plugin,
+                                               currentStoreLogos.entries,
+                                               currentStoreLogos.failedSources,
+                                           )
+                            return update && (
+                                <Button type='button' variant='secondary' size='sm' disabled={operationBusy}
+                                        onClick={() => {
+                                            if (isCurrentConnection() && !isPluginOperationBusy(authGeneration)) {
+                                                navigate('/plugin-store', {
+                                                    state: {
+                                                        pluginUpdate: pluginStoreUpdateTarget(
+                                                            update,
+                                                            authGeneration,
+                                                        ),
+                                                    },
+                                                })
+                                            }
+                                        }}>
+                                    {t('plugin_store.update')}
+                                </Button>
+                            )
+                        })()}
                         <Button type='button' variant='secondary' size='sm' onClick={() => openConfig(plugin)}>
                             {t('common.edit')}
                         </Button>
-                        {plugin.supports_oauth && plugin.oauth_provider && (
-                            <Button
-                                type='button'
-                                variant='secondary'
-                                size='sm'
-                                disabled={!pluginsEnabled ||
-                                          !plugin.effective_enabled ||
-                                          connectionStatus !==
-                                          'connected' ||
-                                          savingPluginID ===
-                                          plugin.id ||
-                                          deletingPluginID ===
-                                          plugin.id}
-                                onClick={() => {
-                                    if (currentData?.authGeneration === apiClient.getAuthGeneration()) {
-                                        setOAuthSelection({ id: plugin.id, authGeneration: currentData.authGeneration })
-                                    }
-                                }}
-                            >
-                                {t('auth_login.login_button')}
-                            </Button>
-                        )}
+                        {pluginsEnabled && plugin.effective_enabled && plugin.supports_oauth &&
+                         plugin.oauth_provider_entries?.map((entry) => {
+                             const logo  = entry.logo?.startsWith('//') ? undefined :
+                                           safePluginStoreLink(resolvePluginAssetURL(entry.logo, apiBase))
+                             const label = t('auth_login.login_button')
+                             return (
+                                 <Button
+                                     key={entry.identifier}
+                                     type='button'
+                                     variant='secondary'
+                                     size='sm'
+                                     disabled={connectionStatus !== 'connected' || savingPluginID === plugin.id ||
+                                               deletingPluginID === plugin.id}
+                                     onClick={() => {
+                                         if (isCurrentConnection()) {
+                                             setOAuthSelection({
+                                                                   id: plugin.id,
+                                                                   provider: entry.identifier,
+                                                                   authGeneration,
+                                                                   exact: exactPluginOAuth,
+                                                               })
+                                         }
+                                     }}
+                                 >
+                                     {logo && <img key={logo} className={styles.oauthLogo} src={logo} alt='' width={16}
+                                                   height={16} loading='lazy' referrerPolicy='no-referrer'
+                                                   onError={(event) => {
+                                                       event.currentTarget.hidden = true
+                                                   }} />}
+                                     {exactPluginOAuth ? `${label} · ${oauthEntryLabel(plugin, entry)}` : label}
+                                 </Button>
+                             )
+                         })}
                         <Button
                             type='button'
                             variant='ghost'
@@ -742,7 +856,7 @@ export function PluginManagementPage() {
                                 }
                             }}
                             loading={deletingPluginID === plugin.id}
-                            disabled={Boolean(deletingPluginID && deletingPluginID !== plugin.id)}
+                            disabled={operationBusy || Boolean(deletingPluginID && deletingPluginID !== plugin.id)}
                         >
                             {t('common.delete')}
                         </Button>
@@ -753,13 +867,16 @@ export function PluginManagementPage() {
         [
             apiBase,
             connectionStatus,
-            currentData,
             deletingPluginID,
+            exactPluginOAuth,
             expandedPluginID,
             handleTogglePlugin,
             isCurrentConnection,
             logoEntries,
+            authGeneration,
+            currentStoreLogos,
             navigate,
+            operationBusy,
             openConfig,
             pluginsEnabled,
             savingPluginID,
@@ -827,7 +944,7 @@ export function PluginManagementPage() {
                     <h1>{t('plugin_management.title')}</h1>
                     <p>{t('plugin_management.description')}</p>
                 </div>
-                <Button type='button' variant='secondary' onClick={() => void fetchPlugins({ silent: true })}
+                <Button type='button' variant='secondary' onClick={() => void refreshPlugins()} disabled={operationBusy}
                         loading={refreshing}>
                     {t('common.refresh')}
                 </Button>
@@ -891,26 +1008,32 @@ export function PluginManagementPage() {
             </Card>
 
             <Modal
-                open={Boolean(oauthPlugin)}
+                open={Boolean(oauthSelection && oauthPlugin && oauthEntry)}
                 onClose={() => setOAuthSelection(null)}
                 closeDisabled
-                title={oauthPlugin ? `${pluginTitle(oauthPlugin)} OAuth` : undefined}
+                title={oauthPlugin && oauthEntry ?
+                       `${pluginTitle(oauthPlugin)} ${t('plugin_management.supports_oauth')}${exactPluginOAuth ?
+                                                                                              ` · ${oauthEntryLabel(
+                                                                                                  oauthPlugin,
+                                                                                                  oauthEntry,
+                                                                                              )}` : ''}` : undefined}
             >
-                {oauthPlugin?.oauth_provider && (
+                {oauthSelection && oauthPlugin && oauthEntry && (
                     <OAuthLoginAction
-                        key={`${oauthPlugin.id}:${oauthPlugin.oauth_provider}:${oauthSelection?.authGeneration}`}
-                        provider={oauthPlugin.oauth_provider}
-                        plugin
-                        disableControls={connectionStatus !==
-                                         'connected' ||
-                                         savingPluginID ===
-                                         oauthPlugin.id ||
-                                         deletingPluginID ===
-                                         oauthPlugin.id}
+                        key={JSON.stringify([
+                                                oauthSelection.id,
+                                                oauthSelection.provider,
+                                                oauthSelection.authGeneration,
+                                            ])}
+                        provider={oauthEntry.identifier}
+                        plugin={oauthSelection}
+                        disableControls={savingPluginID === oauthPlugin.id || deletingPluginID === oauthPlugin.id}
                         onSuccess={() => {
-                            setOAuthSelection(null)
-                            showNotification(t('credentials.oauth_success'), 'success')
-                            navigate('/credentials')
+                            if (isCurrentConnection()) {
+                                setOAuthSelection(null)
+                                showNotification(t('credentials.oauth_success'), 'success')
+                                navigate('/credentials')
+                            }
                         }}
                         onCancel={() => setOAuthSelection(null)}
                     />
@@ -929,7 +1052,7 @@ export function PluginManagementPage() {
                             {t('common.cancel')}
                         </Button>
                         <Button type='button' onClick={() => void handleSaveConfig()} loading={savingConfig}
-                                disabled={configReadState !== 'ready'}>
+                                disabled={operationBusy || configReadState !== 'ready'}>
                             {t('common.save')}
                         </Button>
                     </div>
@@ -984,6 +1107,7 @@ export function PluginManagementPage() {
                             {t('common.cancel')}
                         </Button>
                         <Button type='button' variant='danger' onClick={() => void handleDeletePlugin()}
+                                disabled={operationBusy}
                                 loading={Boolean(deletingPluginID)}>
                             {t('common.delete')}
                         </Button>
@@ -1000,3 +1124,4 @@ export function PluginManagementPage() {
         </div>
     )
 }
+

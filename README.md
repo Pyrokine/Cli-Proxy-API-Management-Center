@@ -137,7 +137,8 @@ endpoint. Revoke a static management key by rotating it in the backend configura
 - Auth Files: upload, download, delete, filter, search, inspect supported models and recent request buckets, and manage
   OAuth exclusions and model aliases
 - OAuth: start supported browser or device flows, poll their state, submit callback URLs where required, and import
-  iFlow cookies
+  iFlow cookies. The credentials page offers GitHub Copilot device authorization and optional SIWC binding for eligible
+  Codex credentials when the backend enables them
 - Quota Management: inspect provider quotas, refresh state through backend tasks, and view active-reset availability and
   expiration data supplied by the backend
 - Models: prices, aliases, enabled state, and channel-specific Standard, Fast, or Ultrafast selection for supported

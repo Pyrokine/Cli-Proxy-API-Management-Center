@@ -2,6 +2,29 @@
  * Normalization and parsing functions for quota data.
  */
 
+export function parseQuotaRecord(value: unknown): Record<string, unknown> | null {
+    let decoded = value
+    while (typeof decoded === 'string' && decoded.trim()) {
+        try {
+            decoded = JSON.parse(decoded)
+        } catch {
+            return null
+        }
+    }
+    return decoded !== null && typeof decoded === 'object' && !Array.isArray(decoded)
+        ? (decoded as Record<string, unknown>)
+        : null
+}
+
+export function parseQuotaScalarNumber(value: number | string): number | null {
+    const normalized = typeof value === 'string' ? value.trim().replace(/[$,%\s]/g, '') : value
+    if (normalized === '') {
+        return null
+    }
+    const number = Number(normalized)
+    return Number.isFinite(number) ? number : null
+}
+
 function normalizeStringValue(value: unknown): string | null {
     if (typeof value === 'string') {
         const trimmed = value.trim()
@@ -26,6 +49,9 @@ export function normalizePlanType(value: unknown): string | null {
     }
     if (compact === 'chatgptplus' || compact === 'plus') {
         return 'plus'
+    }
+    if (compact === 'chatgptpromax' || compact === 'promax' || compact === 'pro500') {
+        return 'promax'
     }
     if (compact === 'chatgptpro' || compact === 'pro') {
         return 'pro'

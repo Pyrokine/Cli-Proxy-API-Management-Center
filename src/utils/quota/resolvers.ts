@@ -2,8 +2,8 @@
  * Resolver functions for extracting data from auth files.
  */
 
-import type {AuthFileItem} from '@/types'
-import {normalizePlanType} from './parsers'
+import type { AuthFileItem } from '@/types'
+import { normalizePlanType } from './parsers'
 
 function toRecord(value: unknown): Record<string, unknown> | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -54,14 +54,23 @@ function normalizeBooleanFlag(value: unknown): boolean | null {
 }
 
 export function resolveClaudePlanType(profile: unknown): string | null {
-    const record       = toRecord(profile)
-    const account      = toRecord(record?.account)
+    const record = toRecord(profile)
+    const account = toRecord(record?.account)
     const organization = toRecord(record?.organization)
-    const orgType      = normalizeStringValue(organization?.organization_type)?.toLowerCase()
-    const status       = normalizeStringValue(organization?.subscription_status)?.toLowerCase()
-    if ((orgType === 'claude_team' && status === 'active') ||
-        (orgType === 'team' && (!status || status === 'active'))) {
+    const orgType = normalizeStringValue(organization?.organization_type)?.toLowerCase()
+    const status = normalizeStringValue(organization?.subscription_status)?.toLowerCase()
+    if (
+        (orgType === 'claude_team' && status === 'active') ||
+        (orgType === 'team' && (!status || status === 'active'))
+    ) {
         return 'Team'
+    }
+    const tier = normalizeStringValue(organization?.rate_limit_tier ?? organization?.rateLimitTier)?.toLowerCase()
+    if (tier === 'default_claude_max_20x') {
+        return 'Max 20x'
+    }
+    if (tier === 'default_claude_max_5x') {
+        return 'Max 5x'
     }
     const hasMax = normalizeBooleanFlag(account?.has_claude_max)
     const hasPro = normalizeBooleanFlag(account?.has_claude_pro)
@@ -76,12 +85,12 @@ export function resolveClaudePlanType(profile: unknown): string | null {
 
 function decodeBase64Url(value: string): string | null {
     const normalized = value.replace(/-/g, '+').replace(/_/g, '/')
-    const padded     = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=')
+    const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=')
     try {
         return decodeURIComponent(
             Array.from(globalThis.atob(padded))
-                 .map((char) => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`)
-                 .join(''),
+                .map(char => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`)
+                .join('')
         )
     } catch {
         return null
@@ -133,11 +142,11 @@ function normalizeDateLikeValue(value: unknown): string | number | null {
 }
 
 export function resolveCodexPlanType(file: AuthFileItem): string | null {
-    const metadata        = toRecord(file.metadata)
-    const attributes      = toRecord(file.attributes)
-    const idToken         = toRecord(file.id_token)
+    const metadata = toRecord(file.metadata)
+    const attributes = toRecord(file.attributes)
+    const idToken = toRecord(file.id_token)
     const metadataIdToken = toRecord(metadata?.id_token)
-    const candidates      = [
+    const candidates = [
         file.plan_type,
         file.planType,
         file['plan_type'],
@@ -166,15 +175,15 @@ export function resolveCodexPlanType(file: AuthFileItem): string | null {
 }
 
 export function resolveCodexSubscriptionActiveUntil(file: AuthFileItem): string | number | null {
-    const metadata               = toRecord(file.metadata)
-    const attributes             = toRecord(file.attributes)
-    const idToken                = resolveCodexAuthInfo(file.id_token)
-    const metadataIdToken        = resolveCodexAuthInfo(metadata?.id_token)
-    const attributesIdToken      = resolveCodexAuthInfo(attributes?.id_token)
-    const subscription           = toRecord(file.subscription)
-    const metadataSubscription   = toRecord(metadata?.subscription)
+    const metadata = toRecord(file.metadata)
+    const attributes = toRecord(file.attributes)
+    const idToken = resolveCodexAuthInfo(file.id_token)
+    const metadataIdToken = resolveCodexAuthInfo(metadata?.id_token)
+    const attributesIdToken = resolveCodexAuthInfo(attributes?.id_token)
+    const subscription = toRecord(file.subscription)
+    const metadataSubscription = toRecord(metadata?.subscription)
     const attributesSubscription = toRecord(attributes?.subscription)
-    const candidates             = [
+    const candidates = [
         file.chatgpt_subscription_active_until,
         file.chatgptSubscriptionActiveUntil,
         file.subscription_active_until,

@@ -20,6 +20,7 @@ export interface QuotaEntry {
     last_success_at?: string | null
     last_error?: string
     last_error_at?: string | null
+    antigravity_verification?: unknown
     retry_at?: string | null
     successful_empty?: boolean
     last_refresh: string | null
@@ -134,6 +135,7 @@ type QuotaRequestOptions = {
 
 type QuotaFetchOptions = QuotaRequestOptions & {
     purpose?: 'codex_reset_credit'
+    pluginId?: string
 }
 
 const quotaRefreshTaskPath = (taskId: string): string =>
@@ -142,12 +144,19 @@ const quotaRefreshTaskPath = (taskId: string): string =>
 export const quotaApi = {
     getStatus: () => apiClient.get<QuotaStatusResponse>('/quota/status'),
 
-    fetchCredential: (authIndex: string, provider?: string, options?: QuotaFetchOptions) =>
-        apiClient.post<unknown>('/quota/fetch', {
+    fetchCredential: (authIndex: string, provider?: string, options?: QuotaFetchOptions) => {
+        if (options?.pluginId && !options.purpose) {
+            return apiClient.post<unknown>(`/plugins/${encodeURIComponent(options.pluginId)}/quota`, {
+                auth_index: authIndex,
+            }, { signal: options.signal })
+        }
+        return apiClient.post<unknown>('/quota/fetch', {
             auth_index: authIndex,
             ...(provider ? { provider } : {}),
+            ...(options?.pluginId ? { plugin_id: options.pluginId } : {}),
             ...(options?.purpose ? { purpose: options.purpose } : {}),
-        }, { ...({ signal: options?.signal }), mutationReadback: () => quotaApi.getStatus() }),
+        }, { signal: options?.signal })
+    },
 
     refresh: (credentials?: string[], options?: QuotaRequestOptions & { allowRecovery?: boolean }) =>
         apiClient.post<QuotaRefreshTask>('/quota/refresh', {

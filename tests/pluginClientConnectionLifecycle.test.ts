@@ -1,6 +1,11 @@
-import {Sheet} from '@/components/common/Sheet'
+import {Sheet, type SheetColumn} from '@/components/common/Sheet'
+import {OAuthLoginAction} from '@/components/credentials/OAuthLoginAction'
+import {Button} from '@/components/ui/Button'
 import {Card} from '@/components/ui/Card'
-import '@/i18n'
+import {IconSlidersHorizontal} from '@/components/ui/icons'
+import {Modal} from '@/components/ui/Modal'
+import {ToggleSwitch} from '@/components/ui/ToggleSwitch'
+import i18n from '@/i18n'
 import {
     getGitHubRepositorySlug,
     isValidManualReleaseTag,
@@ -8,10 +13,15 @@ import {
 } from '@/pages/pluginReleaseVersions'
 import {
     buildRepositoryURL,
+    findPluginStoreUpdate,
     getPluginConfirmToken,
+    getPluginLogo,
+    getPluginStoreDisplay,
     isDefaultPluginStoreSource,
     isOfficialPlugin,
+    pluginStoreEntryKey,
     resolvePluginAssetURL,
+    safePluginStoreLink,
 } from '@/pages/pluginResources'
 import {apiClient} from '@/services/api/client'
 import {encodePluginConfigPatch, pluginConfigFieldMatches} from '@/services/api/pluginConfigJSON'
@@ -23,6 +33,7 @@ import {
     type PluginStoreResponse,
 } from '@/services/api/plugins'
 import {getErrorMessage} from '@/utils/helpers'
+import {safeExternalUrl} from '@/utils/validation'
 import {AxiosError, type AxiosInstance} from 'axios'
 import {describe, expect, mock, test} from 'bun:test'
 import {readFileSync} from 'node:fs'
@@ -102,6 +113,10 @@ function context() {
         ...writes, authGeneration: 1, apiClient: { getAuthGeneration: () => generation }, mountedRef,
         isCurrentConnection: () => mountedRef.current && generation === 1,
         t: (key: string) => key, getErrorMessage,
+        beginPluginOperation: () => () => {
+        }, startPluginOperation: () => () => {
+        },
+        isPluginOperationBusy: () => false,
     }
     return {
         scope, writes, change: (next = 2) => {
@@ -181,6 +196,7 @@ function store() {
         installEntry: entry,
         installVersion: 'v1.0.0',
         installingKey: '', loading: false, error: '',
+        data: listing,
         gateEntry: entry,
         gateIsUpdate: true,
         gateRequestedVersion: 'v1.0.0',
@@ -280,10 +296,10 @@ function polling() {
     }
 }
 
-function renderPage(file: string, values: Record<string, unknown>, nextGeneration = 3) {
-    const text = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
-
-    const componentName = file === managementPage ? 'PluginManagementPage' : 'PluginStorePage'
+function renderPage(file: string, values: Record<string, unknown>, nextGeneration = 3, t = (key: string) => key) {
+    const text          = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+    const isManagement  = file === managementPage
+    const componentName = isManagement ? 'PluginManagementPage' : 'PluginStorePage'
 
     const component = text.slice(text.indexOf(`export function ${componentName}`))
 
@@ -296,14 +312,15 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
 
     let generation = 1
 
-    const noop = () => null
+    const noop   = () => null
+    const styles = { actionCell: 'fixture-action-cell', oauthLogo: 'fixture-oauth-logo' }
 
     const scope = {
         React,
         apiClient: { getAuthGeneration: () => generation },
         pluginsApi: { list: mock() },
         pluginStoreApi: { list: mock() },
-        useTranslation: () => ({ t: (key: string) => key }),
+        useTranslation: () => ({ i18n: { language: 'en' }, t }),
         useNavigate: () => mock(),
         useAuthStore: (selector: (state: unknown) => unknown) => selector({
                                                                               apiBase: 'https://fixture.example',
@@ -326,18 +343,32 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
         },
         useRef: (initial: unknown) => ({ current: initial }),
         useEffect: noop,
+        useEffectEvent: (work: unknown) => work,
+        useLocation: () => ({ key: 'fixture', state: null }),
+        useSyncExternalStore: () => false,
+        subscribePluginOperations: noop,
         useHeaderRefresh: noop,
         useCallback: (work: unknown) => work,
         useMemo: (work: () => unknown) => work(),
         Sheet,
         Card,
-        Button: ({ children, disabled }: { children: React.ReactNode; disabled?: boolean }) =>
+        Button: isManagement ? Button : ({ children, disabled }: { children: React.ReactNode; disabled?: boolean }) =>
             React.createElement('button', { disabled }, children),
         Input: noop,
-        Modal: noop,
+        Modal: isManagement ? Modal : noop,
         Select: noop,
-        ToggleSwitch: noop,
-        OAuthLoginAction: noop,
+        ToggleSwitch,
+        OAuthLoginAction,
+        Badge: sourceCallback(managementPage, 'Badge', { React, styles }),
+        PluginLogo: sourceCallback(
+            managementPage,
+            'PluginLogo',
+            { React, useState: React.useState, IconSlidersHorizontal },
+        ),
+        statusTone: sourceCallback(managementPage, 'statusTone', {}),
+        pluginStatusKey: sourceCallback(managementPage, 'pluginStatusKey', {}),
+        oauthEntryLabel: sourceCallback(managementPage, 'oauthEntryLabel', {}),
+        getPluginLogo,
         IconDownload: noop,
         IconExternalLink: noop,
         IconGithub: noop,
@@ -353,11 +384,10 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
         }) =>
             React.createElement('div', null, title, description, action),
         Link: noop,
-        styles: {},
+        styles,
         configInput: sourceCallback(managementPage, 'configInput', {}),
         EMPTY_PLUGIN_STORE_ENTRIES: [],
-        // noinspection JSUnusedGlobalSymbols
-        'pluginTitle': () => 'Fixture',
+        pluginTitle: sourceCallback(managementPage, 'pluginTitle', {}),
         // noinspection JSUnusedGlobalSymbols
         'storeEntryTitle': () => 'Fixture',
         supportsPluginVersionSelection,
@@ -367,7 +397,8 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
         isValidManualReleaseTag,
         normalizePluginVersion: (value: string) => value,
         getGitHubRepositorySlug,
-        storeEntryKey: sourceInitializer(storePage, 'storeEntryKey', {}),
+        storeEntryKey: sourceInitializer(storePage, 'storeEntryKey', { pluginStoreEntryKey }),
+        safePluginStoreLink, getPluginStoreDisplay, findPluginStoreUpdate,
         formatPluginVersion: sourceInitializer(
             storePage,
             'formatPluginVersion',
@@ -377,16 +408,143 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
         isDefaultPluginStoreSource,
         buildRepositoryURL,
         resolvePluginAssetURL,
+        safeExternalUrl,
         StoreLogo: noop,
     }
 
-    const page = sourceCallback<() => ReactElement>(file, componentName, scope)
+    const page = sourceCallback<() => ReactElement<React.PropsWithChildren>>(file, componentName, scope)
     page()
     Object.assign(states, values)
-    generation = nextGeneration
-    index      = 0
-    const view = page()
-    return { states, view }
+    generation   = nextGeneration
+    const render = () => {
+        index = 0
+        return page()
+    }
+    return {
+        states, render, view: render(), changeGeneration: (next: number) => {
+            generation = next
+        },
+    }
+}
+
+const oauthPlugin    = {
+    ...plugin, supports_oauth: true, oauth_provider_entries: [
+        { identifier: 'claude', name: 'Portal <A>', logo: '/plugin-assets/claude.svg' },
+        { identifier: 'gemini-cli', name: 'Portal <A>', logo: 'https://name:secret@assets.invalid/gemini.svg' },
+    ],
+}
+const oauthList      = {
+    plugins_enabled: true, plugins_dir: 'fixtures', oauth_plugin_selection: true,
+    plugins: [oauthPlugin], authGeneration: 1,
+}
+const selectedPortal = { id: oauthPlugin.id, provider: 'gemini-cli', authGeneration: 1, exact: true }
+
+function portalButton(view: ReactElement<React.PropsWithChildren>, row: PluginEntry, portal: string) {
+    const sheet   = React.Children.toArray(view.props.children)
+                         .flatMap((child) => React.isValidElement<React.PropsWithChildren>(child) ?
+                                             React.Children.toArray(child.props.children) : [])
+                         .find((child): child is ReactElement<{ columns: SheetColumn<PluginEntry>[] }> =>
+                                   React.isValidElement(child) && child.type === Sheet)
+    const actions = sheet?.props.columns.find((column) => column.key === 'actions')?.cell(row)
+    let button: ReactElement<{ onClick: () => void }> | undefined
+    if (React.isValidElement<React.PropsWithChildren>(actions)) {
+        React.Children.forEach(actions.props.children, (child) => {
+            if (React.isValidElement<{ onClick: () => void }>(child) && child.type === Button && child.key === portal) {
+                button = child
+            }
+        })
+    }
+    return button!
+}
+
+for (const [language, login] of [['en', 'Login'], ['ru', 'Войти'], ['zh-CN', '登录'], ['zh-TW', '登入']]) {
+    test(`plugin OAuth renders distinct buttons and the selected accessible dialog (${language})`, async () => {
+        const previous = i18n.language
+        await i18n.changeLanguage(language)
+        try {
+            const page   = renderPage(managementPage, { data: oauthList, status: 'ready' }, 1, i18n.getFixedT(language))
+            const markup = renderToStaticMarkup(page.view)
+            expect(markup).toContain('class="fixture-action-cell"')
+            expect(markup).toContain(`${login} · Portal &lt;A&gt; (claude)`)
+            expect(markup).toContain(`${login} · Portal &lt;A&gt; (gemini-cli)`)
+            const images = markup.match(/<img\b[^>]*>/g) ?? []
+            expect(images).toHaveLength(1)
+            expect(images[0]).toContain('src="https://fixture.example/plugin-assets/claude.svg"')
+            expect(images[0]).toContain('alt=""')
+            expect(images[0]).toContain('referrerPolicy="no-referrer"')
+            portalButton(page.view, oauthPlugin, 'gemini-cli').props.onClick()
+            expect(page.states.oauthSelection).toEqual(selectedPortal)
+            const dialog = renderToStaticMarkup(page.render())
+            expect(dialog).toContain('role="dialog" aria-modal="true" aria-labelledby=')
+            expect(dialog).toContain('fixture OAuth · Portal &lt;A&gt; (gemini-cli)')
+            expect(dialog).toContain(`>${login}</span>`)
+            expect(dialog).not.toContain('my-gcp-project')
+        } finally {
+            await i18n.changeLanguage(previous)
+        }
+    })
+}
+
+test('only declared HTTP(S) portal icons without URL credentials appear on the text buttons', () => {
+    const logos  = [
+        { identifier: 'absolute', logo: 'https://assets.invalid/portal.svg' },
+        { identifier: 'no-logo' },
+        { identifier: 'protocol-relative', logo: '//assets.invalid/portal.svg' },
+        { identifier: 'data', logo: 'data:image/svg+xml,synthetic' },
+        { identifier: 'blob', logo: 'blob:https://assets.invalid/portal' },
+        { identifier: 'invalid', logo: 'not-an-asset-url' },
+        { identifier: 'scheme', logo: 'file:///fixture-portal.svg' },
+    ]
+    const row    = { ...oauthPlugin, oauth_provider_entries: logos }
+    const markup = renderToStaticMarkup(renderPage(managementPage, {
+        data: { ...oauthList, plugins: [row] }, status: 'ready',
+    }, 1).view)
+    expect(markup.match(/<img\b[^>]*>/g)).toHaveLength(1)
+    expect(markup).toContain('src="https://assets.invalid/portal.svg"')
+    for (const { identifier } of logos) {
+        expect(markup).toContain(`auth_login.login_button · ${identifier}`)
+    }
+})
+
+test('plugin row and portal identify the dialog even when another plugin exposes the same portal', () => {
+    const other = { ...oauthPlugin, id: 'other-plugin' }
+    const page  = renderPage(managementPage, {
+        data: { ...oauthList, plugins: [oauthPlugin, other] }, status: 'ready',
+    }, 1)
+    const first = portalButton(page.view, oauthPlugin, 'claude')
+    first.props.onClick()
+    expect(page.states.oauthSelection).toEqual({ ...selectedPortal, provider: 'claude' })
+    portalButton(page.view, other, 'claude').props.onClick()
+    expect(page.states.oauthSelection).toEqual({ ...selectedPortal, id: other.id, provider: 'claude' })
+    expect(renderToStaticMarkup(page.render())).toContain(
+        'other-plugin plugin_management.supports_oauth · Portal &lt;A&gt; (claude)')
+    page.changeGeneration(3)
+    page.render()
+    first.props.onClick()
+    expect(page.states.oauthSelection).toBeNull()
+    expect(renderToStaticMarkup(page.render())).not.toContain('role="dialog"')
+})
+
+for (const [cause, update] of [
+    ['global disabled', { plugins_enabled: false }],
+    ['plugin disabled', { plugins: [{ ...oauthPlugin, enabled: false, effective_enabled: false }] }],
+    ['OAuth disabled', { plugins: [{ ...oauthPlugin, supports_oauth: false }] }],
+    ['plugin deleted', { plugins: [{ ...oauthPlugin, id: 'other-plugin' }] }],
+    [
+        'portal removed',
+        { plugins: [{ ...oauthPlugin, oauth_provider_entries: [oauthPlugin.oauth_provider_entries[0]] }] },
+    ],
+    ['exact selection removed', { oauth_plugin_selection: false }],
+] as const) {
+    test(`plugin OAuth drops the previous selection after ${cause}`, () => {
+        const page = renderPage(managementPage, { data: oauthList, status: 'ready', oauthSelection: selectedPortal }, 1)
+        expect(renderToStaticMarkup(page.view)).toContain('role="dialog"')
+        page.states.data = { ...oauthList, ...update }
+        expect(renderToStaticMarkup(page.render())).not.toContain('role="dialog"')
+        expect(page.states.oauthSelection).toBeNull()
+        page.states.data = oauthList
+        expect(renderToStaticMarkup(page.render())).not.toContain('role="dialog"')
+    })
 }
 
 for (const [status, code, message] of [
@@ -433,7 +591,13 @@ for (const [status, code, message] of [
                 { ...flow.scope, pluginsApi },
             )()
             expect(calls).toEqual(['delete /plugins/fixture', 'get /plugins'])
-            expect(flow.publishPluginList).toHaveBeenCalledWith(live)
+            expect(flow.publishPluginList).toHaveBeenCalledWith({
+                                                                    ...live,
+                                                                    plugins: live.plugins.map((entry) => ({
+                                                                        ...entry,
+                                                                        oauth_provider_entries: [],
+                                                                    })),
+                                                                })
             expect(flow.writes.setDeletePluginTarget).toHaveBeenCalledWith(null)
             expect(flow.writes.showNotification).toHaveBeenCalledWith(message, 'warning')
         } finally {
@@ -774,6 +938,23 @@ describe(
             },
         )
 
+        for (const [field, changed] of [
+            ['installed version', { installed_version: 'v0.9.0' }],
+            ['source URL', { source_url: 'https://alternate.invalid/' }],
+        ] as const) {
+            test(`rejects an update reviewed before the ${field} changed`, () => {
+                const flow = store()
+                expect(flow.runInstall({ ...entry, ...changed }, true)).rejects.toThrow(
+                    'plugin_store.update_unavailable')
+                expect(flow.install).not.toHaveBeenCalled()
+                expect(flow.poll).not.toHaveBeenCalled()
+                expect(flow.writes.showNotification).toHaveBeenLastCalledWith(
+                    'plugin_store.update_unavailable',
+                    'warning',
+                )
+            })
+        }
+
         test('an old install callback cannot send or abort a new installation', async () => {
             const flow                         = store()
             const newer                        = new AbortController()
@@ -1046,7 +1227,7 @@ for (const page of [managementPage, storePage]) {
         expect(sourceInitializer<number>(page, 'authGeneration', { apiClient, useAuthStore })).toBe(3)
         expect(useAuthStore).toHaveBeenCalledTimes(1)
     })
-    test(`${page} cleanup invalidates the mounted owner and aborts its controllers`, () => {
+    test(`${page} cleanup invalidates the mounted owner and connection-owned requests`, () => {
         const current         = context()
         const loadAbortRef    = { current: new AbortController() }
         const installAbortRef = { current: new AbortController() }
@@ -1059,7 +1240,8 @@ for (const page of [managementPage, storePage]) {
         cleanup()
         expect(current.scope.mountedRef.current).toBe(false)
         if (page === storePage) {
-            for (const ref of [loadAbortRef, installAbortRef, releaseAbortRef]) {
+            expect(installAbortRef.current.signal.aborted).toBe(false)
+            for (const ref of [loadAbortRef, releaseAbortRef]) {
                 expect(ref.current.signal.aborted).toBe(true)
             }
         }
@@ -1075,3 +1257,17 @@ for (const page of [managementPage, storePage]) {
         expect(isCurrent()).toBe(false)
     })
 }
+
+test('store aborts an outstanding install only when its connection is replaced', () => {
+    const current         = context()
+    const installAbortRef = { current: new AbortController() }
+    const setup           = sourceCallback<() => () => void>(storePage, 'useEffect', {
+        ...current.scope,
+        installAbortRef, loadAbortRef: { current: null }, releaseAbortRef: { current: null },
+    }, 'mountedRef.current = true')
+    const cleanup         = setup()
+    current.change(2)
+    cleanup()
+    expect(installAbortRef.current.signal.aborted).toBe(true)
+})
+

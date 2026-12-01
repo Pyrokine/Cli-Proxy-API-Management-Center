@@ -98,41 +98,58 @@ describe('frontend discovery and plugin remediation', () => {
             'https://fixture.invalid/v1/models')
     })
 
-    test('Vertex payload retains name-only rows and exclusion rules', () => {
-        const options = sourceInitializer<{ formToPayload: (form: object) => object }>(
-            'pages/AiProvidersVertexEditPage.tsx',
-            'editOptions',
-            {
-                providersApi: {}, buildEmptyForm: () => ({}), buildSignature: () => '',
-                getCredentialWeightValidationKey: () => undefined, entriesToModels,
-                buildHeaderObject, headersToEntries: () => [], modelsToEntries: () => [], parseTextList,
-            },
-        )
-        const payload = options.formToPayload({
-                                                  apiKey: 'synthetic',
-                                                  headers: [],
-                                                  modelEntries: [
-                                                      { name: 'Model-A', alias: '' },
-                                                      { name: 'model-a', alias: 'lower' },
-                                                  ],
-                                                  excludedText: ' Claude-* \n',
-                                              }) as ProviderKeyConfig
-        expect(payload).toMatchObject({
-                                          models: [{ name: 'Model-A' }, { name: 'model-a', alias: 'lower' }],
-                                          excludedModels: ['Claude-*'],
-                                      })
-        expect(buildVertexConfigPatchRequest(0, payload, { apiKey: 'synthetic' }).value).toMatchObject(
-            {
-                models: [
-                    { name: 'Model-A' },
-                    {
-                        name: 'model-a',
-                        alias: 'lower',
-                    },
-                ],
-                'excluded-models': ['Claude-*'],
-            })
-    })
+  test('Vertex payload retains name-only rows and exclusion rules', () => {
+    const options = sourceInitializer<{ formToPayload: (form: object) => object }>(
+      'pages/AiProvidersVertexEditPage.tsx',
+      'editOptions',
+      {
+        providersApi: {},
+        buildEmptyForm: () => ({}),
+        buildSignature: () => '',
+        getCredentialWeightValidationKey: () => undefined,
+        entriesToModels,
+        buildHeaderObject,
+        headersToEntries: () => [],
+        modelsToEntries: () => [],
+        parseTextList,
+      }
+    );
+    const payload = options.formToPayload({
+      apiKey: 'synthetic',
+      headers: [],
+      openAPI: false,
+      openAPILocation: ' europe-west4 ',
+      modelEntries: [
+        { name: 'Model-A', alias: '', openapi: true },
+        { name: 'model-a', alias: 'lower' },
+      ],
+      excludedText: ' Claude-* \n',
+    }) as ProviderKeyConfig;
+    expect(payload).toMatchObject({
+      openAPI: false,
+      openAPILocation: 'europe-west4',
+      models: [
+        { name: 'Model-A', openapi: true },
+        { name: 'model-a', alias: 'lower' },
+      ],
+      excludedModels: ['Claude-*'],
+    });
+    expect(buildVertexConfigPatchRequest(0, payload, { apiKey: 'synthetic' }).value).toMatchObject({
+      openapi: false,
+      'openapi-location': 'europe-west4',
+      models: [
+        {
+          name: 'Model-A',
+          openapi: true,
+        },
+        {
+          name: 'model-a',
+          alias: 'lower',
+        },
+      ],
+      'excluded-models': ['Claude-*'],
+    });
+  });
 
     test('accepts plugin resources under a prefixed API base and rejects sibling or cross-origin paths', () => {
         const guard = sourceInitializer<(src: string, base: string) => URL | null>(
@@ -167,6 +184,8 @@ describe('frontend discovery and plugin remediation', () => {
             const calls: unknown[]  = []
             const errors: unknown[] = []
             const save              = sourceCallback<() => Promise<void>>(source, 'handleSaveConfig', {
+                startPluginOperation: () => () => {
+                },
                 configReadState: 'ready',
                 editingPlugin: {
                     id: 'demo',
@@ -188,6 +207,8 @@ describe('frontend discovery and plugin remediation', () => {
     test('sends only edited config values and leaves unknown or absent JSON fields untouched', async () => {
         const patches: unknown[] = []
         const save               = sourceCallback<() => Promise<void>>(source, 'handleSaveConfig', {
+            startPluginOperation: () => () => {
+            },
             configReadState: 'ready',
             editingPlugin: {
                 id: 'demo',

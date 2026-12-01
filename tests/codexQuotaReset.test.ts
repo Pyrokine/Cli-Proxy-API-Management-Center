@@ -1,71 +1,78 @@
-import {CredentialCard} from '@/components/credentials/CredentialCard'
+import { CredentialCard } from '@/components/credentials/CredentialCard'
 import i18n from '@/i18n'
-import {authFilesApi} from '@/services/api/authFiles'
-import {apiClient} from '@/services/api/client'
-import {quotaApi} from '@/services/api/quota'
-import {useAuthFileRefreshStore} from '@/stores/useAuthFileRefreshStore'
-import {authFileStatusRequestKey, useAuthFileStatusStore} from '@/stores/useAuthFileStatusStore'
-import {useNotificationStore} from '@/stores/useNotificationStore'
-import {areQuotaSubjectsCurrent, captureQuotaRequestClaim, useQuotaStore} from '@/stores/useQuotaStore'
-import type {CodexResetCreditCountState, QuotaFreshness} from '@/types'
-import {parseCodexResetCreditProbe, runCodexResetCreditAction} from '@/utils/quota/codexResetCredits'
-import {quotaCredentialKey} from '@/utils/quota/credentialKey'
-import {AxiosError, type AxiosInstance, type InternalAxiosRequestConfig} from 'axios'
-import {afterEach, beforeEach, describe, expect, mock, spyOn, test} from 'bun:test'
-import {createElement} from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
-import {sourceCallback, sourceInitializer} from './sourceCallbacks'
+import { authFilesApi } from '@/services/api/authFiles'
+import { apiClient } from '@/services/api/client'
+import { quotaApi } from '@/services/api/quota'
+import { useAuthFileRefreshStore } from '@/stores/useAuthFileRefreshStore'
+import { authFileStatusRequestKey, useAuthFileStatusStore } from '@/stores/useAuthFileStatusStore'
+import { useNotificationStore } from '@/stores/useNotificationStore'
+import { areQuotaSubjectsCurrent, captureQuotaRequestClaim, useQuotaStore } from '@/stores/useQuotaStore'
+import type { CodexResetCreditCountState, QuotaFreshness } from '@/types'
+import { parseCodexResetCreditProbe, runCodexResetCreditAction } from '@/utils/quota/codexResetCredits'
+import { quotaCredentialKey } from '@/utils/quota/credentialKey'
+import { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
-const key                  = quotaCredentialKey('codex', 'fixture.json', 'fixture-index')
-const originalQuota        = useQuotaStore.getState()
-const originalRefresh      = useAuthFileRefreshStore.getState()
-const originalStatus       = useAuthFileStatusStore.getState()
+const key = quotaCredentialKey('codex', 'fixture.json', 'fixture-index')
+const originalQuota = useQuotaStore.getState()
+const originalRefresh = useAuthFileRefreshStore.getState()
+const originalStatus = useAuthFileStatusStore.getState()
 const originalConfirmation = useNotificationStore.getState().confirmation
-const known                = (value: number): CodexResetCreditCountState => ({ state: 'known', value, evidence: [] })
-const t                    = i18n.getFixedT('en')
-const availabilityMessage  = sourceCallback<(availability: string, translate: typeof t) => string | null>(
-    'components/credentials/VendorSection.tsx', 'codexResetCreditAvailabilityMessage', {},
+const known = (value: number): CodexResetCreditCountState => ({ state: 'known', value, evidence: [] })
+const t = i18n.getFixedT('en')
+const availabilityMessage = sourceCallback<(availability: string, translate: typeof t) => string | null>(
+    'components/credentials/VendorSection.tsx',
+    'codexResetCreditAvailabilityMessage',
+    {}
 )
-const probeResponse        = (
-    count: number | null          = 2,
+const probeResponse = (
+    count: number | null = 2,
     data: Record<string, unknown> = {},
-    availability                  = count === 0 ? 'none' : 'available',
+    availability = count === 0 ? 'none' : 'available'
 ) => ({
-    purpose: 'codex_reset_credit', auth_index: 'fixture-index', generation: 1,
-    checked_at: new Date().toISOString(), availability,
+    purpose: 'codex_reset_credit',
+    auth_index: 'fixture-index',
+    generation: 1,
+    checked_at: new Date().toISOString(),
+    availability,
     data: {
         rate_limit_reset_credits: {
             ...(count === null ? {} : { available_count: count }),
             applicable_available_count: 0,
-        }, ...data,
+        },
+        ...data,
     },
 })
 let currentProbe: unknown
 let readProbe: () => Promise<unknown>
 let submitReset: () => Promise<unknown>
 let submitCleanup: () => Promise<unknown>
-const installTransport     = () => spyOn(apiClient, 'post').mockImplementation(async <T>(url: string): Promise<T> => {
-    if (url === '/quota/fetch') {
-        return await readProbe() as T
-    }
-    if (url === '/routing/cooldown/reset') {
-        return await submitCleanup() as T
-    }
-    if (url === '/reset-quota') {
-        return await submitReset() as T
-    }
-    throw new Error(`Unexpected request: ${url}`)
-})
+const installTransport = () =>
+    spyOn(apiClient, 'post').mockImplementation(async <T>(url: string): Promise<T> => {
+        if (url === '/quota/fetch') {
+            return (await readProbe()) as T
+        }
+        if (url === '/routing/cooldown/reset') {
+            return (await submitCleanup()) as T
+        }
+        if (url === '/reset-quota') {
+            return (await submitReset()) as T
+        }
+        throw new Error(`Unexpected request: ${url}`)
+    })
 let post: ReturnType<typeof installTransport>
-const reads                = () => post.mock.calls.filter(([path]) => path === '/quota/fetch')
-const consumes             = () => post.mock.calls.filter(([path]) => path === '/reset-quota')
+const reads = () => post.mock.calls.filter(([path]) => path === '/quota/fetch')
+const consumes = () => post.mock.calls.filter(([path]) => path === '/reset-quota')
 
 beforeEach(() => {
-    currentProbe  = probeResponse()
-    readProbe     = async () => currentProbe
-    submitReset   = async () => ({ status: 'ok', auth_index: 'fixture-index' })
+    currentProbe = probeResponse()
+    readProbe = async () => currentProbe
+    submitReset = async () => ({ status: 'ok', auth_index: 'fixture-index' })
     submitCleanup = async () => ({ status: 'ok', auth_index: 'fixture-index' })
-    post          = installTransport()
+    post = installTransport()
 })
 afterEach(() => {
     useNotificationStore.setState({ confirmation: originalConfirmation })
@@ -77,39 +84,43 @@ afterEach(() => {
 
 const prepare = (
     count: CodexResetCreditCountState | undefined = known(3),
-    freshness: QuotaFreshness                     = 'fresh',
-    applicableCount: CodexResetCreditCountState   = known(0),
+    freshness: QuotaFreshness = 'fresh',
+    applicableCount: CodexResetCreditCountState = known(0)
 ) => {
     useAuthFileRefreshStore.setState({ request: null })
     useAuthFileStatusStore.setState({ requests: new Map() })
     useQuotaStore.setState({
-                               cacheGeneration: 0, subjectVersions: {},
-                               codexQuota: {
-                                   [key]: {
-                                       status: 'success',
-                                       windows: [],
-                                       rateLimitResetCreditsAvailableCount: count,
-                                       rateLimitResetCreditsApplicableAvailableCount: applicableCount,
-                                   },
-                               },
-                               quotaMetadata: {
-                                   [key]: {
-                                       fileName: 'fixture.json', type: 'codex', backendGeneration: 1,
-                                       backendStateRevision: 1, status: 'success', freshness, successfulEmpty: false,
-                                       observedAt: new Date(Date.now() - 86_400_000).toISOString(),
-                                   },
-                               },
-                           })
+        cacheGeneration: 0,
+        subjectVersions: {},
+        codexQuota: {
+            [key]: {
+                status: 'success',
+                windows: [],
+                rateLimitResetCreditsAvailableCount: count,
+                rateLimitResetCreditsApplicableAvailableCount: applicableCount,
+            },
+        },
+        quotaMetadata: {
+            [key]: {
+                fileName: 'fixture.json',
+                type: 'codex',
+                backendGeneration: 1,
+                backendStateRevision: 1,
+                status: 'success',
+                freshness,
+                successfulEmpty: false,
+                observedAt: new Date(Date.now() - 86_400_000).toISOString(),
+            },
+        },
+    })
     const showNotification = mock()
-    const refreshNow       = mock(async () => {
-    })
-    const onRefresh        = mock(async () => {
-    })
-    const controller       = { current: null as AbortController | null }
-    const disabled         = { current: false }
-    const setProbe         = mock()
-    const setCleanup       = mock()
-    const scope            = {
+    const refreshNow = mock(async () => {})
+    const onRefresh = mock(async () => {})
+    const controller = { current: null as AbortController | null }
+    const disabled = { current: false }
+    const setProbe = mock()
+    const setCleanup = mock()
+    const scope = {
         apiClient,
         quotaApi,
         authFilesApi,
@@ -121,10 +132,10 @@ const prepare = (
         areQuotaSubjectsCurrent,
         useNotificationStore,
         // noinspection JSUnusedGlobalSymbols
-        'parseCodexResetCreditProbe': parseCodexResetCreditProbe,
+        parseCodexResetCreditProbe: parseCodexResetCreditProbe,
         codexResetCreditAvailabilityMessage: availabilityMessage,
         // noinspection JSUnusedGlobalSymbols
-        'runCodexResetCreditAction': runCodexResetCreditAction,
+        runCodexResetCreditAction: runCodexResetCreditAction,
         authGeneration: apiClient.getAuthGeneration(),
         authIndex: 'fixture-index',
         quotaKey: key,
@@ -146,17 +157,17 @@ const prepare = (
         onRefresh,
         t,
     }
-    const handle           = sourceCallback<(cleanupOnly?: boolean) => Promise<void>>(
+    const handle = sourceCallback<(cleanupOnly?: boolean) => Promise<void>>(
         'components/credentials/VendorSection.tsx',
         'handleResetQuota',
-        scope,
+        scope
     )
     return { handle, showNotification, refreshNow, onRefresh, controller, disabled, setProbe, setCleanup, scope }
 }
 
 function deferred<T>() {
     let resolve!: (value: T) => void
-    const promise = new Promise<T>((done) => {
+    const promise = new Promise<T>(done => {
         resolve = done
     })
     return { promise, resolve }
@@ -171,10 +182,10 @@ describe('explicit Codex quota reset', () => {
     test('sends one exact identity and rejects a mismatched result without retrying', async () => {
         expect(quotaApi.reset(' fixture-index ')).resolves.toBeUndefined()
         expect(consumes()[0]).toEqual([
-                                          '/reset-quota',
-                                          { auth_index: 'fixture-index' },
-                                          { signal: undefined, mutationReadback: expect.any(Function) },
-                                      ])
+            '/reset-quota',
+            { auth_index: 'fixture-index' },
+            { signal: undefined, mutationReadback: expect.any(Function) },
+        ])
         submitReset = async () => ({ status: 'ok', auth_index: 'other-index' })
         expect(quotaApi.reset('fixture-index')).rejects.toThrow(i18n.t('auth_files.quota_reset_invalid_response'))
         expect(consumes()).toHaveLength(2)
@@ -191,17 +202,19 @@ describe('explicit Codex quota reset', () => {
         confirmation()
         expect(reads()).toHaveLength(1)
         expect(reads()[0]?.[1]).toEqual({
-                                            auth_index: 'fixture-index',
-                                            provider: 'codex',
-                                            purpose: 'codex_reset_credit',
-                                        })
+            auth_index: 'fixture-index',
+            provider: 'codex',
+            purpose: 'codex_reset_credit',
+        })
         expect(consumes()).toHaveLength(0)
         expect(fixture.setProbe.mock.calls[0]?.[0].probe.availableCount).toMatchObject({ state: 'known', value: 2 })
         expect(useQuotaStore.getState().codexQuota[key]?.rateLimitResetCreditsAvailableCount).toEqual(known(1))
     })
 
     for (const count of [
-        known(0), { state: 'missing', sources: [] }, { state: 'invalid', sources: [] },
+        known(0),
+        { state: 'missing', sources: [] },
+        { state: 'invalid', sources: [] },
         { state: 'conflict', evidence: [] },
     ] satisfies CodexResetCreditCountState[]) {
         test(`checks the provider rather than permanently rejecting a cached ${count.state} count`, async () => {
@@ -230,27 +243,37 @@ describe('explicit Codex quota reset', () => {
         ['invalid', probeResponse(null, { rate_limit_reset_credits: { available_count: -1 } }, 'invalid')],
         ['conflict', probeResponse(1, { rate_limit_reset_credits_details: { available_count: 2 } }, 'conflict')],
         [
-            'expired', probeResponse(1, {
-            rate_limit_reset_credits_details: {
-                available_count: 1, credits: [
-                    {
-                        id: 'expired',
-                        reset_type: 'codex_rate_limits',
-                        status: 'available',
-                        expires_at: '2000-01-01T00:00:00Z',
+            'expired',
+            probeResponse(
+                1,
+                {
+                    rate_limit_reset_credits_details: {
+                        available_count: 1,
+                        credits: [
+                            {
+                                id: 'expired',
+                                reset_type: 'codex_rate_limits',
+                                status: 'available',
+                                expires_at: '2000-01-01T00:00:00Z',
+                            },
+                        ],
                     },
-                ],
-            },
-        }, 'conflict'),
+                },
+                'conflict'
+            ),
         ],
         [
-            'consumed', probeResponse(1, {
-            rate_limit_reset_credits_details: {
-                available_count: 1, credits: [
-                    { id: 'used', reset_type: 'codex_rate_limits', status: 'consumed' },
-                ],
-            },
-        }, 'conflict'),
+            'consumed',
+            probeResponse(
+                1,
+                {
+                    rate_limit_reset_credits_details: {
+                        available_count: 1,
+                        credits: [{ id: 'used', reset_type: 'codex_rate_limits', status: 'consumed' }],
+                    },
+                },
+                'conflict'
+            ),
         ],
         ['legacy capability', { groups: [], summary: [] }],
         ['wrong identity', { ...probeResponse(), auth_index: 'other-index' }],
@@ -259,7 +282,7 @@ describe('explicit Codex quota reset', () => {
     ] as const) {
         test(`blocks confirmation when the current check returns ${name}`, async () => {
             const fixture = prepare(known(1))
-            currentProbe  = payload
+            currentProbe = payload
             await fixture.handle()
             expect(useNotificationStore.getState().confirmation.isOpen).toBe(false)
             expect(fixture.showNotification).toHaveBeenCalledTimes(1)
@@ -270,7 +293,7 @@ describe('explicit Codex quota reset', () => {
 
     test('retains a subscription error without denying independently checked reset credits', async () => {
         const fixture = prepare(known(1), 'partial')
-        useQuotaStore.setState((state) => ({
+        useQuotaStore.setState(state => ({
             codexQuota: {
                 ...state.codexQuota,
                 [key]: { ...state.codexQuota[key]!, subscriptionError: 'codex subscription returned status 403' },
@@ -285,7 +308,7 @@ describe('explicit Codex quota reset', () => {
 
     for (const count of [1, 2, 4]) {
         test(`confirms ${count} owned credits with zero applicable credits and submits exactly once`, async () => {
-            currentProbe  = probeResponse(count)
+            currentProbe = probeResponse(count)
             const fixture = prepare(known(count))
             await fixture.handle()
             const options = confirmation()
@@ -316,26 +339,33 @@ describe('explicit Codex quota reset', () => {
     })
 
     for (const [name, response] of [
-        ['spent', probeResponse(0)], [
-            'expired', probeResponse(1, {
-                rate_limit_reset_credits_details: {
-                    available_count: 1, credits: [
-                        {
-                            id: 'expired',
-                            reset_type: 'codex_rate_limits',
-                            status: 'available',
-                            expires_at: '2000-01-01T00:00:00Z',
-                        },
-                    ],
+        ['spent', probeResponse(0)],
+        [
+            'expired',
+            probeResponse(
+                1,
+                {
+                    rate_limit_reset_credits_details: {
+                        available_count: 1,
+                        credits: [
+                            {
+                                id: 'expired',
+                                reset_type: 'codex_rate_limits',
+                                status: 'available',
+                                expires_at: '2000-01-01T00:00:00Z',
+                            },
+                        ],
+                    },
                 },
-            }, 'conflict'),
+                'conflict'
+            ),
         ],
     ] as const) {
         test(`rechecks before submitting when credits become ${name} while confirmation is open`, async () => {
             const fixture = prepare(known(1))
             await fixture.handle()
             const options = confirmation()
-            currentProbe  = response
+            currentProbe = response
             expect(options.onConfirm()).rejects.toThrow()
             expect(reads()).toHaveLength(2)
             expect(consumes()).toHaveLength(0)
@@ -346,7 +376,7 @@ describe('explicit Codex quota reset', () => {
     test('does not use quota freshness as a substitute for the second current check', async () => {
         const fixture = prepare(known(1))
         await fixture.handle()
-        useQuotaStore.setState((state) => ({
+        useQuotaStore.setState(state => ({
             quotaMetadata: {
                 ...state.quotaMetadata,
                 [key]: { ...state.quotaMetadata[key]!, freshness: 'stale' },
@@ -359,9 +389,9 @@ describe('explicit Codex quota reset', () => {
 
     test('ignores a late first check after cancellation or unmount', async () => {
         const pending = deferred<unknown>()
-        readProbe     = () => pending.promise
+        readProbe = () => pending.promise
         const fixture = prepare()
-        const action  = fixture.handle()
+        const action = fixture.handle()
         fixture.controller.current?.abort()
         pending.resolve(probeResponse())
         await action
@@ -373,10 +403,10 @@ describe('explicit Codex quota reset', () => {
 
     test('does not replace a newer confirmation when the first check arrives late', async () => {
         const pending = deferred<unknown>()
-        readProbe     = () => pending.promise
+        readProbe = () => pending.promise
         const fixture = prepare()
-        const action  = fixture.handle()
-        const other   = { message: 'newer confirmation', onConfirm: mock() }
+        const action = fixture.handle()
+        const other = { message: 'newer confirmation', onConfirm: mock() }
         useNotificationStore.getState().showConfirmation(other)
         pending.resolve(probeResponse())
         await action
@@ -387,12 +417,12 @@ describe('explicit Codex quota reset', () => {
 
     test('invalidates counts only after the exact consuming request is confirmed', async () => {
         const accepted = deferred<unknown>()
-        const entered  = deferred<void>()
-        submitReset    = async () => {
+        const entered = deferred<void>()
+        submitReset = async () => {
             entered.resolve()
             return accepted.promise
         }
-        const fixture  = prepare(known(2))
+        const fixture = prepare(known(2))
         await fixture.handle()
         const action = confirmation().onConfirm()
         await entered.promise
@@ -405,8 +435,8 @@ describe('explicit Codex quota reset', () => {
 
     test('a completed reset does not let a delayed refresh close another confirmation', async () => {
         const refreshed = deferred<void>()
-        const entered   = deferred<void>()
-        const fixture   = prepare()
+        const entered = deferred<void>()
+        const fixture = prepare()
         fixture.refreshNow.mockImplementation(async () => {
             entered.resolve()
             await refreshed.promise
@@ -425,9 +455,9 @@ describe('explicit Codex quota reset', () => {
 
     test('blocks duplicate clicks while a read-only check is pending', async () => {
         const pending = deferred<unknown>()
-        readProbe     = () => pending.promise
+        readProbe = () => pending.promise
         const fixture = prepare()
-        const first   = fixture.handle()
+        const first = fixture.handle()
         await fixture.handle()
         expect(reads()).toHaveLength(1)
         pending.resolve(probeResponse())
@@ -441,24 +471,23 @@ describe('explicit Codex quota reset', () => {
         await fixture.handle()
         const options = confirmation()
         const pending = deferred<unknown>()
-        readProbe     = () => pending.promise
-        const first   = options.onConfirm()
+        readProbe = () => pending.promise
+        const first = options.onConfirm()
         expect(options.onConfirm()).rejects.toThrow()
         pending.resolve(probeResponse())
         await first
         expect(consumes()).toHaveLength(1)
     })
 
-    for (const change of
-        [
-            'credential',
-            'backend generation',
-            'connection',
-            'identity',
-            'disabled',
-            'token refresh',
-            'status change',
-        ] as const) {
+    for (const change of [
+        'credential',
+        'backend generation',
+        'connection',
+        'identity',
+        'disabled',
+        'token refresh',
+        'status change',
+    ] as const) {
         test(`rejects ${change} changes while confirmation is open`, async () => {
             const fixture = prepare()
             await fixture.handle()
@@ -469,48 +498,47 @@ describe('explicit Codex quota reset', () => {
                     useQuotaStore.getState().clearQuotaSubjects([key])
                 } else if (change === 'backend generation') {
                     useQuotaStore.setState({
-                                               subjectVersions: {
-                                                   [key]: {
-                                                       localGeneration: 0,
-                                                       backendGeneration: 2,
-                                                       backendStateRevision: 1,
-                                                       minimumBackendGeneration: 0,
-                                                       tombstone: false,
-                                                   },
-                                               },
-                                           })
+                        subjectVersions: {
+                            [key]: {
+                                localGeneration: 0,
+                                backendGeneration: 2,
+                                backendStateRevision: 1,
+                                minimumBackendGeneration: 0,
+                                tombstone: false,
+                            },
+                        },
+                    })
                 } else if (change === 'connection') {
-                    generation =
-                        spyOn(apiClient, 'getAuthGeneration').mockReturnValue(apiClient.getAuthGeneration() + 1)
+                    generation = spyOn(apiClient, 'getAuthGeneration').mockReturnValue(
+                        apiClient.getAuthGeneration() + 1
+                    )
                 } else if (change === 'identity') {
                     fixture.scope.pluginQuotaIdentityRef.current = 'replacement'
                 } else if (change === 'disabled') {
                     fixture.disabled.current = true
                 } else if (change === 'token refresh') {
                     useAuthFileRefreshStore.setState({
-                                                         request: {
-                                                             generation: apiClient.getAuthGeneration(
-                                                             ),
-                                                         } as never,
-                                                     })
+                        request: {
+                            generation: apiClient.getAuthGeneration(),
+                        } as never,
+                    })
                 } else {
-                    useAuthFileStatusStore.setState(
-                        {
-                            requests: new Map([
-                                                  [
-                                                      authFileStatusRequestKey(
-                                                          apiClient.getAuthGeneration(),
-                                                          'fixture.json',
-                                                          'fixture-index',
-                                                      ),
-                                                      {
-                                                          generation: apiClient.getAuthGeneration(),
-                                                          name: 'fixture.json',
-                                                          authIndex: 'fixture-index',
-                                                      },
-                                                  ],
-                                              ]),
-                        })
+                    useAuthFileStatusStore.setState({
+                        requests: new Map([
+                            [
+                                authFileStatusRequestKey(
+                                    apiClient.getAuthGeneration(),
+                                    'fixture.json',
+                                    'fixture-index'
+                                ),
+                                {
+                                    generation: apiClient.getAuthGeneration(),
+                                    name: 'fixture.json',
+                                    authIndex: 'fixture-index',
+                                },
+                            ],
+                        ]),
+                    })
                 }
                 expect(options.onConfirm()).rejects.toThrow()
                 expect(consumes()).toHaveLength(0)
@@ -524,7 +552,7 @@ describe('explicit Codex quota reset', () => {
         const fixture = prepare()
         await fixture.handle()
         const options = confirmation()
-        currentProbe  = { ...probeResponse(), generation: 2 }
+        currentProbe = { ...probeResponse(), generation: 2 }
         expect(options.onConfirm()).rejects.toThrow()
         expect(consumes()).toHaveLength(0)
     })
@@ -533,10 +561,10 @@ describe('explicit Codex quota reset', () => {
         const fixture = prepare()
         await fixture.handle()
         const previous = confirmation()
-        const pending  = deferred<unknown>()
-        readProbe      = () => pending.promise
-        const action   = previous.onConfirm()
-        const other    = { message: 'other operation', onConfirm: mock() }
+        const pending = deferred<unknown>()
+        readProbe = () => pending.promise
+        const action = previous.onConfirm()
+        const other = { message: 'other operation', onConfirm: mock() }
         useNotificationStore.getState().showConfirmation(other)
         pending.resolve(probeResponse())
         expect(action).rejects.toThrow()
@@ -546,7 +574,7 @@ describe('explicit Codex quota reset', () => {
 
     test('a failed first check releases the action without authorizing consumption', async () => {
         const fixture = prepare()
-        readProbe     = async () => {
+        readProbe = async () => {
             throw new Error('fixture timeout')
         }
         await fixture.handle()
@@ -564,13 +592,13 @@ describe('explicit Codex quota reset', () => {
         await fixture.handle()
         expect(confirmation().onConfirm()).resolves.toBeUndefined()
         expect(consumes()).toHaveLength(1)
-        expect(fixture.showNotification.mock.calls.map((call) => call[1])).toEqual(['success', 'warning'])
+        expect(fixture.showNotification.mock.calls.map(call => call[1])).toEqual(['success', 'warning'])
         expect(fixture.onRefresh).not.toHaveBeenCalled()
     })
 
     test('disables an uncertain submission without clearing the count or replaying it', async () => {
-        const error   = new Error('fixture request timeout')
-        submitReset   = async () => {
+        const error = new Error('fixture request timeout')
+        submitReset = async () => {
             throw error
         }
         const fixture = prepare()
@@ -587,25 +615,28 @@ describe('explicit Codex quota reset', () => {
 
     test('renders a read-only check action without a token-renewal button', () => {
         const state = sourceInitializer<{
-            isResetting: boolean;
-            onReset: () => void;
-            disabled: boolean;
+            isResetting: boolean
+            onReset: () => void
+            disabled: boolean
             title: string
-        }>(
-            'components/credentials/VendorSection.tsx', 'quotaResetState', {
-                quotaResetting: false,
-                cleanupPending: false,
-                handleResetQuota: mock(),
-                authIndex: 'fixture-index',
-                file: { disabled: false },
-                tokenRefreshBusy: false,
-                statusChanging: false,
-                t,
-            },
+        }>('components/credentials/VendorSection.tsx', 'quotaResetState', {
+            quotaResetting: false,
+            cleanupPending: false,
+            handleResetQuota: mock(),
+            authIndex: 'fixture-index',
+            file: { disabled: false },
+            tokenRefreshBusy: false,
+            statusChanging: false,
+            t,
+        })
+        const html = renderToStaticMarkup(
+            createElement(CredentialCard, {
+                category: 'auth-file',
+                title: 'fixture.json',
+                controlLabel: 'Codex fixture-index',
+                quotaResetState: state,
+            })
         )
-        const html  = renderToStaticMarkup(createElement(CredentialCard, {
-            category: 'auth-file', title: 'fixture.json', controlLabel: 'Codex fixture-index', quotaResetState: state,
-        }))
         expect(html).toContain(i18n.t('auth_files.quota_reset_codex_title'))
         expect(html).toContain(t('auth_files.quota_reset_codex_hint'))
         expect(html).not.toContain(t('credentials.manual_token_refresh'))
@@ -613,19 +644,14 @@ describe('explicit Codex quota reset', () => {
 })
 
 test(
-    (
-        'confirmed consumption and failed local cleanup offers a single ' +
-        'cleanup-only request without another probe or redemption'
-    ),
+    'confirmed consumption and failed local cleanup offers a single ' +
+        'cleanup-only request without another probe or redemption',
     async () => {
-        const failure = Object.assign(
-            new Error('synthetic persist failure'),
-            {
-                status: 500,
-                data: { consumed: true, phase: 'local_cleanup', auth_index: 'fixture-index' },
-            },
-        )
-        submitReset   = async () => {
+        const failure = Object.assign(new Error('synthetic persist failure'), {
+            status: 500,
+            data: { consumed: true, phase: 'local_cleanup', auth_index: 'fixture-index' },
+        })
+        submitReset = async () => {
             throw failure
         }
         const fixture = prepare()
@@ -644,18 +670,17 @@ test(
         expect(consumes()).toHaveLength(1)
         expect(fixture.setCleanup).toHaveBeenLastCalledWith(null)
         expect(fixture.onRefresh).toHaveBeenCalledTimes(1)
-    },
+    }
 )
 
-for (const data of
-    [
-        { consumed: false, phase: 'local_cleanup', auth_index: 'fixture-index' },
-        { consumed: true, phase: 'accepted', auth_index: 'fixture-index' },
-        { consumed: true, phase: 'local_cleanup', auth_index: 'other-index' },
-    ]) {
+for (const data of [
+    { consumed: false, phase: 'local_cleanup', auth_index: 'fixture-index' },
+    { consumed: true, phase: 'accepted', auth_index: 'fixture-index' },
+    { consumed: true, phase: 'local_cleanup', auth_index: 'other-index' },
+]) {
     test(`unconfirmed or foreign consumption does not authorize cleanup recovery ${JSON.stringify(data)}`, async () => {
         const failure = Object.assign(new Error('synthetic incomplete outcome'), { status: 409, data })
-        submitReset   = async () => {
+        submitReset = async () => {
             throw failure
         }
         const fixture = prepare()
@@ -669,52 +694,48 @@ for (const data of
 test('cleanup recovery rejects a changed original identity and does not invoke either reset endpoint', async () => {
     const fixture = prepare()
     await fixture.handle(true)
-    const recovery                               = confirmation()
+    const recovery = confirmation()
     fixture.scope.pluginQuotaIdentityRef.current = 'replacement'
     expect(recovery.onConfirm()).rejects.toThrow()
     expect(post).not.toHaveBeenCalled()
 })
 
 test(
-    (
-        'real partial-consumption HTTP errors reach the original card ' +
-        'recovery button and cleanup without another redemption'
-    ),
+    'real partial-consumption HTTP errors reach the original card ' +
+        'recovery button and cleanup without another redemption',
     async () => {
         post.mockRestore()
-        const instance        = (apiClient as unknown as { instance: AxiosInstance }).instance
+        const instance = (apiClient as unknown as { instance: AxiosInstance }).instance
         const previousAdapter = instance.defaults.adapter
         apiClient.setConfig({
-                                apiBase: 'https://synthetic-recovery.invalid',
-                                sessionToken: 'synthetic-management-key',
-                            })
-        const calls: string[]     = []
-        const reply               = (
-            config: InternalAxiosRequestConfig,
-            data: unknown,
-            outcome?: 'partial' | 'succeeded',
-        ) => ({
-            config, data, status: 200, statusText: 'OK', headers: outcome ? {
-                'X-CPA-Mutation-Result': JSON.stringify({
-                                                            mutation_id: String(config.headers['X-CPA-Mutation-ID']),
-                                                            request_id: 'synthetic-recovery-request',
-                                                            outcome,
-                                                            confirmed_effect: true,
-                                                            audit_available: true,
-                                                            effects: [
-                                                                {
-                                                                    kind: outcome === 'partial' ?
-                                                                          'quota.consumed' :
-                                                                          'credential.published',
-                                                                    target: outcome === 'partial' ?
-                                                                            'quota' :
-                                                                            'credential',
-                                                                },
-                                                            ],
-                                                        }),
-            } : {},
+            apiBase: 'https://synthetic-recovery.invalid',
+            sessionToken: 'synthetic-management-key',
         })
-        instance.defaults.adapter = async (config) => {
+        const calls: string[] = []
+        const reply = (config: InternalAxiosRequestConfig, data: unknown, outcome?: 'partial' | 'succeeded') => ({
+            config,
+            data,
+            status: 200,
+            statusText: 'OK',
+            headers: outcome
+                ? {
+                      'X-CPA-Mutation-Result': JSON.stringify({
+                          mutation_id: String(config.headers['X-CPA-Mutation-ID']),
+                          request_id: 'synthetic-recovery-request',
+                          outcome,
+                          confirmed_effect: true,
+                          audit_available: true,
+                          effects: [
+                              {
+                                  kind: outcome === 'partial' ? 'quota.consumed' : 'credential.published',
+                                  target: outcome === 'partial' ? 'quota' : 'credential',
+                              },
+                          ],
+                      }),
+                  }
+                : {},
+        })
+        instance.defaults.adapter = async config => {
             const path = config.url ?? ''
             calls.push(path)
             if (path === '/quota/status') {
@@ -737,9 +758,10 @@ test(
                             phase: 'local_cleanup',
                             auth_index: 'fixture-index',
                         },
-                        'partial',
+                        'partial'
                     ),
-                    status: 500, statusText: 'Internal Server Error',
+                    status: 500,
+                    statusText: 'Internal Server Error',
                 })
             }
             if (path === '/routing/cooldown/reset') {
@@ -747,7 +769,7 @@ test(
             }
             throw new Error(`Unexpected synthetic request: ${path}`)
         }
-        const fixture             = prepare()
+        const fixture = prepare()
         try {
             await fixture.handle()
             const resetConfirmation = confirmation()
@@ -758,29 +780,29 @@ test(
                 failure = error
             }
             expect(failure).toMatchObject({
-                                              status: 500,
-                                              data: {
-                                                  consumed: true,
-                                                  phase: 'local_cleanup',
-                                                  auth_index: 'fixture-index',
-                                              },
-                                              mutation: { result: { outcome: 'partial', confirmed_effect: true } },
-                                          })
+                status: 500,
+                data: {
+                    consumed: true,
+                    phase: 'local_cleanup',
+                    auth_index: 'fixture-index',
+                },
+                mutation: { result: { outcome: 'partial', confirmed_effect: true } },
+            })
             expect(fixture.setCleanup).toHaveBeenCalledWith('fixture-identity')
-            expect(fixture.showNotification.mock.calls[fixture.showNotification.mock.calls.length - 1]?.[0])
-                .toContain(t('auth_files.quota_reset_codex_cleanup_failed', { name: 'fixture.json', message: '' }))
+            expect(fixture.showNotification.mock.calls[fixture.showNotification.mock.calls.length - 1]?.[0]).toContain(
+                t('auth_files.quota_reset_codex_cleanup_failed', { name: 'fixture.json', message: '' })
+            )
             expect(useNotificationStore.getState().confirmation.options?.confirmDisabled).toBe(true)
             useNotificationStore.getState().hideConfirmation()
             const cleanupPending = sourceInitializer<boolean>(
                 'components/credentials/VendorSection.tsx',
                 'cleanupPending',
                 {
-                    codexCleanupIdentity: fixture.setCleanup.mock.calls[fixture.setCleanup.mock.calls.length -
-                                                                        1]?.[0],
+                    codexCleanupIdentity: fixture.setCleanup.mock.calls[fixture.setCleanup.mock.calls.length - 1]?.[0],
                     pluginQuotaIdentity: fixture.scope.pluginQuotaIdentity,
-                },
+                }
             )
-            const state          = sourceInitializer<{ label: string; isResetting: boolean; onReset: () => void }>(
+            const state = sourceInitializer<{ label: string; isResetting: boolean; onReset: () => void }>(
                 'components/credentials/VendorSection.tsx',
                 'quotaResetState',
                 {
@@ -789,20 +811,22 @@ test(
                     handleResetQuota: fixture.handle,
                     tokenRefreshBusy: false,
                     statusChanging: false,
-                },
+                }
             )
-            const html           = renderToStaticMarkup(createElement(CredentialCard, {
-                category: 'auth-file',
-                title: 'fixture.json',
-                controlLabel: 'Codex fixture-index',
-                quotaResetState: state,
-            }))
+            const html = renderToStaticMarkup(
+                createElement(CredentialCard, {
+                    category: 'auth-file',
+                    title: 'fixture.json',
+                    controlLabel: 'Codex fixture-index',
+                    quotaResetState: state,
+                })
+            )
             expect(html).toContain(t('auth_files.quota_reset_codex_cleanup_only'))
             state.onReset()
             await confirmation().onConfirm()
-            expect(calls.filter((path) => path === '/quota/fetch')).toHaveLength(2)
-            expect(calls.filter((path) => path === '/reset-quota')).toHaveLength(1)
-            expect(calls.filter((path) => path === '/routing/cooldown/reset')).toHaveLength(1)
+            expect(calls.filter(path => path === '/quota/fetch')).toHaveLength(2)
+            expect(calls.filter(path => path === '/reset-quota')).toHaveLength(1)
+            expect(calls.filter(path => path === '/routing/cooldown/reset')).toHaveLength(1)
             expect(calls[calls.length - 1]).toBe('/auth-files')
             expect(fixture.setCleanup).toHaveBeenLastCalledWith(null)
             expect(fixture.onRefresh).toHaveBeenCalledTimes(1)
@@ -812,12 +836,78 @@ test(
             apiClient.setConfig({ apiBase: '', sessionToken: '' })
             post = installTransport()
         }
-    },
+    }
 )
+
+test('the panel uses the quota read itself to confirm current Codex eligibility', async () => {
+    post.mockRestore()
+    const instance = (apiClient as unknown as { instance: AxiosInstance }).instance
+    const previousAdapter = instance.defaults.adapter
+    apiClient.setConfig({ apiBase: 'https://synthetic-eligibility.invalid', sessionToken: 'synthetic-management-key' })
+    const calls: string[] = []
+    const message = 'synthetic eligibility provider unavailable'
+    let checks = 0
+    let receipt: unknown
+    instance.defaults.adapter = async config => {
+        const path = config.url ?? ''
+        calls.push(path)
+        const reply = { config, status: 200, statusText: 'OK', headers: {}, data: {} }
+        if (path.startsWith('/mutations/')) {
+            return { ...reply, data: receipt }
+        }
+        if (path === '/quota/status') {
+            return { ...reply, data: { credentials: {} } }
+        }
+        expect(path).toBe('/quota/fetch')
+        expect(JSON.parse(String(config.data))).toEqual({
+            auth_index: 'fixture-index',
+            provider: 'codex',
+            purpose: 'codex_reset_credit',
+        })
+        receipt = {
+            mutation_id: String(config.headers['X-CPA-Mutation-ID']),
+            request_id: 'synthetic-eligibility-request',
+            outcome: 'uncertain',
+            confirmed_effect: false,
+            effects: [],
+            audit_available: true,
+        }
+        const headers = { 'X-CPA-Mutation-Result': JSON.stringify(receipt) }
+        if (++checks === 1) {
+            return { ...reply, headers, data: probeResponse(1) }
+        }
+        throw new AxiosError(message, 'ERR_BAD_RESPONSE', config, undefined, {
+            ...reply,
+            headers,
+            data: { error: message },
+            status: 502,
+            statusText: 'Bad Gateway',
+        })
+    }
+    const fixture = prepare(known(1))
+    try {
+        await fixture.handle()
+        expect(fixture.showNotification).not.toHaveBeenCalled()
+        expect(calls).toEqual(['/quota/fetch'])
+        expect(confirmation().onConfirm()).rejects.toMatchObject({ message, status: 502 })
+        expect(useNotificationStore.getState().confirmation.options?.confirmDisabled).toBe(true)
+        expect(fixture.showNotification).toHaveBeenCalledWith(
+            t('auth_files.quota_reset_codex_check_failed', { name: 'fixture.json', message }),
+            'error'
+        )
+        expect(useQuotaStore.getState().codexQuota[key]?.rateLimitResetCreditsAvailableCount).toEqual(known(1))
+        expect(calls).toEqual(['/quota/fetch', '/quota/fetch'])
+    } finally {
+        fixture.controller.current?.abort()
+        instance.defaults.adapter = previousAdapter
+        apiClient.setConfig({ apiBase: '', sessionToken: '' })
+        post = installTransport()
+    }
+})
 
 test('the actual recovery button names the cleanup-only operation and dispatches that mode', () => {
     const handle = mock()
-    const state  = sourceInitializer<{ isResetting: boolean; onReset: () => void; label: string }>(
+    const state = sourceInitializer<{ isResetting: boolean; onReset: () => void; label: string }>(
         'components/credentials/VendorSection.tsx',
         'quotaResetState',
         {
@@ -830,17 +920,16 @@ test('the actual recovery button names the cleanup-only operation and dispatches
             statusChanging: false,
             formatAuthFileDisplayName: (value: string) => value,
             t,
-        },
+        }
     )
-    const html   = renderToStaticMarkup(createElement(
-        CredentialCard,
-        {
+    const html = renderToStaticMarkup(
+        createElement(CredentialCard, {
             category: 'auth-file',
             title: 'fixture.json',
             controlLabel: 'Codex fixture-index',
             quotaResetState: state,
-        },
-    ))
+        })
+    )
     expect(html).toContain(t('auth_files.quota_reset_codex_cleanup_only'))
     state.onReset()
     expect(handle).toHaveBeenCalledWith(true)

@@ -14,7 +14,7 @@ import iconOpenaiDark from '@/assets/icons/openai-dark.svg'
 import iconOpenaiLight from '@/assets/icons/openai-light.svg'
 import iconQwen from '@/assets/icons/qwen.svg'
 import iconVertex from '@/assets/icons/vertex.svg'
-import type {VendorDefinition} from '@/components/credentials'
+import type { VendorDefinition } from '@/components/credentials'
 import {
     AccountInspectionPanel,
     createVendorRegistry,
@@ -22,7 +22,7 @@ import {
     useCredentialsData,
     VendorSection,
 } from '@/components/credentials'
-import {filterAuthFiles, sortAuthFilesByRecovery} from '@/components/credentials/authFileListLogic'
+import { filterAuthFiles, sortAuthFilesByRecovery } from '@/components/credentials/authFileListLogic'
 import {
     type AuthFileMutation,
     authFileRefreshIdentifiers,
@@ -30,40 +30,40 @@ import {
     createLatestCredentialsRequestTracker,
     selectedPhysicalFileNames,
 } from '@/components/credentials/credentialsDataLifecycle'
-import {useBackendQuotaRegistration} from '@/components/credentials/hooks/useBackendQuotaRegistration'
-import {useVendorActions} from '@/components/credentials/hooks/useVendorActions'
-import {AuthFileCardWithQuota} from '@/components/credentials/VendorSection'
-import {Button} from '@/components/ui/Button'
-import {IconKey, IconSearch} from '@/components/ui/icons'
-import {Input} from '@/components/ui/Input'
-import {MultiSelect} from '@/components/ui/MultiSelect'
-import {Pagination} from '@/components/ui/Pagination'
-import {Select} from '@/components/ui/Select'
-import {Tabs} from '@/components/ui/Tabs'
-import {downloadAuthFilesBatch} from '@/features/authFiles/batchDownload'
-import {AuthFileModelsModal} from '@/features/authFiles/components/AuthFileModelsModal'
-import {AuthFilesPrefixProxyEditorModal} from '@/features/authFiles/components/AuthFilesPrefixProxyEditorModal'
-import {useAuthFilesPrefixProxyEditor} from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
-import {useAutoRefresh} from '@/hooks/useAutoRefresh'
-import {useHeaderRefresh} from '@/hooks/useHeaderRefresh'
-import {accountInspectionApi, type AccountInspectionResult} from '@/services/api/accountInspection'
-import {apiKeyAliasApi} from '@/services/api/apiKeys'
-import {authFilesApi} from '@/services/api/authFiles'
-import {apiClient} from '@/services/api/client'
-import {type SummaryApiKeyStats, type SummaryTimePoint, usageApi} from '@/services/api/usage'
-import {useAuthStore, useConfigStore, useThemeStore} from '@/stores'
-import {useAuthFileRefreshStore} from '@/stores/useAuthFileRefreshStore'
-import {useAuthFileStatusStore} from '@/stores/useAuthFileStatusStore'
-import {useNotificationStore} from '@/stores/useNotificationStore'
-import {useQuotaStore} from '@/stores/useQuotaStore'
-import {resolveAutoRefreshMs} from '@/utils/autoRefresh'
-import {formatDateTime} from '@/utils/format'
-import {getErrorMessage} from '@/utils/helpers'
-import {MINUTE_CLOCK} from '@/utils/time/sharedClock'
-import {calculateStatusBarDataFromSummaryPoints} from '@/utils/usage'
-import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
-import {useTranslation} from 'react-i18next'
-import {useLocation, useNavigate} from 'react-router'
+import { useBackendQuotaRegistration } from '@/components/credentials/hooks/useBackendQuotaRegistration'
+import { useVendorActions } from '@/components/credentials/hooks/useVendorActions'
+import { AuthFileCardWithQuota } from '@/components/credentials/VendorSection'
+import { Button } from '@/components/ui/Button'
+import { IconGithub, IconKey, IconSearch } from '@/components/ui/icons'
+import { Input } from '@/components/ui/Input'
+import { MultiSelect } from '@/components/ui/MultiSelect'
+import { Pagination } from '@/components/ui/Pagination'
+import { Select } from '@/components/ui/Select'
+import { Tabs } from '@/components/ui/Tabs'
+import { downloadAuthFilesBatch } from '@/features/authFiles/batchDownload'
+import { AuthFileModelsModal } from '@/features/authFiles/components/AuthFileModelsModal'
+import { AuthFilesPrefixProxyEditorModal } from '@/features/authFiles/components/AuthFilesPrefixProxyEditorModal'
+import { useAuthFilesPrefixProxyEditor } from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
+import { useAutoRefresh } from '@/hooks/useAutoRefresh'
+import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
+import { accountInspectionApi, type AccountInspectionResult } from '@/services/api/accountInspection'
+import { apiKeyAliasApi } from '@/services/api/apiKeys'
+import { authFilesApi } from '@/services/api/authFiles'
+import { apiClient } from '@/services/api/client'
+import { type SummaryApiKeyStats, type SummaryTimePoint, usageApi } from '@/services/api/usage'
+import { useAuthStore, useConfigStore, useThemeStore } from '@/stores'
+import { useAuthFileRefreshStore } from '@/stores/useAuthFileRefreshStore'
+import { useAuthFileStatusStore } from '@/stores/useAuthFileStatusStore'
+import { useNotificationStore } from '@/stores/useNotificationStore'
+import { useQuotaStore } from '@/stores/useQuotaStore'
+import { resolveAutoRefreshMs } from '@/utils/autoRefresh'
+import { formatDateTime } from '@/utils/format'
+import { getErrorMessage } from '@/utils/helpers'
+import { MINUTE_CLOCK } from '@/utils/time/sharedClock'
+import { calculateStatusBarDataFromSummaryPoints } from '@/utils/usage'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
 
 import styles from './CredentialsPage.module.scss'
 
@@ -77,8 +77,8 @@ function makeIconComponent(src: string, alt: string) {
 /** Create a theme-aware icon component with light/dark variants */
 function makeThemedIconComponent(lightSrc: string, darkSrc: string, alt: string) {
     return function ThemedVendorIcon({ size = 20 }: { size?: number }) {
-        const resolvedTheme = useThemeStore((s) => s.resolvedTheme)
-        const src           = resolvedTheme === 'dark' ? darkSrc : lightSrc
+        const resolvedTheme = useThemeStore(s => s.resolvedTheme)
+        const src = resolvedTheme === 'dark' ? darkSrc : lightSrc
         return <img src={src} alt={alt} width={size} height={size} />
     }
 }
@@ -102,11 +102,11 @@ function loadStoredArray(key: string): string[] {
     }
 }
 
-const CREDENTIALS_UI_STATE_KEY                         = 'cpa-credentials-ui-state'
-const CREDENTIALS_VENDOR_ORDER_KEY                     = 'cpa-vendor-order'
-const API_KEY_STATUS_BUCKET_MS                         = 10 * 60 * 1000
-const API_KEY_STATUS_BUCKET_COUNT                      = 24
-const QUOTA_REFRESH_SETTINGS_ID                        = 'quota-refresh-settings'
+const CREDENTIALS_UI_STATE_KEY = 'cpa-credentials-ui-state'
+const CREDENTIALS_VENDOR_ORDER_KEY = 'cpa-vendor-order'
+const API_KEY_STATUS_BUCKET_MS = 10 * 60 * 1000
+const API_KEY_STATUS_BUCKET_COUNT = 24
+const QUOTA_REFRESH_SETTINGS_ID = 'quota-refresh-settings'
 const EMPTY_CREDENTIAL_ALIASES: Record<string, string> = {}
 
 type CredentialUsageWindow = {
@@ -140,23 +140,23 @@ type CredentialsUIState = {
 
 function loadCredentialsUIState(): CredentialsUIState {
     try {
-        const read                                  = (getValue: () => string | null): Record<string, unknown> => {
+        const read = (getValue: () => string | null): Record<string, unknown> => {
             try {
                 const raw = getValue()
                 if (!raw) {
                     return {}
                 }
                 const value: unknown = JSON.parse(raw)
-                return value && typeof value === 'object' && !Array.isArray(value) ?
-                       value as Record<string, unknown> :
-                    {}
+                return value && typeof value === 'object' && !Array.isArray(value)
+                    ? (value as Record<string, unknown>)
+                    : {}
             } catch (error) {
-                console.warn('Invalid credential preferences', error);
+                console.warn('Invalid credential preferences', error)
                 return {}
             }
         }
-        const state                                 = read(() => localStorage.getItem(CREDENTIALS_UI_STATE_KEY))
-        const providers                             = read(() => localStorage.getItem('providersPage.uiState'))
+        const state = read(() => localStorage.getItem(CREDENTIALS_UI_STATE_KEY))
+        const providers = read(() => localStorage.getItem('providersPage.uiState'))
         const vendorByBrand: Record<string, string> = {
             gemini: 'gemini',
             codex: 'codex',
@@ -164,27 +164,29 @@ function loadCredentialsUIState(): CredentialsUIState {
             vertex: 'vertex',
             openaiCompatibility: 'openai',
         }
-        const providerVendor                        =
-                  Object.entries(vendorByBrand).find(
-                      ([brand]) => brand ===
-                                   providers.activeBrand)?.[1]
-        const filters                               = providers.filtersByBrand
+        const providerVendor = Object.entries(vendorByBrand).find(([brand]) => brand === providers.activeBrand)?.[1]
+        const filters = providers.filtersByBrand
         if (filters && typeof filters === 'object' && !Array.isArray(filters)) {
             for (const [brand, vendor] of Object.entries(vendorByBrand)) {
                 const entry = (filters as Record<string, unknown>)[brand]
                 if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
                     continue
                 }
-                const saved  = entry as Record<string, unknown>
+                const saved = entry as Record<string, unknown>
                 const values = {
                     filter: typeof saved.filter === 'string' ? saved.filter : '',
                     sort: ['name', 'priority', 'recent-success'].includes(String(saved.sortBy)) ? saved.sortBy : 'name',
                     direction: saved.sortDir === 'desc' ? 'desc' : 'asc',
-                    models: Array.isArray(saved.selectedModels) ? [
-                        ...new Set(saved.selectedModels
-                                        .filter((model): model is string => typeof model === 'string')
-                                        .map((model) => model.trim()).filter(Boolean)),
-                    ] : [],
+                    models: Array.isArray(saved.selectedModels)
+                        ? [
+                              ...new Set(
+                                  saved.selectedModels
+                                      .filter((model): model is string => typeof model === 'string')
+                                      .map(model => model.trim())
+                                      .filter(Boolean)
+                              ),
+                          ]
+                        : [],
                 }
                 for (const [field, value] of Object.entries(values)) {
                     const key = `cpa-credentials-${vendor}-resource-${field}`
@@ -198,65 +200,67 @@ function loadCredentialsUIState(): CredentialsUIState {
                 }
             }
         }
-        const legacy    = state.legacyPreferencesMigrated === true ?
-            {} :
-            {
-                ...read(() => localStorage.getItem('authFilesPage.uiState')), ...read(() => sessionStorage.getItem(
-                    'authFilesPage.uiState')),
-            }
-        const statuses  = ['all', 'available', 'exhausted', 'error', 'disabled', 'problem', 'disabled-problem']
-        const status    = statuses.includes(String(state.statusFilter)) ?
-                          state.statusFilter as CredentialsStatusFilter
-                                                                        :
-                          legacy.filter ===
-                          'disabledProblem' ||
-                          legacy.disabledProblem ===
-                          true ||
-                          (legacy.filter === 'disabled' && legacy.problemOnly === true) ?
-                          'disabled-problem'
-                                                                                        :
-                          legacy.problemOnly === true ?
-                          'problem' :
-                          statuses.includes(String(legacy.filter)) ?
-                          legacy.filter as CredentialsStatusFilter :
-                          undefined
-        const oldVendor = typeof legacy.filter ===
-                          'string' &&
-                          !['all', 'disabledProblem', ...statuses].includes(legacy.filter) ? legacy.filter : undefined
-        const pageSize  = [state.pageSize, legacy.regularPageSize, legacy.pageSize].find((
-                                                                                             value,
-                                                                                             index,
-                                                                                         ) => typeof value ===
-                                                                                              'number' &&
-                                                                                              Number.isInteger(value) &&
-                                                                                              value >=
-                                                                                              3 &&
-                                                                                              value <=
-                                                                                              (index === 0 ? 96 : 30))
-        const sortMode  = [state.sortMode, legacy.sortMode].find((value) => value ===
-                                                                            'default' ||
-                                                                            value ===
-                                                                            'az' ||
-                                                                            value ===
-                                                                            'priority')
+        const legacy =
+            state.legacyPreferencesMigrated === true
+                ? {}
+                : {
+                      ...read(() => localStorage.getItem('authFilesPage.uiState')),
+                      ...read(() => sessionStorage.getItem('authFilesPage.uiState')),
+                  }
+        const statuses = ['all', 'available', 'exhausted', 'error', 'disabled', 'problem', 'disabled-problem']
+        const status = statuses.includes(String(state.statusFilter))
+            ? (state.statusFilter as CredentialsStatusFilter)
+            : legacy.filter === 'disabledProblem' ||
+                legacy.disabledProblem === true ||
+                (legacy.filter === 'disabled' && legacy.problemOnly === true)
+              ? 'disabled-problem'
+              : legacy.problemOnly === true
+                ? 'problem'
+                : statuses.includes(String(legacy.filter))
+                  ? (legacy.filter as CredentialsStatusFilter)
+                  : undefined
+        const oldVendor =
+            typeof legacy.filter === 'string' && !['all', 'disabledProblem', ...statuses].includes(legacy.filter)
+                ? legacy.filter
+                : undefined
+        const pageSize = [state.pageSize, legacy.regularPageSize, legacy.pageSize].find(
+            (value, index) =>
+                typeof value === 'number' && Number.isInteger(value) && value >= 3 && value <= (index === 0 ? 96 : 30)
+        )
+        const sortMode = [state.sortMode, legacy.sortMode].find(
+            value => value === 'default' || value === 'az' || value === 'priority'
+        )
         return {
-            searchQuery: typeof state.searchQuery === 'string' ?
-                         state.searchQuery :
-                         typeof legacy.search === 'string' ? legacy.search : undefined,
+            searchQuery:
+                typeof state.searchQuery === 'string'
+                    ? state.searchQuery
+                    : typeof legacy.search === 'string'
+                      ? legacy.search
+                      : undefined,
             statusFilter: status,
-            typeFilter: ['all', 'api-key', 'auth-file'].includes(String(state.typeFilter)) ?
-                        state.typeFilter as CredentialsTypeFilter :
-                        Object.keys(legacy).length ? 'auth-file' : providerVendor ? 'api-key' : undefined,
-            selectedVendors: Array.isArray(state.selectedVendors) ?
-                             state.selectedVendors.filter((value): value is string => typeof value === 'string') :
-                             oldVendor ? [oldVendor] : providerVendor ? [providerVendor] : undefined,
-            pageSize: typeof pageSize === 'number' && Number.isInteger(pageSize) && pageSize >= 3 && pageSize <= 96 ?
-                      pageSize :
-                      undefined,
+            typeFilter: ['all', 'api-key', 'auth-file'].includes(String(state.typeFilter))
+                ? (state.typeFilter as CredentialsTypeFilter)
+                : Object.keys(legacy).length
+                  ? 'auth-file'
+                  : providerVendor
+                    ? 'api-key'
+                    : undefined,
+            selectedVendors: Array.isArray(state.selectedVendors)
+                ? state.selectedVendors.filter((value): value is string => typeof value === 'string')
+                : oldVendor
+                  ? [oldVendor]
+                  : providerVendor
+                    ? [providerVendor]
+                    : undefined,
+            pageSize:
+                typeof pageSize === 'number' && Number.isInteger(pageSize) && pageSize >= 3 && pageSize <= 96
+                    ? pageSize
+                    : undefined,
             sortMode: sortMode === 'default' || sortMode === 'az' || sortMode === 'priority' ? sortMode : undefined,
-            quotaSort: state.quotaSort ===
-                       'soonest' ||
-                       (state.quotaSort === undefined && legacy.sortMode === 'soonest') ? 'soonest' : 'grouped',
+            quotaSort:
+                state.quotaSort === 'soonest' || (state.quotaSort === undefined && legacy.sortMode === 'soonest')
+                    ? 'soonest'
+                    : 'grouped',
         }
     } catch (error) {
         console.warn('Failed to load credential preferences', error)
@@ -270,32 +274,28 @@ export default function CredentialsPage() {
 
     const { t } = useTranslation()
 
-    const config = useConfigStore((s) => s.config)
+    const config = useConfigStore(s => s.config)
 
-    const connectionStatus = useAuthStore((state) => state.connectionStatus)
-    const authGeneration   = useAuthStore(() => apiClient.getAuthGeneration())
+    const connectionStatus = useAuthStore(state => state.connectionStatus)
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
 
-    const showNotification = useNotificationStore((s) => s.showNotification)
+    const showNotification = useNotificationStore(s => s.showNotification)
 
-    const showConfirmation = useNotificationStore((s) => s.showConfirmation)
+    const showConfirmation = useNotificationStore(s => s.showConfirmation)
 
     const [initialUIState] = useState(loadCredentialsUIState)
 
     const [searchQuery, setSearchQuery] = useState(initialUIState.searchQuery ?? '')
 
-    const [statusFilter, setStatusFilter] = useState<CredentialsStatusFilter>(
-        initialUIState.statusFilter ??
-        'all')
+    const [statusFilter, setStatusFilter] = useState<CredentialsStatusFilter>(initialUIState.statusFilter ?? 'all')
 
-    const [typeFilter, setTypeFilter] = useState<CredentialsTypeFilter>(
-        initialUIState.typeFilter ?? 'all')
+    const [typeFilter, setTypeFilter] = useState<CredentialsTypeFilter>(initialUIState.typeFilter ?? 'all')
 
-    const [selectedVendors, setSelectedVendors] = useState<string[]>(initialUIState.selectedVendors ??
-                                                                         [])
+    const [selectedVendors, setSelectedVendors] = useState<string[]>(initialUIState.selectedVendors ?? [])
 
-    const activeTab: CredentialsTab = new URLSearchParams(location.search).get('tab') === 'inspection' ?
-                                      'inspection' : 'credentials'
-    const handleTabChange           = (tab: CredentialsTab) => {
+    const activeTab: CredentialsTab =
+        new URLSearchParams(location.search).get('tab') === 'inspection' ? 'inspection' : 'credentials'
+    const handleTabChange = (tab: CredentialsTab) => {
         if (tab === activeTab) {
             return
         }
@@ -313,41 +313,31 @@ export default function CredentialsPage() {
         }
     }, [activeTab, location.hash])
 
-    const [quotaSort, setQuotaSort] = useState<'grouped' | 'soonest'>(
-        initialUIState.quotaSort ?? 'grouped')
+    const [quotaSort, setQuotaSort] = useState<'grouped' | 'soonest'>(initialUIState.quotaSort ?? 'grouped')
 
     const [quotaPage, setQuotaPage] = useState(1)
 
     const [quotaPageSize, setQuotaPageSize] = useState(initialUIState.pageSize ?? 24)
 
-    const quotaFilterSignature = JSON.stringify([
-                                                    searchQuery,
-                                                    statusFilter,
-                                                    typeFilter,
-                                                    selectedVendors,
-                                                    quotaSort,
-                                                ])
+    const quotaFilterSignature = JSON.stringify([searchQuery, statusFilter, typeFilter, selectedVendors, quotaSort])
 
     const [previousQuotaFilterSignature, setPreviousQuotaFilterSignature] = useState(quotaFilterSignature)
     if (previousQuotaFilterSignature !== quotaFilterSignature) {
         setPreviousQuotaFilterSignature(quotaFilterSignature)
         setQuotaPage(1)
     }
-    const quotaState = useQuotaStore((state) => quotaSort === 'soonest' && activeTab === 'credentials' ?
-                                                state :
-                                                null)
+    const quotaState = useQuotaStore(state => (quotaSort === 'soonest' && activeTab === 'credentials' ? state : null))
 
     const subscribeQuotaClock = useCallback(
         (listener: () => void) =>
-            quotaSort === 'soonest' && activeTab === 'credentials' ? MINUTE_CLOCK.subscribe(listener) : () => {
-            },
-        [quotaSort, activeTab],
+            quotaSort === 'soonest' && activeTab === 'credentials' ? MINUTE_CLOCK.subscribe(listener) : () => {},
+        [quotaSort, activeTab]
     )
 
     const quotaNowMs = useSyncExternalStore(
         subscribeQuotaClock,
         MINUTE_CLOCK.getSnapshot,
-        MINUTE_CLOCK.getServerSnapshot,
+        MINUTE_CLOCK.getServerSnapshot
     )
 
     // Batch operations
@@ -355,18 +345,15 @@ export default function CredentialsPage() {
 
     const [batchGeneration, setBatchGeneration] = useState<number | null>(null)
 
-    const batchBusy = batchGeneration ===
-                      apiClient.getAuthGeneration()
+    const batchBusy = batchGeneration === apiClient.getAuthGeneration()
 
-    const tokenRefreshRequest = useAuthFileRefreshStore((state) => state.request)
+    const tokenRefreshRequest = useAuthFileRefreshStore(state => state.request)
 
-    const tokenRefreshBusy = tokenRefreshRequest?.generation ===
-                             apiClient.getAuthGeneration()
+    const tokenRefreshBusy = tokenRefreshRequest?.generation === apiClient.getAuthGeneration()
 
-    const statusChangeBusy = useAuthFileStatusStore((state) =>
-                                                        Array.from(state.requests.values())
-                                                             .some((request) => request.generation ===
-                                                                                apiClient.getAuthGeneration()))
+    const statusChangeBusy = useAuthFileStatusStore(state =>
+        Array.from(state.requests.values()).some(request => request.generation === apiClient.getAuthGeneration())
+    )
 
     const [visibleAuthFileKeysByVendor, setVisibleAuthFileKeysByVendor] = useState<Record<string, string[]>>({})
 
@@ -377,26 +364,30 @@ export default function CredentialsPage() {
 
     const autoRefreshMs = useMemo(
         () => resolveAutoRefreshMs(config?.autoRefreshInterval),
-        [config?.autoRefreshInterval],
+        [config?.autoRefreshInterval]
     )
 
+    const copilotAvailable = useAuthStore(state => state.serverFeatures.copilot_oauth === true)
     const vendors: VendorDefinition[] = useMemo(
         () =>
-            createVendorRegistry({
-                                     Gemini: makeIconComponent(iconGemini, 'Gemini'),
-                                     Claude: makeIconComponent(iconClaude, 'Claude'),
-                                     Codex: makeThemedIconComponent(iconCodexLight, iconCodexDark, 'Codex'),
-                                     Meta: makeIconComponent(iconMeta, 'Muse (Meta)'),
-                                     Vertex: makeIconComponent(iconVertex, 'Vertex'),
-                                     OpenAI: makeThemedIconComponent(iconOpenaiLight, iconOpenaiDark, 'OpenAI'),
-                                     Kimi: makeThemedIconComponent(iconKimiLight, iconKimiDark, 'Kimi'),
-                                     Qwen: makeIconComponent(iconQwen, 'Qwen'),
-                                     IFlow: makeIconComponent(iconIflow, 'iFlow'),
-                                     Grok: makeThemedIconComponent(iconGrok, iconGrokDark, 'Grok'),
-                                     Devin: makeThemedIconComponent(iconDevin, iconDevinDark, 'Devin'),
-                                     Generic: IconKey,
-                                 })
-                .map((vendor) => ({
+            createVendorRegistry(
+                {
+                    Gemini: makeIconComponent(iconGemini, 'Gemini'),
+                    Claude: makeIconComponent(iconClaude, 'Claude'),
+                    Codex: makeThemedIconComponent(iconCodexLight, iconCodexDark, 'Codex'),
+                    Meta: makeIconComponent(iconMeta, 'Muse (Meta)'),
+                    Vertex: makeIconComponent(iconVertex, 'Vertex'),
+                    OpenAI: makeThemedIconComponent(iconOpenaiLight, iconOpenaiDark, 'OpenAI'),
+                    Kimi: makeThemedIconComponent(iconKimiLight, iconKimiDark, 'Kimi'),
+                    Qwen: makeIconComponent(iconQwen, 'Qwen'),
+                    IFlow: makeIconComponent(iconIflow, 'iFlow'),
+                    Grok: makeThemedIconComponent(iconGrok, iconGrokDark, 'Grok'),
+                    Devin: makeThemedIconComponent(iconDevin, iconDevinDark, 'Devin'),
+                    Generic: IconKey,
+                },
+                copilotAvailable ? IconGithub : undefined
+            )
+                .map(vendor => ({
                     ...vendor,
                     label: t(vendor.labelKey, { defaultValue: vendor.label }),
                 }))
@@ -414,38 +405,27 @@ export default function CredentialsPage() {
                     }
                     return a.label.localeCompare(b.label)
                 }),
-        [t, vendorOrder],
+        [copilotAvailable, t, vendorOrder]
     )
 
-    const {
-              vendorData,
-              authFiles,
-              loading,
-              refreshing,
-              error,
-              refresh,
-              completeMutation,
-          } = useCredentialsData(vendors)
+    const { vendorData, authFiles, loading, refreshing, error, refresh, completeMutation } = useCredentialsData(vendors)
 
     const [aliasState, setAliasState] = useState<{ generation: number; values: Record<string, string> } | null>(null)
-    const aliases                     = aliasState?.generation === authGeneration ?
-                                        aliasState.values :
-                                        EMPTY_CREDENTIAL_ALIASES
-    const aliasRequests               = useRef(createLatestCredentialsRequestTracker())
-    const pendingAliasSaves           = useRef(new Set<string>())
+    const aliases = aliasState?.generation === authGeneration ? aliasState.values : EMPTY_CREDENTIAL_ALIASES
+    const aliasRequests = useRef(createLatestCredentialsRequestTracker())
+    const pendingAliasSaves = useRef(new Set<string>())
 
     const [authIndexUsageStats, setAuthIndexUsageStats] = useState<Record<string, SummaryApiKeyStats>>({})
 
     const [authIndexTimeSeries, setAuthIndexTimeSeries] = useState<Record<string, SummaryTimePoint[]>>({})
 
-    const [authIndexUsageWindow, setAuthIndexUsageWindow] = useState<CredentialUsageWindow>(
-        createCredentialUsageWindow)
+    const [authIndexUsageWindow, setAuthIndexUsageWindow] = useState<CredentialUsageWindow>(createCredentialUsageWindow)
 
     const [authIndexUsageLoadFailed, setAuthIndexUsageLoadFailed] = useState(false)
 
-    const [accountHealthByAuthIndex, setAccountHealthByAuthIndex] = useState<
-        Record<string, AccountInspectionResult>
-    >({})
+    const [accountHealthByAuthIndex, setAccountHealthByAuthIndex] = useState<Record<string, AccountInspectionResult>>(
+        {}
+    )
 
     const [accountHealthLoadFailed, setAccountHealthLoadFailed] = useState(false)
 
@@ -455,46 +435,55 @@ export default function CredentialsPage() {
 
     const quotaStatusMap = quotaScheduler.statusMap
 
-    const vendorOptions = useMemo(() => vendors.map((v) => ({ value: v.id, label: v.label })), [vendors])
+    const vendorOptions = useMemo(() => vendors.map(v => ({ value: v.id, label: v.label })), [vendors])
 
     const visibleVendors = useMemo(() => {
         if (selectedVendors.length === 0) {
             return vendors
         }
         const set = new Set(selectedVendors)
-        return vendors.filter((v) => set.has(v.id))
+        return vendors.filter(v => set.has(v.id))
     }, [vendors, selectedVendors])
 
     const sortedQuotaFiles = useMemo(() => {
         if (!quotaState) {
             return []
         }
-        const files = visibleVendors.flatMap((vendor) => filterAuthFiles(vendorData.get(vendor.id)?.authFiles ?? [], {
-            searchQuery, statusFilter, typeFilter, quotaStatusMap, vendorId: vendor.id, vendorLabel: vendor.label, t,
-        }))
+        const files = visibleVendors.flatMap(vendor =>
+            filterAuthFiles(vendorData.get(vendor.id)?.authFiles ?? [], {
+                searchQuery,
+                statusFilter,
+                typeFilter,
+                quotaStatusMap,
+                vendorId: vendor.id,
+                vendorLabel: vendor.label,
+                t,
+            })
+        )
         return sortAuthFilesByRecovery(files, quotaState, quotaNowMs, apiClient.getAuthGeneration())
     }, [quotaState, visibleVendors, vendorData, searchQuery, statusFilter, typeFilter, quotaStatusMap, t, quotaNowMs])
 
     const safeQuotaPage = Math.min(quotaPage, Math.max(1, Math.ceil(sortedQuotaFiles.length / quotaPageSize)))
 
-    const paginatedQuotaFiles = useMemo(() => sortedQuotaFiles.slice(
-        (safeQuotaPage - 1) * quotaPageSize, safeQuotaPage * quotaPageSize,
-    ), [sortedQuotaFiles, safeQuotaPage, quotaPageSize])
+    const paginatedQuotaFiles = useMemo(
+        () => sortedQuotaFiles.slice((safeQuotaPage - 1) * quotaPageSize, safeQuotaPage * quotaPageSize),
+        [sortedQuotaFiles, safeQuotaPage, quotaPageSize]
+    )
 
     useEffect(() => {
         try {
             localStorage.setItem(
                 CREDENTIALS_UI_STATE_KEY,
                 JSON.stringify({
-                                   searchQuery,
-                                   statusFilter,
-                                   typeFilter,
-                                   selectedVendors,
-                                   quotaSort,
-                                   legacyPreferencesMigrated: true,
-                                   pageSize: quotaPageSize,
-                                   sortMode: initialUIState.sortMode,
-                               }),
+                    searchQuery,
+                    statusFilter,
+                    typeFilter,
+                    selectedVendors,
+                    quotaSort,
+                    legacyPreferencesMigrated: true,
+                    pageSize: quotaPageSize,
+                    sortMode: initialUIState.sortMode,
+                })
             )
         } catch (error) {
             console.warn('Failed to save credential preferences', error)
@@ -506,7 +495,7 @@ export default function CredentialsPage() {
             return
         }
         const tracker = aliasRequests.current
-        const token   = tracker.begin(authGeneration)
+        const token = tracker.begin(authGeneration)
         try {
             const values = await apiKeyAliasApi.listCredentials()
             if (tracker.isCurrent(token, apiClient.getAuthGeneration())) {
@@ -534,26 +523,21 @@ export default function CredentialsPage() {
     }, [refreshAliases])
 
     const refreshCredentialInsights = useCallback(async () => {
-        const authGeneration                  = apiClient.getAuthGeneration()
-        const requestToken                    = credentialInsightsTrackerRef.current.begin(authGeneration)
-        const usageEnd                        = Date.now()
-        const usageWindow                     = createCredentialUsageWindow(usageEnd)
-        const [usageResult, inspectionResult] = await Promise.allSettled(
-            [
-                usageApi.getSummary(
-                    {
-                        from: new Date(
-                            usageWindow.startMs).toISOString(),
-                        to: new Date(
-                            usageEnd).toISOString(),
-                        granularity: 'hourly',
-                        groups: 'none',
-                        auth_index_groups: true,
-                        auth_index_granularity: '10m',
-                    }),
-                accountInspectionApi.getAllResults(
-                    { includeDisabled: true }),
-            ])
+        const authGeneration = apiClient.getAuthGeneration()
+        const requestToken = credentialInsightsTrackerRef.current.begin(authGeneration)
+        const usageEnd = Date.now()
+        const usageWindow = createCredentialUsageWindow(usageEnd)
+        const [usageResult, inspectionResult] = await Promise.allSettled([
+            usageApi.getSummary({
+                from: new Date(usageWindow.startMs).toISOString(),
+                to: new Date(usageEnd).toISOString(),
+                granularity: 'hourly',
+                groups: 'none',
+                auth_index_groups: true,
+                auth_index_granularity: '10m',
+            }),
+            accountInspectionApi.getAllResults({ includeDisabled: true }),
+        ])
 
         if (!credentialInsightsTrackerRef.current.isCurrent(requestToken, apiClient.getAuthGeneration())) {
             return
@@ -571,7 +555,7 @@ export default function CredentialsPage() {
 
         if (inspectionResult.status === 'fulfilled') {
             const latestByAuthIndex: Record<string, AccountInspectionResult> = {}
-            inspectionResult.value.forEach((result) => {
+            inspectionResult.value.forEach(result => {
                 const authIndex = result.auth_index?.trim()
                 if (!authIndex) {
                     return
@@ -589,13 +573,10 @@ export default function CredentialsPage() {
         }
     }, [])
 
-    const refreshAllCredentials                            = useCallback(async () => {
+    const refreshAllCredentials = useCallback(async () => {
         await Promise.all([refresh(), refreshCredentialInsights(), refreshAliases()])
     }, [refresh, refreshCredentialInsights, refreshAliases])
-    const { lastRefreshedAt, isRefreshing, markRefreshed } = useAutoRefresh(
-        refreshAllCredentials,
-        autoRefreshMs,
-    )
+    const { lastRefreshedAt, isRefreshing, markRefreshed } = useAutoRefresh(refreshAllCredentials, autoRefreshMs)
 
     useEffect(() => {
         let cancelled = false
@@ -624,49 +605,43 @@ export default function CredentialsPage() {
     }, [markRefreshed, refreshAllCredentials])
     useHeaderRefresh(handleRefresh)
 
-    const disableFileControls                                  = connectionStatus !==
-                                                                 'connected' ||
-                                                                 loading ||
-                                                                 batchBusy ||
-                                                                 tokenRefreshBusy
+    const disableFileControls = connectionStatus !== 'connected' || loading || batchBusy || tokenRefreshBusy
     const { toggleAuthFile, deleteAuthFile, downloadAuthFile } = useVendorActions(
         'other',
         handleRefresh,
-        completeMutation,
+        completeMutation
     )
-    const [modelsFileKey, setModelsFileKey]                    = useState<string | null>(null)
+    const [modelsFileKey, setModelsFileKey] = useState<string | null>(null)
     const {
-              prefixProxyEditor,
-              prefixProxyDirty,
-              openPrefixProxyEditor,
-              closePrefixProxyEditor,
-              handlePrefixProxyChange,
-              handlePrefixProxyBooleanChange,
-              handlePrefixProxyOverridesChange,
-              handlePrefixProxySave,
-          }                                                    = useAuthFilesPrefixProxyEditor(
-        {
-            disableControls: disableFileControls,
-            completeMutation: (
+        prefixProxyEditor,
+        prefixProxyDirty,
+        openPrefixProxyEditor,
+        closePrefixProxyEditor,
+        handlePrefixProxyChange,
+        handlePrefixProxyBooleanChange,
+        handlePrefixProxyOverridesChange,
+        handlePrefixProxySave,
+    } = useAuthFilesPrefixProxyEditor({
+        disableControls: disableFileControls,
+        completeMutation: (name, fields, authIndex) =>
+            completeMutation({
+                kind: 'fields',
                 name,
                 fields,
                 authIndex,
-            ) => completeMutation(
-                {
-                    kind: 'fields',
-                    name,
-                    fields,
-                    authIndex,
-                }),
-        })
+            }),
+    })
 
-    const handleCredentialsChanged = useCallback(async (names?: string[]) => {
-        const generation = apiClient.getAuthGeneration()
-        await Promise.all([completeMutation({ kind: 'reload', names }), refreshCredentialInsights()])
-        if (generation === apiClient.getAuthGeneration()) {
-            markRefreshed()
-        }
-    }, [completeMutation, markRefreshed, refreshCredentialInsights])
+    const handleCredentialsChanged = useCallback(
+        async (names?: string[]) => {
+            const generation = apiClient.getAuthGeneration()
+            await Promise.all([completeMutation({ kind: 'reload', names }), refreshCredentialInsights()])
+            if (generation === apiClient.getAuthGeneration()) {
+                markRefreshed()
+            }
+        },
+        [completeMutation, markRefreshed, refreshCredentialInsights]
+    )
 
     const handleAliasChange = useCallback(
         async (reference: string, alias: string): Promise<boolean> => {
@@ -674,7 +649,7 @@ export default function CredentialsPage() {
             if (!isCurrent() || connectionStatus !== 'connected') {
                 return false
             }
-            const pending    = pendingAliasSaves.current
+            const pending = pendingAliasSaves.current
             const requestKey = `${authGeneration}:${reference}`
             if (pending.has(requestKey)) {
                 showNotification(t('common.loading'), 'warning')
@@ -694,10 +669,11 @@ export default function CredentialsPage() {
                 }
                 const confirmed = snapshot
                 if (!confirmed) {
-                    throw new Error(t('credentials.alias_save_failed'))
+                    showNotification(t('credentials.alias_save_failed'), 'error')
+                    return false
                 }
                 aliasRequests.current.invalidate()
-                setAliasState((previous) => {
+                setAliasState(previous => {
                     const values = { ...(previous?.generation === authGeneration ? previous.values : confirmed) }
                     if (alias) {
                         values[reference] = alias
@@ -710,7 +686,7 @@ export default function CredentialsPage() {
             } catch (error) {
                 if (isCurrent()) {
                     const message = t('credentials.alias_save_failed')
-                    const detail  = getErrorMessage(error)
+                    const detail = getErrorMessage(error)
                     showNotification(detail && detail !== message ? `${message}: ${detail}` : message, 'error')
                 }
                 return false
@@ -718,7 +694,7 @@ export default function CredentialsPage() {
                 pending.delete(requestKey)
             }
         },
-        [authGeneration, connectionStatus, showNotification, t],
+        [authGeneration, connectionStatus, showNotification, t]
     )
 
     // Batch operations
@@ -730,27 +706,29 @@ export default function CredentialsPage() {
             return []
         }
         const vendorSet = selectedVendors.length > 0 ? new Set(selectedVendors) : null
-        const keys      = new Set<string>()
+        const keys = new Set<string>()
         for (const [vendorId, fileKeys] of Object.entries(visibleAuthFileKeysByVendor)) {
             if (vendorSet && !vendorSet.has(vendorId)) {
                 continue
             }
-            fileKeys.forEach((key) => keys.add(key))
+            fileKeys.forEach(key => keys.add(key))
         }
         return Array.from(keys)
     }, [visibleAuthFileKeysByVendor, typeFilter, selectedVendors, quotaSort, sortedQuotaFiles])
 
-    const selectedVisibleKeys      = useMemo(() => {
+    const selectedVisibleKeys = useMemo(() => {
         const visible = new Set(visibleAuthFileKeys)
-        return new Set(Array.from(selectedItems).filter((key) => visible.has(key)))
+        return new Set(Array.from(selectedItems).filter(key => visible.has(key)))
     }, [selectedItems, visibleAuthFileKeys])
-    const selectedVisibleAuthFiles = useMemo(() => authFiles.filter(
-        (file) => selectedVisibleKeys.has(authFileSelectionKey(file)),
-    ), [authFiles, selectedVisibleKeys])
-    const selectedVisibleCount     = selectedVisibleAuthFiles.length
+    const selectedVisibleAuthFiles = useMemo(
+        () => authFiles.filter(file => selectedVisibleKeys.has(authFileSelectionKey(file))),
+        [authFiles, selectedVisibleKeys]
+    )
+    const selectedVisibleCount = selectedVisibleAuthFiles.length
+    const batchActionsDisabled = selectedVisibleCount === 0 || batchBusy || tokenRefreshBusy || statusChangeBusy
 
     const handleToggleSelect = useCallback((id: string) => {
-        setSelectedItems((prev) => {
+        setSelectedItems(prev => {
             const next = new Set(prev)
             if (next.has(id)) {
                 next.delete(id)
@@ -770,7 +748,7 @@ export default function CredentialsPage() {
     }, [])
 
     const handleSelectVendorFiles = useCallback((fileKeys: string[], selected: boolean) => {
-        setSelectedItems((prev) => {
+        setSelectedItems(prev => {
             const next = new Set(prev)
             for (const key of fileKeys) {
                 if (selected) {
@@ -784,7 +762,7 @@ export default function CredentialsPage() {
     }, [])
 
     const handleVisibleAuthFilesChange = useCallback((vendorId: string, fileKeys: string[]) => {
-        setVisibleAuthFileKeysByVendor((prev) => {
+        setVisibleAuthFileKeysByVendor(prev => {
             const previous = prev[vendorId] ?? []
             if (previous.length === fileKeys.length && previous.every((key, index) => key === fileKeys[index])) {
                 return prev
@@ -793,77 +771,83 @@ export default function CredentialsPage() {
         })
     }, [])
 
-    const handleBatchDelete = useCallback(
-        () => {
-            if (selectedVisibleCount === 0) {
-                return
-            }
-            const names = selectedPhysicalFileNames(authFiles, selectedVisibleKeys)
-            if (!names) {
-                showNotification(t('credentials.batch_file_action_requires_all_identities'), 'warning')
-                return
-            }
-            const generation = apiClient.getAuthGeneration()
-            showConfirmation({
-                                 title: t('credentials.batch_delete_title'),
-                                 message: t('credentials.batch_delete_confirm', { count: names.length }),
-                                 confirmText: t('common.delete'),
-                                 onConfirm: async () => {
-                                     if (generation !== apiClient.getAuthGeneration()) {
-                                         throw new Error(t('common.connection_changed'))
-                                     }
-                                     setBatchGeneration(generation)
-                                     try {
-                                         const result = await authFilesApi.deleteFiles(names)
-                                         if (generation !== apiClient.getAuthGeneration()) {
-                                             return
-                                         }
-                                         if (result.files.length > 0) {
-                                             setSelectedItems(new Set())
-                                             await completeMutation({ kind: 'delete', names: result.files })
-                                             if (generation !== apiClient.getAuthGeneration()) {
-                                                 return
-                                             }
-                                             markRefreshed()
-                                         }
-                                         if (result.failed.length === 0) {
-                                             showNotification(t('auth_files.delete_success'), 'success')
-                                         } else {
-                                             const details = result.failed.map((item) => `${item.name}: ${item.error}`)
-                                                                   .join('; ')
-                                             showNotification(
-                                                 `${t('auth_files.delete_filtered_partial', {
-                                                     type: t('credentials.auth_files'),
-                                                     success: result.deleted,
-                                                     failed: result.failed.length,
-                                                 })}: ${details}`,
-                                                 'warning',
-                                             )
-                                         }
-                                     } catch (error: unknown) {
-                                         if (generation === apiClient.getAuthGeneration()) {
-                                             showNotification(error instanceof Error ?
-                                                              error.message :
-                                                              t('notification.delete_failed'), 'error')
-                                         }
-                                         throw error
-                                     } finally {
-                                         setBatchGeneration((previous) => previous === generation ? null : previous)
-                                     }
-                                 },
-                             })
-        },
-        [
-            authFiles,
-            selectedVisibleKeys,
-            selectedVisibleCount,
-            showConfirmation,
-            showNotification,
-            t,
-            completeMutation,
-            markRefreshed,
-        ],
-    )
+    const handleBatchDelete = useCallback(() => {
+        if (selectedVisibleCount === 0) {
+            return
+        }
+        const names = selectedPhysicalFileNames(authFiles, selectedVisibleKeys)
+        if (!names) {
+            showNotification(t('credentials.batch_file_action_requires_all_identities'), 'warning')
+            return
+        }
+        const generation = apiClient.getAuthGeneration()
+        showConfirmation({
+            title: t('credentials.batch_delete_title'),
+            message: t('credentials.batch_delete_confirm', { count: names.length }),
+            confirmText: t('common.delete'),
+            onConfirm: async () => {
+                if (generation !== apiClient.getAuthGeneration()) {
+                    throw new Error(t('common.connection_changed'))
+                }
+                setBatchGeneration(generation)
+                try {
+                    const result = await authFilesApi.deleteFiles(names)
+                    if (generation !== apiClient.getAuthGeneration()) {
+                        return
+                    }
+                    if (result.files.length > 0) {
+                        const deleted = new Set(result.files)
+                        setSelectedItems(previous => {
+                            const next = new Set(previous)
+                            for (const file of authFiles) {
+                                if (deleted.has(file.name)) {
+                                    next.delete(authFileSelectionKey(file))
+                                }
+                            }
+                            return next
+                        })
+                        await completeMutation({ kind: 'delete', names: result.files })
+                        if (generation !== apiClient.getAuthGeneration()) {
+                            return
+                        }
+                        markRefreshed()
+                    }
+                    if (result.failed.length === 0) {
+                        showNotification(t('auth_files.delete_success'), 'success')
+                    } else {
+                        const details = result.failed.map(item => `${item.name}: ${item.error}`).join('; ')
+                        showNotification(
+                            `${t('auth_files.delete_filtered_partial', {
+                                type: t('credentials.auth_files'),
+                                success: result.deleted,
+                                failed: result.failed.length,
+                            })}: ${details}`,
+                            'warning'
+                        )
+                    }
+                } catch (error: unknown) {
+                    if (generation === apiClient.getAuthGeneration()) {
+                        showNotification(
+                            error instanceof Error ? error.message : t('notification.delete_failed'),
+                            'error'
+                        )
+                    }
+                    throw error
+                } finally {
+                    setBatchGeneration(previous => (previous === generation ? null : previous))
+                }
+            },
+        })
+    }, [
+        authFiles,
+        selectedVisibleKeys,
+        selectedVisibleCount,
+        showConfirmation,
+        showNotification,
+        t,
+        completeMutation,
+        markRefreshed,
+    ])
 
     const handleBatchDownload = useCallback(async () => {
         if (selectedVisibleCount === 0) {
@@ -881,7 +865,7 @@ export default function CredentialsPage() {
                 names,
                 authFilesApi.download,
                 undefined,
-                () => generation === apiClient.getAuthGeneration(),
+                () => generation === apiClient.getAuthGeneration()
             )
             if (generation !== apiClient.getAuthGeneration()) {
                 return
@@ -892,7 +876,7 @@ export default function CredentialsPage() {
                         count: result.downloaded.length,
                         defaultValue: 'Downloaded {{count}} credential(s)',
                     }),
-                    'success',
+                    'success'
                 )
             } else {
                 showNotification(
@@ -902,79 +886,80 @@ export default function CredentialsPage() {
                         names: result.failed.join(', '),
                         defaultValue: 'Downloaded {{success}} credential(s); {{failed}} failed: {{names}}',
                     }),
-                    'warning',
+                    'warning'
                 )
             }
         } finally {
-            setBatchGeneration((previous) => previous === generation ? null : previous)
+            setBatchGeneration(previous => (previous === generation ? null : previous))
         }
     }, [authFiles, selectedVisibleKeys, selectedVisibleCount, showNotification, t])
 
-    const handleBatchRefresh = useCallback(
-        async () => {
-            if (selectedVisibleCount === 0) {
+    const handleBatchRefresh = useCallback(async () => {
+        if (selectedVisibleCount === 0) {
+            return
+        }
+        const {
+            identifiers: refreshableItems,
+            skippedDisabled,
+            skippedUnsupported,
+            skippedAmbiguous,
+        } = authFileRefreshIdentifiers(authFiles, selectedVisibleKeys)
+        if (refreshableItems.length === 0) {
+            showNotification(
+                skippedAmbiguous > 0
+                    ? t('credentials.batch_refresh_requires_all_identities')
+                    : skippedUnsupported > 0
+                      ? t('credentials.batch_refresh_none_supported')
+                      : t('credentials.batch_refresh_disabled_only'),
+                'warning'
+            )
+            return
+        }
+        const generation = apiClient.getAuthGeneration()
+        setBatchGeneration(generation)
+        try {
+            await quotaScheduler.refreshMany(refreshableItems)
+            if (generation !== apiClient.getAuthGeneration()) {
                 return
             }
-            const { identifiers: refreshableItems, skippedDisabled, skippedUnsupported, skippedAmbiguous } =
-                      authFileRefreshIdentifiers(authFiles, selectedVisibleKeys)
-            if (refreshableItems.length === 0) {
+            await refresh()
+            if (generation !== apiClient.getAuthGeneration()) {
+                return
+            }
+            markRefreshed()
+            if (skippedDisabled > 0) {
                 showNotification(
-                    skippedAmbiguous > 0 ?
-                    t('credentials.batch_refresh_requires_all_identities') :
-                    skippedUnsupported > 0 ?
-                    t('credentials.batch_refresh_none_supported') :
-                    t('credentials.batch_refresh_disabled_only'),
-                    'warning',
+                    t('credentials.batch_refresh_skipped_disabled', {
+                        count: skippedDisabled,
+                        defaultValue:
+                            'Skipped {{count}} disabled credential(s). Use the card ' +
+                            'refresh button to verify one disabled account manually.',
+                    }),
+                    'warning'
                 )
-                return
             }
-            const generation = apiClient.getAuthGeneration()
-            setBatchGeneration(generation)
-            try {
-                await quotaScheduler.refreshMany(refreshableItems)
-                if (generation !== apiClient.getAuthGeneration()) {
-                    return
-                }
-                await refresh()
-                if (generation !== apiClient.getAuthGeneration()) {
-                    return
-                }
-                markRefreshed()
-                if (skippedDisabled > 0) {
-                    showNotification(
-                        t('credentials.batch_refresh_skipped_disabled', {
-                            count: skippedDisabled,
-                            defaultValue:
-                                'Skipped {{count}} disabled credential(s). Use the card ' +
-                                'refresh button to verify one disabled account manually.',
-                        }),
-                        'warning',
-                    )
-                }
-                if (skippedUnsupported > 0) {
-                    showNotification(
-                        t('credentials.batch_refresh_skipped_unsupported', { count: skippedUnsupported }),
-                        'warning',
-                    )
-                }
-                if (skippedAmbiguous > 0) {
-                    showNotification(t('credentials.batch_refresh_requires_all_identities'), 'warning')
-                }
-            } finally {
-                setBatchGeneration((previous) => previous === generation ? null : previous)
+            if (skippedUnsupported > 0) {
+                showNotification(
+                    t('credentials.batch_refresh_skipped_unsupported', { count: skippedUnsupported }),
+                    'warning'
+                )
             }
-        },
-        [
-            authFiles,
-            selectedVisibleKeys,
-            selectedVisibleCount,
-            quotaScheduler,
-            refresh,
-            markRefreshed,
-            showNotification,
-            t,
-        ],
-    )
+            if (skippedAmbiguous > 0) {
+                showNotification(t('credentials.batch_refresh_requires_all_identities'), 'warning')
+            }
+        } finally {
+            setBatchGeneration(previous => (previous === generation ? null : previous))
+        }
+    }, [
+        authFiles,
+        selectedVisibleKeys,
+        selectedVisibleCount,
+        quotaScheduler,
+        refresh,
+        markRefreshed,
+        showNotification,
+        t,
+    ])
 
     const handleBatchSetDisabled = useCallback(
         async (disabled: boolean) => {
@@ -982,24 +967,26 @@ export default function CredentialsPage() {
                 return
             }
             const generation = apiClient.getAuthGeneration()
-            if (Array.from(useAuthFileStatusStore.getState().requests.values()).some(
-                (request) => request.generation === generation,
-            )) {
+            if (
+                Array.from(useAuthFileStatusStore.getState().requests.values()).some(
+                    request => request.generation === generation
+                )
+            ) {
                 showNotification(t('credentials.status_update_in_progress'), 'warning')
                 return
             }
-            const results = await Promise.allSettled(selectedVisibleAuthFiles.map(
-                (file) => authFilesApi.setStatus(file.name, disabled, file.authIndex),
-            ))
+            const results = await Promise.allSettled(
+                selectedVisibleAuthFiles.map(file => authFilesApi.setStatus(file.name, disabled, file.authIndex))
+            )
             if (generation !== apiClient.getAuthGeneration()) {
                 return
             }
-            const failed    = results.flatMap((result, index) => {
+            const failed = results.flatMap((result, index) => {
                 if (result.status === 'fulfilled') {
                     return []
                 }
-                const file   = selectedVisibleAuthFiles[index]
-                const label  = `${file.name}${file.authIndex == null ? '' : ` (${file.authIndex})`}`
+                const file = selectedVisibleAuthFiles[index]
+                const label = `${file.name}${file.authIndex == null ? '' : ` (${file.authIndex})`}`
                 const reason = result.reason instanceof Error ? result.reason.message : String(result.reason)
                 return [`${label}: ${reason}`]
             })
@@ -1025,11 +1012,14 @@ export default function CredentialsPage() {
             if (failed.length === 0) {
                 showNotification(t('common.success'), 'success')
             } else {
-                showNotification(t('credentials.batch_status_partial', {
-                    success: results.length - failed.length,
-                    total: results.length,
-                    details: failed.join('; '),
-                }), failed.length === results.length ? 'error' : 'warning')
+                showNotification(
+                    t('credentials.batch_status_partial', {
+                        success: results.length - failed.length,
+                        total: results.length,
+                        details: failed.join('; '),
+                    }),
+                    failed.length === results.length ? 'error' : 'warning'
+                )
             }
         },
         [
@@ -1040,7 +1030,7 @@ export default function CredentialsPage() {
             markRefreshed,
             showNotification,
             t,
-        ],
+        ]
     )
 
     return (
@@ -1048,14 +1038,15 @@ export default function CredentialsPage() {
             <div className={styles.header}>
                 <h1 className={styles.title}>{t('credentials.page_title')}</h1>
                 <div className={styles.headerRight}>
-                    <Button variant='secondary' onClick={() => void navigate('/credentials/oauth-config')}>{t(
-                        'config_management.oauth_config_title')}</Button>
+                    <Button variant="secondary" onClick={() => void navigate('/credentials/oauth-config')}>
+                        {t('config_management.oauth_config_title')}
+                    </Button>
                     {lastRefreshedAt && (
                         <span className={styles.lastUpdated}>
                             {t('credentials.last_updated')} {formatTime(lastRefreshedAt)}
                         </span>
                     )}
-                    {(loading || refreshing || isRefreshing) && <span className='loading-spinner' aria-hidden='true' />}
+                    {(loading || refreshing || isRefreshing) && <span className="loading-spinner" aria-hidden="true" />}
                 </div>
             </div>
 
@@ -1073,7 +1064,7 @@ export default function CredentialsPage() {
                 <div className={styles.toolbar}>
                     <Input
                         value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onChange={e => setSearchQuery(e.target.value)}
                         placeholder={t('auth_files.search_placeholder')}
                         className={styles.searchInput}
                         leftElement={<IconSearch size={14} />}
@@ -1088,7 +1079,7 @@ export default function CredentialsPage() {
                     />
                     <Select
                         value={quotaSort}
-                        onChange={(value) => {
+                        onChange={value => {
                             setQuotaSort(value === 'soonest' ? 'soonest' : 'grouped')
                             setQuotaPage(1)
                         }}
@@ -1099,19 +1090,21 @@ export default function CredentialsPage() {
                         ariaLabel={t('auth_files.sort_label')}
                     />
                     <div className={styles.filterGroup}>
-                        {([
-                            'all',
-                            'available',
-                            'exhausted',
-                            'error',
-                            'disabled',
-                            'problem',
-                            'disabled-problem',
-                        ] as const).map((status) => (
+                        {(
+                            [
+                                'all',
+                                'available',
+                                'exhausted',
+                                'error',
+                                'disabled',
+                                'problem',
+                                'disabled-problem',
+                            ] as const
+                        ).map(status => (
                             <Button
                                 key={status}
                                 variant={statusFilter === status ? 'primary' : 'ghost'}
-                                size='sm'
+                                size="sm"
                                 onClick={() => setStatusFilter(status)}
                             >
                                 {t(`credentials.filter_${status}`)}
@@ -1119,11 +1112,11 @@ export default function CredentialsPage() {
                         ))}
                     </div>
                     <div className={styles.filterGroup}>
-                        {(['all', 'api-key', 'auth-file'] as const).map((type) => (
+                        {(['all', 'api-key', 'auth-file'] as const).map(type => (
                             <Button
                                 key={type}
                                 variant={typeFilter === type ? 'primary' : 'ghost'}
-                                size='sm'
+                                size="sm"
                                 onClick={() => setTypeFilter(type)}
                             >
                                 {t(`credentials.filter_type_${type.replace('-', '_')}`)}
@@ -1141,119 +1134,109 @@ export default function CredentialsPage() {
                 <div className={styles.filterHint}>{t('credentials.runtime_status_filter_hint')}</div>
             )}
 
-            {activeTab === 'credentials' && <div className={styles.batchBar}>
-                <div className={styles.batchSummary} aria-live='polite'>
-                    <span className={styles.batchMode}>{t('credentials.batch_mode')}</span>
-                    <span className={styles.batchCount}>
-                        {t('credentials.batch_selected', {
-                            selected: selectedVisibleCount,
-                            total: visibleAuthFileKeys.length,
-                        })}
-                    </span>
-                </div>
-                <div className={styles.batchActionPanel}>
-                    <div
-                        className={`${styles.batchGroup} ${styles.batchSelectionControls}`}
-                        role='group'
-                        aria-label={t('credentials.batch_selection_controls', { defaultValue: 'Selection controls' })}
-                    >
-                        <span className={styles.batchGroupLabel}>{t(
-                            'credentials.batch_selection_label',
-                            { defaultValue: '选择' },
-                        )}</span>
-                        <div className={styles.batchButtonRow}>
-                            <Button variant='ghost' size='sm' onClick={handleSelectAll}>
-                                {t('credentials.batch_select_all')}
-                            </Button>
-                            <Button variant='ghost' size='sm' onClick={handleDeselectAll}
-                                    disabled={selectedItems.size === 0}>
-                                {t('credentials.batch_deselect_all')}
-                            </Button>
+            {activeTab === 'credentials' && (
+                <div className={styles.batchBar}>
+                    <div className={styles.batchSummary} aria-live="polite">
+                        <span className={styles.batchMode}>{t('credentials.batch_mode')}</span>
+                        <span className={styles.batchCount}>
+                            {t('credentials.batch_selected', {
+                                selected: selectedVisibleCount,
+                                total: visibleAuthFileKeys.length,
+                            })}
+                        </span>
+                    </div>
+                    <div className={styles.batchActionPanel}>
+                        <div
+                            className={`${styles.batchGroup} ${styles.batchSelectionControls}`}
+                            role="group"
+                            aria-label={t('credentials.batch_selection_controls', {
+                                defaultValue: 'Selection controls',
+                            })}
+                        >
+                            <span className={styles.batchGroupLabel}>
+                                {t('credentials.batch_selection_label', { defaultValue: '选择' })}
+                            </span>
+                            <div className={styles.batchButtonRow}>
+                                <Button variant="ghost" size="sm" onClick={handleSelectAll}>
+                                    {t('credentials.batch_select_all')}
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={handleDeselectAll}
+                                    disabled={selectedItems.size === 0}
+                                >
+                                    {t('credentials.batch_deselect_all')}
+                                </Button>
+                            </div>
+                        </div>
+                        <div
+                            className={`${styles.batchGroup} ${styles.batchRegularActions} ${
+                                selectedVisibleCount === 0 ? styles.batchGroupDisabled : ''
+                            }`}
+                            role="group"
+                            aria-label={t('credentials.batch_regular_actions', { defaultValue: 'Regular actions' })}
+                        >
+                            <span className={styles.batchGroupLabel}>
+                                {t('credentials.batch_actions_label', { defaultValue: '批量操作' })}
+                            </span>
+                            <div className={styles.batchButtonRow}>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => void handleBatchRefresh()}
+                                    disabled={batchActionsDisabled}
+                                >
+                                    {t('credentials.batch_refresh', { defaultValue: 'Refresh Selected' })}
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => void handleBatchDownload()}
+                                    disabled={batchActionsDisabled}
+                                >
+                                    {t('auth_files.batch_download', { defaultValue: 'Download Selected' })}
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => void handleBatchSetDisabled(false)}
+                                    disabled={batchActionsDisabled}
+                                >
+                                    {t('credentials.batch_enable_selected', { defaultValue: 'Enable Selected' })}
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => void handleBatchSetDisabled(true)}
+                                    disabled={batchActionsDisabled}
+                                >
+                                    {t('credentials.batch_disable_selected', { defaultValue: 'Disable Selected' })}
+                                </Button>
+                            </div>
                         </div>
                     </div>
                     <div
-                        className={`${styles.batchGroup} ${styles.batchRegularActions} ${selectedVisibleCount === 0 ?
-                                                                                         styles.batchGroupDisabled :
-                                                                                         ''}`}
-                        role='group'
-                        aria-label={t('credentials.batch_regular_actions', { defaultValue: 'Regular actions' })}
+                        className={`${styles.batchGroup} ${styles.batchDangerAction} ${
+                            selectedVisibleCount === 0 ? styles.batchGroupDisabled : ''
+                        }`}
+                        role="group"
+                        aria-label={t('credentials.batch_danger_actions', { defaultValue: 'Danger actions' })}
                     >
-                        <span className={styles.batchGroupLabel}>{t(
-                            'credentials.batch_actions_label',
-                            { defaultValue: '批量操作' },
-                        )}</span>
-                        <div className={styles.batchButtonRow}>
-                            <Button
-                                variant='ghost'
-                                size='sm'
-                                onClick={() => void handleBatchRefresh()}
-                                disabled={selectedVisibleCount ===
-                                          0 ||
-                                          batchBusy ||
-                                          tokenRefreshBusy ||
-                                          statusChangeBusy}
-                            >
-                                {t('credentials.batch_refresh', { defaultValue: 'Refresh Selected' })}
-                            </Button>
-                            <Button
-                                variant='ghost'
-                                size='sm'
-                                onClick={() => void handleBatchDownload()}
-                                disabled={selectedVisibleCount ===
-                                          0 ||
-                                          batchBusy ||
-                                          tokenRefreshBusy ||
-                                          statusChangeBusy}
-                            >
-                                {t('auth_files.batch_download', { defaultValue: 'Download Selected' })}
-                            </Button>
-                            <Button
-                                variant='ghost'
-                                size='sm'
-                                onClick={() => void handleBatchSetDisabled(false)}
-                                disabled={selectedVisibleCount ===
-                                          0 ||
-                                          batchBusy ||
-                                          tokenRefreshBusy ||
-                                          statusChangeBusy}
-                            >
-                                {t('credentials.batch_enable_selected', { defaultValue: 'Enable Selected' })}
-                            </Button>
-                            <Button
-                                variant='ghost'
-                                size='sm'
-                                onClick={() => void handleBatchSetDisabled(true)}
-                                disabled={selectedVisibleCount ===
-                                          0 ||
-                                          batchBusy ||
-                                          tokenRefreshBusy ||
-                                          statusChangeBusy}
-                            >
-                                {t('credentials.batch_disable_selected', { defaultValue: 'Disable Selected' })}
-                            </Button>
-                        </div>
+                        <span className={styles.batchGroupLabel}>{t('credentials.batch_danger_label')}</span>
+                        <Button
+                            variant="danger"
+                            size="sm"
+                            fullWidth
+                            onClick={handleBatchDelete}
+                            disabled={batchActionsDisabled}
+                            loading={batchBusy}
+                        >
+                            {t('credentials.batch_delete')}
+                        </Button>
                     </div>
                 </div>
-                <div
-                    className={`${styles.batchGroup} ${styles.batchDangerAction} ${selectedVisibleCount === 0 ?
-                                                                                   styles.batchGroupDisabled :
-                                                                                   ''}`}
-                    role='group'
-                    aria-label={t('credentials.batch_danger_actions', { defaultValue: 'Danger actions' })}
-                >
-                    <span className={styles.batchGroupLabel}>{t('credentials.batch_danger_label')}</span>
-                    <Button
-                        variant='danger'
-                        size='sm'
-                        fullWidth
-                        onClick={handleBatchDelete}
-                        disabled={selectedVisibleCount === 0 || batchBusy || tokenRefreshBusy || statusChangeBusy}
-                        loading={batchBusy}
-                    >
-                        {t('credentials.batch_delete')}
-                    </Button>
-                </div>
-            </div>}
+            )}
 
             {error && <div className={styles.error}>{error}</div>}
 
@@ -1262,7 +1245,7 @@ export default function CredentialsPage() {
             {activeTab === 'credentials' && quotaSort === 'soonest' && (
                 <>
                     <AuthFileModelsModal
-                        file={authFiles.find((file) => authFileSelectionKey(file) === modelsFileKey) ?? null}
+                        file={authFiles.find(file => authFileSelectionKey(file) === modelsFileKey) ?? null}
                         onClose={() => setModelsFileKey(null)}
                     />
                     <AuthFilesPrefixProxyEditorModal
@@ -1296,24 +1279,20 @@ export default function CredentialsPage() {
                                 onRefresh={handleRefresh}
                                 selected={selectedItems.has(authFileSelectionKey(file))}
                                 onSelect={() => handleToggleSelect(authFileSelectionKey(file))}
-                                persistedStatusBar={((config?.usageStatisticsEnabled !==
-                                                      false &&
-                                                      !authIndexUsageLoadFailed) ||
-                                                     authIndexTimeSeries[String(file.authIndex ??
-                                                                                file['auth_index'] ??
-                                                                                '').trim()] !==
-                                                     undefined)
-                                                    ?
-                                                    calculateStatusBarDataFromSummaryPoints(
-                                                        authIndexTimeSeries[String(file.authIndex ??
-                                                        file['auth_index'] ??
-                                                        '').trim()] ?? [],
-                                                        authIndexUsageWindow.startMs,
-                                                        authIndexUsageWindow.bucketDurationMs,
-                                                        authIndexUsageWindow.bucketCount,
-                                                    )
-                                                    :
-                                                    undefined}
+                                persistedStatusBar={
+                                    (config?.usageStatisticsEnabled !== false && !authIndexUsageLoadFailed) ||
+                                    authIndexTimeSeries[String(file.authIndex ?? file['auth_index'] ?? '').trim()] !==
+                                        undefined
+                                        ? calculateStatusBarDataFromSummaryPoints(
+                                              authIndexTimeSeries[
+                                                  String(file.authIndex ?? file['auth_index'] ?? '').trim()
+                                              ] ?? [],
+                                              authIndexUsageWindow.startMs,
+                                              authIndexUsageWindow.bucketDurationMs,
+                                              authIndexUsageWindow.bucketCount
+                                          )
+                                        : undefined
+                                }
                             />
                         ))}
                     </div>
@@ -1326,7 +1305,7 @@ export default function CredentialsPage() {
                         pageSize={quotaPageSize}
                         pageSizeOptions={[...new Set([quotaPageSize, 24, 48, 96])].sort((a, b) => a - b)}
                         onPageChange={setQuotaPage}
-                        onPageSizeChange={(size) => {
+                        onPageSizeChange={size => {
                             setQuotaPageSize(size)
                             setQuotaPage(1)
                         }}
@@ -1334,74 +1313,72 @@ export default function CredentialsPage() {
                 </>
             )}
 
-            {activeTab === 'credentials' && (quotaSort === 'grouped' || typeFilter !== 'auth-file') &&
-             <div className={styles.vendorList} aria-busy={loading && authFiles.length === 0}>
-                 {visibleVendors.filter((vendor) => quotaSort ===
-                                                    'grouped' ||
-                                                    (vendorData.get(vendor.id)?.apiKeys.length ?? 0) >
-                                                    0).map((vendor) => (
-                     <div
-                         key={vendor.id}
-                         draggable
-                         onDragStart={() => {
-                             dragVendorRef.current = vendor.id
-                         }}
-                         onDragOver={(e) => {
-                             e.preventDefault()
-                         }}
-                         onDrop={() => {
-                             const from = dragVendorRef.current
-                             if (!from || from === vendor.id) {
-                                 return
-                             }
-                             const order   = vendors.map((v) => v.id)
-                             const fromIdx = order.indexOf(from)
-                             const toIdx   = order.indexOf(vendor.id)
-                             if (fromIdx === -1 || toIdx === -1) {
-                                 return
-                             }
-                             order.splice(fromIdx, 1)
-                             order.splice(toIdx, 0, from)
-                             localStorage.setItem(CREDENTIALS_VENDOR_ORDER_KEY, JSON.stringify(order))
-                             setVendorOrder(order)
-                         }}
-                     >
-                         <VendorSection
-                             vendor={vendor}
-                             data={vendorData.get(vendor.id) ?? { apiKeys: [], authFiles: [] }}
-                             aliases={aliases}
-                             onAliasChange={handleAliasChange}
-                             disableControls={connectionStatus !==
-                                              'connected' ||
-                                              loading ||
-                                              batchBusy ||
-                                              tokenRefreshBusy}
-                             onRefresh={handleRefresh}
-                             onAuthFileMutation={completeMutation}
-                             searchQuery={searchQuery}
-                             statusFilter={statusFilter}
-                             initialListPreferences={initialUIState}
-                             typeFilter={quotaSort === 'soonest' ? 'api-key' : typeFilter}
-                             selectedItems={selectedItems}
-                             onToggleSelect={handleToggleSelect}
-                             onSelectVendorFiles={handleSelectVendorFiles}
-                             onVisibleAuthFilesChange={handleVisibleAuthFilesChange}
-                             quotaStatusMap={quotaStatusMap}
-                             authIndexUsageStats={authIndexUsageStats}
-                             authIndexTimeSeries={authIndexTimeSeries}
-                             authIndexUsageWindow={authIndexUsageWindow}
-                             authIndexUsageLoadFailed={authIndexUsageLoadFailed}
-                             usageStatisticsEnabled={config?.usageStatisticsEnabled}
-                             accountHealthByAuthIndex={accountHealthByAuthIndex}
-                             accountHealthLoadFailed={accountHealthLoadFailed}
-                             scheduler={quotaScheduler}
-                         />
-                     </div>
-                 ))}
-                 {visibleVendors.length === 0 && !loading && (
-                     <div className={styles.error}>{t('credentials.no_filter_results')}</div>
-                 )}
-             </div>}
+            {activeTab === 'credentials' && (quotaSort === 'grouped' || typeFilter !== 'auth-file') && (
+                <div className={styles.vendorList} aria-busy={loading && authFiles.length === 0}>
+                    {visibleVendors
+                        .filter(
+                            vendor => quotaSort === 'grouped' || (vendorData.get(vendor.id)?.apiKeys.length ?? 0) > 0
+                        )
+                        .map(vendor => (
+                            <div
+                                key={vendor.id}
+                                draggable
+                                onDragStart={() => {
+                                    dragVendorRef.current = vendor.id
+                                }}
+                                onDragOver={e => {
+                                    e.preventDefault()
+                                }}
+                                onDrop={() => {
+                                    const from = dragVendorRef.current
+                                    if (!from || from === vendor.id) {
+                                        return
+                                    }
+                                    const order = vendors.map(v => v.id)
+                                    const fromIdx = order.indexOf(from)
+                                    const toIdx = order.indexOf(vendor.id)
+                                    if (fromIdx === -1 || toIdx === -1) {
+                                        return
+                                    }
+                                    order.splice(fromIdx, 1)
+                                    order.splice(toIdx, 0, from)
+                                    localStorage.setItem(CREDENTIALS_VENDOR_ORDER_KEY, JSON.stringify(order))
+                                    setVendorOrder(order)
+                                }}
+                            >
+                                <VendorSection
+                                    vendor={vendor}
+                                    data={vendorData.get(vendor.id) ?? { apiKeys: [], authFiles: [] }}
+                                    aliases={aliases}
+                                    onAliasChange={handleAliasChange}
+                                    disableControls={disableFileControls}
+                                    onRefresh={handleRefresh}
+                                    onAuthFileMutation={completeMutation}
+                                    searchQuery={searchQuery}
+                                    statusFilter={statusFilter}
+                                    initialListPreferences={initialUIState}
+                                    typeFilter={quotaSort === 'soonest' ? 'api-key' : typeFilter}
+                                    selectedItems={selectedItems}
+                                    onToggleSelect={handleToggleSelect}
+                                    onSelectVendorFiles={handleSelectVendorFiles}
+                                    onVisibleAuthFilesChange={handleVisibleAuthFilesChange}
+                                    quotaStatusMap={quotaStatusMap}
+                                    authIndexUsageStats={authIndexUsageStats}
+                                    authIndexTimeSeries={authIndexTimeSeries}
+                                    authIndexUsageWindow={authIndexUsageWindow}
+                                    authIndexUsageLoadFailed={authIndexUsageLoadFailed}
+                                    usageStatisticsEnabled={config?.usageStatisticsEnabled}
+                                    accountHealthByAuthIndex={accountHealthByAuthIndex}
+                                    accountHealthLoadFailed={accountHealthLoadFailed}
+                                    scheduler={quotaScheduler}
+                                />
+                            </div>
+                        ))}
+                    {visibleVendors.length === 0 && !loading && (
+                        <div className={styles.error}>{t('credentials.no_filter_results')}</div>
+                    )}
+                </div>
+            )}
 
             {activeTab === 'credentials' && <GlobalSettings config={config} disableControls={loading} />}
         </div>

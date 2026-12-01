@@ -1,28 +1,31 @@
-import type {OAuthProvider} from '@/services/api/oauth'
-import type {Config, GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig} from '@/types'
-import type {ComponentType} from 'react'
-import {buildManualKeyCardItems} from '../apiKeyStatus'
+import type { OAuthProvider } from '@/services/api/oauth'
+import type { Config, GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types'
+import type { ComponentType } from 'react'
+import { buildManualKeyCardItems } from '../apiKeyStatus'
 
 export type AnyKeyConfig = GeminiKeyConfig | ProviderKeyConfig | OpenAIProviderConfig
 
 const manualKeyExtractors: Record<string, (config: Config) => AnyKeyConfig[]> = {
-    gemini: (config) => config.geminiApiKeys ?? [],
-    interactions: (config) => config.interactionsApiKeys ?? [],
-    claude: (config) => config.claudeApiKeys ?? [],
-    codex: (config) => config.codexApiKeys ?? [],
-    meta: (config) => config.metaApiKeys ?? [],
-    vertex: (config) => config.vertexApiKeys ?? [],
-    openai: (config) => config.openaiCompatibility ?? [],
-    xai: (config) => config.xaiApiKeys ?? [],
+    gemini: config => config.geminiApiKeys ?? [],
+    interactions: config => config.interactionsApiKeys ?? [],
+    claude: config => config.claudeApiKeys ?? [],
+    codex: config => config.codexApiKeys ?? [],
+    meta: config => config.metaApiKeys ?? [],
+    vertex: config => config.vertexApiKeys ?? [],
+    openai: config => config.openaiCompatibility ?? [],
+    xai: config => config.xaiApiKeys ?? [],
 }
 
 export function countCredentialCards(config: Config | null, authFilesCount: number | null): number | null {
     if (config === null || authFilesCount === null) {
         return null
     }
-    return authFilesCount + Object.entries(manualKeyExtractors).reduce(
-        (count, [vendorId, extract]) => count + buildManualKeyCardItems(vendorId, extract(config)).length,
-        0,
+    return (
+        authFilesCount +
+        Object.entries(manualKeyExtractors).reduce(
+            (count, [vendorId, extract]) => count + buildManualKeyCardItems(vendorId, extract(config)).length,
+            0
+        )
     )
 }
 
@@ -61,20 +64,23 @@ export interface VendorDefinition {
  * Avoids top-level icon imports by accepting an icon map, so the registry can
  * be created lazily in a component that already imports icons.
  */
-export function createVendorRegistry(icons: {
-    Gemini: ComponentType<{ size?: number }>
-    Claude: ComponentType<{ size?: number }>
-    Codex: ComponentType<{ size?: number }>
-    Meta: ComponentType<{ size?: number }>
-    Vertex: ComponentType<{ size?: number }>
-    OpenAI: ComponentType<{ size?: number }>
-    Kimi: ComponentType<{ size?: number }>
-    Qwen: ComponentType<{ size?: number }>
-    IFlow: ComponentType<{ size?: number }>
-    Grok: ComponentType<{ size?: number }>
-    Devin: ComponentType<{ size?: number }>
-    Generic: ComponentType<{ size?: number }>
-}): VendorDefinition[] {
+export function createVendorRegistry(
+    icons: {
+        Gemini: ComponentType<{ size?: number }>
+        Claude: ComponentType<{ size?: number }>
+        Codex: ComponentType<{ size?: number }>
+        Meta: ComponentType<{ size?: number }>
+        Vertex: ComponentType<{ size?: number }>
+        OpenAI: ComponentType<{ size?: number }>
+        Kimi: ComponentType<{ size?: number }>
+        Qwen: ComponentType<{ size?: number }>
+        IFlow: ComponentType<{ size?: number }>
+        Grok: ComponentType<{ size?: number }>
+        Devin: ComponentType<{ size?: number }>
+        Generic: ComponentType<{ size?: number }>
+    },
+    copilotIcon?: ComponentType<{ size?: number }>
+): VendorDefinition[] {
     return [
         {
             id: 'gemini',
@@ -236,6 +242,22 @@ export function createVendorRegistry(icons: {
             supportsJsonImport: false,
             supportsCookieAuth: false,
         },
+        ...(copilotIcon
+            ? [
+                  {
+                      id: 'copilot',
+                      label: 'GitHub Copilot',
+                      labelKey: 'auth_login.copilot_oauth_title',
+                      icon: copilotIcon,
+                      authFileTypes: ['copilot'],
+                      oauthProviders: ['copilot'],
+                      supportsFileUpload: false,
+                      supportsJsonImport: false,
+                      supportsCookieAuth: false,
+                      quotaConfig: { provider: 'copilot', label: 'GitHub Copilot' },
+                  },
+              ]
+            : []),
         {
             id: 'other',
             label: 'Other credentials',

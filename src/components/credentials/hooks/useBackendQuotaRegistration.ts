@@ -22,10 +22,12 @@ import {
 } from '@/stores/useQuotaStore'
 import type {
     AntigravityQuotaState,
+    AntigravityVerification,
     ClaudeExtraUsage,
     ClaudeQuotaState,
     CodexQuotaState,
     CodexQuotaWindow,
+    CopilotQuotaState,
     GeminiCliQuotaBucketState,
     GeminiCliQuotaState,
     KimiQuotaState,
@@ -35,6 +37,7 @@ import type {
     XaiQuotaState,
 } from '@/types'
 import type {AuthFileItem} from '@/types/authFile'
+import {ANTIGRAVITY_VERIFICATION_URL} from '@/types/quota'
 import {formatDateTime} from '@/utils/format'
 import {buildClaudeQuotaWindows, buildKimiQuotaRows} from '@/utils/quota/builders'
 import {parseClaudeResetGrants} from '@/utils/quota/claudeResetGrants'
@@ -75,7 +78,20 @@ const quotaFreshness = (value: string | undefined): QuotaFreshness => {
     }
 }
 
-const quotaMetadataFromEntry = (fileName: string, entry: QuotaEntry): QuotaCacheMetadata => ({
+function antigravityVerificationFromEntry(entry: QuotaEntry): AntigravityVerification | undefined {
+    const authIndex = typeof entry.auth_index === 'string' ? entry.auth_index.trim() : ''
+    const issue     = entry.antigravity_verification
+    if (entry.type !== 'antigravity' || !authIndex || entry.freshness === 'fresh' ||
+        !issue || typeof issue !== 'object' || !('code' in issue) || issue.code !== 'VALIDATION_REQUIRED') {
+        return undefined
+    }
+    return {
+        authIndex,
+        ...('url' in issue && issue.url === ANTIGRAVITY_VERIFICATION_URL ? { url: ANTIGRAVITY_VERIFICATION_URL } : {}),
+    }
+}
+
+export const quotaMetadataFromEntry = (fileName: string, entry: QuotaEntry): QuotaCacheMetadata => ({
     fileName,
     type: entry.type,
     backendGeneration: entry.generation,
@@ -88,6 +104,7 @@ const quotaMetadataFromEntry = (fileName: string, entry: QuotaEntry): QuotaCache
     lastSuccessAt: entry.last_success_at ?? null,
     lastError: entry.last_error?.trim() || entry.error?.trim() || undefined,
     lastErrorAt: entry.last_error_at ?? null,
+    antigravityVerification: antigravityVerificationFromEntry(entry),
     retryAt: entry.retry_at ?? null,
     successfulEmpty: entry.successful_empty === true,
     lastRefreshAt: entry.last_refresh,
@@ -616,6 +633,8 @@ function mapQuotaPayload(type: string, data: unknown, observedAt?: string | null
             return { provider: type, value: mapClaude(data) }
         case 'codex':
             return { provider: type, value: mapCodex(data, referenceMs) }
+        case 'copilot':
+            return { provider: type, value: mapCopilot(data) }
         case 'devin': {
             const value = parseDevinQuotaPayload(data)
             if (!value) {
@@ -633,6 +652,23 @@ function mapQuotaPayload(type: string, data: unknown, observedAt?: string | null
             return { provider: type, value: mapXai(data) }
         default:
             throw invalidQuotaPayload(type || 'unknown')
+    }
+}
+
+export function mapCopilot(data: unknown): CopilotQuotaState {
+    const snapshot = asRecord(data)
+    if (!snapshot) {
+        throw invalidQuotaPayload('GitHub Copilot')
+    }
+    const amount  = (value: unknown): number | null =>
+        typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+    const percent = amount(snapshot.percent_remaining)
+    return {
+        status: 'success',
+        percentRemaining: percent !== null && percent <= 100 ? percent : null,
+        remaining: amount(snapshot.remaining),
+        entitlement: amount(snapshot.entitlement),
+        unlimited: typeof snapshot.unlimited === 'boolean' ? snapshot.unlimited : null,
     }
 }
 
@@ -782,7 +818,7 @@ function parseAntigravitySubscription(data: unknown) {
     }
 }
 
-function mapAntigravity(data: unknown): AntigravityQuotaState {
+export function mapAntigravity(data: unknown): AntigravityQuotaState {
     const dataRecord         = asRecord(data)
     const serverTimeOffsetMs = numberValue(
         dataRecord?.server_time_offset_ms ?? dataRecord?.serverTimeOffsetMs,
@@ -801,22 +837,63 @@ function mapAntigravity(data: unknown): AntigravityQuotaState {
                                    if (!Array.isArray(group?.buckets)) {
                                        return []
                                    }
+                                   const windowHours     = (window: string, label: string): 5 | 24 | 168 | null => {
+                                       if (window === '5h' || window === 'five-hour' || window === 'five_hour') {
+                                           return 5
+                                       }
+                                       if (window === 'daily' || window === 'day') {
+                                           return 24
+                                       }
+                                       if (window === 'weekly' || window === 'week') {
+                                           return 168
+                                       }
+                                       if (/^(?:5|five)[ -]hour limit$/.test(label)) {
+                                           return 5
+                                       }
+                                       return label === 'weekly limit' ? 168 : label === 'daily limit' ? 24 : null
+                                   }
+                                   const timingHours     = (window: string, displayName: string) => windowHours(
+                                       window, displayName.toLowerCase().replace(/\s*[:-]?\s+remaining$/, ''),
+                                   )
+                                   const weeklyExhausted = group.buckets.some((rawBucket) => {
+                                       const bucket = asRecord(rawBucket)
+                                       return timingHours(
+                                                  stringValueFromRecord(bucket, 'window')?.toLowerCase() ?? '',
+                                                  stringValueFromRecord(bucket, 'displayName', 'display_name') ?? '',
+                                              ) ===
+                                              168 &&
+                                              parseFraction(bucket?.remainingFraction ?? bucket?.remaining_fraction) ===
+                                              0
+                                   })
                                    return group.buckets.flatMap((rawBucket, bucketIndex) => {
                                        const bucket            = asRecord(rawBucket)
                                        const remainingFraction = parseFraction(bucket?.remainingFraction ??
                                                                                bucket?.remaining_fraction)
-                                       if (!bucket || remainingFraction === null) {
+                                       if (!bucket ||
+                                           remainingFraction ===
+                                           null ||
+                                           remainingFraction <
+                                           0 ||
+                                           remainingFraction >
+                                           1) {
                                            return []
                                        }
-                                       const window      = stringValueFromRecord(bucket, 'window')?.toLowerCase() ?? ''
-                                       const periodHours = ['5h', 'five-hour', 'five_hour'].includes(window) ?
-                                                           5 :
-                                                           ['weekly', 'week'].includes(window) ? 168 : null
-                                       const bucketLabel = stringValueFromRecord(
-                                           bucket,
-                                           'displayName',
-                                           'display_name',
-                                       ) ?? window
+                                       const window      = stringValueFromRecord(bucket, 'window') ?? ''
+                                       const displayName = stringValueFromRecord(bucket, 'displayName', 'display_name')
+                                       const windowName  = window.toLowerCase()
+                                       const periodHours = timingHours(windowName, displayName ?? '')
+                                       const bucketLabel = displayName ?? window
+                                       // Display accepts additional spellings without changing quota timing.
+                                       const label       = bucketLabel.toLowerCase().replace(/\s+/g, ' ')
+                                                                      .replace(/\s*[:-]?\s*remaining$/, '')
+                                       const labelHours  = windowHours(windowName, label)
+                                       const labelPeriod = windowName === 'month' || windowName === 'monthly' ?
+                                                           'monthly' :
+                                                           labelHours === 5 ?
+                                                           'five_hour' :
+                                                           labelHours === 24 ? 'daily' :
+                                                           labelHours === 168 ? 'weekly' :
+                                                           label === 'monthly limit' ? 'monthly' : undefined
                                        const resetTime   = stringValueFromRecord(bucket, 'resetTime', 'reset_time') ??
                                                            undefined
                                        return [
@@ -826,18 +903,27 @@ function mapAntigravity(data: unknown): AntigravityQuotaState {
                                                    'bucketId',
                                                    'bucket_id',
                                                ) ??
-                                                                    bucketIndex}:${window}`,
+                                                                    bucketIndex}:${windowName}`,
                                                label: [
                                                    ...new Set([
                                                                   groupLabel,
                                                                   bucketLabel,
                                                               ].filter(Boolean)),
                                                ].join(' · '),
+                                               windowLabel: {
+                                                   period: labelPeriod,
+                                                   prefix: labelPeriod && groupLabel === bucketLabel ?
+                                                           undefined :
+                                                           groupLabel,
+                                                   window: groupLabel !== bucketLabel ? bucketLabel : undefined,
+                                               },
                                                models: [] as string[],
                                                remainingFraction,
                                                resetTime,
                                                resetAtMs: resolveResetMs([resetTime]),
                                                periodHours,
+                                               weeklyRestricted: periodHours === 5 && bucket.disabled === true &&
+                                                                 weeklyExhausted,
                                                description: stringValueFromRecord(bucket, 'description') ??
                                                             stringValueFromRecord(group, 'description') ??
                                                             undefined,
@@ -849,7 +935,12 @@ function mapAntigravity(data: unknown): AntigravityQuotaState {
                                                  a.label.localeCompare(b.label)) :
                                null
     const groups             = grouped ?? extractCloudCodeBuckets(data)
-        .filter((bucket) => bucket.remainingFraction !== null)
+        .filter(({ remainingFraction }) => remainingFraction !==
+                                           null &&
+                                           remainingFraction >=
+                                           0 &&
+                                           remainingFraction <=
+                                           1)
         .map((bucket) => ({
             id: bucket.id,
             label: bucket.label,
@@ -858,10 +949,10 @@ function mapAntigravity(data: unknown): AntigravityQuotaState {
             resetTime: bucket.resetTime,
             resetAtMs: bucket.resetAtMs ?? resolveResetMs([bucket.resetTime]),
         }))
-    const subscription       = parseAntigravitySubscription(data)
-    if (groups.length === 0 && !subscription.planType) {
+    if (groups.length === 0) {
         throw invalidQuotaPayload('Antigravity')
     }
+    const subscription = parseAntigravitySubscription(data)
 
     return {
         status: 'success',
@@ -879,11 +970,14 @@ function parseClaudeExtraUsage(value: unknown): ClaudeExtraUsage | null {
     if (!record) {
         return null
     }
-    const isEnabled    = record.is_enabled
-    const monthlyLimit = numberValue(record.monthly_limit)
-    const usedCredits  = numberValue(record.used_credits)
-    const utilization  = numberValue(record.utilization)
-    if (typeof isEnabled !== 'boolean' || monthlyLimit === null || usedCredits === null) {
+    const isEnabled         = record.user_disabled === true || record.disabled_reason === 'user_disabled' ? false :
+                              typeof record.is_enabled === 'boolean' ? record.is_enabled : null
+    const monthlyLimit      = numberValue(record.monthly_limit)
+    const usedCredits       = numberValue(record.used_credits)
+    const utilization       = numberValue(record.utilization)
+    const spendLimitReached = typeof record.spend_limit_reached === 'boolean' ? record.spend_limit_reached : undefined
+    if (isEnabled === null && monthlyLimit === null && usedCredits === null && utilization === null &&
+        spendLimitReached === undefined) {
         return null
     }
     return {
@@ -891,6 +985,9 @@ function parseClaudeExtraUsage(value: unknown): ClaudeExtraUsage | null {
         monthly_limit: monthlyLimit,
         used_credits: usedCredits,
         utilization,
+        currency: typeof record.currency === 'string' && /^[a-z]{3}$/i.test(record.currency) ?
+                  record.currency.toUpperCase() : undefined,
+        spendLimitReached,
     }
 }
 

@@ -1,6 +1,9 @@
 import {CredentialCard} from '@/components/credentials/CredentialCard'
-import {quotaErrorForDisplay} from '@/hooks/useCredentialQuota'
+import {mapAntigravity, quotaMetadataFromEntry} from '@/components/credentials/hooks/useBackendQuotaRegistration'
+import {antigravityVerificationForDisplay, quotaErrorForDisplay, useCredentialQuota} from '@/hooks/useCredentialQuota'
 import i18n from '@/i18n'
+import type {QuotaEntry} from '@/services/api/quota'
+import {captureQuotaRequestClaim, commitQuotaSnapshot, useQuotaStore} from '@/stores/useQuotaStore'
 import {useTimezoneStore} from '@/stores/useTimezoneStore'
 import type {QuotaCacheMetadata} from '@/types'
 import {formatDateTime} from '@/utils/format'
@@ -90,6 +93,219 @@ describe(
                 expect(html).not.toContain(i18n.t('credentials.refresh_status_success'))
                 expect(html).toContain('Retained quota')
                 expect(html).toContain(formatDateTime(new Date(NOW), i18n.language))
+            }
+        })
+
+        test('localizes known Antigravity windows on the credential card in all four languages', async () => {
+            const fileName          = 'window-label-fixture.json'
+            const key               = `antigravity::${fileName}`
+            const reset             = '2099-08-02T12:00:00Z'
+            const quota             = mapAntigravity({
+                                                         quota: {
+                                                             groups: [
+                                                                 {
+                                                                     displayName: 'Synthetic · Pool', buckets: [
+                                                                         {
+                                                                             bucketId: 'short',
+                                                                             window: ' five_hour ',
+                                                                             displayName: 'Backend short window',
+                                                                             remainingFraction: 0.65,
+                                                                             resetTime: reset,
+                                                                         },
+                                                                         {
+                                                                             window: ' DAY ',
+                                                                             displayName: 'Weekly Limit Remaining',
+                                                                             remainingFraction: 0.4,
+                                                                         },
+                                                                         {
+                                                                             display_name: 'WEEKLY  Limit:Remaining',
+                                                                             remaining_fraction: 0.5,
+                                                                         },
+                                                                         {
+                                                                             window: 'month',
+                                                                             displayName: 'Backend monthly window',
+                                                                             remainingFraction: 0.3,
+                                                                         },
+                                                                         {
+                                                                             window: 'rolling',
+                                                                             displayName: 'Rolling Remaining',
+                                                                             remainingFraction: 0,
+                                                                         },
+                                                                     ],
+                                                                 },
+                                                                 {
+                                                                     displayName: 'Monthly Limit Remaining', buckets: [
+                                                                         {
+                                                                             displayName: 'Monthly Limit Remaining',
+                                                                             remainingFraction: 0.2,
+                                                                         },
+                                                                     ],
+                                                                 },
+                                                                 {
+                                                                     displayName: 'Gemini  MODELS',
+                                                                     buckets: [
+                                                                         {
+                                                                             window: 'weekly',
+                                                                             remainingFraction: 0.5,
+                                                                         },
+                                                                     ],
+                                                                 },
+                                                                 {
+                                                                     displayName: 'Claude and GPT Models', buckets: [
+                                                                         {
+                                                                             window: 'rolling',
+                                                                             displayName: 'Rolling Remaining',
+                                                                             remainingFraction: 0,
+                                                                         },
+                                                                     ],
+                                                                 },
+                                                             ],
+                                                         },
+                                                     })
+            const variants          = [
+                [
+                    'en',
+                    'Gemini Models',
+                    'Claude and GPT Models',
+                    '5-hour limit',
+                    'Daily limit',
+                    'Weekly limit',
+                    'Monthly limit',
+                ],
+                ['zh-CN', 'Gemini 模型', 'Claude 和 GPT 模型', '5 小时限额', '日限额', '周限额', '月限额'],
+                ['zh-TW', 'Gemini 模型', 'Claude 和 GPT 模型', '5 小時限額', '日限額', '週限額', '月限額'],
+                [
+                    'ru',
+                    'Модели Gemini',
+                    'Модели Claude и GPT',
+                    'Лимит на 5 часов',
+                    'Дневной лимит',
+                    'Недельный лимит',
+                    'Месячный лимит',
+                ],
+            ] as const
+            const entry: QuotaEntry = {
+                type: 'antigravity', file_name: fileName, generation: 1, state_revision: 1, status: 'success',
+                freshness: 'fresh', last_refresh: null, next_refresh: null, failure_count: 0,
+            }
+            const WindowCard        = () => createElement(CredentialCard, {
+                category: 'auth-file', title: fileName, controlLabel: fileName,
+                quotaItems: useCredentialQuota('antigravity', fileName).items,
+            })
+            const previous          = useQuotaStore.getState()
+            const initial           = useQuotaStore.getInitialState()
+            const saved             = initial.antigravityQuota
+            const language          = i18n.language
+            try {
+                expect(commitQuotaSnapshot(captureQuotaRequestClaim(1), 1, {
+                    key, metadata: quotaMetadataFromEntry(fileName, entry),
+                    payload: { provider: 'antigravity', value: quota },
+                })).toBe('committed')
+                initial.antigravityQuota = useQuotaStore.getState().antigravityQuota
+                for (const [locale, geminiGroup, claudeGroup, ...labels] of variants) {
+                    await i18n.changeLanguage(locale)
+                    const html = renderToStaticMarkup(createElement(WindowCard))
+                    for (const label of labels) {
+                        expect(html).toContain(`>Synthetic · Pool · ${label}<`)
+                    }
+                    expect(html).toContain(`>${labels[3]}<`)
+                    expect(html).toContain(`>${geminiGroup} · ${labels[2]}<`)
+                    expect(html).toContain(`>${claudeGroup} · Rolling Remaining<`)
+                    expect(html).toContain('>Synthetic · Pool · Rolling Remaining<')
+                    expect(html).not.toContain('Backend short window')
+                    expect(html).not.toContain('Weekly Limit Remaining')
+                    expect(html).not.toContain('WEEKLY  Limit:Remaining')
+                }
+                expect(useQuotaStore.getState().antigravityQuota[key]).toBe(quota)
+                expect(quota.groups.find((group) => group.id.endsWith(':short:five_hour'))).toMatchObject({
+                    label: 'Synthetic · Pool · Backend short window',
+                    periodHours: 5,
+                    remainingFraction: 0.65,
+                    resetAtMs: Date.parse(
+                        reset),
+                                                                                                          })
+                expect(quota.groups.find((group) => group.id.endsWith(':month'))?.periodHours).toBeNull()
+                expect(quota.groups.find((group) => group.label.endsWith('WEEKLY  Limit:Remaining'))?.periodHours)
+                    .toBeNull()
+            } finally {
+                initial.antigravityQuota = saved
+                useQuotaStore.setState(previous, true)
+                await i18n.changeLanguage(language)
+            }
+        })
+
+        test('shows a passive verification link and retains quota only for the matching credential', () => {
+            const url               = 'https://accounts.google.com/signin/continue'
+            const label             = i18n.t('antigravity_quota.account_verification_required', {
+                defaultValue: 'Antigravity requires account verification.',
+            })
+            const entry: QuotaEntry = {
+                type: 'antigravity', file_name: 'fixture.json', auth_index: 'current', generation: 1, state_revision: 2,
+                status: 'banned', freshness: 'stale', last_refresh: null, next_refresh: null, failure_count: 1,
+                last_error: 'antigravity quota returned status 403',
+                antigravity_verification: { code: 'VALIDATION_REQUIRED', url, message: 'synthetic-private-message' },
+            }
+            const refreshState      = {
+                status: 'banned', lastRefreshTime: new Date(NOW), nextRefreshTime: null,
+                isRefreshing: false, autoRefreshEnabled: false, onRefresh: () => {
+                },
+            }
+            const metadata          = quotaMetadataFromEntry(entry.file_name, entry)
+            const html              = render({
+                                                 antigravityVerification: antigravityVerificationForDisplay(
+                                                     metadata,
+                                                     'current',
+                                                 ),
+                                                 quotaError: 'synthetic-private-message',
+                                                 quotaFreshness: 'stale',
+                                                 refreshState,
+                                             })
+            expect(html).toContain(label)
+            expect(html).toContain(`href="${url}" target="_blank" rel="noopener noreferrer"`)
+            expect(html).toContain('Retained quota')
+            expect(html).not.toContain(i18n.t('credentials.quota_status_banned'))
+            expect(html).not.toContain('synthetic-private-message')
+            expect(antigravityVerificationForDisplay(metadata, 'same-filename-other-index')).toBeUndefined()
+            expect(antigravityVerificationForDisplay(metadata, undefined)).toBeUndefined()
+
+            for (const candidate of [
+                undefined, `${url}?continue=https://example.invalid`, `${url}#private`,
+                'https://accounts.google.com.example.invalid/signin/continue', 'javascript:alert(1)',
+            ]) {
+                const unlinked = quotaMetadataFromEntry(entry.file_name, {
+                    ...entry, status: 'success', freshness: 'partial',
+                    antigravity_verification: { code: 'VALIDATION_REQUIRED', url: candidate },
+                })
+                const partial  = render({
+                                            antigravityVerification: antigravityVerificationForDisplay(
+                                                unlinked,
+                                                'current',
+                                            ),
+                                            quotaFreshness: 'partial',
+                                        })
+                expect(partial).toContain(label)
+                expect(partial).toContain('Retained quota')
+                expect(partial).not.toContain(`href="${url}`)
+                expect(partial).not.toContain('example.invalid')
+                expect(partial).not.toContain('javascript:')
+            }
+
+            const ordinary = quotaMetadataFromEntry(entry.file_name, {
+                ...entry, antigravity_verification: { code: 'UNKNOWN', url },
+            })
+            const denied   = render({
+                                        antigravityVerification: antigravityVerificationForDisplay(ordinary, 'current'),
+                                        quotaError: ordinary.lastError,
+                                        quotaFreshness: ordinary.freshness,
+                                        refreshState,
+                                    })
+            expect(denied).toContain(i18n.t('credentials.quota_status_banned'))
+            expect(denied).toContain('403')
+            expect(denied).not.toContain(label)
+            for (const overrides of
+                [{ type: 'gemini-cli' }, { auth_index: undefined }, { freshness: 'fresh' }] as const) {
+                expect(quotaMetadataFromEntry(entry.file_name, { ...entry, ...overrides }).antigravityVerification)
+                    .toBeUndefined()
             }
         })
 

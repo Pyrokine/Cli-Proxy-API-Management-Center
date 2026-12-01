@@ -759,12 +759,16 @@
         "api_key_required": "Enter an API key"
     },
     "auth_files": {
+        "delete_selected_confirm": "Delete the credential file {{name}}?",
         "quota_reset_codex_cleanup_only": "Clear local cooldown only",
-        "quota_reset_codex_cleanup_confirm": "The reset credit for {{name}} has been consumed. Clear the local cooldown without redeeming another credit.",
-        "quota_reset_codex_cleanup_failed": "Reset credit consumed; local cleanup for {{name}} is incomplete: {{message}}",
+        "quota_reset_codex_cleanup_confirm":
+        "The reset credit for {{name}} has been consumed. Clear the local cooldown without redeeming another credit.",
+        "quota_reset_codex_cleanup_failed":
+            "Reset credit consumed; local cleanup for {{name}} is incomplete: {{message}}",
         "quota_reset_codex_cleanup_success": "Local cooldown cleared for {{name}}",
         "excluded_models_custom_rules": "Wildcard and custom exclusion rules",
-        "excluded_models_source_hint": "Choose from this credential’s supported models. Wildcard and custom rules remain available below.",
+        "excluded_models_source_hint":
+            "Choose from this credential’s supported models. Wildcard and custom rules remain available below.",
         "excluded_models_clear_matching": "Clear matching exclusions",
         "excluded_models_exclude_matching": "Exclude matching models",
         "excluded_models_search": "Search supported models",
@@ -792,7 +796,8 @@
         "delete_button": "Delete",
         "delete_confirm": "Are you sure you want to delete file",
         "delete_all_confirm": "Are you sure you want to delete all auth files? This operation cannot be undone!",
-        "delete_filtered_confirm": "Are you sure you want to delete all {{type}} auth files? This operation cannot be undone!",
+        "delete_filtered_confirm":
+            "Are you sure you want to delete all {{type}} auth files? This operation cannot be undone!",
         "upload_error_json": "Only JSON files are allowed",
         "upload_error_size": "File size cannot exceed {{maxSize}}",
         "upload_success": "File uploaded successfully",
@@ -813,7 +818,8 @@
         "page_size_unit": "items",
         "view_mode_paged": "Paged",
         "view_mode_all": "Show all",
-        "too_many_files_warning": "Too many credentials. Showing all may cause performance issues, please use paged view.",
+        "too_many_files_warning":
+            "Too many credentials. Showing all may cause performance issues, please use paged view.",
         "filter_all": "All",
         "filter_qwen": "Qwen",
         "filter_gemini": "Gemini",
@@ -877,7 +883,8 @@
         "proxy_url_placeholder": "socks5://username:password@proxy_ip:port/",
         "priority_label": "Priority (priority)",
         "priority_placeholder": "e.g. 10 or -1",
-        "priority_hint": "Integers only. Higher values are considered first; weight applies only within the same priority.",
+        "priority_hint":
+            "Integers only. Higher values are considered first; weight applies only within the same priority.",
         "weight_label": "Credential weight (weight)",
         "weight_hint": "Used by weighted-round-robin and quota-aware fallback routing. Leave empty for default (1); non-positive values exclude this credential. Open <settingsLink>routing strategy</settingsLink> to choose the scheduler.",
         "weight_integer_error": "Weight must be an integer.",
@@ -894,11 +901,13 @@
         "cooling_enable": "Enable cooling",
         "cooling_disable": "Disable cooling",
         "request_retry_label": "Additional retry rounds",
-        "request_retry_hint": "Leave blank or enter a negative number to inherit parent settings; 0 disables additional retries",
+        "request_retry_hint":
+            "Leave blank or enter a negative number to inherit parent settings; 0 disables additional retries",
         "request_retry_invalid": "Enter a safe integer, or leave blank to inherit parent settings",
         "using_api_label": "Use official xAI API (using_api)",
         "disable_cooling_placeholder": "e.g. true / false / 1 / 0",
-        "disable_cooling_hint": "Supports booleans, numeric 0/non-0, and strings like true/false/1/0; unparseable values are ignored.",
+        "disable_cooling_hint":
+            "Supports booleans, numeric 0/non-0, and strings like true/false/1/0; unparseable values are ignored.",
         "prefix_proxy_invalid_json": "This auth file is not a JSON object, so fields cannot be edited.",
         "prefix_proxy_saved_success": "Updated auth file \"{{name}}\" successfully",
         "quota_refresh_success": "Quota refreshed for \"{{name}}\"",
@@ -907,35 +916,44 @@
         "quota_refresh_single": "Refresh quota",
         "quota_refresh_hint": "Refresh quota for this credential only",
         "quota_reset_manual_title": "Reset quota state",
-        "quota_reset_manual_confirm": "Clear backend quota and cooldown state for \"{{name}}\"? This does not change the upstream account quota.",
+        "quota_reset_manual_confirm":
+            "Clear backend quota and cooldown state for \"{{name}}\"? This does not change the upstream account quota.",
         "quota_reset_manual_confirm_button": "Reset state",
         "quota_reset_manual_hint": "Clear backend quota and cooldown state for this credential",
         "quota_reset_codex_title": "Reset quota",
         "quota_reset_codex_hint": "Check current reset credits, then confirm to use one credit and reset quota",
-        "quota_reset_codex_check_failed": "Could not check reset credits for \"{{name}}\": {{message}}. No reset was submitted.",
-        "quota_reset_codex_check_invalid": "No valid reset-credit check was returned for this credential. Check that the server is up to date.",
-        "quota_reset_codex_already_submitted": "This reset is being processed or was already submitted. Check the result before starting another reset.",
+        "quota_reset_codex_check_failed":
+            "Could not check reset credits for \"{{name}}\": {{message}}. No reset was submitted.",
+        "quota_reset_codex_check_invalid":
+            "No valid reset-credit check was returned for this credential. Check that the server is up to date.",
+        "quota_reset_codex_already_submitted":
+            "This reset is being processed or was already submitted. Check the result before starting another reset.",
         "quota_reset_codex_confirm": "Available reset credits were checked for \"{{name}}\". Confirmation checks them again and uses one available reset credit to reset Codex quota.",
         "quota_reset_codex_confirm_button": "Use one credit and reset",
         "quota_reset_codex_success": "Reset Codex quota for \"{{name}}\"",
-        "quota_reset_codex_failed": "Could not confirm the reset for \"{{name}}\": {{message}}. Refresh quota to check the result.",
+        "quota_reset_codex_failed":
+            "Could not confirm the reset for \"{{name}}\": {{message}}. Refresh quota to check the result.",
         "quota_reset_codex_refresh_failed": "Quota was reset, but the latest usage could not be loaded: {{message}}",
         "quota_reset_invalid_response": "The reset result does not match the selected account",
         "quota_reset_codex_unavailable_zero": "No available manual resets remain",
         "quota_reset_codex_unavailable_missing": "The provider did not return an available manual reset count",
         "quota_reset_codex_unavailable_invalid": "The available manual reset count is invalid",
-        "quota_reset_codex_unavailable_conflict": "The available manual reset count conflicts between provider responses",
+        "quota_reset_codex_unavailable_conflict":
+            "The available manual reset count conflicts between provider responses",
         "quota_reset_manual_success": "Reset backend quota state for \"{{name}}\"",
         "quota_reset_manual_failed": "Failed to reset backend quota state for \"{{name}}\": {{message}}",
         "quota_reset_manual_missing_auth_index": "Auth file missing auth_index, cannot reset quota state",
         "delete_problem_button": "Delete Problem Files",
         "delete_problem_button_with_type": "Delete Problematic {{type}} Files",
-        "delete_problem_confirm": "Are you sure you want to delete all problematic auth files? This operation cannot be undone!",
-        "delete_problem_filtered_confirm": "Are you sure you want to delete all problematic {{type}} auth files? This operation cannot be undone!",
+        "delete_problem_confirm":
+            "Are you sure you want to delete all problematic auth files? This operation cannot be undone!",
+        "delete_problem_filtered_confirm":
+            "Are you sure you want to delete all problematic {{type}} auth files? This operation cannot be undone!",
         "delete_problem_success": "Deleted {{count}} problematic auth files successfully",
         "delete_problem_filtered_success": "Deleted {{count}} problematic {{type}} auth files successfully",
         "delete_problem_partial": "Problematic auth files deletion finished: {{success}} succeeded, {{failed}} failed",
-        "delete_problem_filtered_partial": "Problematic {{type}} auth files deletion finished: {{success}} succeeded, {{failed}} failed",
+        "delete_problem_filtered_partial":
+            "Problematic {{type}} auth files deletion finished: {{success}} succeeded, {{failed}} failed",
         "delete_problem_none": "No deletable problematic auth files under the current filter",
         "delete_problem_filtered_none": "No deletable problematic {{type}} auth files under the current filter",
         "problem_filter_label": "Problem Filter",
@@ -964,7 +982,8 @@
         "headers_invalid_json": "Custom request headers must be valid JSON.",
         "headers_invalid_object": "Custom request headers must be a JSON object.",
         "headers_invalid_value": "Each custom request header value must be a string.",
-        "headers_sensitive_name": "Authorization, cookie, token, secret, password, and key headers cannot be edited here.",
+        "headers_sensitive_name":
+            "Authorization, cookie, token, secret, password, and key headers cannot be edited here.",
         "model_aliases_label": "Credential model aliases (model_aliases)",
         "request_rules_label": "Credential error rules (request_scoped_errors)",
         "policy_array_hint": "Enter a JSON array; leave empty or use [] to inherit global settings.",
@@ -973,7 +992,8 @@
         "request_rules_invalid": "Each rule needs an HTTP status, match text or match-regexr, and a supported action.",
         "prefix_proxy_html_challenge": "The downloaded content is an HTML challenge page, not an auth JSON object. Re-authenticate or replace this auth file before editing fields.",
         "delete_filtered_result_button": "Delete filtered results",
-        "delete_filtered_result_confirm": "Delete the auth files in the current filtered results? This cannot be undone.",
+        "delete_filtered_result_confirm":
+            "Delete the auth files in the current filtered results? This cannot be undone.",
         "delete_filtered_result_none": "There are no auth files to delete in the current filtered results",
         "delete_filtered_result_partial": "Filtered-result deletion finished: {{success}} succeeded, {{failed}} failed",
         "delete_filtered_result_success": "Deleted {{count}} auth files from the filtered results",
@@ -986,7 +1006,12 @@
         "fetch_failed": "Failed to fetch quota"
     },
     "antigravity_quota": {
+        "group_gemini_models": "Gemini Models",
+        "group_claude_gpt_models": "Claude and GPT Models",
+        "weekly_group_exhausted": "The group's weekly limit is exhausted, so the short window is unavailable.",
         "title": "Antigravity Quota",
+        "account_verification_required": "Antigravity requires Google account verification.",
+        "verify_google_account": "Verify Google account",
         "empty_title": "No Antigravity Auth Files",
         "empty_desc": "Upload an Antigravity credential to view remaining quota.",
         "idle": "Click here to refresh quota",
@@ -1039,7 +1064,11 @@
         "plan_max": "Max",
         "plan_max5": "Max 5x",
         "plan_max20": "Max 20x",
-        "plan_team": "Team"
+        "plan_team": "Team",
+        "dollar_balance": "Dollar balance",
+        "dollar_balance_remaining": "{{amount}} remaining",
+        "usage_spent_limit": "Used {{spent}}, limit {{limit}}",
+        "extra_usage_spend_limit_reached": "Extra usage limit reached"
     },
     "codex_quota": {
         "reset_credit_expiring_soon": "Expires soon",
@@ -1088,7 +1117,8 @@
         "reset_credits_expiry_failed": "Failed to load manual reset expiry: {{message}}",
         "reset_credits_invalid_payload": "Invalid manual reset expiry response",
         "reset_credits_details_missing": "Manual reset details were not returned",
-        "reset_credits_details_empty": "No manual reset details are currently available"
+        "reset_credits_details_empty": "No manual reset details are currently available",
+        "plan_promax": "Pro 500"
     },
     "xai_quota": {
         "monthly_credits": "Monthly credits",
@@ -1278,7 +1308,8 @@
         "devin_session_hint": "Devin login sessions expire after 5 minutes. Complete the callback within that time. CLIProxyAPI v7.3.1 or later is required.",
         "codex_oauth_title": "Codex OAuth",
         "codex_oauth_button": "Start Codex Login",
-        "codex_oauth_hint": "Login to Codex service through OAuth flow, automatically obtain and save authentication files.",
+        "codex_oauth_hint":
+            "Login to Codex service through OAuth flow, automatically obtain and save authentication files.",
         "codex_oauth_url_label": "Authorization URL:",
         "codex_open_link": "Open Link",
         "codex_copy_link": "Copy Link",
@@ -1289,7 +1320,8 @@
         "codex_oauth_polling_error": "Failed to check authentication status:",
         "anthropic_oauth_title": "Anthropic OAuth",
         "anthropic_oauth_button": "Start Anthropic Login",
-        "anthropic_oauth_hint": "Login to Anthropic (Claude) service through OAuth flow, automatically obtain and save authentication files.",
+        "anthropic_oauth_hint":
+        "Login to Anthropic (Claude) service through OAuth flow, automatically obtain and save authentication files.",
         "anthropic_oauth_url_label": "Authorization URL:",
         "anthropic_open_link": "Open Link",
         "anthropic_copy_link": "Copy Link",
@@ -1300,7 +1332,8 @@
         "anthropic_oauth_polling_error": "Failed to check authentication status:",
         "antigravity_oauth_title": "Antigravity OAuth",
         "antigravity_oauth_button": "Start Antigravity Login",
-        "antigravity_oauth_hint": "Login to Antigravity service (Google account) through OAuth flow, automatically obtain and save authentication files.",
+        "antigravity_oauth_hint":
+"Login to Antigravity service (Google account) through OAuth flow, automatically obtain and save authentication files.",
         "antigravity_oauth_url_label": "Authorization URL:",
         "antigravity_open_link": "Open Link",
         "antigravity_copy_link": "Copy Link",
@@ -1311,7 +1344,8 @@
         "antigravity_oauth_polling_error": "Failed to check authentication status:",
         "gemini_cli_oauth_title": "Gemini CLI OAuth",
         "gemini_cli_oauth_button": "Start Gemini CLI Login",
-        "gemini_cli_oauth_hint": "Login to Google Gemini CLI service through OAuth flow, automatically obtain and save authentication files.",
+        "gemini_cli_oauth_hint":
+        "Login to Google Gemini CLI service through OAuth flow, automatically obtain and save authentication files.",
         "gemini_cli_project_id_label": "Google Cloud Project ID (Optional):",
         "gemini_cli_project_id_placeholder": "Leave blank to auto-select first available project",
         "gemini_cli_project_id_hint": "Optional. If not provided, the system will automatically select the first available project from your account. Enter ALL to fetch all projects.",
@@ -1330,7 +1364,8 @@
         "device_code_label": "Device code",
         "device_code_copy": "Copy device code",
         "kimi_oauth_button": "Start Kimi Login",
-        "kimi_oauth_hint": "Login to Kimi service through OAuth device flow, automatically obtain and save authentication files.",
+        "kimi_oauth_hint":
+            "Use your Kimi China account to authorize the device. The saved credential will appear here.",
         "kimi_oauth_url_label": "Authorization URL:",
         "kimi_open_link": "Open Link",
         "kimi_copy_link": "Copy Link",
@@ -1354,7 +1389,8 @@
         "xai_callback_placeholder": "Paste the code shown by Grok, or the full callback URL",
         "xai_callback_hint": "Grok may only show a code on the page. Paste that code directly and the app will submit it as http://127.0.0.1:56121/callback?... automatically.",
         "xai_callback_required": "Please paste the code shown by Grok or the full callback URL first.",
-        "xai_callback_state_missing": "Missing the state for this xAI login. Start xAI login again, then submit the code.",
+        "xai_callback_state_missing":
+            "Missing the state for this xAI login. Start xAI login again, then submit the code.",
         "devin_callback_placeholder": "Paste the complete Devin redirect URL",
         "devin_callback_hint": "Paste the complete URL from this login attempt, including its code and state.",
         "devin_callback_invalid": "The Devin callback URL is invalid.",
@@ -1362,7 +1398,8 @@
         "devin_oauth_cancel_error": "The Devin login session could not be cancelled.",
         "qwen_oauth_title": "Qwen OAuth",
         "qwen_oauth_button": "Start Qwen Login",
-        "qwen_oauth_hint": "Login to Qwen service through device authorization flow, automatically obtain and save authentication files.",
+        "qwen_oauth_hint":
+        "Login to Qwen service through device authorization flow, automatically obtain and save authentication files.",
         "qwen_oauth_url_label": "Authorization URL:",
         "qwen_open_link": "Open Link",
         "qwen_copy_link": "Copy Link",
@@ -1373,7 +1410,8 @@
         "qwen_oauth_polling_error": "Failed to check authentication status:",
         "oauth_callback_label": "Callback URL",
         "oauth_callback_placeholder": "http://localhost:1455/auth/callback?code=...&state=...",
-        "oauth_callback_hint": "Remote browser mode: after the provider redirects to http://localhost:..., copy the full URL and submit it here.",
+        "oauth_callback_hint":
+"Remote browser mode: after the provider redirects to http://localhost:..., copy the full URL and submit it here.",
         "oauth_callback_button": "Submit Callback URL",
         "oauth_callback_required": "Please paste the full redirect URL first.",
         "oauth_callback_success": "Callback URL submitted. Continue waiting for authentication.",
@@ -1386,7 +1424,8 @@
         "view_auth_files": "View auth files",
         "iflow_oauth_title": "iFlow OAuth",
         "iflow_oauth_button": "Start iFlow Login",
-        "iflow_oauth_hint": "Login to iFlow service through OAuth flow, automatically obtain and save authentication files.",
+        "iflow_oauth_hint":
+            "Login to iFlow service through OAuth flow, automatically obtain and save authentication files.",
         "iflow_oauth_url_label": "Authorization URL:",
         "iflow_open_link": "Open Link",
         "iflow_copy_link": "Copy Link",
@@ -1405,7 +1444,8 @@
         "iflow_cookie_status_error": "Cookie login failed:",
         "iflow_cookie_status_duplicate": "Duplicate config:",
         "iflow_cookie_start_error": "Failed to submit cookie login:",
-        "iflow_cookie_config_duplicate": "A config file already exists (duplicate). Remove the existing file and try again if you want to re-save it.",
+        "iflow_cookie_config_duplicate":
+        "A config file already exists (duplicate). Remove the existing file and try again if you want to re-save it.",
         "iflow_cookie_required": "Please provide the Cookie value first.",
         "iflow_cookie_result_title": "Cookie Login Result",
         "iflow_cookie_result_email": "Account",
@@ -1413,7 +1453,42 @@
         "iflow_cookie_result_path": "Saved Path",
         "iflow_cookie_result_type": "Type",
         "remote_access_disabled": "This login method is not available for remote access. Please access from localhost.",
-        "login_button": "Login"
+        "login_button": "Login",
+        "copilot_oauth_title": "GitHub Copilot",
+        "copilot_oauth_hint":
+"Open GitHub device authorization, sign in to the account you want to add, then enter the device code shown here.",
+        "kimi_ai_oauth_hint":
+            "Use your Kimi International account to authorize the device. The saved credential will appear here.",
+        "flow_expires_at": "Authorization expires at {{time}}",
+        "session_proxy_label": "Proxy for this sign-in (optional)",
+        "session_proxy_hint":
+            "Leave blank to keep the current setting. The proxy applies to this sign-in and the credential it saves.",
+        "session_proxy_invalid": "Enter an HTTP, HTTPS, or SOCKS5 proxy URL, or enter direct.",
+        "session_proxy_active": "This sign-in uses the specified proxy.",
+        "session_proxy_inherit_action": "Clear this credential's proxy and use the global setting",
+        "session_proxy_inherit": "After reauthorization, this credential uses the global proxy setting.",
+        "credential_target_changed": "The original credential could not be confirmed. Refresh the list and try again.",
+        "relogin_button": "Reauthorize",
+        "relogin_title": "Reauthorize {{name}}",
+        "siwc_card_title": "ChatGPT authorization",
+        "siwc_card_off": "Off",
+        "siwc_card_valid": "Valid",
+        "siwc_card_expired": "Expired",
+        "siwc_card_invalid": "Invalid",
+        "siwc_card_expiry": "ChatGPT authorization expires",
+        "siwc_use_authorization": "Use ChatGPT authorization",
+        "siwc_credential_changed": "This credential changed. Refresh the list and reopen its settings before saving.",
+        "siwc_preference_unavailable": "The ChatGPT authorization setting is unavailable for this credential.",
+        "siwc_button": "ChatGPT binding",
+        "siwc_title": "Bind ChatGPT authorization for {{name}}",
+        "siwc_status_off": "ChatGPT authorization is off.",
+        "siwc_status_valid": "ChatGPT authorization is valid.",
+        "siwc_status_invalid": "ChatGPT authorization is no longer valid.",
+        "siwc_status_unconfirmed": "ChatGPT authorization status could not be confirmed.",
+        "siwc_not_bindable": "This credential does not support ChatGPT binding.",
+        "siwc_callback_hint":
+            "After authorizing in ChatGPT, paste the full callback URL from your browser's address bar.",
+        "siwc_callback_invalid": "This callback does not match the ChatGPT authorization. Paste the full callback URL."
     },
     "usage_stats": {
         "request_events_pricing_region_missing": "Upstream did not report the actual billing region",
@@ -3214,7 +3289,8 @@
         "quota_interval_minutes": "Polling interval (minutes; 0 disables)",
         "quota_max_interval_minutes": "Maximum interval (minutes)",
         "quota_config_invalid": "Set the polling interval to 0 to turn it off. When enabled, use at least 1 minute and a maximum of at least 5 minutes that covers the interval; values must stay within the supported duration.",
-        "quota_enable_warning": "Enabling polling makes the server query upstream quota periodically. Confirm the polling frequency.",
+        "quota_enable_warning":
+            "Enabling polling makes the server query upstream quota periodically. Confirm the polling frequency.",
         "provider_group_disabled": "Provider group disabled",
         "recent_success_window_unavailable": "The success-count window has not loaded",
         "recent_success_window": "Success counts cover {{from}} through the last successful refresh",
@@ -3246,7 +3322,8 @@
         "vendor_devin": "Devin",
         "vendor_other": "Other credentials",
         "routing_order_hint": "List sorting and vendor drag order affect display only. Routing selects the highest eligible Priority first; Weight applies only within the same Priority.",
-        "runtime_status_filter_hint": "Error and exhausted filters depend on runtime status data. API keys without that data are not shown in these filters.",
+        "runtime_status_filter_hint":
+"Error and exhausted filters depend on runtime status data. API keys without that data are not shown in these filters.",
         "api_keys": "API Keys",
         "auth_files": "Auth Files",
         "models": "models",
@@ -3274,7 +3351,8 @@
         "oauth_excluded_manage": "Model Exclusions",
         "switch_project_on_quota": "Project switch (saved value)",
         "switch_preview_on_quota": "Preview model switch (saved value)",
-        "settings_sync_hint": "This setting syncs with the configuration page and is written to the service config file.",
+        "settings_sync_hint":
+            "This setting syncs with the configuration page and is written to the service config file.",
         "quota_poll_interval": "Quota Poll Interval",
         "quota_poll_max_interval": "Max Poll Interval",
         "timezone": "Timezone",
@@ -3328,6 +3406,7 @@
         "cooldown_backoff_level": "Backoff level {{level}}",
         "cooldown_deadline": "Until {{time}}",
         "cooldown_observed_at": "Updated {{time}}",
+        "cooldown_snapshot_hint": "Countdowns are estimates. Check refreshed status for credential and quota recovery. The backoff level is used to calculate retry delays.",
         "cooldown_waiting_for_refresh": "Timer elapsed; waiting for the next refresh to confirm status",
         "cooldown_reason_quota_exceeded": "Quota exceeded",
         "cooldown_reason_rate_limit": "Rate limit",
@@ -3382,12 +3461,16 @@
         "batch_select_vendor": "Select all credentials of this vendor",
         "batch_deselect_all": "Deselect All",
         "batch_refresh": "Refresh Selected",
-        "batch_refresh_disabled_only": "Selected credentials are disabled. Enable them or use the card refresh button to verify one account manually.",
-        "batch_refresh_skipped_disabled": "Skipped {{count}} disabled credential(s). Use the card refresh button to verify one disabled account manually.",
+        "batch_refresh_disabled_only":
+        "Selected credentials are disabled. Enable them or use the card refresh button to verify one account manually.",
+        "batch_refresh_skipped_disabled":
+"Skipped {{count}} disabled credential(s). Use the card refresh button to verify one disabled account manually.",
         "batch_refresh_none_supported": "The selected credentials have no queryable quota or are disabled",
         "batch_refresh_skipped_unsupported": "Skipped {{count}} credential(s) with no queryable quota",
-        "batch_refresh_requires_all_identities": "Some accounts share a quota. Select all accounts that share it before refreshing.",
-        "batch_file_action_requires_all_identities": "This file belongs to several accounts. Select all of them before downloading or deleting the file.",
+        "batch_refresh_requires_all_identities":
+            "Some accounts share a quota. Select all accounts that share it before refreshing.",
+        "batch_file_action_requires_all_identities":
+            "This file belongs to several accounts. Select all of them before downloading or deleting the file.",
         "status_update_in_progress": "A credential status update is already in progress",
         "batch_status_invalid_response": "The status update could not be confirmed",
         "batch_status_partial": "Updated {{success}} of {{total}} accounts; {{details}}",
@@ -3395,7 +3478,8 @@
         "batch_disable_selected": "Disable Selected",
         "batch_delete": "Delete Selected",
         "batch_delete_title": "Batch Delete",
-        "batch_delete_confirm": "Are you sure you want to delete {{count}} credential(s)? This action cannot be undone.",
+        "batch_delete_confirm":
+            "Are you sure you want to delete {{count}} credential(s)? This action cannot be undone.",
         "quota_auto_refresh": "Backend Quota Polling",
         "quota_scheduler_hint": "The backend quota-refresh scheduler manages the cache and next refresh time",
         "plan_unknown": "Upstream API did not return a plan",
@@ -3490,7 +3574,8 @@
         "inspection_logs": "Inspection logs",
         "inspection_logs_empty": "No inspection logs",
         "inspection_logs_count": "Showing {{shown}} / {{total}} entries, saved by backend",
-        "inspection_empty_disabled_hidden": "{{count}} disabled accounts are hidden by the current filter. Enable Include disabled accounts to show them.",
+        "inspection_empty_disabled_hidden":
+        "{{count}} disabled accounts are hidden by the current filter. Enable Include disabled accounts to show them.",
         "inspection_panel_subtitle": "Results, logs, and backend quota status are saved on the server",
         "inspection_log_level_info": "Info",
         "inspection_log_level_warn": "Warning",
@@ -3533,7 +3618,8 @@
         "usage_load_failed": "Failed to load request statistics",
         "usage_collection_disabled": "Usage statistics are disabled. Recent request data may be incomplete.",
         "quota_not_supported": "Quota lookup is not supported for this credential type",
-        "kimi_ai_quota_unavailable": "Kimi international quota is unavailable; no usage percentage or renewal time can be shown",
+        "kimi_ai_quota_unavailable":
+            "Kimi international quota is unavailable; no usage percentage or renewal time can be shown",
         "api_key_not_configured": "API key not configured",
         "inspection_runtime_hint": "Account inspection calls provider quota, identity, or subscription endpoints without sending inference requests or resetting routing state. Every result is bound to the credential generation and digest saved in backend management-state.db.",
         "inspection_results_tab": "Inspection results",
@@ -3542,7 +3628,8 @@
         "inspection_probe_status_failed": "Failed",
         "inspection_probe_status_inconclusive": "Inconclusive",
         "inspection_probe_status_outdated": "Outdated",
-        "inspection_result_outdated_retry": "Credentials or inspection results changed. Run inspection again before enabling.",
+        "inspection_result_outdated_retry":
+            "Credentials or inspection results changed. Run inspection again before enabling.",
         "inspection_probe_revision": "Probe revision",
         "inspection_auth_generation": "Auth generation",
         "inspection_credential_digest": "Credential digest",
@@ -3592,6 +3679,9 @@
         "inspection_status_filter": "Status filter",
         "quota_open_config": "Open config",
         "quota_window_five_hour": "5-hour limit",
+        "quota_window_daily": "Daily limit",
+        "quota_window_weekly": "Weekly limit",
+        "quota_window_monthly": "Monthly limit",
         "quota_window_seven_day": "7-day limit",
         "quota_window_seven_day_oauth_apps": "7-day OAuth apps",
         "quota_window_seven_day_opus": "7-day Opus",
@@ -3991,7 +4081,8 @@
     "plugin_management": {
         "invalid_config_response": "The plugin configuration response is invalid.",
         "runtime_timeout": "The plugin did not reach the expected runtime state within 15 seconds",
-        "runtime_check_failed": "Changes were saved, but runtime verification failed: {{message}}. Refresh to check the current state.",
+        "runtime_check_failed":
+            "Changes were saved, but runtime verification failed: {{message}}. Refresh to check the current state.",
         "invalid_number": "Enter a valid number for {{field}}; integer fields require a whole number",
         "title": "Plugin Management",
         "description": "View dynamic plugin load state, menu entries, and plugin-declared configuration fields.",
@@ -4034,7 +4125,8 @@
         "open_menu_failed": "Failed to open plugin menu",
         "open_menu_blocked": "The browser blocked the plugin menu window",
         "delete_title": "Delete plugin {{id}}",
-        "delete_confirm": "Delete {{name}}? This removes all files for the plugin, including other versions, and its config.",
+        "delete_confirm":
+            "Delete {{name}}? This removes all files for the plugin, including other versions, and its config.",
         "delete_success": "Plugin deleted",
         "delete_failed": "Failed to delete plugin",
         "delete_restart_required": "Plugin files and config were removed. Restart CPA to unload the active plugin.",
@@ -4080,13 +4172,15 @@
         "no_plugins_desc": "Change filters or check plugin source config.",
         "source_errors_title": "Some plugin sources failed to load",
         "security_banner_title": "Plugins execute code inside the CPA process",
-        "security_banner_text": "Install trusted plugins only. Third-party plugins require extra source and repository confirmation.",
+        "security_banner_text":
+            "Install trusted plugins only. Third-party plugins require extra source and repository confirmation.",
         "install_confirm_title": "Install plugin",
         "update_confirm_title": "Update plugin",
         "install_confirm_message": "Confirm installing or updating this plugin",
         "install_version_label": "Version",
         "install_version_latest": "Latest version",
-        "install_version_hint": "Leave blank to install the default version from the plugin source, or enter a GitHub release tag",
+        "install_version_hint":
+            "Leave blank to install the default version from the plugin source, or enter a GitHub release tag",
         "install_version_invalid": "The version must start with a digit or v followed by a digit, and contain only letters, digits, periods, plus signs, and hyphens",
         "release_versions_label": "GitHub release versions",
         "release_versions_reload": "Reload",
@@ -4098,10 +4192,13 @@
         "prerelease": "Pre-release",
         "gate_title": "Third-party plugin confirmation",
         "gate_step1_text": "This is a third-party plugin. Its code is not from the official source.",
-        "gate_step2_text": "After installation, the plugin is loaded inside the CPA process and can access requests and config.",
+        "gate_step2_text":
+            "After installation, the plugin is loaded inside the CPA process and can access requests and config.",
         "gate_step3_prompt": "Type {{token}} to confirm installation",
         "stale": "Refresh failed. Showing the last successful plugin list.",
-        "install_partial": "Plugin files and config were saved. Refresh to check the runtime state."
+        "install_partial": "Plugin files and config were saved. Refresh to check the runtime state.",
+        "operation_busy": "Wait for the current plugin operation to finish",
+        "update_unavailable": "This update is no longer available from the selected source"
     },
     "plugin_resource": {
         "title": "Plugin page",
@@ -4110,5 +4207,10 @@
         "empty_src": "Plugin page path is empty",
         "invalid_src": "Plugin page path is invalid",
         "load_failed": "Failed to load plugin page"
+    },
+    "copilot_quota": {
+        "premium": "Premium requests",
+        "unknown": "Not reported",
+        "unlimited": "Unlimited"
     }
 }

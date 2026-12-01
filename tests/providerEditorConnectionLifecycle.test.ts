@@ -499,32 +499,36 @@ describe('provider editor connection lifecycle', () => {
 })
 
 describe('credential quota and cooldown connection lifecycle', () => {
-    for (const outcome of ['success', 'failure'] as const) {
-        test(`quota refresh ignores an old ${outcome}`, async () => {
-            let generation         = 1
-            const pending          = Promise.withResolvers<void>()
-            const onRefresh        = mock(async () => {
+    for (const quotaProvider of ['codex', 'copilot'] as const) {
+        for (const outcome of ['success', 'failure'] as const) {
+            test(`${quotaProvider} quota refresh ignores an old ${outcome}`, async () => {
+                let generation         = 1
+                const pending          = Promise.withResolvers<void>()
+                const onRefresh        = mock(async () => {
+                })
+                const showNotification = mock()
+                const refreshNow       = mock((_key: string) => pending.promise)
+                const refreshMany      = mock((_keys: string[]) => pending.promise)
+                const handle           = sourceCallback<() => Promise<void>>(vendorFile, 'handleQuotaRefresh', {
+                    apiClient: { getAuthGeneration: () => generation }, authGeneration: 1,
+                    scheduler: { refreshNow, refreshMany }, quotaKey: 'fixture-quota',
+                    quotaProvider, onRefresh, showNotification, t,
+                })
+                const work             = handle()
+                generation             = 2
+                if (outcome === 'success') {
+                    pending.resolve()
+                } else {
+                    pending.reject(new Error('old quota failure'))
+                }
+                await work
+                await handle()
+                expect(refreshNow.mock.calls).toEqual(quotaProvider === 'codex' ? [['fixture-quota']] : [])
+                expect(refreshMany.mock.calls).toEqual(quotaProvider === 'copilot' ? [[['fixture-quota']]] : [])
+                expect(onRefresh).not.toHaveBeenCalled()
+                expect(showNotification).not.toHaveBeenCalled()
             })
-            const showNotification = mock()
-            const refreshNow       = mock(() => pending.promise)
-            const handle           = sourceCallback<() => Promise<void>>(vendorFile, 'handleQuotaRefresh', {
-                apiClient: { getAuthGeneration: () => generation }, authGeneration: 1,
-                scheduler: { refreshNow }, quotaKey: 'fixture-quota', onRefresh, showNotification, t,
-            })
-            const work             = handle()
-            generation             = 2
-            if (outcome === 'success') {
-                pending.resolve()
-            } else {
-                pending.reject(new Error('old quota failure'))
-            }
-            await work
-            expect(refreshNow).toHaveBeenCalledTimes(1)
-            expect(onRefresh).not.toHaveBeenCalled()
-            expect(showNotification).not.toHaveBeenCalled()
-            await handle()
-            expect(refreshNow).toHaveBeenCalledTimes(1)
-        })
+        }
     }
 
     for (const phase of ['before confirmation', 'request', 'refresh'] as const) {

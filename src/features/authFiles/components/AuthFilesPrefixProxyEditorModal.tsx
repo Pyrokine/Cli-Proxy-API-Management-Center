@@ -5,6 +5,7 @@ import {Modal} from '@/components/ui/Modal'
 import {ToggleSwitch} from '@/components/ui/ToggleSwitch'
 import {AuthFileExcludedModelsField} from '@/features/authFiles/components/AuthFileExcludedModelsField'
 import type {
+    PrefixProxyBooleanField,
     PrefixProxyEditorField,
     PrefixProxyEditorFieldValue,
     PrefixProxyEditorState,
@@ -25,7 +26,7 @@ type AuthFilesPrefixProxyEditorModalProps = {
     disableControls: boolean
     onClose: () => void
     onChange: (field: PrefixProxyEditorField, value: PrefixProxyEditorFieldValue) => void
-    onBooleanChange: (field: 'usingApi' | 'websockets', value: boolean) => void
+    onBooleanChange: (field: PrefixProxyBooleanField, value: boolean) => void
     onOverridesChange: (overrides: CredentialOverrides) => void
     onSave: () => void | Promise<void>
 }
@@ -235,8 +236,17 @@ export function AuthFilesPrefixProxyEditorModal({
                                             onChange={onOverridesChange}
                                         />
                                     </div>
-                                    {(editor.supportsWebsockets || editor.supportsUsingApi) && (
+                                    {(editor.supportsWebsockets || editor.supportsUsingApi || editor.siwcPreference) &&
+                                     (
                                          <div className={styles.switches}>
+                                             {editor.siwcPreference && (
+                                                 <ToggleSwitch
+                                                     checked={editor.useSiwc ?? editor.siwcPreference.enabled}
+                                                     disabled={fieldsDisabled}
+                                                     onChange={(value) => onBooleanChange('useSiwc', value)}
+                                                     label={t('auth_login.siwc_use_authorization')}
+                                                 />
+                                             )}
                                              {editor.supportsWebsockets && (
                                                  <ToggleSwitch
                                                      checked={editor.websockets}

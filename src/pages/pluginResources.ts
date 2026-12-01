@@ -1,5 +1,6 @@
 import type {PluginEntry, PluginMenu, PluginStoreEntry} from '@/services/api/plugins'
 import {normalizeApiBase} from '@/utils/connection'
+import {safeExternalUrl} from '@/utils/validation'
 
 export const PLUGIN_RESOURCES_REFRESH_EVENT = 'plugin-resources-refresh'
 
@@ -52,20 +53,113 @@ export const buildRepositoryURL = (repository: string | undefined): string => {
     return `https://github.com/${trimmed.replace(/^\/+/, '')}`
 }
 
+const normalizeRepository = (value: string) =>
+    buildRepositoryURL(value).replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase()
+
+export function safePluginStoreLink(value: string | undefined): string | undefined {
+    const link = safeExternalUrl(value)
+    if (!link) {
+        return undefined
+    }
+    const url = new URL(link)
+    return url.username || url.password ? undefined : link
+}
+
+const localeKeys: Readonly<Record<string, readonly string[]>> = {
+    'zh-cn': ['zh-cn', 'zh-hans', 'zh'],
+    'zh-tw': ['zh-tw', 'zh-hk', 'zh-hant'],
+    en: ['en'],
+    ru: ['ru'],
+}
+
+export function getPluginStoreDisplay(entry: PluginStoreEntry, language: string) {
+    const key      = language.toLowerCase()
+    const selected = key.startsWith('en-') ? 'en' : key.startsWith('ru-') ? 'ru' : key
+    const chain    = Object.prototype.hasOwnProperty.call(localeKeys, selected) ? localeKeys[selected]! : []
+    const locale   = chain.map((localeKey) => entry.locales?.[localeKey]).find(Boolean)
+    return {
+        name: locale?.name ?? (entry.name?.trim() || entry.id),
+        description: locale?.description ?? entry.description,
+        author: locale?.author ?? entry.author,
+        homepage: safePluginStoreLink(locale?.homepage) ?? safePluginStoreLink(entry.homepage),
+        license: locale?.license ?? entry.license,
+        tags: locale?.tags ?? entry.tags ?? [],
+    }
+}
+
+export const pluginStoreEntryKey = (entry: PluginStoreEntry): string =>
+    entry.store_id || `${entry.source_id}/${entry.id}`
+
+export function findPluginStoreUpdate(
+    plugin: PluginEntry, entries: readonly PluginStoreEntry[], failedSources: ReadonlySet<string>,
+): PluginStoreEntry | undefined {
+    const repository = plugin.metadata?.github_repository?.trim()
+    const candidates = entries.filter((entry) => entry.id === plugin.id && entry.installed && entry.update_available &&
+                                                 entry.source_id?.trim() && !failedSources.has(entry.source_id) &&
+                                                 safePluginStoreLink(buildRepositoryURL(entry.repository)) &&
+                                                 (!repository ||
+                                                  normalizeRepository(entry.repository) ===
+                                                  normalizeRepository(repository)))
+    return candidates.length === 1 ? candidates[0] : undefined
+}
+
+export const pluginStoreUpdateTarget = (entry: PluginStoreEntry, generation: number) => ({
+    generation,
+    id: entry.id,
+    sourceId: entry.source_id,
+    sourceUrl: entry.source_url,
+    key: pluginStoreEntryKey(entry),
+    repository: normalizeRepository(entry.repository),
+    version: entry.version,
+    installedVersion: entry.installed_version,
+    installType: entry.install_type,
+})
+
+export function resolvePluginStoreUpdate(
+    target: unknown, entries: readonly PluginStoreEntry[], failedSources: ReadonlySet<string>, generation: number,
+): PluginStoreEntry | undefined {
+    if (!target || typeof target !== 'object') {
+        return undefined
+    }
+    const { generation: expected, id, sourceId, sourceUrl, key, repository, version, installedVersion, installType } =
+              target as Partial<ReturnType<typeof pluginStoreUpdateTarget>>
+    if (expected !== generation || !sourceId || failedSources.has(sourceId)) {
+        return undefined
+    }
+    const matches = entries.filter((entry) => entry.installed &&
+                                              entry.update_available &&
+                                              entry.id ===
+                                              id &&
+                                              entry.source_id ===
+                                              sourceId &&
+                                              entry.source_url ===
+                                              sourceUrl &&
+                                              pluginStoreEntryKey(entry) ===
+                                              key &&
+                                              entry.version ===
+                                              version &&
+                                              entry.installed_version ===
+                                              installedVersion &&
+                                              entry.install_type ===
+                                              installType &&
+                                              normalizeRepository(entry.repository) ===
+                                              repository &&
+                                              safePluginStoreLink(buildRepositoryURL(entry.repository)))
+    return matches.length === 1 ? matches[0] : undefined
+}
+
 export const getPluginLogo = (plugin: PluginEntry, entries: PluginStoreEntry[]): string => {
     const ownLogo = plugin.logo?.trim() || plugin.metadata?.logo?.trim()
     if (ownLogo) {
         return ownLogo
     }
-    const repository          = plugin.metadata?.github_repository?.trim()
-    const normalizeRepository = (value: string) =>
-        buildRepositoryURL(value).replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase()
-    const matches             = entries.filter((entry) =>
-                                                   entry.id ===
-                                                   plugin.id &&
-                                                   (!repository ||
-                                                    normalizeRepository(entry.repository) ===
-                                                    normalizeRepository(repository)))
+    const repository = plugin.metadata?.github_repository?.trim()
+    const matches    = entries.filter((entry) =>
+                                          entry.id ===
+                                          plugin.id &&
+                                          (!repository ||
+                                           normalizeRepository(entry.repository) ===
+                                           normalizeRepository(repository)))
     return matches.length === 1 ? matches[0].logo?.trim() ?? '' : ''
 }
 
@@ -94,7 +188,8 @@ const getGitHubRepositoryOwner = (repository: string | undefined): string => {
     }
     try {
         const url = new URL(repositoryURL)
-        if (url.protocol !== 'https:' || !GITHUB_REPOSITORY_HOSTS.has(url.hostname.toLowerCase())) {
+        if (url.protocol !== 'https:' || url.username || url.password ||
+            !GITHUB_REPOSITORY_HOSTS.has(url.hostname.toLowerCase())) {
             return ''
         }
         const segments = url.pathname.split('/').filter(Boolean)
