@@ -1,17 +1,70 @@
 import { translations } from '@/i18n/locales'
 import type { Language } from '@/types'
-import {compareLooseSemver, parseLooseSemver} from '@/utils/looseSemver'
-import {describe, expect, test} from 'bun:test'
-import {readFileSync} from 'node:fs'
-import {fileURLToPath, URL} from 'node:url'
-import type {ReactElement} from 'react'
-import {createElement} from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
-import {sourceCallback} from './sourceCallbacks'
+import { compareLooseSemver, parseLooseSemver } from '@/utils/looseSemver'
+import { describe, expect, mock, test } from 'bun:test'
+import path from 'node:path'
+import type { ReactElement } from 'react'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import ts from 'typescript'
+import viteConfig from '../vite.config'
+import { sourceCallback, sourceExpression } from './sourceCallbacks'
 
-const viteConfigPath   = fileURLToPath(new URL('../vite.config.ts', import.meta.url))
-const viteConfig       = readFileSync(viteConfigPath, 'utf8')
-const minServerVersion = viteConfig.match(/__COMPAT_MIN_SERVER__:\s*JSON\.stringify\('(?<version>[^']+)'\)/)?.[1] ?? ''
+const minServerVersion = JSON.parse(viteConfig.define!.__COMPAT_MIN_SERVER__) as string
+
+const packageVersion = '{"version":"9.1.2"}'
+
+test.each([
+    { scenario: 'explicit VERSION', version: 'v9.8.7', expected: 'v9.8.7', warnings: 0 },
+    { scenario: 'Git describe', git: 'v9.7.1-3-gdeadbeef\n', expected: 'v9.7.1-3-gdeadbeef', warnings: 0 },
+    { scenario: 'package version', manifest: packageVersion, expected: '9.1.2', warnings: 1 },
+    { scenario: 'empty Git output', git: '\n', manifest: packageVersion, expected: '9.1.2', warnings: 1 },
+    { scenario: 'placeholder version', manifest: '{"version":"0.0.0"}', expected: 'dev', warnings: 2 },
+    { scenario: 'nonstring version', manifest: '{"version":123}', expected: 'dev', warnings: 2 },
+    { scenario: 'malformed manifest', manifest: '{', expected: 'dev', warnings: 2 },
+    { scenario: 'missing manifest', expected: 'dev', warnings: 2 },
+])('resolves panel build metadata from $scenario', ({ version, git, manifest, expected, warnings }) => {
+    const execFileSync = mock(() => {
+        if (git === undefined) {
+            throw new Error('Git fixture unavailable')
+        }
+        return git
+    })
+    const readManifest = mock(() => {
+        if (manifest === undefined) {
+            throw new Error('package fixture unavailable')
+        }
+        return manifest
+    })
+    const warn = mock()
+    const projectRoot = path.resolve(import.meta.dirname, '..')
+    const getVersion = sourceExpression<() => string>(
+        '../vite.config.ts',
+        node => ts.isFunctionDeclaration(node) && node.name?.text === 'getVersion',
+        {
+            process: { env: { VERSION: version } },
+            execFileSync,
+            fs: { readFileSync: readManifest },
+            path,
+            projectRoot,
+            console: { warn },
+        }
+    )
+    expect(getVersion()).toBe(expected)
+    expect(execFileSync).toHaveBeenCalledTimes(version ? 0 : 1)
+    if (!version) {
+        expect(execFileSync).toHaveBeenCalledWith(
+            'git',
+            ['describe', '--tags'],
+            expect.objectContaining({ cwd: projectRoot })
+        )
+    }
+    expect(readManifest).toHaveBeenCalledTimes(warnings > 0 ? 1 : 0)
+    expect(warn).toHaveBeenCalledTimes(warnings)
+    if (warnings === 2) {
+        expect(warn).toHaveBeenLastCalledWith(expect.stringContaining('using dev'))
+    }
+})
 
 interface Mismatch {
     reason: 'server_too_old' | 'panel_too_old'
@@ -22,13 +75,13 @@ interface Mismatch {
 }
 
 function bannerHarness({
-                           panelVersion = 'v1.26.0-aug.7',
-                           serverVersion = 'v8.0.23-aug.7',
-                           minPanelVersion = 'v1.26.0-aug.1',
-                           locale = 'en',
-                           dismissed = false,
-                       } = {}) {
-    const file           = 'components/common/VersionCompatBanner.tsx'
+    panelVersion = 'v1.26.0-aug.7',
+    serverVersion = 'v8.0.23-aug.7',
+    minPanelVersion = 'v1.26.0-aug.1',
+    locale = 'en' as Language,
+    dismissed = false,
+} = {}) {
+    const file = 'components/common/VersionCompatBanner.tsx'
     const detectMismatch = sourceCallback<(panel: string, server: string, minPanel: string) => Mismatch | null>(
         file,
         'detectMismatch',
@@ -36,15 +89,17 @@ function bannerHarness({
             parseLooseSemver,
             compareLooseSemver,
             __COMPAT_MIN_SERVER__: minServerVersion,
-        },
+        }
     )
-    const dictionary = translations[locale as Language] as Record<string, Record<string, unknown>>
-    const t              = (key: string, values: Record<string, unknown> = {}) => {
+    const dictionary: Partial<Record<string, Record<string, unknown>>> = translations[locale]
+    const t = (key: string, values: Record<string, unknown> = {}) => {
         const [group, entry] = key.split('.')
-        return String(dictionary[group]?.[entry] ?? values.defaultValue ?? key)
-            .replace(/\{\{(?<field>\w+)}}/g, (_match, field: string) => String(values[field] ?? ''))
+        return String(dictionary[group]?.[entry] ?? values.defaultValue ?? key).replace(
+            /\{\{(?<field>\w+)}}/g,
+            (_match, field: string) => String(values[field] ?? '')
+        )
     }
-    const component      = sourceCallback<() => ReactElement | null>(file, 'VersionCompatBanner', {
+    const component = sourceCallback<() => ReactElement | null>(file, 'VersionCompatBanner', {
         React: { createElement },
         useTranslation: () => ({ t }),
         useAuthStore: () => ({ serverVersion, serverMinPanelVersion: minPanelVersion }),
@@ -81,60 +136,58 @@ describe('version compatibility', () => {
         expect(parseLooseSemver('v8.0.23-aug.7-candidate')).toEqual([8, 0, 23, 7])
     })
 
-    test.each(['en', 'zh-CN', 'zh-TW', 'ru'])(
+    test.each(['en', 'zh-CN', 'zh-TW', 'ru'] as const)(
         'renders the backend-upgrade warning from the actual component in %s',
-        (locale) => {
+        locale => {
             const view = bannerHarness({ serverVersion: 'v8.0.23-aug.6', locale })
             expect(view.mismatch).toEqual({
-                                              reason: 'server_too_old',
-                                              panelVersion: '1.26.0-aug.7',
-                                              serverVersion: '8.0.23-aug.6',
-                                              minServerVersion: '8.0.23-aug.7',
-                                              minPanelVersion: '1.26.0-aug.1',
-                                          })
+                reason: 'server_too_old',
+                panelVersion: '1.26.0-aug.7',
+                serverVersion: '8.0.23-aug.6',
+                minServerVersion: '8.0.23-aug.7',
+                minPanelVersion: '1.26.0-aug.1',
+            })
             expect(view.markup).toContain('role="alert"')
-            const message = view.t(
-                'compat.server_too_old',
-                { panel: '1.26.0-aug.7', server: '8.0.23-aug.6', min: '8.0.23-aug.7' },
+            const message = view.t('compat.server_too_old', {
+                panel: '1.26.0-aug.7',
+                server: '8.0.23-aug.6',
+                min: '8.0.23-aug.7',
+            })
+            expect(view.markup).toContain(
+                renderToStaticMarkup(createElement('span', { className: 'message' }, message))
             )
-            expect(view.markup).toContain(renderToStaticMarkup(createElement(
-                'span',
-                { className: 'message' },
-                message,
-            )))
-        },
+        }
     )
 
-    test.each(['en', 'zh-CN', 'zh-TW', 'ru'])(
+    test.each(['en', 'zh-CN', 'zh-TW', 'ru'] as const)(
         'renders the panel-upgrade warning from the actual component in %s',
-        (locale) => {
+        locale => {
             const view = bannerHarness({ panelVersion: 'v1.26.0', minPanelVersion: 'v1.26.0-aug.1', locale })
             expect(view.mismatch).toEqual({
-                                              reason: 'panel_too_old',
-                                              panelVersion: '1.26.0',
-                                              serverVersion: '8.0.23-aug.7',
-                                              minServerVersion: '8.0.23-aug.7',
-                                              minPanelVersion: '1.26.0-aug.1',
-                                          })
+                reason: 'panel_too_old',
+                panelVersion: '1.26.0',
+                serverVersion: '8.0.23-aug.7',
+                minServerVersion: '8.0.23-aug.7',
+                minPanelVersion: '1.26.0-aug.1',
+            })
             expect(view.markup).toContain('role="alert"')
-            const message = view.t(
-                'compat.panel_too_old',
-                { panel: '1.26.0', server: '8.0.23-aug.7', min: '1.26.0-aug.1' },
+            const message = view.t('compat.panel_too_old', {
+                panel: '1.26.0',
+                server: '8.0.23-aug.7',
+                min: '1.26.0-aug.1',
+            })
+            expect(view.markup).toContain(
+                renderToStaticMarkup(createElement('span', { className: 'message' }, message))
             )
-            expect(view.markup).toContain(renderToStaticMarkup(createElement(
-                'span',
-                { className: 'message' },
-                message,
-            )))
-        },
+        }
     )
 
     test.each([
-                  {},
-                  { panelVersion: 'v1.26.0-aug.1' },
-                  { serverVersion: 'v8.0.24-aug.1' },
-                  { panelVersion: 'dev', serverVersion: 'unknown', minPanelVersion: '' },
-              ])('keeps compatible or unavailable version data without an alert: %j', (options) => {
+        {},
+        { panelVersion: 'v1.26.0-aug.1' },
+        { serverVersion: 'v8.0.24-aug.1' },
+        { panelVersion: 'dev', serverVersion: 'unknown', minPanelVersion: '' },
+    ])('keeps compatible or unavailable version data without an alert: %j', options => {
         const view = bannerHarness(options)
         expect(view.mismatch).toBeNull()
         expect(view.markup).toBe('')

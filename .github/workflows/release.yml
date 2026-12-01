@@ -64,14 +64,46 @@ jobs:
                     python3 <<'PY'
                     import os
                     import re
+                    from html.parser import HTMLParser
                     from pathlib import Path
 
+                    class PanelBuild(HTMLParser):
+                        def __init__(self):
+                            super().__init__()
+                            self.versions = {}
+
+                        def handle_starttag(self, tag, attrs):
+                            meta = dict(attrs)
+                            name = meta.get("name")
+                            if tag == "meta" and name in {"cpam-version", "cpam-minimum-server-version"}:
+                                if name in self.versions:
+                                    raise SystemExit(f"Duplicate panel metadata: {name}")
+                                self.versions[name] = meta.get("content", "")
+
+                    def valid_release_version(version):
+                        parts = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:-aug\.([0-9]+))?", version)
+                        return parts is not None and all(int(part) < 2**64 for part in parts.groups() if part is not None)
+
                     tag = os.environ["GITHUB_REF_NAME"]
+                    if not tag.startswith("v") or not valid_release_version(tag[1:]):
+                        raise SystemExit(f"Unsupported stable panel release tag: {tag}")
+                    panel = PanelBuild()
+                    panel.feed(Path("dist/management.html").read_text(encoding="utf-8"))
+                    minimum = panel.versions.get("cpam-minimum-server-version", "")
+                    if panel.versions.get("cpam-version") != tag or not valid_release_version(minimum):
+                        raise SystemExit("Panel version or minimum backend does not match the build contract")
                     changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
-                    match = re.search(rf"^##\s+{re.escape(tag)}\b.*?(?=^##\s+v|\Z)", changelog, re.M | re.S)
-                    if not match:
-                        raise SystemExit(f"CHANGELOG.md has no entry for {tag}")
-                    Path("release-notes.md").write_text(match.group(0).strip() + "\n", encoding="utf-8")
+                    matches = re.findall(rf"^##[ \t]+{re.escape(tag)}(?=\s|$).*?(?=^##[ \t]|\Z)", changelog, re.M | re.S)
+                    if len(matches) != 1:
+                        raise SystemExit(f"CHANGELOG.md must contain exactly one entry for {tag}")
+                    lines = matches[0].strip().splitlines()
+                    required = f"- Required server: CLIProxyAPI v{minimum}"
+                    declarations = [line for line in lines if re.match(r"^[ \t]*[-*]?[ \t]*Required server[ \t]*:", line, re.I)]
+                    if declarations and declarations != [required]:
+                        raise SystemExit("Release notes and panel build disagree on the minimum backend")
+                    if not declarations:
+                        lines[1:1] = ["", required]
+                    Path("release-notes.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
                     PY
 
             -   name: Create Release
@@ -86,7 +118,7 @@ jobs:
                     draft: false
                     # noinspection UndefinedParamsPresent
                     prerelease: false
-                    # Older CPA versions download Latest without checking panel requirements.
-                    make_latest: ${{ github.ref_name == 'v1.26.0-aug.7' && 'false' || '' }}
+                    # Keep GitHub Latest on the release compatible with older CPA updaters.
+                    make_latest: 'false'
                 env:
                     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

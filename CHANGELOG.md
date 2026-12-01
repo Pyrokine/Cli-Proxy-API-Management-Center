@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.29.2-aug.1
+
+- Required server: CLIProxyAPI v8.0.23-aug.7
+
+### Release basis
+
+- Previous fork release: v1.26.0-aug.7
+- Upstream releases compared: v1.26.0 through v1.29.2
+- Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
+
+The changes below were adapted for this fork. 以下为当前 fork 的融合与适配改动
+
+### English
+
+- Upgrade CPA before installing this panel to use the new server capabilities. Install from version history or download `management.html` from this release. If you stay on CPA v8.0.23-aug.7 with periodic panel updates enabled, set `remote-management.disable-auto-update-panel: true` before installing the panel manually to keep it installed.
+- GitHub Latest stays on CPAM v1.26.0-aug.6 for older updaters. With the paired CPA release, System shows the latest panel release and lists the highest compatible version if it differs. When no release qualifies, System says so. Version history shows the server requirement before installation.
+- Sign-in returns you to the page you were trying to open. The panel shows the account, plugin, and configuration options supported by the connected server, including the management session lifetime in Visual Editor when available.
+- Credential search, model filtering, and sorting use controls of the same height. The Codex eligibility check does not consume a reset credit. If the check fails, the last displayed count stays visible and confirmation is disabled.
+- Configuration drafts survive concurrent edits. Model and plugin operations show the saved result and keep the draft when the server reports a different value.
+- The credential editor validates priorities before saving. Batch deletion removes only confirmed items. Provider forms use the server's saved values and ignore results from a connection that has been left.
+- Visual configuration preserves inherited YAML values and rejects ordinary numeric input that would lose precision. Request log downloads follow the selected request and node. CSV exports retain the original fields and values.
+
+### 简体中文
+
+- 使用后端新增功能时，先升级 CPA，再从版本历史安装面板，或从本次 Release 下载 `management.html`；继续使用 CPA v8.0.23-aug.7 且开启定期面板更新时，手动安装前将 `remote-management.disable-auto-update-panel` 设为 `true`，保留所选版本
+- GitHub Latest 保留 CPAM v1.26.0-aug.6，供旧版更新器使用；连接配套 CPA 时，系统页显示最新面板版本，最高兼容版与最新版不同时另行显示，查不到兼容版本时给出提示；从版本历史安装前会显示最低后端要求
+- 登录后回到原页面；账号、插件和配置入口按当前后端支持的功能显示，后端支持时可在可视化编辑中设置管理会话有效期
+- 凭证搜索、模型筛选和排序控件统一高度；Codex 资格查询不消耗重置次数，查询失败时保留上次显示的次数并禁用确认
+- 并发修改配置时保留草稿；模型和插件操作显示实际保存结果，保存后读回不一致时保留草稿
+- 凭证优先级在保存前校验；批量删除只移除已确认成功的条目；供应商表单使用后端保存结果，离开当前连接后忽略迟到结果
+- 可视化配置保留继承的 YAML 值，拒绝会丢失精度的普通数字输入；日志下载对应选中的请求和节点，CSV 保留原字段和数值
+
 ## v1.26.0-aug.7 - 2026-11-25
 
 ### Release basis

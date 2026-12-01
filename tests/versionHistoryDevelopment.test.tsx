@@ -6,7 +6,7 @@ import { updateApi } from '@/services/api/update'
 import type { AxiosInstance } from 'axios'
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ReactElement, ReactNode } from 'react'
@@ -53,28 +53,141 @@ afterEach(() => {
     apiClient.setConfig({ apiBase: '', sessionToken: '' })
 })
 
-function publishedReleaseBody(tag: string): string {
-    const workflow = parseYaml(readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'))
-    const step     = workflow.jobs['build-and-release'].steps.find((step: { name: string }) => step.name ===
-                                                                                               'Generate release notes')
-    const script   = step.run.match(/^python3 <<'PY'\n(?<script>[\s\S]*?)\nPY\s*$/)?.[1]
+const workflow = parseYaml(readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'))
+const releaseSteps = workflow.jobs['build-and-release'].steps as Array<{
+    name: string
+    run?: string
+    with?: Record<string, unknown>
+}>
+
+function generateReleaseNotes(tag: string, minimum: string, changelog: string, buildTag = tag) {
+    const step = releaseSteps.find(({ name }) => name === 'Generate release notes')
+    const script = step?.run?.match(/^python3 <<'PY'\n(?<script>[\s\S]*?)\nPY\s*$/)?.[1]
     if (!script) {
         throw new Error('Release notes generator is missing')
     }
     const directory = mkdtempSync(join(tmpdir(), 'panel-release-notes-'))
     try {
-        writeFileSync(join(directory, 'CHANGELOG.md'), readFileSync(new URL('../CHANGELOG.md', import.meta.url)))
+        const dist = join(directory, 'dist')
+        mkdirSync(dist)
+        writeFileSync(
+            join(dist, 'management.html'),
+            `<!DOCTYPE html><html lang="en"><head>
+<meta name="cpam-version" content="${buildTag}">
+<meta name="cpam-minimum-server-version" content="${minimum}">
+</head><body></body></html>`
+        )
+        writeFileSync(join(directory, 'CHANGELOG.md'), changelog)
         const result = spawnSync('python3', ['-I', '-c', script], {
-            cwd: directory, encoding: 'utf8', env: { PATH: process.env.PATH, GITHUB_REF_NAME: tag },
+            cwd: directory,
+            encoding: 'utf8',
+            env: { PATH: process.env.PATH, GITHUB_REF_NAME: tag },
         })
-        if (result.status !== 0) {
-            throw new Error(result.error?.message ?? result.stderr)
+        if (result.error) {
+            throw result.error
         }
-        return readFileSync(join(directory, 'release-notes.md'), 'utf8')
+        const output = join(directory, 'release-notes.md')
+        return {
+            status: result.status,
+            stderr: result.stderr,
+            body: existsSync(output) ? readFileSync(output, 'utf8') : null,
+        }
     } finally {
         rmSync(directory, { recursive: true, force: true })
     }
 }
+
+function publishedReleaseBody(tag: string, minimum: string): string {
+    const notes = generateReleaseNotes(tag, minimum, readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8'))
+    if (notes.status !== 0 || notes.body === null) {
+        throw new Error(notes.stderr || 'Release notes were not generated')
+    }
+    return notes.body
+}
+
+describe('panel release workflow', () => {
+    const tag = 'v1.26.0-aug.7'
+    const minimum = '8.0.23-aug.7'
+    const chapter = `## ${tag} - 2026-11-25\n\n- Exact release notes\n`
+    const required = `- Required server: CLIProxyAPI v${minimum}`
+
+    test('publishes the management asset and its notes without moving GitHub Latest', () => {
+        expect(releaseSteps.find(({ name }) => name === 'Create Release')?.with).toMatchObject({
+            files: 'dist/management.html',
+            body_path: 'release-notes.md',
+            draft: false,
+            prerelease: false,
+            make_latest: 'false',
+        })
+    })
+
+    test('uses the exact tag chapter and inserts one requirement from the artifact', () => {
+        const notes = generateReleaseNotes(
+            tag,
+            minimum,
+            [
+                `## ${tag}0 - 2026-11-26\n- A similar version\n`,
+                `## ${tag}-rc.1 - 2026-11-24\n- A prerelease\n`,
+                chapter,
+                '## Other changes\n- Outside the release chapter\n',
+            ].join('\n')
+        )
+        expect(notes.status).toBe(0)
+        expect(notes.body).toBe(`## ${tag} - 2026-11-25\n\n${required}\n\n- Exact release notes\n`)
+    })
+
+    test.each([`## ${tag}0\n`, `## ${tag}-rc.1\n`, `${chapter}\n${chapter}`])(
+        'fails without exactly one matching chapter in %j',
+        changelog => {
+            expect(generateReleaseNotes(tag, minimum, changelog)).toEqual({
+                status: 1,
+                stderr: `CHANGELOG.md must contain exactly one entry for ${tag}\n`,
+                body: null,
+            })
+        }
+    )
+
+    test('accepts a stable tag and minimum without an aug suffix', () => {
+        expect(generateReleaseNotes('v1.26.0', '8.0.23', '## v1.26.0\n')).toMatchObject({
+            status: 0,
+            body: '## v1.26.0\n\n- Required server: CLIProxyAPI v8.0.23\n',
+        })
+    })
+
+    test.each([`${tag}-rc.1`, `${tag}+build.1`, 'v1.26', '1.26.0', 'v1.26.0-aug.18446744073709551616'])(
+        'rejects unsupported stable release tag %s even with a matching build and chapter',
+        invalidTag => {
+            expect(generateReleaseNotes(invalidTag, minimum, `## ${invalidTag}\n`)).toEqual({
+                status: 1,
+                stderr: `Unsupported stable panel release tag: ${invalidTag}\n`,
+                body: null,
+            })
+        }
+    )
+
+    test.each([
+        ['v1.26.0-aug.8', minimum],
+        [tag, ''],
+        [tag, '8.0.23-rc.1'],
+        [tag, '8.0.23-aug.18446744073709551616'],
+    ])('rejects a build with version %s and minimum %s outside the release contract', (buildTag, buildMinimum) => {
+        const notes = generateReleaseNotes(tag, buildMinimum, chapter, buildTag)
+        expect(notes.status).toBe(1)
+        expect(notes.stderr).toContain('Panel version or minimum backend does not match')
+        expect(notes.body).toBeNull()
+    })
+
+    test.each([
+        '- Required server: CLIProxyAPI v8.0.23-aug.6',
+        '- Required server : CLIProxyAPI v8.0.23-aug.6',
+        `${required}\n${required}`,
+    ])('rejects conflicting or duplicate minimum backend declarations in %j', declaration => {
+        const notes = generateReleaseNotes(tag, minimum, `${chapter}\n${declaration}\n`)
+        expect(notes.status).toBe(1)
+        expect(notes.stderr).toContain('Release notes and panel build disagree')
+        expect(notes.body).toBeNull()
+    })
+})
 
 interface ButtonProps {
     children?: ReactNode
@@ -874,7 +987,7 @@ describe('release compatibility statements', () => {
 
 describe('release confirmation contracts', () => {
     const targetVersion = 'v1.26.0-aug.5'
-    const body = publishedReleaseBody(targetVersion)
+    const body = publishedReleaseBody(targetVersion, '8.0.23-aug.1')
 
     test.each([
         ['v8.0.22-aug.1', true],
@@ -955,7 +1068,7 @@ describe('release confirmation contracts', () => {
         ['v8.0.23-aug.7', false],
     ] as const)('checks the aug.7 panel requirement against %s', async (serverVersion, blocked) => {
         const targetVersion = 'v1.26.0-aug.7'
-        const body = publishedReleaseBody(targetVersion)
+        const body = publishedReleaseBody(targetVersion, '8.0.23-aug.7')
         const extract = helpers.extractRequiredServerVersion as (body: string) => string | null
         const lines = body.split('\n')
         for (const prefix of ['- Required server:', '- 管理面板的最低后端版本为']) {
