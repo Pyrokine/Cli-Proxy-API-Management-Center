@@ -11,16 +11,16 @@ import iconMinimax from '@/assets/icons/minimax.svg'
 import iconOpenaiDark from '@/assets/icons/openai-dark.svg'
 import iconOpenaiLight from '@/assets/icons/openai-light.svg'
 import iconQwen from '@/assets/icons/qwen.svg'
-import {INLINE_LOGO_JPEG} from '@/assets/logoInline'
-import {usePageTransitionLayer} from '@/components/common/PageTransitionLayer'
-import {Sheet, type SheetColumn} from '@/components/common/Sheet'
-import {VersionHistoryModal} from '@/components/system/VersionHistoryModal'
-import {Button} from '@/components/ui/Button'
-import {Card} from '@/components/ui/Card'
-import {IconBookOpen, IconCode, IconExternalLink, IconGithub} from '@/components/ui/icons'
-import {Select} from '@/components/ui/Select'
-import {versionApi} from '@/services/api'
-import {apiClient} from '@/services/api/client'
+import { INLINE_LOGO_JPEG } from '@/assets/logoInline'
+import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer'
+import { Sheet, type SheetColumn } from '@/components/common/Sheet'
+import { VersionHistoryModal } from '@/components/system/VersionHistoryModal'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { IconBookOpen, IconCode, IconExternalLink, IconGithub } from '@/components/ui/icons'
+import { Select } from '@/components/ui/Select'
+import { versionApi } from '@/services/api'
+import { apiClient } from '@/services/api/client'
 import {
     modelCatalogApi,
     type ModelCatalogRefreshMeta,
@@ -36,18 +36,18 @@ import {
     type RateLimitStatusResponse,
     type RateLimitUnbanResult,
 } from '@/services/api/rateLimits'
-import {releasesApi} from '@/services/api/releases'
-import {useAuthStore, useConfigStore, useModelsStore, useNotificationStore, useThemeStore} from '@/stores'
-import type {ApiError} from '@/types/api'
-import {formatDateTime} from '@/utils/format'
-import {getErrorMessage} from '@/utils/helpers'
-import {compareLooseSemver, parseLooseSemver} from '@/utils/looseSemver'
-import {classifyModels, getLocalizedOtherLabel} from '@/utils/models'
-import {redactSensitiveText} from '@/utils/redaction'
-import {safeExternalUrl} from '@/utils/validation'
-import {useCallback, useEffect, useEffectEvent, useMemo, useRef, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {Link} from 'react-router'
+import { type Release, releasesApi } from '@/services/api/releases'
+import { useAuthStore, useConfigStore, useModelsStore, useNotificationStore, useThemeStore } from '@/stores'
+import type { ApiError } from '@/types/api'
+import { formatDateTime } from '@/utils/format'
+import { getErrorMessage } from '@/utils/helpers'
+import { compareLooseSemver, parseLooseSemver } from '@/utils/looseSemver'
+import { classifyModels, getLocalizedOtherLabel } from '@/utils/models'
+import { redactSensitiveText } from '@/utils/redaction'
+import { safeExternalUrl } from '@/utils/validation'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import styles from './SystemPage.module.scss'
 
 const MODEL_CATEGORY_ICONS: Record<string, string | { light: string; dark: string }> = {
@@ -70,7 +70,7 @@ const CATALOG_SOURCE_LABELS = {
 } as const
 
 const DEFAULT_UPDATE_CHECK_INTERVAL_MINUTES = 180
-const MIN_UPDATE_CHECK_INTERVAL_MINUTES     = 30
+const MIN_UPDATE_CHECK_INTERVAL_MINUTES = 30
 
 type VersionCheckTarget = 'panel' | 'cpa'
 
@@ -79,11 +79,12 @@ interface VersionCheck {
     checkedAt: number
     version?: string
     publishedAt?: string
+    compatibleRelease?: Pick<Release, 'tag_name'> | null
     error?: string
 }
 
 const compareVersions = (latest?: string | null, current?: string | null) => {
-    const latestParts  = parseLooseSemver(latest ?? '')
+    const latestParts = parseLooseSemver(latest ?? '')
     const currentParts = parseLooseSemver(current ?? '')
     if (!latestParts || !currentParts) {
         return null
@@ -96,30 +97,30 @@ export function SystemPage() {
 
     const { showNotification, showConfirmation } = useNotificationStore()
 
-    const addPersistentNotification = useNotificationStore((s) => s.addPersistentNotification)
+    const addPersistentNotification = useNotificationStore(s => s.addPersistentNotification)
 
-    const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
+    const resolvedTheme = useThemeStore(state => state.resolvedTheme)
 
     const transitionLayer = usePageTransitionLayer()
 
     const pageLayerStatus = transitionLayer?.status ?? 'current'
 
-    const auth           = useAuthStore()
+    const auth = useAuthStore()
     const authGeneration = apiClient.getAuthGeneration()
 
-    const config = useConfigStore((state) => state.config)
+    const config = useConfigStore(state => state.config)
 
-    const fetchConfig = useConfigStore((state) => state.fetchConfig)
+    const fetchConfig = useConfigStore(state => state.fetchConfig)
 
-    const models = useModelsStore((state) => state.runtimeModels)
+    const models = useModelsStore(state => state.runtimeModels)
 
-    const modelsLoading = useModelsStore((state) => state.runtimeLoading)
+    const modelsLoading = useModelsStore(state => state.runtimeLoading)
 
-    const modelsError = useModelsStore((state) => state.runtimeError)
+    const modelsError = useModelsStore(state => state.runtimeError)
 
-    const fetchRuntimeModelsFromStore = useModelsStore((state) => state.fetchRuntimeModels)
+    const fetchRuntimeModelsFromStore = useModelsStore(state => state.fetchRuntimeModels)
 
-    const modelsCache = useModelsStore((state) => state.runtimeCache)
+    const modelsCache = useModelsStore(state => state.runtimeCache)
 
     const displayedModels = modelsError && modelsCache?.apiBase === auth.apiBase ? modelsCache.data : models
 
@@ -137,7 +138,7 @@ export function SystemPage() {
             setModelsCachePreference({ value, error: '' })
             window.location.reload()
         } catch (error: unknown) {
-            setModelsCachePreference((current) => ({ ...current, error: getErrorMessage(error) }))
+            setModelsCachePreference(current => ({ ...current, error: getErrorMessage(error) }))
         }
     }
 
@@ -154,33 +155,33 @@ export function SystemPage() {
 
     const [versionChecks, setVersionChecks] = useState<Partial<Record<VersionCheckTarget, VersionCheck>>>({})
 
-    const [catalogMeta, setCatalogMeta] = useState<ModelCatalogRefreshMeta | null>(
-        null)
+    const [catalogMeta, setCatalogMeta] = useState<ModelCatalogRefreshMeta | null>(null)
 
-    const [catalogMetaError, setCatalogMetaError]           = useState<string | null>(null)
+    const [catalogMetaError, setCatalogMetaError] = useState<string | null>(null)
     const [catalogRefreshResults, setCatalogRefreshResults] = useState<{
-                                                                           generation: number
-                                                                           results: ModelCatalogRefreshResult[]
-                                                                       } | null>(null)
-    const displayedCatalogRefreshResults                    = catalogRefreshResults?.generation === authGeneration
-                                                              ? catalogRefreshResults.results : []
-    const catalogSourceLabel                                = useCallback((source: ModelCatalogSource) => {
-        const [key, defaultValue] = CATALOG_SOURCE_LABELS[source]
-        return t(key, { defaultValue })
-    }, [t])
+        generation: number
+        results: ModelCatalogRefreshResult[]
+    } | null>(null)
+    const displayedCatalogRefreshResults =
+        catalogRefreshResults?.generation === authGeneration ? catalogRefreshResults.results : []
+    const catalogSourceLabel = useCallback(
+        (source: ModelCatalogSource) => {
+            const [key, defaultValue] = CATALOG_SOURCE_LABELS[source]
+            return t(key, { defaultValue })
+        },
+        [t]
+    )
 
-    const [catalogRefreshing, setCatalogRefreshing]     = useState(false)
-    const catalogRequest                                = useRef(0)
-    const catalogInFlight                               = useRef<number | null>(null)
-    const [serverIdentity, setServerIdentity]           = useState<{
-                                                                       generation: number
-                                                                       id: string
-                                                                       persistent: boolean
-                                                                   } | null>(null)
+    const [catalogRefreshing, setCatalogRefreshing] = useState(false)
+    const catalogRequest = useRef(0)
+    const catalogInFlight = useRef<number | null>(null)
+    const [serverIdentity, setServerIdentity] = useState<{
+        generation: number
+        id: string
+        persistent: boolean
+    } | null>(null)
     const [serverIdentityError, setServerIdentityError] = useState<number | null>(null)
-    const displayedServerIdentity                       = serverIdentity?.generation === authGeneration ?
-                                                          serverIdentity :
-                                                          null
+    const displayedServerIdentity = serverIdentity?.generation === authGeneration ? serverIdentity : null
 
     const [bannedIPs, setBannedIPs] = useState<BannedIPEntry[]>([])
 
@@ -188,8 +189,7 @@ export function SystemPage() {
 
     const [rateLimitLoading, setRateLimitLoading] = useState(false)
 
-    const [rateLimitLoadState, setRateLimitLoadState] = useState<'loading' | 'loaded' | 'unavailable'>(
-        'loading')
+    const [rateLimitLoadState, setRateLimitLoadState] = useState<'loading' | 'loaded' | 'unavailable'>('loading')
 
     const [rateLimitStale, setRateLimitStale] = useState(false)
 
@@ -205,14 +205,21 @@ export function SystemPage() {
 
     const modelsRequestGeneration = useRef(0)
 
-    const versionCheckInFlight = useRef<Partial<Record<VersionCheckTarget, {
-        generation: number;
-        request: Promise<void>
-    }>>>({})
+    const versionCheckInFlight = useRef<
+        Partial<
+            Record<
+                VersionCheckTarget,
+                {
+                    generation: number
+                    request: Promise<void>
+                }
+            >
+        >
+    >({})
 
     const notifiedRateLimitEventKeys = useRef<Set<string>>(new Set())
 
-    const rateLimitLoaded  = useRef(false)
+    const rateLimitLoaded = useRef(false)
     const rateLimitRequest = useRef(0)
 
     const invalidateModelsRequest = useCallback(() => {
@@ -223,16 +230,16 @@ export function SystemPage() {
 
     const groupedModels = useMemo(
         () => classifyModels(displayedModels, { otherLabel, t }),
-        [displayedModels, otherLabel, t],
+        [displayedModels, otherLabel, t]
     )
 
     const catalogSources = useMemo(() => {
         if (!catalogMeta) {
             return []
         }
-        return Array.from(new Set([catalogMeta.source, ...catalogMeta.sources].filter((source) => source !==
-                                                                                                  'embed' &&
-                                                                                                  source.trim())))
+        return Array.from(
+            new Set([catalogMeta.source, ...catalogMeta.sources].filter(source => source !== 'embed' && source.trim()))
+        )
     }, [catalogMeta])
 
     const renderCatalogSources = (sources: string[]) => {
@@ -245,11 +252,17 @@ export function SystemPage() {
                 <span key={source}>
                     {index > 0 && ', '}
                     {sourceURL ? (
-                        <a href={sourceURL} target='_blank' rel='noopener noreferrer'
-                           className={styles.inlineSourceLink}>
+                        <a
+                            href={sourceURL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={styles.inlineSourceLink}
+                        >
                             {source}
                         </a>
-                    ) : source}
+                    ) : (
+                        source
+                    )}
                 </span>
             )
         })
@@ -262,19 +275,21 @@ export function SystemPage() {
     const requiredPanelVersion = auth.serverMinPanelVersion || '-'
 
     const panelBuildTime =
-              typeof __BUILD_TIME__ === 'string' && __BUILD_TIME__ ? formatDateTime(__BUILD_TIME__, i18n.language) : '-'
+        typeof __BUILD_TIME__ === 'string' && __BUILD_TIME__ ? formatDateTime(__BUILD_TIME__, i18n.language) : '-'
 
     const serverBuildTime = auth.serverBuildDate ? formatDateTime(auth.serverBuildDate, i18n.language) : '-'
 
     const panelCheck = versionChecks.panel?.generation === authGeneration ? versionChecks.panel : undefined
-    const cpaCheck   = versionChecks.cpa?.generation === authGeneration ? versionChecks.cpa : undefined
+    const cpaCheck = versionChecks.cpa?.generation === authGeneration ? versionChecks.cpa : undefined
+    const compatiblePanel = panelCheck?.compatibleRelease
 
     const releaseStatus = (check: VersionCheck | undefined, currentVersion: string) => {
         if (check?.error) {
             return t('system_info.version_check_error')
         }
-        return compareVersions(check?.version, currentVersion) === 0 ? t('system_info.latest_remote_current') :
-               (check?.version ?? '-')
+        return compareVersions(check?.version, currentVersion) === 0
+            ? t('system_info.latest_remote_current')
+            : (check?.version ?? '-')
     }
 
     const remoteManagement = config?.remoteManagement
@@ -282,7 +297,7 @@ export function SystemPage() {
     const remoteManagementLoaded = config !== null
 
     const panelRepository =
-              remoteManagement?.panelGithubRepository || 'https://github.com/Pyrokine/Cli-Proxy-API-Management-Center'
+        remoteManagement?.panelGithubRepository || 'https://github.com/Pyrokine/Cli-Proxy-API-Management-Center'
 
     const cpaRepository = remoteManagement?.cpaGithubRepository || 'https://github.com/Pyrokine/CLIProxyAPI'
 
@@ -293,16 +308,16 @@ export function SystemPage() {
     const autoUpdateCPAEnabled = !remoteManagementLoaded ? null : (remoteManagement?.autoUpdateCPA ?? false)
 
     const autoCheckIntervalMinutes = !remoteManagementLoaded
-                                     ? null
-                                     : typeof remoteManagement?.checkInterval === 'number' &&
-                                       remoteManagement.checkInterval >= MIN_UPDATE_CHECK_INTERVAL_MINUTES
-                                       ? remoteManagement.checkInterval
-                                       : DEFAULT_UPDATE_CHECK_INTERVAL_MINUTES
+        ? null
+        : typeof remoteManagement?.checkInterval === 'number' &&
+            remoteManagement.checkInterval >= MIN_UPDATE_CHECK_INTERVAL_MINUTES
+          ? remoteManagement.checkInterval
+          : DEFAULT_UPDATE_CHECK_INTERVAL_MINUTES
 
     const autoCheckIntervalLabel =
-              autoCheckIntervalMinutes === null
-              ? t('common.not_set')
-              : t('system_info.check_interval_minutes', { count: autoCheckIntervalMinutes })
+        autoCheckIntervalMinutes === null
+            ? t('common.not_set')
+            : t('system_info.check_interval_minutes', { count: autoCheckIntervalMinutes })
 
     const getIconForCategory = (categoryId: string): string | null => {
         const iconEntry = MODEL_CATEGORY_ICONS[categoryId]
@@ -315,223 +330,230 @@ export function SystemPage() {
         return resolvedTheme === 'dark' ? iconEntry.dark : iconEntry.light
     }
 
-    const fetchRuntimeModels = useCallback(async ({ forceRefresh = false }: { forceRefresh?: boolean } = {}) => {
-        const requestGeneration = ++modelsRequestGeneration.current
-        const isCurrent         = () => requestGeneration === modelsRequestGeneration.current &&
-                                        authGeneration === apiClient.getAuthGeneration()
-        if (pageLayerStatus !== 'current' || !isCurrent()) {
-            return
-        }
-        if (auth.connectionStatus !== 'connected') {
-            setModelRequestLoading(false)
-            setModelStatus({
-                               type: 'warning',
-                               message: t('notification.connection_required'),
-                           })
-            return
-        }
-
-        if (!auth.apiBase) {
-            setModelRequestLoading(false)
-            showNotification(t('notification.connection_required'), 'warning')
-            return
-        }
-
-        setModelRequestLoading(true)
-        setModelStatus({ type: 'muted', message: t('system_info.models_loading') })
-        try {
-            const list = await fetchRuntimeModelsFromStore(auth.apiBase, forceRefresh)
-            if (!isCurrent()) {
+    const fetchRuntimeModels = useCallback(
+        async ({ forceRefresh = false }: { forceRefresh?: boolean } = {}) => {
+            const requestGeneration = ++modelsRequestGeneration.current
+            const isCurrent = () =>
+                requestGeneration === modelsRequestGeneration.current &&
+                authGeneration === apiClient.getAuthGeneration()
+            if (pageLayerStatus !== 'current' || !isCurrent()) {
                 return
             }
-            const hasModels = list.length > 0
-            setModelStatus({
-                               type: hasModels ? 'success' : 'warning',
-                               message: hasModels
-                                        ? t('system_info.models_count', { count: list.length })
-                                        : t('system_info.models_empty'),
-                           })
-            if (forceRefresh && hasModels) {
-                addPersistentNotification(
-                    t('system_info.models_count', { count: list.length }),
-                    'success',
-                    'model-update',
-                )
-            }
-        } catch (err: unknown) {
-            if (!isCurrent()) {
-                return
-            }
-            const message = redactSensitiveText(getErrorMessage(err))
-            const suffix  = message ? `: ${message}` : ''
-            const text    = `${t('system_info.models_error')}${suffix}`
-            setModelStatus({ type: 'error', message: text })
-            if (forceRefresh) {
-                addPersistentNotification(text, 'error', 'model-update')
-            }
-        } finally {
-            if (isCurrent()) {
+            if (auth.connectionStatus !== 'connected') {
                 setModelRequestLoading(false)
+                setModelStatus({
+                    type: 'warning',
+                    message: t('notification.connection_required'),
+                })
+                return
             }
-        }
-    }, [
-                                               addPersistentNotification,
-                                               auth.apiBase,
-                                               auth.connectionStatus,
-                                               authGeneration,
-                                               fetchRuntimeModelsFromStore,
-                                               pageLayerStatus,
-                                               showNotification,
-                                               t,
-                                           ])
 
-    const fetchRateLimitStatus = useCallback(async (readback?: RateLimitStatusResponse) => {
-        const request   = ++rateLimitRequest.current
-        const isCurrent = () => request === rateLimitRequest.current && authGeneration === apiClient.getAuthGeneration()
-        if (!isCurrent()) {
-            return
-        }
-        setRateLimitLoading(true)
-        if (!rateLimitLoaded.current) {
-            setRateLimitLoadState('loading')
-        }
-        try {
-            const data = readback ?? await rateLimitsApi.getStatus()
+            if (!auth.apiBase) {
+                setModelRequestLoading(false)
+                showNotification(t('notification.connection_required'), 'warning')
+                return
+            }
+
+            setModelRequestLoading(true)
+            setModelStatus({ type: 'muted', message: t('system_info.models_loading') })
+            try {
+                const list = await fetchRuntimeModelsFromStore(auth.apiBase, forceRefresh)
+                if (!isCurrent()) {
+                    return
+                }
+                const hasModels = list.length > 0
+                setModelStatus({
+                    type: hasModels ? 'success' : 'warning',
+                    message: hasModels
+                        ? t('system_info.models_count', { count: list.length })
+                        : t('system_info.models_empty'),
+                })
+                if (forceRefresh && hasModels) {
+                    addPersistentNotification(
+                        t('system_info.models_count', { count: list.length }),
+                        'success',
+                        'model-update'
+                    )
+                }
+            } catch (err: unknown) {
+                if (!isCurrent()) {
+                    return
+                }
+                const message = redactSensitiveText(getErrorMessage(err))
+                const suffix = message ? `: ${message}` : ''
+                const text = `${t('system_info.models_error')}${suffix}`
+                setModelStatus({ type: 'error', message: text })
+                if (forceRefresh) {
+                    addPersistentNotification(text, 'error', 'model-update')
+                }
+            } finally {
+                if (isCurrent()) {
+                    setModelRequestLoading(false)
+                }
+            }
+        },
+        [
+            addPersistentNotification,
+            auth.apiBase,
+            auth.connectionStatus,
+            authGeneration,
+            fetchRuntimeModelsFromStore,
+            pageLayerStatus,
+            showNotification,
+            t,
+        ]
+    )
+
+    const fetchRateLimitStatus = useCallback(
+        async (readback?: RateLimitStatusResponse) => {
+            const request = ++rateLimitRequest.current
+            const isCurrent = () =>
+                request === rateLimitRequest.current && authGeneration === apiClient.getAuthGeneration()
             if (!isCurrent()) {
                 return
             }
-            const nextBanned = data.banned_ips ?? []
-            const nextEvents = data.rate_limit_events ?? (data.unban_history ?? []).map((entry) => ({
-                type: 'manual_unban' as const,
-                ip: entry.ip,
-                occurred_at: entry.unbanned_at,
-                banned_until: entry.banned_until,
-                ban_count: entry.ban_count,
-            }))
-            nextBanned
-                .map((entry) => ({ entry, key: `security:ip-banned:${entry.ip}:${entry.banned_until}` }))
-                .filter(({ key }) => !notifiedRateLimitEventKeys.current.has(key))
-                .slice(0, 5)
-                .forEach(({ entry, key }) => {
-                    notifiedRateLimitEventKeys.current.add(key)
-                    addPersistentNotification(
-                        t('notifications.security_ip_banned_notice', {
-                            ip: entry.ip,
-                            count: entry.ban_count,
-                            defaultValue: '管理登录来源 {{ip}} 已被临时限制，累计 {{count}} 次触发限制',
-                        }),
-                        'warning',
-                        'security',
-                        { dedupeKey: key },
-                    )
-                })
-            nextEvents
-                .filter((entry) => entry.type !== 'ban_started')
-                .map((entry) => ({
-                    entry,
-                    key: `security:ip-unbanned:${entry.type}:${entry.ip}:${entry.occurred_at}`,
-                }))
-                .filter(({ key }) => !notifiedRateLimitEventKeys.current.has(key))
-                .slice(0, 5)
-                .forEach(({ entry, key }) => {
-                    notifiedRateLimitEventKeys.current.add(key)
-                    addPersistentNotification(
-                        t('notifications.security_ip_unbanned_notice', {
-                            ip: entry.ip,
-                            defaultValue: '管理登录来源 {{ip}} 已解除限制',
-                        }),
-                        'info',
-                        'security',
-                        { dedupeKey: key },
-                    )
-                })
-            setBannedIPs(nextBanned)
-            setRateLimitEvents(nextEvents)
-            setRateLimitClientIP(data.client_ip ?? '')
-            setRateLimitClientSource(data.client_ip_source ?? '')
-            setRateLimitPersistenceAvailable(data.rate_limit_persistence_available ?? null)
-            setRateLimitLoadState('loaded')
-            setRateLimitStale(false)
-            setRateLimitError('')
-            rateLimitLoaded.current = true
-        } catch (error: unknown) {
-            if (isCurrent()) {
-                setRateLimitError(getErrorMessage(error))
-                setRateLimitStale(rateLimitLoaded.current)
-                setRateLimitLoadState(rateLimitLoaded.current ? 'loaded' : 'unavailable')
-                showNotification(t('system_info.rate_limit_refresh_failed'), 'error')
+            setRateLimitLoading(true)
+            if (!rateLimitLoaded.current) {
+                setRateLimitLoadState('loading')
             }
-        } finally {
-            if (isCurrent()) {
-                setRateLimitLoading(false)
+            try {
+                const data = readback ?? (await rateLimitsApi.getStatus())
+                if (!isCurrent()) {
+                    return
+                }
+                const nextBanned = data.banned_ips ?? []
+                const nextEvents =
+                    data.rate_limit_events ??
+                    (data.unban_history ?? []).map(entry => ({
+                        type: 'manual_unban' as const,
+                        ip: entry.ip,
+                        occurred_at: entry.unbanned_at,
+                        banned_until: entry.banned_until,
+                        ban_count: entry.ban_count,
+                    }))
+                nextBanned
+                    .map(entry => ({ entry, key: `security:ip-banned:${entry.ip}:${entry.banned_until}` }))
+                    .filter(({ key }) => !notifiedRateLimitEventKeys.current.has(key))
+                    .slice(0, 5)
+                    .forEach(({ entry, key }) => {
+                        notifiedRateLimitEventKeys.current.add(key)
+                        addPersistentNotification(
+                            t('notifications.security_ip_banned_notice', {
+                                ip: entry.ip,
+                                count: entry.ban_count,
+                                defaultValue: '管理登录来源 {{ip}} 已被临时限制，累计 {{count}} 次触发限制',
+                            }),
+                            'warning',
+                            'security',
+                            { dedupeKey: key }
+                        )
+                    })
+                nextEvents
+                    .filter(entry => entry.type !== 'ban_started')
+                    .map(entry => ({
+                        entry,
+                        key: `security:ip-unbanned:${entry.type}:${entry.ip}:${entry.occurred_at}`,
+                    }))
+                    .filter(({ key }) => !notifiedRateLimitEventKeys.current.has(key))
+                    .slice(0, 5)
+                    .forEach(({ entry, key }) => {
+                        notifiedRateLimitEventKeys.current.add(key)
+                        addPersistentNotification(
+                            t('notifications.security_ip_unbanned_notice', {
+                                ip: entry.ip,
+                                defaultValue: '管理登录来源 {{ip}} 已解除限制',
+                            }),
+                            'info',
+                            'security',
+                            { dedupeKey: key }
+                        )
+                    })
+                setBannedIPs(nextBanned)
+                setRateLimitEvents(nextEvents)
+                setRateLimitClientIP(data.client_ip ?? '')
+                setRateLimitClientSource(data.client_ip_source ?? '')
+                setRateLimitPersistenceAvailable(data.rate_limit_persistence_available ?? null)
+                setRateLimitLoadState('loaded')
+                setRateLimitStale(false)
+                setRateLimitError('')
+                rateLimitLoaded.current = true
+            } catch (error: unknown) {
+                if (isCurrent()) {
+                    setRateLimitError(getErrorMessage(error))
+                    setRateLimitStale(rateLimitLoaded.current)
+                    setRateLimitLoadState(rateLimitLoaded.current ? 'loaded' : 'unavailable')
+                    showNotification(t('system_info.rate_limit_refresh_failed'), 'error')
+                }
+            } finally {
+                if (isCurrent()) {
+                    setRateLimitLoading(false)
+                }
             }
-        }
-    }, [addPersistentNotification, authGeneration, showNotification, t])
+        },
+        [addPersistentNotification, authGeneration, showNotification, t]
+    )
 
     const handleUnban = useCallback(
         (ip: string) => {
             showConfirmation({
-                                 title: t('system_info.rate_limit_unban'),
-                                 message: t('system_info.rate_limit_unban_confirm'),
-                                 confirmText: t('common.confirm'),
-                                 onConfirm: async () => {
-                                     const isCurrent = () => authGeneration === apiClient.getAuthGeneration()
-                                     if (!isCurrent()) {
-                                         return
-                                     }
-                                     setUnbanning({ ip, generation: authGeneration })
-                                     let readback: RateLimitStatusResponse | undefined
-                                     let result: RateLimitUnbanResult | undefined
-                                     let failure: ApiError | undefined
-                                     try {
-                                         result = await rateLimitsApi.unban(ip, (status) => {
-                                             readback = status
-                                         })
-                                     } catch (err: unknown) {
-                                         failure = err as ApiError
-                                         result  = failure.data as RateLimitUnbanResult | undefined
-                                     } finally {
-                                         if (isCurrent()) {
-                                             setUnbanning(null)
-                                         }
-                                     }
-                                     if (!isCurrent()) {
-                                         return
-                                     }
-                                     const noLongerBanned = Array.isArray(readback?.banned_ips) &&
-                                                            !readback.banned_ips.some((entry) => entry.ip === ip)
-                                     if (readback) {
-                                         await fetchRateLimitStatus(readback)
-                                     } else {
-                                         setRateLimitStale(rateLimitLoaded.current)
-                                         setRateLimitLoadState(rateLimitLoaded.current ? 'loaded' : 'unavailable')
-                                     }
-                                     if (!isCurrent()) {
-                                         return
-                                     }
-                                     if (result?.unbanned && result.persistence_pending) {
-                                         showNotification(
-                                             t('system_info.rate_limit_unban_persistence_pending', { ip }),
-                                             'warning',
-                                         )
-                                     } else if (failure) {
-                                         showNotification(
-                                             getErrorMessage(failure) ||
-                                             t('system_info.rate_limit_unban_failed'),
-                                             failure.mutation?.result?.outcome === 'uncertain' ||
-                                             failure.mutation?.recovery ? 'warning' : 'error',
-                                         )
-                                     } else if (!noLongerBanned) {
-                                         showNotification(t('common.mutation_uncertain'), 'warning')
-                                     } else if (result?.unbanned === false) {
-                                         showNotification(t('system_info.rate_limit_already_unbanned', { ip }), 'info')
-                                     } else {
-                                         showNotification(t('system_info.rate_limit_unban_success', { ip }), 'success')
-                                     }
-                                 },
-                             })
+                title: t('system_info.rate_limit_unban'),
+                message: t('system_info.rate_limit_unban_confirm'),
+                confirmText: t('common.confirm'),
+                onConfirm: async () => {
+                    const isCurrent = () => authGeneration === apiClient.getAuthGeneration()
+                    if (!isCurrent()) {
+                        return
+                    }
+                    setUnbanning({ ip, generation: authGeneration })
+                    let readback: RateLimitStatusResponse | undefined
+                    let result: RateLimitUnbanResult | undefined
+                    let failure: ApiError | undefined
+                    try {
+                        result = await rateLimitsApi.unban(ip, status => {
+                            readback = status
+                        })
+                    } catch (err: unknown) {
+                        failure = err as ApiError
+                        result = failure.data as RateLimitUnbanResult | undefined
+                    } finally {
+                        if (isCurrent()) {
+                            setUnbanning(null)
+                        }
+                    }
+                    if (!isCurrent()) {
+                        return
+                    }
+                    const noLongerBanned =
+                        Array.isArray(readback?.banned_ips) && !readback.banned_ips.some(entry => entry.ip === ip)
+                    if (readback) {
+                        await fetchRateLimitStatus(readback)
+                    } else {
+                        setRateLimitStale(rateLimitLoaded.current)
+                        setRateLimitLoadState(rateLimitLoaded.current ? 'loaded' : 'unavailable')
+                    }
+                    if (!isCurrent()) {
+                        return
+                    }
+                    if (result?.unbanned && result.persistence_pending) {
+                        showNotification(t('system_info.rate_limit_unban_persistence_pending', { ip }), 'warning')
+                    } else if (failure) {
+                        showNotification(
+                            getErrorMessage(failure) || t('system_info.rate_limit_unban_failed'),
+                            failure.mutation?.result?.outcome === 'uncertain' || failure.mutation?.recovery
+                                ? 'warning'
+                                : 'error'
+                        )
+                    } else if (!noLongerBanned) {
+                        showNotification(t('common.mutation_uncertain'), 'warning')
+                    } else if (result?.unbanned === false) {
+                        showNotification(t('system_info.rate_limit_already_unbanned', { ip }), 'info')
+                    } else {
+                        showNotification(t('system_info.rate_limit_unban_success', { ip }), 'success')
+                    }
+                },
+            })
         },
-        [authGeneration, fetchRateLimitStatus, showConfirmation, showNotification, t],
+        [authGeneration, fetchRateLimitStatus, showConfirmation, showNotification, t]
     )
 
     const bannedIPColumns: SheetColumn<BannedIPEntry>[] = [
@@ -540,27 +562,27 @@ export function SystemPage() {
             header: t('system_info.rate_limit_column_ip'),
             className: styles.rateLimitIP,
             headerClassName: styles.rateLimitIPColumn,
-            cell: (entry) => entry.ip,
+            cell: entry => entry.ip,
         },
         {
             key: 'expires',
             header: t('system_info.rate_limit_ban_expires'),
-            cell: (entry) => formatDateTime(entry.banned_until),
+            cell: entry => formatDateTime(entry.banned_until),
         },
         {
             key: 'count',
             header: t('system_info.rate_limit_column_count'),
             headerClassName: styles.rateLimitCountColumn,
-            cell: (entry) => entry.ban_count ?? 0,
+            cell: entry => entry.ban_count ?? 0,
         },
         {
             key: 'action',
             header: t('common.action'),
             headerClassName: styles.rateLimitActionColumn,
-            cell: (entry) => (
+            cell: entry => (
                 <Button
-                    variant='danger'
-                    size='xs'
+                    variant="danger"
+                    size="xs"
                     onClick={() => handleUnban(entry.ip)}
                     disabled={unbanning?.generation === authGeneration && unbanning.ip === entry.ip}
                 >
@@ -575,59 +597,61 @@ export function SystemPage() {
             key: 'time',
             header: t('system_info.rate_limit_column_time'),
             headerClassName: styles.rateLimitTimeColumn,
-            cell: (entry) => formatDateTime(entry.occurred_at),
+            cell: entry => formatDateTime(entry.occurred_at),
         },
         {
             key: 'ip',
             header: t('system_info.rate_limit_column_ip'),
             className: styles.rateLimitIP,
             headerClassName: styles.rateLimitIPColumn,
-            cell: (entry) => entry.ip,
+            cell: entry => entry.ip,
         },
         {
             key: 'type',
             header: t('system_info.rate_limit_column_event'),
             headerClassName: styles.rateLimitEventColumn,
-            cell: (entry) => t(`system_info.rate_limit_event_${entry.type}`),
+            cell: entry => t(`system_info.rate_limit_event_${entry.type}`),
         },
         {
             key: 'count',
             header: t('system_info.rate_limit_column_count'),
-            cell: (entry) => entry.ban_count ?? 0,
+            cell: entry => entry.ban_count ?? 0,
         },
     ]
 
     const handleClearLoginStorage = () => {
         showConfirmation({
-                             title: t('system_info.clear_login_title', { defaultValue: 'Clear Login Storage' }),
-                             message: t('system_info.clear_login_confirm'),
-                             variant: 'danger',
-                             confirmText: t('common.confirm'),
-                             onConfirm: async () => {
-                                 await auth.logout()
-                                 if (!useAuthStore.getState().storageClearFailed) {
-                                     showNotification(t('notification.login_storage_cleared'), 'success')
-                                 }
-                             },
-                         })
+            title: t('system_info.clear_login_title', { defaultValue: 'Clear Login Storage' }),
+            message: t('system_info.clear_login_confirm'),
+            variant: 'danger',
+            confirmText: t('common.confirm'),
+            onConfirm: async () => {
+                await auth.logout()
+                if (!useAuthStore.getState().storageClearFailed) {
+                    showNotification(t('notification.login_storage_cleared'), 'success')
+                }
+            },
+        })
     }
 
     const handleVersionCheck = useCallback(
-        ({ silent = false, target = 'cpa' }: { silent?: boolean; target?: VersionCheckTarget } = {}) => {
+        ({ silent = false, target = 'cpa' }: { silent?: boolean; target?: VersionCheckTarget } = {}):
+            Promise<void> | undefined => {
             const generation = authGeneration
-            const isCurrent  = () => generation === apiClient.getAuthGeneration()
+            const isCurrent = () => generation === apiClient.getAuthGeneration()
             if (!isCurrent()) {
-                return
+                return undefined
             }
             const pending = versionCheckInFlight.current[target]
             if (pending?.generation === generation) {
                 return pending.request
             }
-            setCheckingVersion((previous) => ({ ...previous, [target]: generation }))
+            setCheckingVersion(previous => ({ ...previous, [target]: generation }))
             const publish = (result: Omit<VersionCheck, 'generation' | 'checkedAt'>) => {
                 if (isCurrent()) {
-                    setVersionChecks((previous) => ({
-                        ...previous, [target]: { ...result, generation, checkedAt: Date.now() },
+                    setVersionChecks(previous => ({
+                        ...previous,
+                        [target]: { ...result, generation, checkedAt: Date.now() },
                     }))
                 }
             }
@@ -647,43 +671,74 @@ export function SystemPage() {
                 try {
                     let version: string | undefined
                     let publishedAt: string | undefined
+                    let compatibleRelease: VersionCheck['compatibleRelease']
                     if (target === 'panel') {
                         const response = await releasesApi.list(1, 1, 'panel', !silent)
                         if (response.target && response.target !== 'panel') {
                             publishFailure()
                             return
                         }
-                        const release = response.releases?.find((entry) => !entry.draft)
-                        version       = release?.tag_name
-                        publishedAt   = release?.published_at
+                        const release = response.releases?.find(entry => !entry.draft)
+                        version = release?.tag_name
+                        publishedAt = release?.published_at
+                        compatibleRelease = response.compatible_release
                     } else {
-                        const response  = await versionApi.checkLatest()
-                        const latest    = response?.['latest-version'] ?? response?.latest_version ?? response?.latest
+                        const response = await versionApi.checkLatest()
+                        const latest = response?.['latest-version'] ?? response?.latest_version ?? response?.latest
                         const published = response?.['published-at'] ?? response?.published_at
-                        version         = typeof latest === 'string' ? latest : undefined
-                        publishedAt     = typeof published === 'string' ? published : undefined
+                        version = typeof latest === 'string' ? latest : undefined
+                        publishedAt = typeof published === 'string' ? published : undefined
                     }
                     if (!isCurrent()) {
                         return
                     }
-                    if (!version) {
+                    const candidate = compatibleRelease === undefined ? version : compatibleRelease?.tag_name
+                    if (compatibleRelease !== null && !candidate) {
                         publishFailure()
                         return
                     }
-                    publish({ version, publishedAt })
+                    publish({ version, publishedAt, compatibleRelease })
                     if (silent) {
                         return
                     }
-                    const current    = target === 'panel' ? appVersion : useAuthStore.getState().serverVersion
-                    const comparison = compareVersions(version, current)
+                    if (!candidate) {
+                        showNotification(t('system_info.no_compatible_panel_release'), 'warning')
+                        return
+                    }
+                    const current = target === 'panel' ? appVersion : useAuthStore.getState().serverVersion
+                    const comparison = compareVersions(candidate, current)
                     if (comparison === null) {
-                        showNotification(t('system_info.version_current_missing'), 'warning')
+                        showNotification(
+                            t(
+                                compatibleRelease
+                                    ? 'system_info.panel_version_current_missing'
+                                    : 'system_info.version_current_missing'
+                            ),
+                            'warning'
+                        )
                     } else if (comparison > 0) {
-                        const message = t('system_info.version_update_available', { version })
+                        const message = t(
+                            compatibleRelease
+                                ? 'system_info.compatible_panel_update_available'
+                                : 'system_info.version_update_available',
+                            { version: candidate }
+                        )
                         showNotification(message, 'warning')
                         addPersistentNotification(message, 'warning', 'version')
+                    } else if (compatibleRelease && comparison < 0) {
+                        showNotification(
+                            t('system_info.panel_is_newer_than_compatible', { version: candidate }),
+                            'info'
+                        )
                     } else {
-                        showNotification(t('system_info.version_is_latest'), 'success')
+                        showNotification(
+                            t(
+                                compatibleRelease
+                                    ? 'system_info.panel_is_latest_compatible'
+                                    : 'system_info.version_is_latest'
+                            ),
+                            'success'
+                        )
                     }
                 } catch (error: unknown) {
                     publishFailure(getErrorMessage(error))
@@ -692,14 +747,14 @@ export function SystemPage() {
                         delete versionCheckInFlight.current[target]
                     }
                     if (isCurrent()) {
-                        setCheckingVersion((previous) => ({ ...previous, [target]: undefined }))
+                        setCheckingVersion(previous => ({ ...previous, [target]: undefined }))
                     }
                 }
             })()
             versionCheckInFlight.current[target] = { generation, request }
             return request
         },
-        [addPersistentNotification, appVersion, authGeneration, showNotification, t],
+        [addPersistentNotification, appVersion, authGeneration, showNotification, t]
     )
 
     const fetchCatalogMeta = useCallback(async (isCurrent: () => boolean) => {
@@ -717,15 +772,16 @@ export function SystemPage() {
     }, [])
 
     const handleCatalogRefresh = useCallback(async () => {
-        if (catalogInFlight.current !== null || pageLayerStatus !== 'current' ||
-            auth.connectionStatus !== 'connected' || authGeneration !== apiClient.getAuthGeneration()) {
+        if (
+            catalogInFlight.current !== null ||
+            pageLayerStatus !== 'current' ||
+            auth.connectionStatus !== 'connected' ||
+            authGeneration !== apiClient.getAuthGeneration()
+        ) {
             return
         }
-        const request           = ++catalogRequest.current
-        const isCurrent         = () => request ===
-                                        catalogRequest.current &&
-                                        authGeneration ===
-                                        apiClient.getAuthGeneration()
+        const request = ++catalogRequest.current
+        const isCurrent = () => request === catalogRequest.current && authGeneration === apiClient.getAuthGeneration()
         catalogInFlight.current = request
         setCatalogRefreshing(true)
         try {
@@ -740,10 +796,11 @@ export function SystemPage() {
                 return
             }
 
-            const results       = readCatalogRefreshResults(failure?.data ?? response)
-            const published     = results.some((result) => result.status === 'refreshed')
-            const failedSources = results.filter((result) => result.status === 'failed')
-                                         .map((result) => catalogSourceLabel(result.id))
+            const results = readCatalogRefreshResults(failure?.data ?? response)
+            const published = results.some(result => result.status === 'refreshed')
+            const failedSources = results
+                .filter(result => result.status === 'failed')
+                .map(result => catalogSourceLabel(result.id))
             setCatalogRefreshResults(results.length ? { generation: authGeneration, results } : null)
 
             if (failure) {
@@ -755,21 +812,25 @@ export function SystemPage() {
             }
 
             let severity: 'success' | 'warning' | 'error' | 'info' = 'success'
-            let message                                            = t('system_info.catalog_refresh_success')
+            let message = t('system_info.catalog_refresh_success')
             if (failedSources.length > 0) {
-                severity      = published && !failure ? 'warning' : 'error'
+                severity = published && !failure ? 'warning' : 'error'
                 const sources = failedSources.join(', ')
-                message       = published ? t('system_info.catalog_refresh_partial', {
-                    defaultValue: 'Some catalogs refreshed. Failed: {{sources}}', sources,
-                }) : t('system_info.catalog_refresh_sources_failed', {
-                    defaultValue: 'Catalog refresh failed: {{sources}}', sources,
-                })
+                message = published
+                    ? t('system_info.catalog_refresh_partial', {
+                          defaultValue: 'Some catalogs refreshed. Failed: {{sources}}',
+                          sources,
+                      })
+                    : t('system_info.catalog_refresh_sources_failed', {
+                          defaultValue: 'Catalog refresh failed: {{sources}}',
+                          sources,
+                      })
             } else if (failure) {
                 severity = 'error'
-                message  = t(published ? 'system_info.catalog_meta_failed' : 'system_info.catalog_refresh_failed')
+                message = t(published ? 'system_info.catalog_meta_failed' : 'system_info.catalog_refresh_failed')
             } else if (results.length > 0 && !published) {
                 severity = 'info'
-                message  = t('system_info.catalog_refresh_skipped', { defaultValue: 'Catalog refresh skipped' })
+                message = t('system_info.catalog_refresh_skipped', { defaultValue: 'Catalog refresh skipped' })
             }
             showNotification(message, severity)
             addPersistentNotification(message, severity, 'model-update')
@@ -789,16 +850,16 @@ export function SystemPage() {
             }
         }
     }, [
-                                                 addPersistentNotification,
-                                                 auth.connectionStatus,
-                                                 authGeneration,
-                                                 catalogSourceLabel,
-                                                 fetchCatalogMeta,
-                                                 fetchRuntimeModels,
-                                                 pageLayerStatus,
-                                                 showNotification,
-                                                 t,
-                                             ])
+        addPersistentNotification,
+        auth.connectionStatus,
+        authGeneration,
+        catalogSourceLabel,
+        fetchCatalogMeta,
+        fetchRuntimeModels,
+        pageLayerStatus,
+        showNotification,
+        t,
+    ])
 
     useEffect(() => {
         if (pageLayerStatus !== 'current') {
@@ -830,7 +891,7 @@ export function SystemPage() {
     }, [pageLayerStatus, authGeneration, auth.apiBase, auth.connectionStatus, invalidateModelsRequest])
 
     useEffect(() => {
-        const request   = ++catalogRequest.current
+        const request = ++catalogRequest.current
         const isCurrent = () => request === catalogRequest.current && authGeneration === apiClient.getAuthGeneration()
         queueMicrotask(() => {
             if (isCurrent()) {
@@ -843,7 +904,7 @@ export function SystemPage() {
                 }
             }
         })
-        const catalogOwner    = catalogInFlight
+        const catalogOwner = catalogInFlight
         const catalogRequests = catalogRequest
         return () => {
             ++catalogRequests.current
@@ -856,24 +917,25 @@ export function SystemPage() {
             return
         }
         const controller = new AbortController()
-        const isCurrent  = () => !controller.signal.aborted && authGeneration === apiClient.getAuthGeneration()
-        void apiClient.get<{ 'server-id'?: unknown; persistent?: unknown }>('/server-id', { signal: controller.signal })
-                      .then((result) => {
-                          if (!isCurrent()) {
-                              return
-                          }
-                          const id = result?.['server-id']
-                          if (typeof id !== 'string' || !id.trim() || typeof result.persistent !== 'boolean') {
-                              throw new Error('Invalid server identity response')
-                          }
-                          setServerIdentity({ generation: authGeneration, id, persistent: result.persistent })
-                          setServerIdentityError(null)
-                      })
-                      .catch((error: ApiError) => {
-                          if (isCurrent() && error.status !== 404) {
-                              setServerIdentityError(authGeneration)
-                          }
-                      })
+        const isCurrent = () => !controller.signal.aborted && authGeneration === apiClient.getAuthGeneration()
+        void apiClient
+            .get<{ 'server-id'?: unknown; persistent?: unknown }>('/server-id', { signal: controller.signal })
+            .then(result => {
+                if (!isCurrent()) {
+                    return
+                }
+                const id = result?.['server-id']
+                if (typeof id !== 'string' || !id.trim() || typeof result.persistent !== 'boolean') {
+                    throw new Error('Invalid server identity response')
+                }
+                setServerIdentity({ generation: authGeneration, id, persistent: result.persistent })
+                setServerIdentityError(null)
+            })
+            .catch((error: ApiError) => {
+                if (isCurrent() && error.status !== 404) {
+                    setServerIdentityError(authGeneration)
+                }
+            })
         return () => controller.abort()
     }, [auth.connectionStatus, authGeneration, pageLayerStatus])
 
@@ -905,7 +967,7 @@ export function SystemPage() {
             <div className={styles.content}>
                 <Card className={styles.aboutCard}>
                     <div className={styles.aboutHeader}>
-                        <img src={INLINE_LOGO_JPEG} alt='CPAMC' className={styles.aboutLogo} />
+                        <img src={INLINE_LOGO_JPEG} alt="CPAMC" className={styles.aboutLogo} />
                         <div className={styles.aboutTitle}>{t('system_info.about_title')}</div>
                     </div>
 
@@ -915,9 +977,9 @@ export function SystemPage() {
                                 <div className={styles.tileLabel}>{t('footer.version')}</div>
                                 <div className={styles.tileActions}>
                                     <Button
-                                        type='button'
-                                        variant='secondary'
-                                        size='sm'
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
                                         className={styles.tileAction}
                                         onClick={() => void handleVersionCheck({ target: 'panel' })}
                                         loading={checkingVersion.panel === authGeneration}
@@ -928,9 +990,9 @@ export function SystemPage() {
                                         {t('system_info.version_check_button')}
                                     </Button>
                                     <Button
-                                        type='button'
-                                        variant='secondary'
-                                        size='sm'
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
                                         className={styles.tileAction}
                                         onClick={() => setVersionHistoryTarget('panel')}
                                         title={t('system_info.version_history_button', {
@@ -959,17 +1021,32 @@ export function SystemPage() {
                                 <div className={styles.metaRow}>
                                     <span className={styles.metaLabel}>{t('system_info.latest_remote_build')}</span>
                                     <span className={styles.metaValue}>
-                                        {panelCheck?.publishedAt ?
-                                         formatDateTime(panelCheck.publishedAt, i18n.language) :
-                                         '-'}
+                                        {panelCheck?.publishedAt
+                                            ? formatDateTime(panelCheck.publishedAt, i18n.language)
+                                            : '-'}
                                     </span>
                                 </div>
+                                {compatiblePanel === null ? (
+                                    <span className="hint" role="status">
+                                        {t('system_info.no_compatible_panel_release')}
+                                    </span>
+                                ) : (
+                                    compatiblePanel &&
+                                    compatiblePanel.tag_name !== panelCheck?.version && (
+                                        <div className={styles.metaRow}>
+                                            <span className={styles.metaLabel}>
+                                                {t('system_info.latest_compatible_panel')}
+                                            </span>
+                                            <span className={styles.metaValue}>{compatiblePanel.tag_name}</span>
+                                        </div>
+                                    )
+                                )}
                                 <div className={styles.metaRow}>
                                     <span className={styles.metaLabel}>{t('system_info.last_checked')}</span>
                                     <span className={styles.metaValue}>
-                                        {panelCheck ?
-                                         formatDateTime(new Date(panelCheck.checkedAt), i18n.language) :
-                                         '-'}
+                                        {panelCheck
+                                            ? formatDateTime(new Date(panelCheck.checkedAt), i18n.language)
+                                            : '-'}
                                     </span>
                                 </div>
                             </div>
@@ -980,9 +1057,9 @@ export function SystemPage() {
                                 <div className={styles.tileLabel}>{t('footer.api_version')}</div>
                                 <div className={styles.tileActions}>
                                     <Button
-                                        type='button'
-                                        variant='secondary'
-                                        size='sm'
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
                                         className={styles.tileAction}
                                         onClick={() => void handleVersionCheck({ target: 'cpa' })}
                                         loading={checkingVersion.cpa === authGeneration}
@@ -993,9 +1070,9 @@ export function SystemPage() {
                                         {t('system_info.version_check_button')}
                                     </Button>
                                     <Button
-                                        type='button'
-                                        variant='secondary'
-                                        size='sm'
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
                                         className={styles.tileAction}
                                         onClick={() => setVersionHistoryTarget('cpa')}
                                         title={t('system_info.version_history_button', {
@@ -1017,12 +1094,14 @@ export function SystemPage() {
                                         <span className={styles.metaValue}>
                                             {displayedServerIdentity.id}
                                             {!displayedServerIdentity.persistent &&
-                                             ` (${t('system_info.server_id_ephemeral')})`}
+                                                ` (${t('system_info.server_id_ephemeral')})`}
                                         </span>
                                     </div>
                                 )}
                                 {serverIdentityError === authGeneration && (
-                                    <span className='hint' role='status'>{t('system_info.server_id_read_failed')}</span>
+                                    <span className="hint" role="status">
+                                        {t('system_info.server_id_read_failed')}
+                                    </span>
                                 )}
                                 <div className={styles.metaRow}>
                                     <span className={styles.metaLabel}>{t('system_info.build_time')}</span>
@@ -1037,9 +1116,9 @@ export function SystemPage() {
                                 <div className={styles.metaRow}>
                                     <span className={styles.metaLabel}>{t('system_info.latest_remote_build')}</span>
                                     <span className={styles.metaValue}>
-                                        {cpaCheck?.publishedAt ?
-                                         formatDateTime(cpaCheck.publishedAt, i18n.language) :
-                                         '-'}
+                                        {cpaCheck?.publishedAt
+                                            ? formatDateTime(cpaCheck.publishedAt, i18n.language)
+                                            : '-'}
                                     </span>
                                 </div>
                                 <div className={styles.metaRow}>
@@ -1072,7 +1151,7 @@ export function SystemPage() {
                                     {t('system_info.auto_check_hint')} {t('system_info.auto_install_hint')}
                                 </p>
                             </div>
-                            <Link to='/config' className={styles.autoUpdateConfigLink}>
+                            <Link to="/config" className={styles.autoUpdateConfigLink}>
                                 {t('system_info.auto_update_config_link')}
                             </Link>
                         </div>
@@ -1083,10 +1162,10 @@ export function SystemPage() {
                                 </span>
                                 <span className={styles.autoUpdateSummaryValue}>
                                     {autoCheckUpdateEnabled === null
-                                     ? t('common.not_set')
-                                     : autoCheckUpdateEnabled
-                                       ? t('common.yes')
-                                       : t('common.no')}
+                                        ? t('common.not_set')
+                                        : autoCheckUpdateEnabled
+                                          ? t('common.yes')
+                                          : t('common.no')}
                                 </span>
                             </div>
                             <div className={styles.autoUpdateField}>
@@ -1095,10 +1174,10 @@ export function SystemPage() {
                                 </span>
                                 <span className={styles.autoUpdateSummaryValue}>
                                     {autoUpdatePanelEnabled === null
-                                     ? t('system_info.auto_update_unknown')
-                                     : autoUpdatePanelEnabled
-                                       ? t('common.yes')
-                                       : t('common.no')}
+                                        ? t('system_info.auto_update_unknown')
+                                        : autoUpdatePanelEnabled
+                                          ? t('common.yes')
+                                          : t('common.no')}
                                 </span>
                             </div>
                             <div className={styles.autoUpdateField}>
@@ -1107,10 +1186,10 @@ export function SystemPage() {
                                 </span>
                                 <span className={styles.autoUpdateSummaryValue}>
                                     {autoUpdateCPAEnabled === null
-                                     ? t('system_info.auto_update_unknown')
-                                     : autoUpdateCPAEnabled
-                                       ? t('common.yes')
-                                       : t('common.no')}
+                                        ? t('system_info.auto_update_unknown')
+                                        : autoUpdateCPAEnabled
+                                          ? t('common.yes')
+                                          : t('common.no')}
                                 </span>
                             </div>
                             <div className={styles.autoUpdateField}>
@@ -1149,8 +1228,8 @@ export function SystemPage() {
                             </div>
                             <div className={styles.modelsToolbarActions}>
                                 <Button
-                                    variant='secondary'
-                                    size='sm'
+                                    variant="secondary"
+                                    size="sm"
                                     onClick={() => fetchRuntimeModels({ forceRefresh: true })}
                                     loading={modelRequestLoading || modelsLoading}
                                     disabled={catalogRefreshing || auth.connectionStatus !== 'connected'}
@@ -1158,8 +1237,8 @@ export function SystemPage() {
                                     {t('common.refresh')}
                                 </Button>
                                 <Button
-                                    variant='secondary'
-                                    size='sm'
+                                    variant="secondary"
+                                    size="sm"
                                     onClick={() => void handleCatalogRefresh()}
                                     loading={catalogRefreshing}
                                     disabled={auth.connectionStatus !== 'connected'}
@@ -1171,11 +1250,11 @@ export function SystemPage() {
                     }
                 >
                     <p className={styles.sectionDescription}>{t('system_info.models_desc')}</p>
-                    {modelsCachePreference.error &&
-                     <div className='error-box' role='alert'>{t(
-                         'system_info.models_cache_storage_error',
-                         { error: modelsCachePreference.error },
-                     )}</div>}
+                    {modelsCachePreference.error && (
+                        <div className="error-box" role="alert">
+                            {t('system_info.models_cache_storage_error', { error: modelsCachePreference.error })}
+                        </div>
+                    )}
                     {modelsCache?.timestamp && (
                         <div className={styles.modelsRuntimeMeta}>
                             <p className={`${styles.sectionDescription} ${styles.cacheRefreshHint}`}>
@@ -1188,9 +1267,7 @@ export function SystemPage() {
                                 {t('system_info.models_cache_expiry', {
                                     defaultValue: 'Page cache expires in {{time}}',
                                     time: (() => {
-                                        const expiryMs = Number(
-                                            modelsCachePreference.value,
-                                        )
+                                        const expiryMs = Number(modelsCachePreference.value)
                                         if (expiryMs <= 0) {
                                             return t('system_info.models_cache_off', { defaultValue: 'No cache' })
                                         }
@@ -1204,50 +1281,39 @@ export function SystemPage() {
                         <p className={styles.sectionDescription}>{t('system_info.models_refresh_hint')}</p>
                         <p className={`${styles.sectionDescription} ${styles.cacheRefreshHint}`}>
                             {(catalogMeta?.interval_hours ?? 3) > 0
-                             ? t('system_info.models_refresh_interval_hint', {
-                                    defaultValue:
-                                        'The backend fetches the upstream model catalog every ' +
-                                        '{{hours}}h; use the catalog refresh button to fetch it ' +
-                                        'immediately.',
-                                    hours: catalogMeta?.interval_hours ?? 3,
-                                })
-                             : t('system_info.catalog_refresh_interval_disabled')}
+                                ? t('system_info.models_refresh_interval_hint', {
+                                      defaultValue:
+                                          'The backend fetches the upstream model catalog every ' +
+                                          '{{hours}}h; use the catalog refresh button to fetch it ' +
+                                          'immediately.',
+                                      hours: catalogMeta?.interval_hours ?? 3,
+                                  })
+                                : t('system_info.catalog_refresh_interval_disabled')}
                         </p>
                     </div>
                     {displayedCatalogRefreshResults.length > 0 && (
-                        <div className={`${styles.versionMeta} ${styles.catalogMetaFooter}`} role='status'>
+                        <div className={`${styles.versionMeta} ${styles.catalogMetaFooter}`} role="status">
                             <p className={styles.sectionDescription}>
                                 {t('system_info.catalog_refresh_results', {
                                     defaultValue: 'Latest manual catalog refresh',
                                 })}
                             </p>
-                            {displayedCatalogRefreshResults.map((result) => {
-                                const status          = result.status === 'refreshed'
-                                                        ?
-                                                        t(
-                                                            'system_info.catalog_source_refreshed',
-                                                            { defaultValue: 'Refreshed' },
-                                                        )
-                                                        :
-                                                        result.status === 'skipped'
-                                                        ?
-                                                        t(
-                                                            'system_info.catalog_source_skipped',
-                                                            { defaultValue: 'Skipped' },
-                                                        )
-                                                        :
-                                                        t(
-                                                            'system_info.catalog_source_failed',
-                                                            { defaultValue: 'Refresh failed' },
-                                                        )
+                            {displayedCatalogRefreshResults.map(result => {
+                                const status =
+                                    result.status === 'refreshed'
+                                        ? t('system_info.catalog_source_refreshed', { defaultValue: 'Refreshed' })
+                                        : result.status === 'skipped'
+                                          ? t('system_info.catalog_source_skipped', { defaultValue: 'Skipped' })
+                                          : t('system_info.catalog_source_failed', { defaultValue: 'Refresh failed' })
                                 const publishedSource = result.status === 'refreshed' ? result.source : undefined
-                                const sourceURL       = safeExternalUrl(publishedSource)
-                                const url             = sourceURL ? new URL(sourceURL) : null
-                                const source          = url ?
-                                                        `${url.origin}${url.pathname}` :
-                                                        publishedSource === 'embed'
-                                                        ? t('system_info.catalog_source_embed') : ''
-                                const summary         = source ? `${status} · ${redactSensitiveText(source)}` : status
+                                const sourceURL = safeExternalUrl(publishedSource)
+                                const url = sourceURL ? new URL(sourceURL) : null
+                                const source = url
+                                    ? `${url.origin}${url.pathname}`
+                                    : publishedSource === 'embed'
+                                      ? t('system_info.catalog_source_embed')
+                                      : ''
+                                const summary = source ? `${status} · ${redactSensitiveText(source)}` : status
                                 return (
                                     <div className={styles.metaRow} key={result.id}>
                                         <span className={styles.metaLabel}>{catalogSourceLabel(result.id)}</span>
@@ -1257,7 +1323,9 @@ export function SystemPage() {
                                                     <summary>{summary}</summary>
                                                     <pre>{redactSensitiveText(result.error)}</pre>
                                                 </details>
-                                            ) : summary}
+                                            ) : (
+                                                summary
+                                            )}
                                         </div>
                                     </div>
                                 )
@@ -1266,88 +1334,100 @@ export function SystemPage() {
                     )}
                     {modelStatus && <div className={`status-badge ${modelStatus.type}`}>{modelStatus.message}</div>}
                     {!modelRequestLoading && !modelsLoading && modelsError && (
-                        <div className='error-box' role='alert'>{redactSensitiveText(modelsError)}</div>
+                        <div className="error-box" role="alert">
+                            {redactSensitiveText(modelsError)}
+                        </div>
                     )}
                     {modelRequestLoading || modelsLoading ? (
-                        <div className='hint'>{t('common.loading')}</div>
+                        <div className="hint">{t('common.loading')}</div>
                     ) : displayedModels.length === 0 ? (
                         <div className={styles.emptyStatePanel}>
                             <div className={styles.emptyStateTitle}>{t('system_info.models_empty')}</div>
                             <p className={styles.emptyStateText}>{t('system_info.models_empty_reason')}</p>
-                            <Link to='/models' className={styles.inlineActionLink}>
+                            <Link to="/models" className={styles.inlineActionLink}>
                                 {t('credentials.model_management_manage', { defaultValue: '前往模型管理' })}
                             </Link>
                         </div>
                     ) : (
-                            <div className='item-list'>
-                                {groupedModels.map((group) => {
-                                    const iconSrc = getIconForCategory(group.id)
-                                    return (
-                                        <div key={group.id} className='item-row'>
-                                            <div className='item-meta'>
-                                                <div className={styles.groupTitle}>
-                                                    {iconSrc &&
-                                                     <img src={iconSrc} alt='' className={styles.groupIcon} />}
-                                                    {group.id ===
-                                                     'copilot' &&
-                                                     <IconGithub size={18} className={styles.groupIcon} />}
-                                                    {group.id === 'xiaomi' && (
-                                                        <svg viewBox='0 0 24 24' className={styles.groupIcon}
-                                                             aria-hidden='true'>
-                                                            <rect width={24} height={24} rx={8} fill='#ff6900' />
-                                                            <path
-                                                    d='M6 16.5V8.4h4.7c2.6 0 3.3 1.3 3.3 3.4v4.7M10 11v5.5m8-8.1v8.1'
-                                                                fill='none' stroke='#fff' strokeWidth={2} />
-                                                        </svg>
-                                                    )}
-                                                    {group.id === 'stepfun' && (
-                                                        <svg viewBox='0 0 24 24' className={styles.groupIcon}
-                                                             aria-hidden='true'>
-                                                            <path
-                                                                fill='currentColor'
-                                                                fillRule='evenodd'
-                                                                d={
-                                                                    'M0 12a12 12 0 1 1 24 0 12 12 0 1 1-24 0Z' +
-                                                                    'M4.4 15.2h4.4v4.4H4.4zm5.4 0h4.4v4.4H9.8z' +
-                                                                    'm0-5.4h4.4v4.4H9.8zm0-5.4h4.4v4.4H9.8z' +
-                                                                    'm5.4 0h4.4v4.4h-4.4z'
-                                                                }
-                                                            />
-                                                        </svg>
-                                                    )}
-                                                    <span className='item-title'>{group.label}</span>
-                                                </div>
-                                                <div className='item-subtitle'>
-                                                    {t('system_info.models_count', { count: group.items.length })}
-                                                </div>
-                                            </div>
-                                            <div className={styles.modelTags}>
-                                                {group.items.map((model) => (
-                                                    <span
-                                                        key={model.name}
-                                                        className={styles.modelTag}
-                                                        title={[model.name, model.description].filter(Boolean).join(
-                                                            ' · ')}
+                        <div className="item-list">
+                            {groupedModels.map(group => {
+                                const iconSrc = getIconForCategory(group.id)
+                                return (
+                                    <div key={group.id} className="item-row">
+                                        <div className="item-meta">
+                                            <div className={styles.groupTitle}>
+                                                {iconSrc && <img src={iconSrc} alt="" className={styles.groupIcon} />}
+                                                {group.id === 'copilot' && (
+                                                    <IconGithub size={18} className={styles.groupIcon} />
+                                                )}
+                                                {group.id === 'xiaomi' && (
+                                                    <svg
+                                                        viewBox="0 0 24 24"
+                                                        className={styles.groupIcon}
+                                                        aria-hidden="true"
                                                     >
-                                                    <span className={styles.modelName}>{model.alias ||
-                                                                                        model.displayName ||
-                                                                                        model.name}</span>
-                                                        {(model.alias || model.displayName) && (
-                                                            <span className={styles.modelAlias}>{model.name}</span>
-                                                        )}
-                                                </span>
-                                                ))}
+                                                        <rect width={24} height={24} rx={8} fill="#ff6900" />
+                                                        <path
+                                                            d={
+                                                                'M6 16.5V8.4h4.7c2.6 0 3.3 1.3 3.3 3.4v4.7' +
+                                                                'M10 11v5.5m8-8.1v8.1'
+                                                            }
+                                                            fill="none"
+                                                            stroke="#fff"
+                                                            strokeWidth={2}
+                                                        />
+                                                    </svg>
+                                                )}
+                                                {group.id === 'stepfun' && (
+                                                    <svg
+                                                        viewBox="0 0 24 24"
+                                                        className={styles.groupIcon}
+                                                        aria-hidden="true"
+                                                    >
+                                                        <path
+                                                            fill="currentColor"
+                                                            fillRule="evenodd"
+                                                            d={
+                                                                'M0 12a12 12 0 1 1 24 0 12 12 0 1 1-24 0Z' +
+                                                                'M4.4 15.2h4.4v4.4H4.4zm5.4 0h4.4v4.4H9.8z' +
+                                                                'm0-5.4h4.4v4.4H9.8zm0-5.4h4.4v4.4H9.8z' +
+                                                                'm5.4 0h4.4v4.4h-4.4z'
+                                                            }
+                                                        />
+                                                    </svg>
+                                                )}
+                                                <span className="item-title">{group.label}</span>
+                                            </div>
+                                            <div className="item-subtitle">
+                                                {t('system_info.models_count', { count: group.items.length })}
                                             </div>
                                         </div>
-                                    )
-                                })}
-                            </div>
-                        )}
+                                        <div className={styles.modelTags}>
+                                            {group.items.map(model => (
+                                                <span
+                                                    key={model.name}
+                                                    className={styles.modelTag}
+                                                    title={[model.name, model.description].filter(Boolean).join(' · ')}
+                                                >
+                                                    <span className={styles.modelName}>
+                                                        {model.alias || model.displayName || model.name}
+                                                    </span>
+                                                    {(model.alias || model.displayName) && (
+                                                        <span className={styles.modelAlias}>{model.name}</span>
+                                                    )}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    )}
                     {/* Catalog refresh metadata folded in here (previously a separate
                      card) so operators see the backend sync state alongside the
                      model list it feeds. */}
                     {catalogMetaError && (
-                        <div className='error-box' style={{ marginTop: 12 }} role='alert'>
+                        <div className="error-box" style={{ marginTop: 12 }} role="alert">
                             <details className={styles.catalogErrorDetails}>
                                 <summary>{t('system_info.catalog_meta_failed')}</summary>
                                 <pre>{redactSensitiveText(catalogMetaError)}</pre>
@@ -1363,34 +1443,34 @@ export function SystemPage() {
                                 <span className={styles.metaLabel}>{t('system_info.catalog_last_refresh')}</span>
                                 <span className={styles.metaValue}>
                                     {catalogMeta.last_refresh_at && !catalogMeta.last_refresh_at.startsWith('0001')
-                                     ? formatDateTime(new Date(catalogMeta.last_refresh_at), i18n.language)
-                                     : '-'}
+                                        ? formatDateTime(new Date(catalogMeta.last_refresh_at), i18n.language)
+                                        : '-'}
                                 </span>
                             </div>
                             <div className={styles.metaRow}>
                                 <span className={styles.metaLabel}>{t('system_info.catalog_next_refresh')}</span>
                                 <span className={styles.metaValue}>
                                     {catalogMeta.next_refresh_at && !catalogMeta.next_refresh_at.startsWith('0001')
-                                     ? formatDateTime(new Date(catalogMeta.next_refresh_at), i18n.language)
-                                     : '-'}
+                                        ? formatDateTime(new Date(catalogMeta.next_refresh_at), i18n.language)
+                                        : '-'}
                                 </span>
                             </div>
                             <div className={styles.metaRow}>
                                 <span className={styles.metaLabel}>{t('system_info.catalog_refresh_interval')}</span>
                                 <span className={styles.metaValue}>
                                     {catalogMeta.interval_hours > 0
-                                     ? t('system_info.catalog_refresh_interval_value', {
-                                            hours: catalogMeta.interval_hours,
-                                        })
-                                     : t('system_info.catalog_refresh_interval_disabled')}
+                                        ? t('system_info.catalog_refresh_interval_value', {
+                                              hours: catalogMeta.interval_hours,
+                                          })
+                                        : t('system_info.catalog_refresh_interval_disabled')}
                                 </span>
                             </div>
                             <div className={styles.metaRow}>
                                 <span className={styles.metaLabel}>{t('system_info.catalog_source_label')}</span>
                                 <span className={styles.metaValue}>
                                     {catalogMeta.source === 'embed'
-                                     ? t('system_info.catalog_source_embed')
-                                     : renderCatalogSources(catalogMeta.source ? [catalogMeta.source] : [])}
+                                        ? t('system_info.catalog_source_embed')
+                                        : renderCatalogSources(catalogMeta.source ? [catalogMeta.source] : [])}
                                 </span>
                             </div>
                             {catalogMeta.sources.length > 0 && (
@@ -1418,9 +1498,9 @@ export function SystemPage() {
                     <p className={styles.sectionDescription}>{t('system_info.quick_links_desc')}</p>
                     <div className={styles.quickLinks}>
                         <a
-                            href='https://github.com/Pyrokine/CLIProxyAPI'
-                            target='_blank'
-                            rel='noopener noreferrer'
+                            href="https://github.com/Pyrokine/CLIProxyAPI"
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className={styles.linkCard}
                         >
                             <div className={`${styles.linkIcon} ${styles.github}`}>
@@ -1437,9 +1517,9 @@ export function SystemPage() {
                         </a>
 
                         <a
-                            href='https://github.com/Pyrokine/Cli-Proxy-API-Management-Center'
-                            target='_blank'
-                            rel='noopener noreferrer'
+                            href="https://github.com/Pyrokine/Cli-Proxy-API-Management-Center"
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className={styles.linkCard}
                         >
                             <div className={`${styles.linkIcon} ${styles.github}`}>
@@ -1458,9 +1538,9 @@ export function SystemPage() {
                         </a>
 
                         <a
-                            href='https://help.router-for.me/'
-                            target='_blank'
-                            rel='noopener noreferrer'
+                            href="https://help.router-for.me/"
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className={styles.linkCard}
                         >
                             <div className={`${styles.linkIcon} ${styles.docs}`}>
@@ -1481,7 +1561,7 @@ export function SystemPage() {
                 <Card title={t('system_info.clear_login_title')}>
                     <p className={styles.sectionDescription}>{t('system_info.clear_login_desc')}</p>
                     <div className={styles.clearLoginActions}>
-                        <Button variant='danger' onClick={handleClearLoginStorage}>
+                        <Button variant="danger" onClick={handleClearLoginStorage}>
                             {t('system_info.clear_login_button')}
                         </Button>
                     </div>
@@ -1490,30 +1570,32 @@ export function SystemPage() {
                 <Card
                     title={t('system_info.rate_limit_title')}
                     extra={
-                        <Button variant='ghost' size='sm' onClick={() => void fetchRateLimitStatus()}
-                                disabled={rateLimitLoading}>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void fetchRateLimitStatus()}
+                            disabled={rateLimitLoading}
+                        >
                             {t('system_info.rate_limit_refresh')}
                         </Button>
                     }
                 >
                     <p className={styles.sectionDescription}>{t('system_info.rate_limit_desc')}</p>
                     {rateLimitLoadState === 'unavailable' ? (
-                        <div className={styles.emptyStatePanel} role='alert'>
+                        <div className={styles.emptyStatePanel} role="alert">
                             <div className={styles.emptyStateTitle}>{t('system_info.rate_limit_unavailable')}</div>
-                            {rateLimitError ?
-                             <p className={styles.emptyStateText}>{redactSensitiveText(rateLimitError)}</p> :
-                             null}
+                            {rateLimitError ? (
+                                <p className={styles.emptyStateText}>{redactSensitiveText(rateLimitError)}</p>
+                            ) : null}
                         </div>
                     ) : rateLimitLoadState === 'loading' ? null : (
                         <>
                             {rateLimitStale ? (
-                                <div className={styles.emptyStatePanel} role='alert'>
-                                    <div className={styles.emptyStateTitle}>
-                                        {t('system_info.rate_limit_stale')}
-                                    </div>
-                                    {rateLimitError ?
-                                     <p className={styles.emptyStateText}>{redactSensitiveText(rateLimitError)}</p> :
-                                     null}
+                                <div className={styles.emptyStatePanel} role="alert">
+                                    <div className={styles.emptyStateTitle}>{t('system_info.rate_limit_stale')}</div>
+                                    {rateLimitError ? (
+                                        <p className={styles.emptyStateText}>{redactSensitiveText(rateLimitError)}</p>
+                                    ) : null}
                                 </div>
                             ) : null}
                             <div className={styles.rateLimitHistory}>
@@ -1532,14 +1614,14 @@ export function SystemPage() {
                                     </p>
                                 ) : null}
                             </div>
-                            <section className={styles.rateLimitHistory} aria-labelledby='rate-limit-active-title'>
-                                <h3 id='rate-limit-active-title' className={styles.rateLimitHistoryTitle}>
+                            <section className={styles.rateLimitHistory} aria-labelledby="rate-limit-active-title">
+                                <h3 id="rate-limit-active-title" className={styles.rateLimitHistoryTitle}>
                                     {t('system_info.rate_limit_active')} ({bannedIPs.length})
                                 </h3>
                                 <Sheet
                                     rows={bannedIPs}
                                     columns={bannedIPColumns}
-                                    rowKey={(entry) => entry.ip}
+                                    rowKey={entry => entry.ip}
                                     status={bannedIPs.length > 0 ? 'ready' : 'empty'}
                                     emptyText={t('system_info.rate_limit_no_banned')}
                                     scrollClassName={styles.rateLimitScroll}
@@ -1550,8 +1632,8 @@ export function SystemPage() {
                                     pageSizeOptions={[25, 50, 100]}
                                 />
                             </section>
-                            <section className={styles.rateLimitHistory} aria-labelledby='rate-limit-history-title'>
-                                <h3 id='rate-limit-history-title' className={styles.rateLimitHistoryTitle}>
+                            <section className={styles.rateLimitHistory} aria-labelledby="rate-limit-history-title">
+                                <h3 id="rate-limit-history-title" className={styles.rateLimitHistoryTitle}>
                                     {t('system_info.rate_limit_event_history')} ({rateLimitEvents.length})
                                 </h3>
                                 <Sheet
