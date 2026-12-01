@@ -1,7 +1,4 @@
-import en from '@/i18n/locales/en.json'
-import ru from '@/i18n/locales/ru.json'
-import zhCN from '@/i18n/locales/zh-CN.json'
-import zhTW from '@/i18n/locales/zh-TW.json'
+import { translations } from '@/i18n/locales'
 import { apiClient } from '@/services/api/client'
 import type { releasesApi } from '@/services/api/releases'
 import type { UpdateStatus } from '@/services/api/update'
@@ -17,8 +14,6 @@ import { Children, createElement, Fragment } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { parse as parseYaml } from 'yaml'
 import { sourceCallback, sourceInitializer } from './sourceCallbacks'
-
-const translations = { en, ru, 'zh-CN': zhCN, 'zh-TW': zhTW }
 
 const file = 'components/system/VersionHistoryModal.tsx'
 const helpers: Record<string, unknown> = {}

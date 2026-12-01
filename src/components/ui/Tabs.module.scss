@@ -32,7 +32,9 @@
     line-height: 1.2;
     white-space: nowrap;
     cursor: pointer;
-    transition: border-color $transition-fast, color $transition-fast;
+    transition:
+        border-color $transition-fast,
+        color $transition-fast;
 
     &:hover:not(:disabled) {
         color: var(--text-primary);

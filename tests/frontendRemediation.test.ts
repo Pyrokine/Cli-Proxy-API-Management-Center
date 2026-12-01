@@ -1,13 +1,15 @@
-import {createProviderEditModalState, resolveProviderEditModalState} from '@/hooks/useProviderEditPresentation'
-import {parseLogLine} from '@/pages/hooks/logParsing'
-import {parseLogTimestamp, toLocalDateTimeSecondsString} from '@/utils/format'
-import {parseIndexParam} from '@/utils/helpers'
-import {afterEach, describe, expect, setSystemTime, test} from 'bun:test'
-import {createInstance} from 'i18next'
-import {readFileSync} from 'node:fs'
-import {createElement} from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
-import {sourceCallback, sourceInitializer} from './sourceCallbacks'
+import { createProviderEditModalState, resolveProviderEditModalState } from '@/hooks/useProviderEditPresentation'
+import { translations } from '@/i18n/locales'
+import { parseLogLine } from '@/pages/hooks/logParsing'
+import { parseLogTimestamp, toLocalDateTimeSecondsString } from '@/utils/format'
+import { parseIndexParam } from '@/utils/helpers'
+import { DAY_MS } from '@/utils/time/durations'
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
+import { createInstance } from 'i18next'
+import { setImmediate } from 'node:timers/promises'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
 const React = { createElement }
 afterEach(() => setSystemTime())
@@ -15,12 +17,12 @@ afterEach(() => setSystemTime())
 describe('frontend remediation shared contracts', () => {
     test('keeps Meta editor modal presentation tied to a live credentials navigation', () => {
         const state = createProviderEditModalState({
-                                                       pathname: '/credentials',
-                                                       search: '',
-                                                       hash: '',
-                                                       state: null,
-                                                       key: 'origin',
-                                                   })
+            pathname: '/credentials',
+            search: '',
+            hash: '',
+            state: null,
+            key: 'origin',
+        })
         for (const pathname of ['/credentials/meta/new', '/credentials/meta/0']) {
             expect(resolveProviderEditModalState(state, pathname)?.presentation).toBe('modal')
             expect(resolveProviderEditModalState(undefined, pathname)).toBeNull()
@@ -45,15 +47,16 @@ describe('frontend remediation shared contracts', () => {
     })
 
     test('clamps a filtered or deleted final page before slicing its items', () => {
-        let call                = 0
+        let call = 0
         const updates: number[] = []
-        const paginate          = sourceCallback<(items: number[]) => { currentPage: number; currentItems: number[] }>(
+        const paginate = sourceCallback<(items: number[]) => { currentPage: number; currentItems: number[] }>(
             'hooks/usePagination.ts',
             'usePagination',
             {
-                useState: () => [call++ === 0 ? 3 : 20, (value: number) => updates.push(value)],
+                DEFAULT_PAGE_SIZE: sourceInitializer<number>('hooks/usePagination.ts', 'DEFAULT_PAGE_SIZE', {}),
+                useState: (initial: number) => [call++ === 0 ? 3 : initial, (value: number) => updates.push(value)],
                 useMemo: (fn: () => unknown) => fn(),
-            },
+            }
         )
         expect(paginate([1, 2])).toMatchObject({ currentPage: 1, currentItems: [1, 2] })
         expect(updates).toEqual([1])
@@ -64,9 +67,11 @@ describe('frontend remediation shared contracts', () => {
         const calculate = sourceCallback<() => void>('components/ui/useDropdown.ts', 'calcPos', {
             wrapRef: { current: { getBoundingClientRect: () => ({ top: 98, bottom: 132, left: 190, width: 180 }) } },
             dropdownRef: { current: null },
-            window: { innerWidth: 240, innerHeight: 150 }, optionCount: 20, maxHeight: 240,
+            window: { innerWidth: 240, innerHeight: 150 },
+            optionCount: 20,
+            maxHeight: 240,
             // noinspection JSUnusedGlobalSymbols
-            'setPos': (value: typeof position) => {
+            setPos: (value: typeof position) => {
                 position = value
             },
         })
@@ -78,49 +83,52 @@ describe('frontend remediation shared contracts', () => {
     })
 
     test('opens with ArrowDown, moves option focus, and restores the trigger on Escape', () => {
-        const focus: number[]   = []
-        const options           = [0, 1, 2].map((index) => ({
-            focus: () => focus.push(index), scrollIntoView: () => {
-            },
-            getAttribute: () => index === 1 ? 'true' : 'false',
+        const focus: number[] = []
+        const options = [0, 1, 2].map(index => ({
+            focus: () => focus.push(index),
+            scrollIntoView: () => {},
+            getAttribute: () => (index === 1 ? 'true' : 'false'),
         }))
         const opened: boolean[] = []
-        let closed              = 0
-        const document          = { activeElement: null as unknown }
-        const scope             = {
-            disabled: false, isOpen: false, close: () => {
+        let closed = 0
+        const document = { activeElement: null as unknown }
+        const scope = {
+            disabled: false,
+            isOpen: false,
+            close: () => {
                 closed++
-            }, calcPos: () => {
             },
+            calcPos: () => {},
             setOpen: (value: boolean) => opened.push(value),
             wrapRef: { current: { querySelector: () => ({ focus: () => focus.push(-1) }) } },
             dropdownRef: {
                 current: {
                     // noinspection JSUnusedGlobalSymbols
-                    'querySelectorAll': () => options,
+                    querySelectorAll: () => options,
                 },
             },
-            document, requestAnimationFrame: (fn: () => void) => fn(),
+            document,
+            requestAnimationFrame: (fn: () => void) => fn(),
         }
-        const event             = (key: string) => ({
-            key, target: { tagName: 'BUTTON' }, preventDefault() {
-            }, stopPropagation() {
-            },
+        const event = (key: string) => ({
+            key,
+            target: { tagName: 'BUTTON' },
+            preventDefault() {},
+            stopPropagation() {},
         })
-        const keydown           = sourceCallback<(value: ReturnType<typeof event>) => void>(
+        const keydown = sourceCallback<(value: ReturnType<typeof event>) => void>(
             'components/ui/useDropdown.ts',
             'onKeyDown',
-            scope,
+            scope
         )
         keydown(event('ArrowDown'))
         expect(opened).toEqual([true])
         expect(focus).toEqual([1])
         document.activeElement = options[1]
-        const active           = sourceCallback<typeof keydown>(
-            'components/ui/useDropdown.ts',
-            'onKeyDown',
-            { ...scope, isOpen: true },
-        )
+        const active = sourceCallback<typeof keydown>('components/ui/useDropdown.ts', 'onKeyDown', {
+            ...scope,
+            isOpen: true,
+        })
         active(event('ArrowDown'))
         active(event('Home'))
         active(event('End'))
@@ -131,30 +139,33 @@ describe('frontend remediation shared contracts', () => {
 
     test('resolves default date presets at click time and preserves explicit custom presets', () => {
         setSystemTime(new Date('2026-10-23T09:12:00Z'))
-        const build              = sourceCallback<(t: (key: string) => string) => Array<{
-            key: string;
-            from: Date;
-            to: Date
-        }>>(
-            'components/ui/DateRangePicker.tsx',
-            'buildDefaultPresets',
-            {},
-        )
-        const preset             = build((key) => key)[0]
+        const build = sourceCallback<
+            (t: (key: string) => string) => Array<{
+                key: string
+                from: Date
+                to: Date
+            }>
+        >('components/ui/DateRangePicker.tsx', 'buildDefaultPresets', { DAY_MS })
+        const preset = build(key => key)[0]
         const calls: unknown[][] = []
-        const scope              = {
-            presets: undefined, t: (key: string) => key,
-            buildDefaultPresets: build, onChange: (...args: unknown[]) => calls.push(args),
+        const scope = {
+            presets: undefined,
+            t: (key: string) => key,
+            buildDefaultPresets: build,
+            onChange: (...args: unknown[]) => calls.push(args),
         }
         setSystemTime(new Date('2026-10-23T09:23:42.125Z'))
         const select = sourceCallback<(value: typeof preset) => void>(
-            'components/ui/DateRangePicker.tsx', 'handlePreset', scope,
+            'components/ui/DateRangePicker.tsx',
+            'handlePreset',
+            scope
         )
         select(preset)
         expect(calls[0]).toEqual(['2026-10-22T09:23:42.125Z', '2026-10-23T09:23:42.125Z', '24h'])
-        sourceCallback<typeof select>(
-            'components/ui/DateRangePicker.tsx', 'handlePreset', { ...scope, presets: [preset] },
-        )(preset)
+        sourceCallback<typeof select>('components/ui/DateRangePicker.tsx', 'handlePreset', {
+            ...scope,
+            presets: [preset],
+        })(preset)
         expect(calls[1]).toEqual([preset.from.toISOString(), preset.to.toISOString(), '24h'])
         select({ ...preset, key: 'all' })
         expect(calls[2]).toEqual(['', '2026-10-23T09:23:42.125Z', 'all'])
@@ -162,13 +173,17 @@ describe('frontend remediation shared contracts', () => {
 
     test('renders selected date preset titles from the committed query range', () => {
         setSystemTime(new Date('2026-10-23T09:30:00Z'))
-        const build     = sourceCallback('components/ui/DateRangePicker.tsx', 'buildDefaultPresets', {})
-        const Picker    = sourceCallback<(props: object) => ReturnType<typeof createElement>>(
+        const build = sourceCallback('components/ui/DateRangePicker.tsx', 'buildDefaultPresets', { DAY_MS })
+        const Picker = sourceCallback<(props: object) => ReturnType<typeof createElement>>(
             'components/ui/DateRangePicker.tsx',
             'DateRangePicker',
             {
-                React, useTranslation: () => ({ t: (key: string) => key }), useMemo: (fn: () => unknown) => fn(),
-                useCallback: (fn: unknown) => fn, buildDefaultPresets: build, toLocalDateTimeSecondsString,
+                React,
+                useTranslation: () => ({ t: (key: string) => key }),
+                useMemo: (fn: () => unknown) => fn(),
+                useCallback: (fn: unknown) => fn,
+                buildDefaultPresets: build,
+                toLocalDateTimeSecondsString,
                 asDateTimeInputValue: sourceCallback('components/ui/DateRangePicker.tsx', 'asDateTimeInputValue', {
                     toLocalDateTimeSecondsString,
                 }),
@@ -181,27 +196,37 @@ describe('frontend remediation shared contracts', () => {
                     presetActive: 'active',
                     preset: 'preset',
                 },
-            },
+            }
         )
-        const to        = '2026-10-23T09:23:42.125Z'
+        const to = '2026-10-23T09:23:42.125Z'
         const displayTo = toLocalDateTimeSecondsString(new Date(to))
         for (const [activePreset, from] of [
-            ['24h', '2026-10-22T09:23:42.125Z'], ['7d', '2026-10-16T09:23:42.125Z'],
-            ['30d', '2026-09-23T09:23:42.125Z'], ['all', '2024-04-03T08:21:37.000Z'],
+            ['24h', '2026-10-22T09:23:42.125Z'],
+            ['7d', '2026-10-16T09:23:42.125Z'],
+            ['30d', '2026-09-23T09:23:42.125Z'],
+            ['all', '2024-04-03T08:21:37.000Z'],
         ]) {
-            const html        = renderToStaticMarkup(Picker({
-                                                                from, to, activePreset, onChange() {
-                },
-                                                            }))
+            const html = renderToStaticMarkup(
+                Picker({
+                    from,
+                    to,
+                    activePreset,
+                    onChange() {},
+                })
+            )
             const displayFrom = toLocalDateTimeSecondsString(new Date(from))
             expect(html).toContain(`class="active" title="${displayFrom} ~ ${displayTo}"`)
             expect(html).toContain(`value="${displayFrom}"`)
             expect(html).toContain(`value="${displayTo}"`)
         }
-        const pending = renderToStaticMarkup(Picker({
-                                                        from: '', to, activePreset: 'all', onChange() {
-            },
-                                                    }))
+        const pending = renderToStaticMarkup(
+            Picker({
+                from: '',
+                to,
+                activePreset: 'all',
+                onChange() {},
+            })
+        )
         expect(pending).toContain('class="active" title="usage_stats.range_all"')
         expect(pending).toContain('value=""')
     })
@@ -214,100 +239,81 @@ describe('frontend remediation shared contracts', () => {
     })
 
     test('parses 32-character request IDs without hiding the status or source fields', () => {
-        const id   = '0123456789abcdef0123456789abcdef'
-        const line = parseLogLine(`[2026-10-23 10:00:00] [${id
-        }] [info] [request.go:42] 200 | 10ms | POST /v1/responses`)
+        const id = '0123456789abcdef0123456789abcdef'
+        const line = parseLogLine(
+            `[2026-10-23 10:00:00] [${id}] [info] [request.go:42] 200 | 10ms | POST /v1/responses`
+        )
         expect(line.requestId).toBe(id)
         expect(line.statusCode).toBe(200)
         expect(line.level).toBe('info')
     })
 
     test('applies consecutive storage updater callbacks to the latest value and switches key ownership', () => {
-        const values     = new Map([['first', '1'], ['second', '10']])
+        const values = new Map([
+            ['first', '1'],
+            ['second', '10'],
+        ])
         let state: unknown
         let ref: { current: unknown } | undefined
-        let memoized: { callback: unknown, dependencies: unknown[] } | undefined
-        const hook       = sourceCallback<(
-            key: string,
-            initial: number,
-        ) => [number, (value: number | ((previous: number) => number)) => void]>(
-            'hooks/useLocalStorage.ts',
-            'useLocalStorage',
-            {
-                useState: (initial: () => unknown) => [
-                    state ??=
-                        initial(),
-                    (value: unknown) => {
-                        state =
-                            value
-                    },
-                ],
-                useRef: (value: unknown) => ref ??=
-                    { current: value },
-                useCallback: (
-                    callback: unknown,
-                    dependencies: unknown[],
-                ) => {
-                    const previous = memoized
-                    if (previous &&
-                        dependencies.length ===
-                        previous.dependencies.length &&
-                        dependencies.every((
-                                               value,
-                                               index,
-                                           ) => Object.is(
-                            value,
-                            previous.dependencies[index],
-                        ))) {
-                        return previous.callback
-                    }
-                    memoized =
-                        { callback, dependencies }
-                    return callback
+        let memoized: { callback: unknown; dependencies: unknown[] } | undefined
+        const hook = sourceCallback<
+            (key: string, initial: number) => [number, (value: number | ((previous: number) => number)) => void]
+        >('hooks/useLocalStorage.ts', 'useLocalStorage', {
+            useState: (initial: () => unknown) => [
+                (state ??= initial()),
+                (value: unknown) => {
+                    state = value
                 },
-                window: {
-                    localStorage: {
-                        getItem: (key: string) => values.get(key),
-                        setItem: (
-                            key: string,
-                            value: string,
-                        ) => values.set(key, value),
-                    },
+            ],
+            useRef: (value: unknown) => (ref ??= { current: value }),
+            useCallback: (callback: unknown, dependencies: unknown[]) => {
+                const previous = memoized
+                if (
+                    previous &&
+                    dependencies.length === previous.dependencies.length &&
+                    dependencies.every((value, index) => Object.is(value, previous.dependencies[index]))
+                ) {
+                    return previous.callback
+                }
+                memoized = { callback, dependencies }
+                return callback
+            },
+            window: {
+                localStorage: {
+                    getItem: (key: string) => values.get(key),
+                    setItem: (key: string, value: string) => values.set(key, value),
                 },
             },
-        )
+        })
         const [, update] = hook('first', 0)
         expect(hook('first', 0)[1]).toBe(update)
-        update((value) => value + 1)
-        update((value) => value + 1)
+        update(value => value + 1)
+        update(value => value + 1)
         const [updated, updateAgain] = hook('first', 0)
         expect(updated).toBe(3)
         expect(updateAgain).toBe(update)
         expect(values.get('first')).toBe('3')
         const [next, updateNext] = hook('second', 0)
         expect(next).toBe(10)
-        updateNext((value) => value + 1)
+        updateNext(value => value + 1)
         expect(values.get('second')).toBe('11')
         expect(hook('second', 0)[1]).toBe(updateNext)
-        update((value) => value + 1)
+        update(value => value + 1)
         expect(values.get('second')).toBe('12')
         expect(values.get('first')).toBe('3')
     })
 
     test('renders shared secret controls with translated accessible names in every language', async () => {
-        for (const language of ['en', 'ru', 'zh-CN', 'zh-TW']) {
+        for (const language of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
             const translation = createInstance()
             await translation.init({
-                                       lng: language,
-                                       resources: {
-                                           [language]: {
-                                               translation: JSON.parse(readFileSync(new URL(
-                                                   `../src/i18n/locales/${language}.json`,
-                                                   import.meta.url,
-                                               ), 'utf8')),
-                                           },
-                                       },
-                                   })
+                lng: language,
+                resources: {
+                    [language]: {
+                        translation: translations[language],
+                    },
+                },
+            })
             const Input = sourceCallback<(props: object) => ReturnType<typeof createElement>>(
                 'components/ui/Input.tsx',
                 'Input',
@@ -317,16 +323,12 @@ describe('frontend remediation shared contracts', () => {
                         t: translation.t.bind(translation),
                     }),
                     useId: () => 'secret',
-                    useState: () => [
-                        false,
-                        () => {
-                        },
-                    ],
+                    useState: () => [false, () => {}],
                     IconEye: () => null,
                     IconEyeOff: () => null,
-                },
+                }
             )
-            const html  = renderToStaticMarkup(Input({ secret: true, label: 'Credential' }))
+            const html = renderToStaticMarkup(Input({ secret: true, label: 'Credential' }))
             expect(html).toContain(`aria-label="${translation.t('common.show_value')}"`)
             expect(html).toContain('for="secret"')
         }
@@ -338,79 +340,79 @@ describe('frontend asynchronous presentation remediation', () => {
         for (const variant of ['vertical', 'ios']) {
             let animating = true
             let completed = false
-            const run     = sourceCallback<() => unknown>('components/common/PageTransition.tsx', 'useLayoutEffect', {
-                isAnimating: true,
-                currentLayerRef: { current: { style: {} } },
-                exitingLayerRef: { current: { style: {} } },
-                transitionVariantRef: { current: variant },
-                // noinspection JSUnusedGlobalSymbols
-                'clearLayerStyles': () => {
+            const run = sourceCallback<() => unknown>(
+                'components/common/PageTransition.tsx',
+                'useLayoutEffect',
+                {
+                    isAnimating: true,
+                    currentLayerRef: { current: { style: {} } },
+                    exitingLayerRef: { current: { style: {} } },
+                    transitionVariantRef: { current: variant },
+                    // noinspection JSUnusedGlobalSymbols
+                    clearLayerStyles: () => {},
+                    // noinspection JSUnusedGlobalSymbols
+                    resolveScrollContainer: () => null,
+                    exitScrollOffsetRef: { current: 0 },
+                    enterScrollOffsetRef: { current: 0 },
+                    transitionDirectionRef: { current: 'forward' },
+                    VERTICAL_TRAVEL_DISTANCE: 60,
+                    nextLayersRef: { current: [] },
+                    // noinspection JSUnusedGlobalSymbols
+                    setLayers: () => {
+                        completed = true
+                    },
+                    // noinspection JSUnusedGlobalSymbols
+                    setIsAnimating: (value: boolean) => {
+                        animating = value
+                    },
+                    window: { matchMedia: () => ({ matches: true }) },
+                    // noinspection JSUnusedGlobalSymbols
+                    animate: () => {
+                        throw new Error('Unexpected spatial animation')
+                    },
                 },
-                // noinspection JSUnusedGlobalSymbols
-                'resolveScrollContainer': () => null,
-                exitScrollOffsetRef: { current: 0 },
-                enterScrollOffsetRef: { current: 0 },
-                transitionDirectionRef: { current: 'forward' },
-                VERTICAL_TRAVEL_DISTANCE: 60,
-                nextLayersRef: { current: [] },
-                // noinspection JSUnusedGlobalSymbols
-                'setLayers': () => {
-                    completed = true
-                },
-                // noinspection JSUnusedGlobalSymbols
-                'setIsAnimating': (value: boolean) => {
-                    animating = value
-                },
-                window: { matchMedia: () => ({ matches: true }) },
-                // noinspection JSUnusedGlobalSymbols
-                'animate': () => {
-                    throw new Error('Unexpected spatial animation')
-                },
-            }, 'const activeAnimations')
+                'const activeAnimations'
+            )
             run()
             expect({ completed, animating }).toEqual({ completed: true, animating: false })
         }
     })
 
     test('cancels the pending loading frame when auth files resolve before the next paint', async () => {
-        const frames             = new Map<number, () => void>()
+        const frames = new Map<number, () => void>()
         const loading: boolean[] = []
-        const effect             = sourceCallback<() => () => void>(
-            'components/usage/hooks/useAuthFileMap.ts',
-            'useEffect',
-            {
-                enabled: true,
-                requestAnimationFrame: (fn: () => void) => {
-                    frames.set(1, fn);
-                    return 1
-                },
-                cancelAnimationFrame: (id: number) => frames.delete(id),
-                authFilesApi: { list: async () => ({ files: [] }) },
-                // noinspection JSUnusedGlobalSymbols
-                'setAuthFileMap': () => {
-                },
-                // noinspection JSUnusedGlobalSymbols
-                'setAuthFileMapLoading': (value: boolean) => loading.push(value),
+        const response = Promise.withResolvers<{ files: [] }>()
+        const effect = sourceCallback<() => () => void>('components/usage/hooks/useAuthFileMap.ts', 'useEffect', {
+            enabled: true,
+            requestAnimationFrame: (fn: () => void) => {
+                frames.set(1, fn)
+                return 1
             },
-        )
-        const cleanup            = effect()
-        for (let i = 0; i < 5; i++) {
-            await Promise.resolve()
+            cancelAnimationFrame: (id: number) => frames.delete(id),
+            authFilesApi: { list: () => response.promise },
+            // noinspection JSUnusedGlobalSymbols
+            setAuthFileMap: () => {},
+            // noinspection JSUnusedGlobalSymbols
+            setAuthFileMapLoading: (value: boolean) => loading.push(value),
+        })
+        const cleanup = effect()
+        try {
+            expect(frames.size).toBe(1)
+            response.resolve({ files: [] })
+            await setImmediate()
+            expect(frames.size).toBe(0)
+            expect(loading).toEqual([false])
+        } finally {
+            cleanup()
         }
-        for (const frame of frames.values()) {
-            frame()
-        }
-        expect(frames.size).toBe(0)
-        expect(loading).toEqual([false])
-        cleanup()
     })
 })
 
 test('establishes the loaded panel baseline before polling and notifies once for a later document change', async () => {
-    let fingerprint                  = 'build-B'
+    let fingerprint = 'build-B'
     let poll: (() => Promise<void>) | undefined
     const notifications: unknown[][] = []
-    const effect                     = sourceCallback<() => () => void>(
+    const effect = sourceCallback<() => () => void>(
         'components/layout/MainLayout.tsx',
         'useEffect',
         {
@@ -422,18 +424,17 @@ test('establishes the loaded panel baseline before polling and notifies once for
                 headers: { get: () => fingerprint },
             }),
             setInterval: (fn: () => Promise<void>) => {
-                poll = fn;
+                poll = fn
                 return 1
             },
-            clearInterval: () => {
-            },
+            clearInterval: () => {},
             addPersistentNotification: (...args: unknown[]) => notifications.push(args),
             t: (key: string) => key,
             sessionStorage: { getItem: () => 'build-A' },
         },
-        'const checkVersion = async',
+        'const checkVersion = async'
     )
-    const cleanup                    = effect()
+    const cleanup = effect()
     await Promise.resolve()
     await Promise.resolve()
     await poll!()

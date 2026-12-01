@@ -2,12 +2,14 @@
  * 分页 Hook
  */
 
-import type {PaginationState} from '@/types'
-import {useMemo, useState} from 'react'
+import type { PaginationState } from '@/types'
+import { useMemo, useState } from 'react'
+
+const DEFAULT_PAGE_SIZE = 20
 
 export function usePagination<T>(
     items: T[],
-    initialPageSize: number = 20,
+    initialPageSize = DEFAULT_PAGE_SIZE
 ): PaginationState & {
     currentItems: T[]
     goToPage: (page: number) => void
@@ -16,10 +18,10 @@ export function usePagination<T>(
     setPageSize: (size: number) => void
 } {
     const [storedPage, setCurrentPage] = useState(1)
-    const [pageSize, setPageSize]      = useState(initialPageSize)
+    const [pageSize, setPageSize] = useState(initialPageSize)
 
-    const totalItems  = items.length
-    const totalPages  = Math.ceil(totalItems / pageSize) || 1
+    const totalItems = items.length
+    const totalPages = Math.ceil(totalItems / pageSize) || 1
     const currentPage = Math.min(storedPage, totalPages)
     if (currentPage !== storedPage) {
         setCurrentPage(currentPage)
@@ -27,7 +29,7 @@ export function usePagination<T>(
 
     const currentItems = useMemo(() => {
         const start = (currentPage - 1) * pageSize
-        const end   = start + pageSize
+        const end = start + pageSize
         return items.slice(start, end)
     }, [items, currentPage, pageSize])
 

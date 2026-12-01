@@ -1,5 +1,5 @@
-import type {ModelAlias} from '@/types'
-import {normalizeModelMetadata, normalizeModelThinking} from '@/utils/modelMetadata'
+import type { ModelAlias } from '@/types'
+import { normalizeModelMetadata, normalizeModelThinking } from '@/utils/modelMetadata'
 
 export interface ModelEntry extends ModelAlias {
     alias: string
@@ -12,15 +12,21 @@ export interface ModelEntry extends ModelAlias {
 export const updateModelNumericField = (
     entry: ModelEntry,
     field: 'maxContextLength' | 'min' | 'max',
-    value: string,
+    value: string
 ): ModelEntry => {
-    const draftKey = field === 'maxContextLength' ? 'maxContextLengthDraft' :
-                     field === 'min' ? 'thinkingMinDraft' : 'thinkingMaxDraft'
-    const trimmed  = value.trim()
-    const parsed   = Number(trimmed)
-    const updated  = { ...entry }
-    if (trimmed && (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(parsed) ||
-                    (field === 'maxContextLength' && parsed === 0))) {
+    const draftKey =
+        field === 'maxContextLength'
+            ? 'maxContextLengthDraft'
+            : field === 'min'
+              ? 'thinkingMinDraft'
+              : 'thinkingMaxDraft'
+    const trimmed = value.trim()
+    const parsed = Number(trimmed)
+    const updated = { ...entry }
+    if (
+        trimmed &&
+        (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(parsed) || (field === 'maxContextLength' && parsed === 0))
+    ) {
         updated[draftKey] = value
         return updated
     }
@@ -49,16 +55,20 @@ export const getModelEntriesValidationKey = (entries: ModelEntry[]): string | un
         if (!entry.name.trim()) {
             continue
         }
-        if (entry.maxContextLengthDraft !== undefined ||
+        if (
+            entry.maxContextLengthDraft !== undefined ||
             (entry.maxContextLength !== undefined &&
-             (!Number.isSafeInteger(entry.maxContextLength) || entry.maxContextLength < 1))) {
+                (!Number.isSafeInteger(entry.maxContextLength) || entry.maxContextLength < 1))
+        ) {
             return 'ai_providers.model_context_invalid'
         }
         const min = entry.thinking?.min
         const max = entry.thinking?.max
-        if (entry.thinkingMinDraft !== undefined || entry.thinkingMaxDraft !== undefined ||
-            [min, max].some((bound) => bound !== undefined &&
-                                       (!Number.isSafeInteger(bound) || bound < 0))) {
+        if (
+            entry.thinkingMinDraft !== undefined ||
+            entry.thinkingMaxDraft !== undefined ||
+            [min, max].some(bound => bound !== undefined && (!Number.isSafeInteger(bound) || bound < 0))
+        ) {
             return 'ai_providers.model_thinking_budget_invalid'
         }
         if ((min ?? 0) > (max ?? 0) && !entry.preserveImportedThinkingRange) {
@@ -68,20 +78,18 @@ export const getModelEntriesValidationKey = (entries: ModelEntry[]): string | un
     return undefined
 }
 
-export const parseThinkingLevelsInput = (value: string): string[] =>
-    value.split(',').map((level) => level.trim())
+export const parseThinkingLevelsInput = (value: string): string[] => value.split(',').map(level => level.trim())
 
 export const modelsToEntries = (models?: ModelAlias[]): ModelEntry[] => {
     if (!Array.isArray(models) || models.length === 0) {
         return [{ name: '', alias: '' }]
     }
-    return models.map((model) => ({
+    return models.map(model => ({
         ...model,
         name: model.name || '',
         alias: model.alias || '',
         ...normalizeModelMetadata(model),
-        ...((model.thinking?.min ?? 0) > (model.thinking?.max ?? 0) ?
-            { preserveImportedThinkingRange: true } : {}),
+        ...((model.thinking?.min ?? 0) > (model.thinking?.max ?? 0) ? { preserveImportedThinkingRange: true } : {}),
     }))
 }
 
@@ -91,8 +99,8 @@ export const entriesToModels = (entries: ModelEntry[]): ModelAlias[] => {
         throw new Error(validationKey)
     }
     return entries
-        .filter((entry) => entry.name.trim())
-        .map((entry) => {
+        .filter(entry => entry.name.trim())
+        .map(entry => {
             const model: ModelAlias = {
                 name: entry.name.trim(),
                 ...normalizeModelMetadata(entry),

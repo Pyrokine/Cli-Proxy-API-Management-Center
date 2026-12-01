@@ -24,18 +24,17 @@ export type MemoryStorageWindow = EventTarget & {
 
 // Models the one key record. Browser checks cover the native IndexedDB implementation.
 export function createMemoryKeyDatabase(initialKey?: CryptoKey, abortWrites = false): IDBFactory {
-    let key        = initialKey
-    let write      = Promise.resolve()
-    let created    = false
+    let key = initialKey
+    let write = Promise.resolve()
+    let created = false
     const database = {
         createObjectStore: () => {
             created = true
         },
-        close: () => {
-        },
+        close: () => {},
         transaction: (_name: string, mode: IDBTransactionMode) => {
             let pending: CryptoKey | undefined
-            let aborted       = false
+            let aborted = false
             const transaction = {
                 error: new DOMException('Test key write aborted', 'AbortError'),
                 onabort: undefined as (() => void) | undefined,
@@ -49,7 +48,7 @@ export function createMemoryKeyDatabase(initialKey?: CryptoKey, abortWrites = fa
                             result: undefined as CryptoKey | undefined,
                             onsuccess: undefined as (() => void) | undefined,
                         }
-                        const ready   = write.then(() => {
+                        const ready = write.then(() => {
                             request.result = structuredClone(key)
                             request.onsuccess?.()
                             if (aborted || (pending && abortWrites)) {
@@ -95,10 +94,7 @@ export function createMemoryKeyDatabase(initialKey?: CryptoKey, abortWrites = fa
     } as unknown as IDBFactory
 }
 
-export function installMemoryStorageEnvironment(
-    isSecureContext: boolean,
-    initialKey?: CryptoKey,
-): MemoryStorageWindow {
+export function installMemoryStorageEnvironment(isSecureContext: boolean, initialKey?: CryptoKey): MemoryStorageWindow {
     const browserWindow = Object.assign(new EventTarget(), {
         isSecureContext,
         location: {

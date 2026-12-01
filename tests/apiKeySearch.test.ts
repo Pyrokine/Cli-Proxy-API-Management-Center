@@ -1,25 +1,33 @@
 import i18n from '@/i18n'
-import {apiKeysApi} from '@/services/api/apiKeys'
-import {apiClient} from '@/services/api/client'
-import {maskApiKey} from '@/utils/format'
-import type {AxiosInstance} from 'axios'
-import {expect, test} from 'bun:test'
+import { apiKeysApi } from '@/services/api/apiKeys'
+import { apiClient } from '@/services/api/client'
+import { maskApiKey } from '@/utils/format'
+import type { AxiosInstance } from 'axios'
+import { expect, test } from 'bun:test'
 import ts from 'typescript'
-import {sourceExpression, sourceInitializer} from './sourceCallbacks'
+import { sourceExpression, sourceInitializer } from './sourceCallbacks'
 
-const file                      = 'components/config/VisualConfigEditorBlocks.tsx'
+const file = 'components/config/VisualConfigEditorBlocks.tsx'
 const CONFIG_SECRET_PLACEHOLDER = sourceInitializer<RegExp>(file, 'CONFIG_SECRET_PLACEHOLDER', {})
-const saved                     = Array.from({ length: 23 }, (_, index) =>
-    `__CLI_PROXY_CONFIG_SECRET_${index.toString(16).padStart(32, '0')}__`)
-const draft                     = 'sk-synthetic-draft-key'
-const apiKeys                   = [...saved, draft]
-const keyLabel                  = i18n.t('config_management.visual.api_keys.input_label', { lng: 'en' })
-const hiddenKeyLabel            = i18n.t('config_management.visual.api_keys.saved_key_hidden', { lng: 'en' })
+const saved = Array.from(
+    { length: 23 },
+    (_, index) => `__CLI_PROXY_CONFIG_SECRET_${index.toString(16).padStart(32, '0')}__`
+)
+const draft = 'sk-synthetic-draft-key'
+const apiKeys = [...saved, draft]
+const keyLabel = i18n.t('config_management.visual.api_keys.input_label', { lng: 'en' })
+const hiddenKeyLabel = i18n.t('config_management.visual.api_keys.saved_key_hidden', { lng: 'en' })
 
 function filtered(searchQuery: string, aliases: Record<string, string> = {}) {
     return sourceInitializer<Array<{ key: string; index: number }>>(file, 'filteredKeys', {
         useMemo: (callback: () => unknown) => callback(),
-        apiKeys, searchQuery, aliases, keyLabel, hiddenKeyLabel, CONFIG_SECRET_PLACEHOLDER, maskApiKey,
+        apiKeys,
+        searchQuery,
+        aliases,
+        keyLabel,
+        hiddenKeyLabel,
+        CONFIG_SECRET_PLACEHOLDER,
+        maskApiKey,
     })
 }
 
@@ -43,25 +51,27 @@ test('search excludes saved references and still finds an unsaved key', () => {
 })
 
 test('the editor paginates search results with their original row indexes', () => {
-    const rows   = filtered(hiddenKeyLabel)
+    const rows = filtered(hiddenKeyLabel)
     const result = sourceExpression<unknown[]>(
         file,
-        (node, tree) => ts.isCallExpression(node) && node.expression.getText(tree) === 'usePagination' &&
-                        node.arguments[0]?.getText(tree) === 'filteredKeys',
+        (node, tree) =>
+            ts.isCallExpression(node) &&
+            node.expression.getText(tree) === 'usePagination' &&
+            node.arguments[0]?.getText(tree) === 'filteredKeys',
         {
             filteredKeys: rows,
             usePagination: (items: typeof rows, size: number) => items.slice(size),
-        },
+        }
     )
     expect(result).toEqual(saved.slice(20).map((key, index) => ({ key, index: index + 20 })))
 })
 
 test('the ordinary API key list uses the masked values and no search parameter', async () => {
-    const instance        = (apiClient as unknown as { instance: AxiosInstance }).instance
+    const instance = (apiClient as unknown as { instance: AxiosInstance }).instance
     const originalAdapter = instance.defaults.adapter
-    const masks           = ['abcd...wxyz#1', 'abcd...wxyz#2']
+    const masks = ['abcd...wxyz#1', 'abcd...wxyz#2']
     apiClient.setConfig({ apiBase: 'https://management.synthetic.invalid', sessionToken: '' })
-    instance.defaults.adapter = async (config) => {
+    instance.defaults.adapter = async config => {
         expect(config.method).toBe('get')
         expect(config.url).toBe('/api-keys')
         expect(config.params).toBeUndefined()

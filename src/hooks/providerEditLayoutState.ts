@@ -13,5 +13,5 @@ export function resolveProviderDraftInitAction<C>(options: {
     if (!options.hasIndexParam) {
         return 'empty'
     }
-    return options.initialData !== undefined ? 'seed' : 'wait'
+    return options.initialData === undefined ? 'wait' : 'seed'
 }

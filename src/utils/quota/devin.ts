@@ -1,21 +1,14 @@
-import type {DevinQuotaState, DevinQuotaWindow} from '@/types'
-import {resolveResetMs} from './resetInstants'
-
-const asRecord = (value: unknown): Record<string, unknown> | null => {
-    if (typeof value === 'string' && value.trim()) {
-        try {
-            return asRecord(JSON.parse(value))
-        } catch {
-            return null
-        }
-    }
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ?
-           value as Record<string, unknown> :
-           null
-}
+import type { DevinQuotaState, DevinQuotaWindow } from '@/types'
+import { DAY_MS, HOUR_MS } from '@/utils/time/durations'
+import { parseQuotaRecord as asRecord } from './parsers'
+import { resolveResetMs } from './resetInstants'
 
 const parsePercent = (value: unknown): number | null => {
-    const number = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN
+    const candidate = typeof value === 'string' ? value.trim() : value
+    if (typeof candidate !== 'number' && (typeof candidate !== 'string' || candidate === '')) {
+        return null
+    }
+    const number = Number(candidate)
     return Number.isFinite(number) && number >= 0 && number <= 100 ? number : null
 }
 
@@ -35,18 +28,18 @@ export function parseDevinQuotaPayload(data: unknown): DevinQuotaState | null {
             return null
         }
         const remainingPercent = parsePercent(
-            record[`${id}_quota_remaining_percent`] ?? record[`${id}QuotaRemainingPercent`],
+            record[`${id}_quota_remaining_percent`] ?? record[`${id}QuotaRemainingPercent`]
         )
         if (present && remainingPercent === null) {
             return null
         }
         const resetAt = optionalString(record[`${id}_quota_reset_at`] ?? record[`${id}QuotaResetAt`])
         windows.push({
-                         id,
-                         remainingPercent: present ? remainingPercent : null,
-                         resetAtMs: present ? resolveResetMs([resetAt]) : null,
-                         periodHours: id === 'daily' ? 24 : 168,
-                     })
+            id,
+            remainingPercent: present ? remainingPercent : null,
+            resetAtMs: present ? resolveResetMs([resetAt]) : null,
+            periodHours: (id === 'daily' ? DAY_MS : 7 * DAY_MS) / HOUR_MS,
+        })
     }
 
     return {

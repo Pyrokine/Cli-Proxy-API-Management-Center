@@ -1,7 +1,7 @@
-import {Card} from '@/components/ui/Card'
-import type {UsageSummary} from '@/services/api/usage'
-import {useTranslation} from 'react-i18next'
-import {UnifiedTrendChart} from './UnifiedTrendChart'
+import { Card } from '@/components/ui/Card'
+import type { UsageSummary } from '@/services/api/usage'
+import { useTranslation } from 'react-i18next'
+import { UnifiedTrendChart } from './UnifiedTrendChart'
 
 interface TokenBreakdownChartProps {
     summary: UsageSummary | null
@@ -21,9 +21,9 @@ export function TokenBreakdownChart({ summary, liveSummary, error, loading, isMo
                 liveSummary={liveSummary}
                 error={error}
                 loading={loading}
-                chartDimension='total'
+                chartDimension="total"
                 isMobile={isMobile}
-                metric='token_breakdown'
+                metric="token_breakdown"
             />
         </Card>
     )

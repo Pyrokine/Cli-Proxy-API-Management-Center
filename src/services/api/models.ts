@@ -3,19 +3,19 @@
  */
 
 import i18n from '@/i18n'
-import {normalizeApiBase} from '@/utils/connection'
-import {REQUEST_TIMEOUT_MS} from '@/utils/constants'
-import {normalizeModelList} from '@/utils/models'
-import axios, {type AxiosRequestConfig} from 'axios'
-import {apiCallApi, getApiCallErrorMessage, isCredentialHeaderName, prepareApiCallAuth} from './apiCall'
-import {apiClient, MUTATION_TARGET_REACHED} from './client'
-import type {RequestSpeed} from './usage'
+import { normalizeApiBase } from '@/utils/connection'
+import { REQUEST_TIMEOUT_MS } from '@/utils/constants'
+import { normalizeModelList, readModelListEntries, readModelName } from '@/utils/models'
+import axios, { type AxiosRequestConfig } from 'axios'
+import { apiCallApi, getApiCallErrorMessage, isCredentialHeaderName, prepareApiCallAuth } from './apiCall'
+import { apiClient, MUTATION_TARGET_REACHED } from './client'
+import type { RequestSpeed } from './usage'
 
-const DEFAULT_CLAUDE_BASE_URL   = 'https://api.anthropic.com'
-const DEFAULT_GEMINI_BASE_URL   = 'https://generativelanguage.googleapis.com'
+const DEFAULT_CLAUDE_BASE_URL = 'https://api.anthropic.com'
+const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com'
 const DEFAULT_ANTHROPIC_VERSION = '2023-06-01'
-const CLAUDE_MODELS_IN_FLIGHT   = new Map<string, Promise<ReturnType<typeof normalizeModelList>>>()
-const GEMINI_MODELS_IN_FLIGHT   = new Map<string, Promise<ReturnType<typeof normalizeModelList>>>()
+const CLAUDE_MODELS_IN_FLIGHT = new Map<string, Promise<ReturnType<typeof normalizeModelList>>>()
+const GEMINI_MODELS_IN_FLIGHT = new Map<string, Promise<ReturnType<typeof normalizeModelList>>>()
 
 export type ClaudeModelDiscoveryOptions = {
     endpoint: string
@@ -47,10 +47,19 @@ export type ModelCatalogSpeedRate = {
     speed: Exclude<RequestSpeed, 'unknown'>
     provider?: string
     multiplier: number
-    multipliers?: Partial<Record<
-        'prompt' | 'completion' | 'cache_read' | 'cache_write' | 'cache_write_5m' | 'cache_write_1h' |
-        'cache_write_30m' | 'cache_write_12h', number
-    >>
+    multipliers?: Partial<
+        Record<
+            | 'prompt'
+            | 'completion'
+            | 'cache_read'
+            | 'cache_write'
+            | 'cache_write_5m'
+            | 'cache_write_1h'
+            | 'cache_write_30m'
+            | 'cache_write_12h',
+            number
+        >
+    >
     effective_from?: string
     effective_until?: string
     source?: string
@@ -222,16 +231,19 @@ async function fetchModelList(
     proxyUrl?: string,
     authIndex?: string,
     draftToken?: string,
-    signal?: AbortSignal,
+    signal?: AbortSignal
 ): Promise<ReturnType<typeof normalizeModelList>> {
-    const result = await apiCallApi.request({
-                                                method: 'GET',
-                                                url: endpoint,
-                                                header: Object.keys(headers).length ? headers : undefined,
-                                                proxyUrl,
-                                                authIndex: authIndex?.trim() || undefined,
-                                                draftToken,
-                                            }, { signal })
+    const result = await apiCallApi.request(
+        {
+            method: 'GET',
+            url: endpoint,
+            header: Object.keys(headers).length ? headers : undefined,
+            proxyUrl,
+            authIndex: authIndex?.trim() || undefined,
+            draftToken,
+        },
+        { signal }
+    )
 
     if (result.statusCode < 200 || result.statusCode >= 300) {
         throw new Error(getApiCallErrorMessage(result))
@@ -244,26 +256,28 @@ async function fetchModelList(
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value)
 
+function isValidModelListEntry(entry: unknown): boolean {
+    if (typeof entry === 'string') {
+        return entry.trim().length > 0
+    }
+    const name = isRecord(entry) ? readModelName(entry) : undefined
+    return typeof name === 'string' && name.trim().length > 0
+}
+
 function parseModelListResponse(
-    payload: unknown, { dedupe = true, runtime = false } = {},
+    input: unknown,
+    { dedupe = true, runtime = false } = {}
 ): ReturnType<typeof normalizeModelList> {
-    if (typeof payload === 'string') {
+    let payload = input
+    if (typeof input === 'string') {
         try {
-            payload = JSON.parse(payload)
+            payload = JSON.parse(input)
         } catch {
             throw new Error(i18n.t('models.invalid_discovery_response'))
         }
     }
-    const entries = Array.isArray(payload) ? payload : isRecord(payload) ?
-                                                       (Array.isArray(payload.data) ?
-                                                        payload.data :
-                                                        Array.isArray(payload.models) ? payload.models : null) : null
-    if (!entries || entries.some((entry: unknown) => {
-        const name = typeof entry === 'string' ?
-                     entry :
-                     isRecord(entry) ? entry.id || entry.name || entry.model || entry.value : null
-        return typeof name !== 'string' || !name.trim()
-    })) {
+    const entries = readModelListEntries(payload)
+    if (!entries || !entries.every(isValidModelListEntry)) {
         throw new Error(i18n.t('models.invalid_discovery_response'))
     }
     return normalizeModelList(payload, { dedupe, runtime })
@@ -271,33 +285,25 @@ function parseModelListResponse(
 
 const TOKEN_HEADER_TEMPLATE_PATTERN = /^(?:\$TOKEN\$|(?:Bearer|Basic|ApiKey)\s+\$TOKEN\$)$/i
 
-const canDeduplicateModelRequest = (
-    headers: Record<string, string>,
-    proxyUrl?: string,
-    draftToken?: string,
-) => {
+const canDeduplicateModelRequest = (headers: Record<string, string>, proxyUrl?: string, draftToken?: string) => {
     if (draftToken || proxyUrl?.trim()) {
         return false
     }
     return Object.entries(headers).every(
-        ([key, value]) => !isCredentialHeaderName(key) || TOKEN_HEADER_TEMPLATE_PATTERN.test(value.trim()),
+        ([key, value]) => !isCredentialHeaderName(key) || TOKEN_HEADER_TEMPLATE_PATTERN.test(value.trim())
     )
 }
 
-const buildRequestSignature = (
-    url: string,
-    headers: Record<string, string>,
-    authIndex?: string,
-) => {
+const buildRequestSignature = (url: string, headers: Record<string, string>, authIndex?: string) => {
     const headerSignature = Object.entries(headers)
-                                  .sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()))
-                                  .map(([key, value]) => [key, value])
+        .sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()))
+        .map(([key, value]) => [key, value])
     return JSON.stringify({
-                              authGeneration: apiClient.getAuthGeneration(),
-                              url,
-                              authIndex: authIndex ?? '',
-                              headers: headerSignature,
-                          })
+        authGeneration: apiClient.getAuthGeneration(),
+        url,
+        authIndex: authIndex ?? '',
+        headers: headerSignature,
+    })
 }
 
 const buildModelsEndpoint = (baseUrl: string): string => {
@@ -327,27 +333,24 @@ const buildV1ModelsEndpoint = (baseUrl: string): string => {
     return `${trimmed}/v1/models`
 }
 
-const buildClaudeModelsEndpoint = (
-    baseUrl: string,
-    discovery?: ClaudeModelDiscoveryOptions,
-): string => {
+const buildClaudeModelsEndpoint = (baseUrl: string, discovery?: ClaudeModelDiscoveryOptions): string => {
     const discoveryEndpoint = normalizeApiBase(discovery?.endpoint)
     if (discoveryEndpoint) {
         return discoveryEndpoint
     }
     const normalized = normalizeApiBase(baseUrl)
-    const fallback   = normalized || DEFAULT_CLAUDE_BASE_URL
-    let trimmed      = fallback.replace(/\/+$/g, '')
-    trimmed          = trimmed.replace(/\/v1\/models$/i, '')
-    trimmed          = trimmed.replace(/\/v1(?:\/.*)?$/i, '')
+    const fallback = normalized || DEFAULT_CLAUDE_BASE_URL
+    let trimmed = fallback.replace(/\/+$/g, '')
+    trimmed = trimmed.replace(/\/v1\/models$/i, '')
+    trimmed = trimmed.replace(/\/v1(?:\/.*)?$/i, '')
     return `${trimmed}/v1/models`
 }
 
 const buildGeminiModelsEndpoint = (baseUrl: string): string => {
     const normalized = normalizeApiBase(baseUrl)
-    const fallback   = normalized || DEFAULT_GEMINI_BASE_URL
-    const trimmed    = fallback.replace(/\/+$/g, '')
-    const version    = trimmed.match(/\/(?<version>v1(?:beta|alpha)?)(?:\/|$)/i)?.[1] ?? 'v1beta'
+    const fallback = normalized || DEFAULT_GEMINI_BASE_URL
+    const trimmed = fallback.replace(/\/+$/g, '')
+    const version = trimmed.match(/\/(?<version>v1(?:beta|alpha)?)(?:\/|$)/i)?.[1] ?? 'v1beta'
     return `${trimmed.replace(/\/v1(?:beta|alpha)?(?:\/.*)?$/i, '')}/${version}/models`
 }
 
@@ -361,14 +364,14 @@ const stripGeminiModelResourceName = (value: string): string => {
 
 const headerKeys = (headers: Record<string, string>, name: string) => {
     const target = name.toLowerCase()
-    return Object.keys(headers).filter((key) => key.toLowerCase() === target)
+    return Object.keys(headers).filter(key => key.toLowerCase() === target)
 }
 
 const hasHeader = (headers: Record<string, string>, name: string) => headerKeys(headers, name).length > 0
 
 const assertSingleCredentialHeaders = (headers: Record<string, string>) => {
     const credentialNames = ['authorization', 'x-api-key']
-    credentialNames.forEach((name) => {
+    credentialNames.forEach(name => {
         const keys = headerKeys(headers, name)
         if (keys.length > 1) {
             throw new Error(`Duplicate credential header: ${keys[1]}`)
@@ -377,7 +380,7 @@ const assertSingleCredentialHeaders = (headers: Record<string, string>) => {
 }
 
 const removeHeader = (headers: Record<string, string>, name: string) => {
-    headerKeys(headers, name).forEach((key) => delete headers[key])
+    headerKeys(headers, name).forEach(key => delete headers[key])
 }
 
 type NormalizedDiscoveryHeaders = {
@@ -385,21 +388,18 @@ type NormalizedDiscoveryHeaders = {
     maskedHeaderNames?: string[]
 }
 
-const renameMaskedHeader = (
-    names: string[] | undefined,
-    from: string,
-    to: string,
-): string[] | undefined => names?.map((name) => name.toLowerCase() === from ? to : name)
+const renameMaskedHeader = (names: string[] | undefined, from: string, to: string): string[] | undefined =>
+    names?.map(name => (name.toLowerCase() === from ? to : name))
 
 const normalizeBearerDiscoveryHeaders = (
     headers: Record<string, string>,
-    maskedHeaderNames?: string[],
+    maskedHeaderNames?: string[]
 ): NormalizedDiscoveryHeaders => {
     const normalized = { ...headers }
     assertSingleCredentialHeaders(normalized)
 
-    const authorizationKey          = headerKeys(normalized, 'authorization')[0]
-    const apiKeyHeader              = headerKeys(normalized, 'x-api-key')[0]
+    const authorizationKey = headerKeys(normalized, 'authorization')[0]
+    const apiKeyHeader = headerKeys(normalized, 'x-api-key')[0]
     let normalizedMaskedHeaderNames = maskedHeaderNames
     if (!authorizationKey && apiKeyHeader) {
         normalized.Authorization = normalized[apiKeyHeader]
@@ -411,16 +411,16 @@ const normalizeBearerDiscoveryHeaders = (
 
 const normalizeAnthropicDiscoveryHeaders = (
     headers: Record<string, string>,
-    maskedHeaderNames?: string[],
+    maskedHeaderNames?: string[]
 ): NormalizedDiscoveryHeaders => {
     const normalized = { ...headers }
     assertSingleCredentialHeaders(normalized)
 
-    const authorizationKey          = headerKeys(normalized, 'authorization')[0]
-    const apiKeyHeader              = headerKeys(normalized, 'x-api-key')[0]
+    const authorizationKey = headerKeys(normalized, 'authorization')[0]
+    const apiKeyHeader = headerKeys(normalized, 'x-api-key')[0]
     let normalizedMaskedHeaderNames = maskedHeaderNames
     if (!apiKeyHeader && authorizationKey) {
-        const authorization     = normalized[authorizationKey].trim()
+        const authorization = normalized[authorizationKey].trim()
         normalized['x-api-key'] = authorization.replace(/^Bearer\s+/i, '')
         delete normalized[authorizationKey]
         normalizedMaskedHeaderNames = renameMaskedHeader(maskedHeaderNames, 'authorization', 'x-api-key')
@@ -434,19 +434,19 @@ const fetchModelsViaApiCallWithEndpoint = async (
     headers: Record<string, string> = {},
     proxyUrl?: string,
     authIndex?: string,
-    signal?: AbortSignal,
+    signal?: AbortSignal
 ) => {
     if (!endpoint) {
         throw new Error('Invalid base url')
     }
 
     const prepared = prepareApiCallAuth({
-                                            headers,
-                                            apiKey,
-                                            authIndex,
-                                            preferredHeader: 'Authorization',
-                                            authorizationScheme: 'Bearer',
-                                        })
+        headers,
+        apiKey,
+        authIndex,
+        preferredHeader: 'Authorization',
+        authorizationScheme: 'Bearer',
+    })
 
     return fetchModelList(endpoint, prepared.headers, proxyUrl, authIndex, prepared.draftToken, signal)
 }
@@ -455,7 +455,7 @@ export const modelsApi = {
     async fetchRuntimeModels(config?: AxiosRequestConfig) {
         const response = await apiClient.get<{ models?: unknown[]; data?: unknown[] } | unknown[]>(
             '/runtime-models',
-            config,
+            config
         )
         return parseModelListResponse(response, { runtime: true })
     },
@@ -465,21 +465,16 @@ export const modelsApi = {
     },
 
     async patchModelCatalogModel(request: ModelCatalogPatchRequest) {
-        return apiClient.patch<ModelCatalogResponse>(
-            '/model-catalog',
-            request,
-            { mutationReadback: () => modelsApi.fetchModelCatalog() },
-        )
+        return apiClient.patch<ModelCatalogResponse>('/model-catalog', request, {
+            mutationReadback: () => modelsApi.fetchModelCatalog(),
+        })
     },
 
     async deleteModelCatalogModel(name: string) {
-        return apiClient.delete<ModelCatalogResponse>(
-            '/model-catalog',
-            {
-                ...({ params: { name } }),
-                mutationReadback: () => modelsApi.fetchModelCatalog(),
-            },
-        )
+        return apiClient.delete<ModelCatalogResponse>('/model-catalog', {
+            ...{ params: { name } },
+            mutationReadback: () => modelsApi.fetchModelCatalog(),
+        })
     },
 
     async fetchDefaultUpdatePreview() {
@@ -492,20 +487,20 @@ export const modelsApi = {
             { decisions },
             {
                 ...(revision ? { headers: { 'If-Match': revision } } : {}),
-                mutationReadback: async (data) => {
+                mutationReadback: async data => {
                     const catalog = await modelsApi.fetchModelCatalog()
-                    if (decisions.every(({ action }) => action === 'keep_current' || action === 'skip') &&
+                    if (
+                        decisions.every(({ action }) => action === 'keep_current' || action === 'skip') &&
                         isRecord(data) &&
                         isRecord(data.result) &&
-                        data.result.status ===
-                        'ok' &&
-                        data.result.applied ===
-                        0) {
+                        data.result.status === 'ok' &&
+                        data.result.applied === 0
+                    ) {
                         return MUTATION_TARGET_REACHED
                     }
                     return catalog
                 },
-            },
+            }
         )
     },
 
@@ -514,7 +509,7 @@ export const modelsApi = {
         baseUrl: string,
         apiKey?: string,
         headers: Record<string, string> = {},
-        config?: AxiosRequestConfig,
+        config?: AxiosRequestConfig
     ) {
         const endpoint = buildV1ModelsEndpoint(baseUrl)
         if (!endpoint) {
@@ -534,7 +529,7 @@ export const modelsApi = {
                 ...resolvedHeaders,
             },
         })
-        const payload  = response.data?.data ?? response.data?.models ?? response.data
+        const payload = response.data?.data ?? response.data?.models ?? response.data
         return parseModelListResponse(payload)
     },
 
@@ -548,7 +543,7 @@ export const modelsApi = {
         headers: Record<string, string> = {},
         proxyUrl?: string,
         authIndex?: string,
-        signal?: AbortSignal,
+        signal?: AbortSignal
     ) {
         return fetchModelsViaApiCallWithEndpoint(
             buildV1ModelsEndpoint(baseUrl),
@@ -556,7 +551,7 @@ export const modelsApi = {
             headers,
             proxyUrl,
             authIndex,
-            signal,
+            signal
         )
     },
 
@@ -569,7 +564,7 @@ export const modelsApi = {
         headers: Record<string, string> = {},
         proxyUrl?: string,
         authIndex?: string,
-        signal?: AbortSignal,
+        signal?: AbortSignal
     ) {
         return fetchModelsViaApiCallWithEndpoint(
             buildModelsEndpoint(baseUrl),
@@ -577,7 +572,7 @@ export const modelsApi = {
             headers,
             proxyUrl,
             authIndex,
-            signal,
+            signal
         )
     },
 
@@ -606,7 +601,7 @@ export const modelsApi = {
         discovery?: ClaudeModelDiscoveryOptions,
         apiKeyIsMasked?: boolean,
         maskedHeaderNames?: string[],
-        signal?: AbortSignal,
+        signal?: AbortSignal
     ) {
         const endpoint = buildClaudeModelsEndpoint(baseUrl, discovery)
         if (!endpoint) {
@@ -614,25 +609,23 @@ export const modelsApi = {
         }
 
         const usesBearerAuth = discovery?.authMode === 'bearer'
-        const normalizedAuth = usesBearerAuth ?
-                               normalizeBearerDiscoveryHeaders(headers, maskedHeaderNames) :
-                               normalizeAnthropicDiscoveryHeaders(headers, maskedHeaderNames)
-        const prepared       = prepareApiCallAuth({
-                                                      headers: normalizedAuth.headers,
-                                                      apiKey,
-                                                      authIndex,
-                                                      preferredHeader: usesBearerAuth ? 'Authorization' : 'x-api-key',
-                                                      headerNames: usesBearerAuth ? ['x-api-key'] : ['Authorization'],
-                                                      authorizationScheme: usesBearerAuth ? 'Bearer' : undefined,
-                                                      apiKeyIsMasked,
-                                                      maskedHeaderNames: normalizedAuth.maskedHeaderNames,
-                                                  })
+        const normalizedAuth = usesBearerAuth
+            ? normalizeBearerDiscoveryHeaders(headers, maskedHeaderNames)
+            : normalizeAnthropicDiscoveryHeaders(headers, maskedHeaderNames)
+        const prepared = prepareApiCallAuth({
+            headers: normalizedAuth.headers,
+            apiKey,
+            authIndex,
+            preferredHeader: usesBearerAuth ? 'Authorization' : 'x-api-key',
+            headerNames: usesBearerAuth ? ['x-api-key'] : ['Authorization'],
+            authorizationScheme: usesBearerAuth ? 'Bearer' : undefined,
+            apiKeyIsMasked,
+            maskedHeaderNames: normalizedAuth.maskedHeaderNames,
+        })
         if (usesBearerAuth) {
             const credentialHeaders = Object.entries(prepared.headers)
-                                            .filter(([name, value]) =>
-                                                        isCredentialHeaderName(name) || value.includes('$TOKEN$'),
-                                            )
-                                            .map(([name]) => name)
+                .filter(([name, value]) => isCredentialHeaderName(name) || value.includes('$TOKEN$'))
+                .map(([name]) => name)
             if (prepared.draftToken || credentialHeaders.length > 0) {
                 for (const name of credentialHeaders) {
                     removeHeader(prepared.headers, name)
@@ -652,7 +645,7 @@ export const modelsApi = {
         }
 
         const signature = buildRequestSignature(endpoint, prepared.headers, authIndex)
-        const existing  = CLAUDE_MODELS_IN_FLIGHT.get(signature)
+        const existing = CLAUDE_MODELS_IN_FLIGHT.get(signature)
         if (existing) {
             return existing
         }
@@ -676,26 +669,26 @@ export const modelsApi = {
         headers: Record<string, string> = {},
         proxyUrl?: string,
         authIndex?: string,
-        signal?: AbortSignal,
+        signal?: AbortSignal
     ) {
         const authGeneration = apiClient.getAuthGeneration()
-        const endpoint       = buildGeminiModelsEndpoint(baseUrl)
+        const endpoint = buildGeminiModelsEndpoint(baseUrl)
         if (!endpoint) {
             throw new Error('Invalid base url')
         }
 
         const prepared = prepareApiCallAuth({
-                                                headers,
-                                                apiKey,
-                                                authIndex,
-                                                preferredHeader: 'x-goog-api-key',
-                                                headerNames: ['Authorization'],
-                                            })
+            headers,
+            apiKey,
+            authIndex,
+            preferredHeader: 'x-goog-api-key',
+            headerNames: ['Authorization'],
+        })
 
         const fetchPages = async () => {
-            const seen                                             = new Set<string>()
+            const seen = new Set<string>()
             const collected: ReturnType<typeof normalizeModelList> = []
-            let pageToken                                          = ''
+            let pageToken = ''
 
             for (let page = 0; page < 20; page += 1) {
                 if (authGeneration !== apiClient.getAuthGeneration()) {
@@ -706,26 +699,27 @@ export const modelsApi = {
                     url.searchParams.set('pageToken', pageToken)
                 }
 
-                const result = await apiCallApi.request({
-                                                            method: 'GET',
-                                                            url: url.toString(),
-                                                            header: Object.keys(prepared.headers).length ?
-                                                                    prepared.headers :
-                                                                    undefined,
-                                                            proxyUrl,
-                                                            authIndex: authIndex?.trim() || undefined,
-                                                            draftToken: prepared.draftToken,
-                                                        }, { signal })
+                const result = await apiCallApi.request(
+                    {
+                        method: 'GET',
+                        url: url.toString(),
+                        header: Object.keys(prepared.headers).length ? prepared.headers : undefined,
+                        proxyUrl,
+                        authIndex: authIndex?.trim() || undefined,
+                        draftToken: prepared.draftToken,
+                    },
+                    { signal }
+                )
 
                 if (result.statusCode < 200 || result.statusCode >= 300) {
                     throw new Error(getApiCallErrorMessage(result))
                 }
 
-                const payload    = result.body ?? result.bodyText
+                const payload = result.body ?? result.bodyText
                 const normalized = parseModelListResponse(payload, { dedupe: false })
-                normalized.forEach((model) => {
+                normalized.forEach(model => {
                     const name = stripGeminiModelResourceName(model.name)
-                    const key  = name
+                    const key = name
                     if (!key || seen.has(key)) {
                         return
                     }
@@ -737,8 +731,7 @@ export const modelsApi = {
                     collected.push(resolved)
                 })
 
-                pageToken =
-                    isRecord(payload) && typeof payload.nextPageToken === 'string' ? payload.nextPageToken : ''
+                pageToken = isRecord(payload) && typeof payload.nextPageToken === 'string' ? payload.nextPageToken : ''
                 if (!pageToken) {
                     break
                 }
@@ -755,7 +748,7 @@ export const modelsApi = {
         }
 
         const signature = buildRequestSignature(endpoint, prepared.headers, authIndex)
-        const existing  = GEMINI_MODELS_IN_FLIGHT.get(signature)
+        const existing = GEMINI_MODELS_IN_FLIGHT.get(signature)
         if (existing) {
             return existing
         }

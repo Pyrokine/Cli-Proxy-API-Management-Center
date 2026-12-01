@@ -1,7 +1,7 @@
-import {useAuthStore} from '@/stores'
-import {compareLooseSemver, parseLooseSemver} from '@/utils/looseSemver'
-import {useState} from 'react'
-import {useTranslation} from 'react-i18next'
+import { useAuthStore } from '@/stores'
+import { compareLooseSemver, parseLooseSemver } from '@/utils/looseSemver'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import styles from './VersionCompatBanner.module.scss'
 
 /**
@@ -25,10 +25,10 @@ interface Mismatch {
 
 function detectMismatch(panelVersion: string, serverVersion: string, minPanelVersion: string): Mismatch | null {
     const compatMinServer = typeof __COMPAT_MIN_SERVER__ === 'string' ? __COMPAT_MIN_SERVER__ : ''
-    const panel           = parseLooseSemver(panelVersion)
-    const server          = parseLooseSemver(serverVersion)
-    const minServer       = parseLooseSemver(compatMinServer)
-    const minPanel        = parseLooseSemver(minPanelVersion)
+    const panel = parseLooseSemver(panelVersion)
+    const server = parseLooseSemver(serverVersion)
+    const minServer = parseLooseSemver(compatMinServer)
+    const minPanel = parseLooseSemver(minPanelVersion)
 
     // Missing data on either side: treat as compatible rather than risking a
     // false-positive banner during rollouts.
@@ -54,12 +54,12 @@ function detectMismatch(panelVersion: string, serverVersion: string, minPanelVer
 }
 
 export function VersionCompatBanner() {
-    const { t }                     = useTranslation()
-    const auth                      = useAuthStore()
+    const { t } = useTranslation()
+    const auth = useAuthStore()
     const [dismissed, setDismissed] = useState(false)
 
-    const panelVersion    = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''
-    const serverVersion   = auth.serverVersion || ''
+    const panelVersion = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''
+    const serverVersion = auth.serverVersion || ''
     const minPanelVersion = auth.serverMinPanelVersion || ''
 
     const mismatch = detectMismatch(panelVersion, serverVersion, minPanelVersion)
@@ -69,15 +69,15 @@ export function VersionCompatBanner() {
     }
 
     const message =
-              mismatch.reason === 'server_too_old'
-              ? t('compat.server_too_old', {
+        mismatch.reason === 'server_too_old'
+            ? t('compat.server_too_old', {
                   defaultValue:
                       'Panel v{{panel}} requires server ≥ {{min}}, but server is v{{server}}. Upgrade the backend.',
                   panel: mismatch.panelVersion,
                   min: mismatch.minServerVersion,
                   server: mismatch.serverVersion,
               })
-              : t('compat.panel_too_old', {
+            : t('compat.panel_too_old', {
                   defaultValue:
                       'Server v{{server}} requires panel ≥ {{min}}, but panel is v{{panel}}. Upgrade the panel.',
                   panel: mismatch.panelVersion,
@@ -86,10 +86,10 @@ export function VersionCompatBanner() {
               })
 
     return (
-        <div className={styles.banner} role='alert'>
+        <div className={styles.banner} role="alert">
             <span className={styles.message}>{message}</span>
             <button
-                type='button'
+                type="button"
                 className={styles.dismiss}
                 onClick={() => setDismissed(true)}
                 aria-label={t('common.close', { defaultValue: 'Close' })}

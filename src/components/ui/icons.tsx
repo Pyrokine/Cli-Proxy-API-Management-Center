@@ -1,4 +1,4 @@
-import type {SVGProps} from 'react'
+import type { SVGProps } from 'react'
 
 // Inline SVG icons (Lucide, ISC). We embed paths to keep the WebUI single-file/offline friendly.
 // Source: https://github.com/lucide-icons/lucide (via lucide-static).
@@ -6,6 +6,8 @@ import type {SVGProps} from 'react'
 export interface IconProps extends SVGProps<SVGSVGElement> {
     size?: number
 }
+
+const DEFAULT_ICON_SIZE = 20
 
 const baseSvgProps: SVGProps<SVGSVGElement> = {
     xmlns: 'http://www.w3.org/2000/svg',
@@ -27,46 +29,46 @@ const sidebarSvgProps: SVGProps<SVGSVGElement> = {
     strokeMiterlimit: 10,
 }
 
-export function IconSlidersHorizontal({ size = 20, ...props }: IconProps) {
+export function IconSlidersHorizontal({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <line x1='21' x2='14' y1='4' y2='4' />
-            <line x1='10' x2='3' y1='4' y2='4' />
-            <line x1='21' x2='12' y1='12' y2='12' />
-            <line x1='8' x2='3' y1='12' y2='12' />
-            <line x1='21' x2='16' y1='20' y2='20' />
-            <line x1='12' x2='3' y1='20' y2='20' />
-            <line x1='14' x2='14' y1='2' y2='6' />
-            <line x1='8' x2='8' y1='10' y2='14' />
-            <line x1='16' x2='16' y1='18' y2='22' />
+            <line x1="21" x2="14" y1="4" y2="4" />
+            <line x1="10" x2="3" y1="4" y2="4" />
+            <line x1="21" x2="12" y1="12" y2="12" />
+            <line x1="8" x2="3" y1="12" y2="12" />
+            <line x1="21" x2="16" y1="20" y2="20" />
+            <line x1="12" x2="3" y1="20" y2="20" />
+            <line x1="14" x2="14" y1="2" y2="6" />
+            <line x1="8" x2="8" y1="10" y2="14" />
+            <line x1="16" x2="16" y1="18" y2="22" />
         </svg>
     )
 }
 
-export function IconKey({ size = 20, ...props }: IconProps) {
+export function IconKey({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4' />
-            <path d='m21 2-9.6 9.6' />
-            <circle cx='7.5' cy='15.5' r='5.5' />
+            <path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4" />
+            <path d="m21 2-9.6 9.6" />
+            <circle cx="7.5" cy="15.5" r="5.5" />
         </svg>
     )
 }
 
-export function IconBot({ size = 20, ...props }: IconProps) {
+export function IconBot({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M12 8V4H8' />
-            <rect width='16' height='12' x='4' y='8' rx='2' />
-            <path d='M2 14h2' />
-            <path d='M20 14h2' />
-            <path d='M15 13v2' />
-            <path d='M9 13v2' />
+            <path d="M12 8V4H8" />
+            <rect width="16" height="12" x="4" y="8" rx="2" />
+            <path d="M2 14h2" />
+            <path d="M20 14h2" />
+            <path d="M15 13v2" />
+            <path d="M9 13v2" />
         </svg>
     )
 }
 
-export function IconShield({ size = 20, ...props }: IconProps) {
+export function IconShield({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
             <path
@@ -79,7 +81,7 @@ export function IconShield({ size = 20, ...props }: IconProps) {
     )
 }
 
-export function IconSettings({ size = 20, ...props }: IconProps) {
+export function IconSettings({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
             <path
@@ -93,115 +95,115 @@ export function IconSettings({ size = 20, ...props }: IconProps) {
                     '1-1-1.73V4a2 2 0 0 0-2-2z'
                 }
             />
-            <circle cx='12' cy='12' r='3' />
+            <circle cx="12" cy="12" r="3" />
         </svg>
     )
 }
 
-export function IconRefreshCw({ size = 20, ...props }: IconProps) {
+export function IconRefreshCw({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8' />
-            <path d='M21 3v5h-5' />
+            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+            <path d="M21 3v5h-5" />
         </svg>
     )
 }
 
-export function IconDownload({ size = 20, ...props }: IconProps) {
+export function IconDownload({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M12 15V3' />
-            <path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' />
-            <path d='m7 10 5 5 5-5' />
+            <path d="M12 15V3" />
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <path d="m7 10 5 5 5-5" />
         </svg>
     )
 }
 
-export function IconMaximize2({ size = 20, ...props }: IconProps) {
+export function IconMaximize2({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <polyline points='15 3 21 3 21 9' />
-            <polyline points='9 21 3 21 3 15' />
-            <line x1='21' x2='14' y1='3' y2='10' />
-            <line x1='3' x2='10' y1='21' y2='14' />
+            <polyline points="15 3 21 3 21 9" />
+            <polyline points="9 21 3 21 3 15" />
+            <line x1="21" x2="14" y1="3" y2="10" />
+            <line x1="3" x2="10" y1="21" y2="14" />
         </svg>
     )
 }
 
-export function IconMinimize2({ size = 20, ...props }: IconProps) {
+export function IconMinimize2({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <polyline points='4 14 10 14 10 20' />
-            <polyline points='20 10 14 10 14 4' />
-            <line x1='14' x2='21' y1='10' y2='3' />
-            <line x1='3' x2='10' y1='21' y2='14' />
+            <polyline points="4 14 10 14 10 20" />
+            <polyline points="20 10 14 10 14 4" />
+            <line x1="14" x2="21" y1="10" y2="3" />
+            <line x1="3" x2="10" y1="21" y2="14" />
         </svg>
     )
 }
 
-export function IconTrash2({ size = 20, ...props }: IconProps) {
+export function IconTrash2({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M3 6h18' />
-            <path d='M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6' />
-            <path d='M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2' />
-            <line x1='10' x2='10' y1='11' y2='17' />
-            <line x1='14' x2='14' y1='11' y2='17' />
+            <path d="M3 6h18" />
+            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+            <line x1="10" x2="10" y1="11" y2="17" />
+            <line x1="14" x2="14" y1="11" y2="17" />
         </svg>
     )
 }
 
-export function IconChevronUp({ size = 20, ...props }: IconProps) {
+export function IconChevronUp({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='m18 15-6-6-6 6' />
+            <path d="m18 15-6-6-6 6" />
         </svg>
     )
 }
 
-export function IconChevronDown({ size = 20, ...props }: IconProps) {
+export function IconChevronDown({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='m6 9 6 6 6-6' />
+            <path d="m6 9 6 6 6-6" />
         </svg>
     )
 }
 
-export function IconChevronLeft({ size = 20, ...props }: IconProps) {
+export function IconChevronLeft({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='m15 18-6-6 6-6' />
+            <path d="m15 18-6-6 6-6" />
         </svg>
     )
 }
 
-export function IconSearch({ size = 20, ...props }: IconProps) {
+export function IconSearch({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='m21 21-4.34-4.34' />
-            <circle cx='11' cy='11' r='8' />
+            <path d="m21 21-4.34-4.34" />
+            <circle cx="11" cy="11" r="8" />
         </svg>
     )
 }
 
-export function IconX({ size = 20, ...props }: IconProps) {
+export function IconX({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M18 6 6 18' />
-            <path d='m6 6 12 12' />
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
         </svg>
     )
 }
 
-export function IconCheck({ size = 20, ...props }: IconProps) {
+export function IconCheck({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M20 6 9 17l-5-5' />
+            <path d="M20 6 9 17l-5-5" />
         </svg>
     )
 }
 
-export function IconEye({ size = 20, ...props }: IconProps) {
+export function IconEye({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
             <path
@@ -210,26 +212,26 @@ export function IconEye({ size = 20, ...props }: IconProps) {
                     '1-19.876 0'
                 }
             />
-            <circle cx='12' cy='12' r='3' />
+            <circle cx="12" cy="12" r="3" />
         </svg>
     )
 }
 
-export function IconEyeOff({ size = 20, ...props }: IconProps) {
+export function IconEyeOff({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49' />
-            <path d='M14.084 14.158a3 3 0 0 1-4.242-4.242' />
-            <path d='M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143' />
-            <path d='m2 2 20 20' />
+            <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+            <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+            <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+            <path d="m2 2 20 20" />
         </svg>
     )
 }
 
-export function IconInbox({ size = 20, ...props }: IconProps) {
+export function IconInbox({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <polyline points='22 12 16 12 14 15 10 15 8 12 2 12' />
+            <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
             <path
                 d={
                     'M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 ' +
@@ -240,14 +242,18 @@ export function IconInbox({ size = 20, ...props }: IconProps) {
     )
 }
 
-export function IconSatellite({ size = 20, ...props }: IconProps) {
+export function IconSatellite({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='m13.5 6.5-3.148-3.148a1.205 1.205 0 0 0-1.704 0L6.352 5.648a1.205 1.205 0 0 0 0 1.704L9.5 10.5' />
-            <path d='M16.5 7.5 19 5' />
+            <path d="m13.5 6.5-3.148-3.148a1.205 1.205 0 0 0-1.704 0L6.352 5.648a1.205 1.205 0 0 0 0 1.704L9.5 10.5" />
+            <path d="M16.5 7.5 19 5" />
             <path
-                d='m17.5 10.5 3.148 3.148a1.205 1.205 0 0 1 0 1.704l-2.296 2.296a1.205 1.205 0 0 1-1.704 0L13.5 14.5' />
-            <path d='M9 21a6 6 0 0 0-6-6' />
+                d={
+                    'm17.5 10.5 3.148 3.148a1.205 1.205 0 0 1 0 ' +
+                    '1.704l-2.296 2.296a1.205 1.205 0 0 1-1.704 0L13.5 14.5'
+                }
+            />
+            <path d="M9 21a6 6 0 0 0-6-6" />
             <path
                 d={
                     'M9.352 10.648a1.205 1.205 0 0 0 0 1.704l2.296 2.296a1.205 1.205 0 0 0 1.704 ' +
@@ -258,7 +264,7 @@ export function IconSatellite({ size = 20, ...props }: IconProps) {
     )
 }
 
-export function IconDiamond({ size = 20, ...props }: IconProps) {
+export function IconDiamond({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
             <path
@@ -271,26 +277,26 @@ export function IconDiamond({ size = 20, ...props }: IconProps) {
     )
 }
 
-export function IconTimer({ size = 20, ...props }: IconProps) {
+export function IconTimer({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <line x1='10' x2='14' y1='2' y2='2' />
-            <line x1='12' x2='15' y1='14' y2='11' />
-            <circle cx='12' cy='14' r='8' />
+            <line x1="10" x2="14" y1="2" y2="2" />
+            <line x1="12" x2="15" y1="14" y2="11" />
+            <circle cx="12" cy="14" r="8" />
         </svg>
     )
 }
 
-export function IconTrendingUp({ size = 20, ...props }: IconProps) {
+export function IconTrendingUp({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M16 7h6v6' />
-            <path d='m22 7-8.5 8.5-5-5L2 17' />
+            <path d="M16 7h6v6" />
+            <path d="m22 7-8.5 8.5-5-5L2 17" />
         </svg>
     )
 }
 
-export function IconGithub({ size = 20, ...props }: IconProps) {
+export function IconGithub({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
             <path
@@ -300,25 +306,25 @@ export function IconGithub({ size = 20, ...props }: IconProps) {
                     '3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4'
                 }
             />
-            <path d='M9 18c-4.51 2-5-2-7-2' />
+            <path d="M9 18c-4.51 2-5-2-7-2" />
         </svg>
     )
 }
 
-export function IconExternalLink({ size = 20, ...props }: IconProps) {
+export function IconExternalLink({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M15 3h6v6' />
-            <path d='M10 14 21 3' />
-            <path d='M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' />
+            <path d="M15 3h6v6" />
+            <path d="M10 14 21 3" />
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
         </svg>
     )
 }
 
-export function IconBookOpen({ size = 20, ...props }: IconProps) {
+export function IconBookOpen({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M12 7v14' />
+            <path d="M12 7v14" />
             <path
                 d={
                     'M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 ' +
@@ -329,138 +335,138 @@ export function IconBookOpen({ size = 20, ...props }: IconProps) {
     )
 }
 
-export function IconCode({ size = 20, ...props }: IconProps) {
+export function IconCode({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <polyline points='16 18 22 12 16 6' />
-            <polyline points='8 6 2 12 8 18' />
+            <polyline points="16 18 22 12 16 6" />
+            <polyline points="8 6 2 12 8 18" />
         </svg>
     )
 }
 
-export function IconSidebarDashboard({ size = 20, ...props }: IconProps) {
+export function IconSidebarDashboard({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...sidebarSvgProps} width={size} height={size} {...props}>
-            <rect x='3' y='3' width='7.5' height='8' rx='1.5' />
-            <rect x='13.5' y='3' width='7.5' height='5' rx='1.5' fill='currentColor' fillOpacity='0.12' />
-            <rect x='3' y='14' width='7.5' height='7' rx='1.5' fill='currentColor' fillOpacity='0.12' />
-            <rect x='13.5' y='11' width='7.5' height='10' rx='1.5' />
+            <rect x="3" y="3" width="7.5" height="8" rx="1.5" />
+            <rect x="13.5" y="3" width="7.5" height="5" rx="1.5" fill="currentColor" fillOpacity="0.12" />
+            <rect x="3" y="14" width="7.5" height="7" rx="1.5" fill="currentColor" fillOpacity="0.12" />
+            <rect x="13.5" y="11" width="7.5" height="10" rx="1.5" />
         </svg>
     )
 }
 
-export function IconSidebarConfig({ size = 20, ...props }: IconProps) {
+export function IconSidebarConfig({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...sidebarSvgProps} width={size} height={size} {...props}>
-            <path d='M4 8h16' />
-            <path d='M4 16h16' />
-            <circle cx='9.5' cy='8' r='2.8' fill='currentColor' fillOpacity='0.12' />
-            <circle cx='15' cy='16' r='2.8' fill='currentColor' fillOpacity='0.12' />
+            <path d="M4 8h16" />
+            <path d="M4 16h16" />
+            <circle cx="9.5" cy="8" r="2.8" fill="currentColor" fillOpacity="0.12" />
+            <circle cx="15" cy="16" r="2.8" fill="currentColor" fillOpacity="0.12" />
         </svg>
     )
 }
 
-export function IconSidebarProviders({ size = 20, ...props }: IconProps) {
+export function IconSidebarProviders({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...sidebarSvgProps} width={size} height={size} {...props}>
-            <circle cx='12' cy='5.5' r='2.8' fill='currentColor' fillOpacity='0.12' />
-            <circle cx='5.5' cy='18.5' r='2.8' />
-            <circle cx='18.5' cy='18.5' r='2.8' />
-            <path d='M10.2 7.8 7 16.2' />
-            <path d='M13.8 7.8 17 16.2' />
-            <path d='M8.3 18.5h7.4' />
+            <circle cx="12" cy="5.5" r="2.8" fill="currentColor" fillOpacity="0.12" />
+            <circle cx="5.5" cy="18.5" r="2.8" />
+            <circle cx="18.5" cy="18.5" r="2.8" />
+            <path d="M10.2 7.8 7 16.2" />
+            <path d="M13.8 7.8 17 16.2" />
+            <path d="M8.3 18.5h7.4" />
         </svg>
     )
 }
 
-export function IconSidebarAuthFiles({ size = 20, ...props }: IconProps) {
+export function IconSidebarAuthFiles({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...sidebarSvgProps} width={size} height={size} {...props}>
-            <path d='M7 3h7l4 4v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z' />
-            <path d='M14 3v4h4' fill='currentColor' fillOpacity='0.12' />
-            <path d='M9 13l2 2 4-4' />
+            <path d="M7 3h7l4 4v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+            <path d="M14 3v4h4" fill="currentColor" fillOpacity="0.12" />
+            <path d="M9 13l2 2 4-4" />
         </svg>
     )
 }
 
-export function IconSidebarOauth({ size = 20, ...props }: IconProps) {
+export function IconSidebarOauth({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...sidebarSvgProps} width={size} height={size} {...props}>
-            <path d='M12 3l8 4v5c0 5.25-3.4 8.25-8 10-4.6-1.75-8-4.75-8-10V7Z' fill='currentColor' fillOpacity='0.08' />
-            <circle cx='12' cy='11' r='1.5' fill='currentColor' stroke='none' />
-            <path d='M12 12.5v2.5' />
+            <path d="M12 3l8 4v5c0 5.25-3.4 8.25-8 10-4.6-1.75-8-4.75-8-10V7Z" fill="currentColor" fillOpacity="0.08" />
+            <circle cx="12" cy="11" r="1.5" fill="currentColor" stroke="none" />
+            <path d="M12 12.5v2.5" />
         </svg>
     )
 }
 
-export function IconSidebarQuota({ size = 20, ...props }: IconProps) {
+export function IconSidebarQuota({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...sidebarSvgProps} width={size} height={size} {...props}>
-            <circle cx='12' cy='12' r='8' />
-            <path d='M12 12V4a8 8 0 0 1 8 8Z' fill='currentColor' fillOpacity='0.12' />
+            <circle cx="12" cy="12" r="8" />
+            <path d="M12 12V4a8 8 0 0 1 8 8Z" fill="currentColor" fillOpacity="0.12" />
         </svg>
     )
 }
 
-export function IconSidebarUsage({ size = 20, ...props }: IconProps) {
+export function IconSidebarUsage({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...sidebarSvgProps} width={size} height={size} {...props}>
-            <path d='M3.5 20h17' />
-            <rect x='5' y='13' width='3.5' height='7' rx='0.5' />
-            <rect x='10.25' y='7' width='3.5' height='13' rx='0.5' fill='currentColor' fillOpacity='0.12' />
-            <rect x='15.5' y='10' width='3.5' height='10' rx='0.5' />
+            <path d="M3.5 20h17" />
+            <rect x="5" y="13" width="3.5" height="7" rx="0.5" />
+            <rect x="10.25" y="7" width="3.5" height="13" rx="0.5" fill="currentColor" fillOpacity="0.12" />
+            <rect x="15.5" y="10" width="3.5" height="10" rx="0.5" />
         </svg>
     )
 }
 
-export function IconSidebarLogs({ size = 20, ...props }: IconProps) {
+export function IconSidebarLogs({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...sidebarSvgProps} width={size} height={size} {...props}>
-            <rect x='3' y='4' width='18' height='16' rx='2' />
-            <path d='M3 8.5h18' />
-            <circle cx='5.5' cy='6.2' r='0.8' fill='currentColor' stroke='none' />
-            <circle cx='7.8' cy='6.2' r='0.8' fill='currentColor' fillOpacity='0.4' stroke='none' />
-            <path d='M7 12l3 2.5-3 2.5' />
-            <path d='M13 17h4' />
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M3 8.5h18" />
+            <circle cx="5.5" cy="6.2" r="0.8" fill="currentColor" stroke="none" />
+            <circle cx="7.8" cy="6.2" r="0.8" fill="currentColor" fillOpacity="0.4" stroke="none" />
+            <path d="M7 12l3 2.5-3 2.5" />
+            <path d="M13 17h4" />
         </svg>
     )
 }
 
-export function IconSidebarSystem({ size = 20, ...props }: IconProps) {
+export function IconSidebarSystem({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...sidebarSvgProps} width={size} height={size} {...props}>
-            <rect x='6' y='6' width='12' height='12' rx='2' />
-            <rect x='9' y='9' width='6' height='6' rx='1' fill='currentColor' fillOpacity='0.12' />
-            <path d='M6 10H3' />
-            <path d='M6 14H3' />
-            <path d='M21 10h-3' />
-            <path d='M21 14h-3' />
-            <path d='M10 6V3' />
-            <path d='M14 6V3' />
-            <path d='M10 21v-3' />
-            <path d='M14 21v-3' />
+            <rect x="6" y="6" width="12" height="12" rx="2" />
+            <rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" fillOpacity="0.12" />
+            <path d="M6 10H3" />
+            <path d="M6 14H3" />
+            <path d="M21 10h-3" />
+            <path d="M21 14h-3" />
+            <path d="M10 6V3" />
+            <path d="M14 6V3" />
+            <path d="M10 21v-3" />
+            <path d="M14 21v-3" />
         </svg>
     )
 }
 
-export function IconChevronRight({ size = 20, ...props }: IconProps) {
+export function IconChevronRight({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='m9 18 6-6-6-6' />
+            <path d="m9 18 6-6-6-6" />
         </svg>
     )
 }
 
-export function IconPlus({ size = 20, ...props }: IconProps) {
+export function IconPlus({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M5 12h14' />
-            <path d='M12 5v14' />
+            <path d="M5 12h14" />
+            <path d="M12 5v14" />
         </svg>
     )
 }
 
-export function IconPencil({ size = 20, ...props }: IconProps) {
+export function IconPencil({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
             <path
@@ -469,54 +475,54 @@ export function IconPencil({ size = 20, ...props }: IconProps) {
                     '.623.622l4.353-1.32a2 2 0 0 0 .83-.497z'
                 }
             />
-            <path d='m15 5 4 4' />
+            <path d="m15 5 4 4" />
         </svg>
     )
 }
 
-export function IconUpload({ size = 20, ...props }: IconProps) {
+export function IconUpload({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' />
-            <polyline points='17 8 12 3 7 8' />
-            <line x1='12' x2='12' y1='3' y2='15' />
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" x2="12" y1="3" y2="15" />
         </svg>
     )
 }
 
-export function IconCopy({ size = 20, ...props }: IconProps) {
+export function IconCopy({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <rect width='14' height='14' x='8' y='8' rx='2' ry='2' />
-            <path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' />
+            <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+            <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
         </svg>
     )
 }
 
-export function IconBell({ size = 20, ...props }: IconProps) {
+export function IconBell({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9' />
-            <path d='M10.3 21a1.94 1.94 0 0 0 3.4 0' />
+            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
         </svg>
     )
 }
 
-export function IconCheckCheck({ size = 20, ...props }: IconProps) {
+export function IconCheckCheck({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M18 6 7 17l-5-5' />
-            <path d='m22 10-9.5 9.5-2-2' />
+            <path d="M18 6 7 17l-5-5" />
+            <path d="m22 10-9.5 9.5-2-2" />
         </svg>
     )
 }
 
-export function IconLogIn({ size = 20, ...props }: IconProps) {
+export function IconLogIn({ size = DEFAULT_ICON_SIZE, ...props }: IconProps) {
     return (
         <svg {...baseSvgProps} width={size} height={size} {...props}>
-            <path d='M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4' />
-            <polyline points='10 17 15 12 10 7' />
-            <line x1='15' x2='3' y1='12' y2='12' />
+            <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+            <polyline points="10 17 15 12 10 7" />
+            <line x1="15" x2="3" y1="12" y2="12" />
         </svg>
     )
 }

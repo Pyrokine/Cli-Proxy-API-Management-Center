@@ -1,33 +1,15 @@
 import assert from 'node:assert/strict'
-import {createHash} from 'node:crypto'
-import {AUTH_STORAGE_TEST_LOCK_NAME, installTestLockManager} from './browserLockManager'
-import {installMemoryStorageEnvironment} from './memoryStorage'
-
-const tokenFor = (key: string) => createHash('sha256').update(key).digest('hex')
+import { AUTH_STORAGE_TEST_LOCK_NAME, installTestLockManager } from './browserLockManager'
+import { installMemoryStorageEnvironment } from './memoryStorage'
+import { installAuthFetch, installDecryptFailure, installSubtleCrypto, tokenFor } from './secureStorage'
 
 const testLockManager = installTestLockManager()
-globalThis.fetch      = Object.assign(async (input: string | URL | Request, options: RequestInit = {}) => {
-    if (new URL(String(input)).pathname === '/v0/management/session' && options.method === 'POST') {
-        const key = new Headers(options.headers).get('Authorization')?.replace(/^Bearer /, '')
-        assert.ok(key)
-        return Response.json({ session_token: tokenFor(key) }, { status: 201 })
-    }
-    return new Response(null, { status: 204 })
-}, {
-                                          preconnect: () => {
-                                          },
-                                      })
+installAuthFetch()
 
 // The child processes model reloads of one synthetic browser profile.
-const profileKey          = await crypto.subtle.importKey(
-    'raw',
-    new Uint8Array(32),
-    'AES-GCM',
-    false,
-    ['encrypt', 'decrypt'],
-)
-const browserWindow       = installMemoryStorageEnvironment(true, profileKey)
-const localStorageValue   = globalThis.localStorage
+const profileKey = await crypto.subtle.importKey('raw', new Uint8Array(32), 'AES-GCM', false, ['encrypt', 'decrypt'])
+const browserWindow = installMemoryStorageEnvironment(true, profileKey)
+const localStorageValue = globalThis.localStorage
 const sessionStorageValue = globalThis.sessionStorage
 
 let historyState: unknown = null
@@ -53,11 +35,11 @@ Object.defineProperty(globalThis, 'document', {
             return [...cookies.entries()].map(([name, value]) => `${name}=${value}`).join('; ')
         },
         set cookie(serialized: string) {
-            const [pair, ...attributes] = serialized.split(';').map((part) => part.trim())
-            const separator             = pair.indexOf('=')
-            const name                  = pair.slice(0, separator)
-            const value                 = pair.slice(separator + 1)
-            const expired               = attributes.some((attribute) => attribute.toLowerCase() === 'max-age=0')
+            const [pair, ...attributes] = serialized.split(';').map(part => part.trim())
+            const separator = pair.indexOf('=')
+            const name = pair.slice(0, separator)
+            const value = pair.slice(separator + 1)
+            const expired = attributes.some(attribute => attribute.toLowerCase() === 'max-age=0')
             if (expired) {
                 cookies.delete(name)
             } else {
@@ -67,7 +49,7 @@ Object.defineProperty(globalThis, 'document', {
     },
 })
 
-const delay             = (milliseconds = 20) => new Promise((resolve) => setTimeout(resolve, milliseconds))
+const delay = (milliseconds = 20) => new Promise(resolve => setTimeout(resolve, milliseconds))
 const AUTH_STORAGE_KEYS = [
     'cli-proxy-auth',
     'cli-proxy-auth:credentials',
@@ -104,47 +86,36 @@ function restoreStorage(storage: Storage, snapshot: Record<string, string>): voi
     }
 }
 
-function installDecryptFailure(): void {
-    const originalCrypto = globalThis.crypto
-    const subtle         = new Proxy(originalCrypto.subtle, {
-        get: (target, property) => {
-            if (property === 'decrypt') {
-                return async () => {
-                    throw new Error('temporary decrypt failure')
-                }
-            }
-            const value = Reflect.get(target, property, target)
-            return typeof value === 'function' ? value.bind(target) : value
-        },
-    })
-    const cryptoProxy    = new Proxy(originalCrypto, {
-        get: (target, property) => {
-            if (property === 'subtle') {
-                return subtle
-            }
-            const value = Reflect.get(target, property, target)
-            return typeof value === 'function' ? value.bind(target) : value
-        },
-    })
-    Object.defineProperty(globalThis, 'crypto', {
-        configurable: true,
-        writable: true,
-        value: cryptoProxy,
-    })
+function restoreBrowserProfile(payload: ReloadPayload): void {
+    browserWindow.location.host = payload.host
+    browserWindow.location.port = payload.port
+    browserWindow.location.protocol = payload.protocol
+    restoreStorage(localStorageValue, payload.local)
+    restoreStorage(sessionStorageValue, payload.session)
+    historyState = payload.history
+    for (const [name, value] of Object.entries(payload.cookies)) {
+        cookies.set(name, value)
+    }
 }
 
 async function seedAuthentication(persistent: boolean, key: string) {
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
-    const transactionId     = 'seeded-management-session'
-    const source            = persistent ? localStorage : sessionStorage
-    const keys              = [
-        'cli-proxy-auth:credentials',
-        'cli-proxy-auth:intent',
-        'cli-proxy-auth:transaction',
-    ] as const
-    assert.equal(await secureStorage.setItem(keys[0], {
-        version: 2, apiBase: 'https://example.test', sessionToken: tokenFor(key), transactionId,
-    }, { persistent }), 'stored')
+    const transactionId = 'seeded-management-session'
+    const source = persistent ? localStorage : sessionStorage
+    const keys = ['cli-proxy-auth:credentials', 'cli-proxy-auth:intent', 'cli-proxy-auth:transaction'] as const
+    assert.equal(
+        await secureStorage.setItem(
+            keys[0],
+            {
+                version: 2,
+                apiBase: 'https://example.test',
+                sessionToken: tokenFor(key),
+                transactionId,
+            },
+            { persistent }
+        ),
+        'stored'
+    )
     source.setItem(keys[1], transactionId)
     source.setItem(keys[2], transactionId)
     if (persistent) {
@@ -152,73 +123,71 @@ async function seedAuthentication(persistent: boolean, key: string) {
     } else {
         localStorage.setItem(keys[1], transactionId)
     }
-    return { snapshots: Object.fromEntries(keys.map((name) => [name, source.getItem(name)])) }
+    return { snapshots: Object.fromEntries(keys.map(name => [name, source.getItem(name)])) }
 }
 
 async function seedLegacyAuthentication(
     persistent: boolean,
     managementKey: string,
-    rawState?: Record<string, unknown>,
+    rawState?: Record<string, unknown>
 ): Promise<{
     secureStorage: typeof import('../../src/services/storage/secureStorage').secureStorage
     snapshots: Record<string, string | null>
 }> {
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
-    const apiBase           = 'https://example.test'
-    const persistedState    = JSON.stringify({
-                                                 state: rawState ?? {
-                                                     apiBase,
-                                                     managementKey,
-                                                     rememberPassword: persistent,
-                                                     serverVersion: null,
-                                                     serverBuildDate: null,
-                                                     serverMinPanelVersion: null,
-                                                     serverVersionSource: null,
-                                                 },
-                                                 version: 0,
-                                             })
+    const apiBase = 'https://example.test'
+    const persistedState = JSON.stringify({
+        state: rawState ?? {
+            apiBase,
+            managementKey,
+            rememberPassword: persistent,
+            serverVersion: null,
+            serverBuildDate: null,
+            serverMinPanelVersion: null,
+            serverVersionSource: null,
+        },
+        version: 0,
+    })
     assert.equal(await secureStorage.setItem('cli-proxy-auth', persistedState, { persistent }), 'stored')
     assert.equal(await secureStorage.setItem('apiBase', apiBase, { persistent }), 'stored')
     assert.equal(await secureStorage.setItem('managementKey', managementKey, { persistent }), 'stored')
     if (persistent) {
         localStorage.setItem('isLoggedIn', 'true')
     }
-    const source    = persistent ? localStorage : sessionStorage
+    const source = persistent ? localStorage : sessionStorage
     const snapshots = Object.fromEntries(
-        ['cli-proxy-auth', 'apiBase', 'managementKey'].map((key) => [key, source.getItem(key)]),
+        ['cli-proxy-auth', 'apiBase', 'managementKey'].map(key => [key, source.getItem(key)])
     )
     return { secureStorage, snapshots }
 }
 
-async function loadAuthStore(fetchConfig: () => Promise<void> = async () => {
-}): Promise<{
+async function loadAuthStore(fetchConfig: () => Promise<void> = async () => {}): Promise<{
     useAuthStore: typeof import('../../src/stores/useAuthStore').useAuthStore
     useConfigStore: typeof import('../../src/stores/useConfigStore').useConfigStore
 }> {
     const [{ useAuthStore }, { useConfigStore }] = await Promise.all([
-                                                                         import('../../src/stores/useAuthStore'),
-                                                                         import('../../src/stores/useConfigStore'),
-                                                                     ])
+        import('../../src/stores/useAuthStore'),
+        import('../../src/stores/useConfigStore'),
+    ])
     useConfigStore.setState({
-                                fetchConfig: async () => {
-                                    await fetchConfig()
-                                    return {}
-                                },
-                            })
+        fetchConfig: async () => {
+            await fetchConfig()
+            return {}
+        },
+    })
     await useAuthStore.persist.rehydrate()
     useAuthStore.setState({
-                              refreshServerVersion: async () => {
-                              },
-                          })
+        refreshServerVersion: async () => {},
+    })
     await delay()
     return { useAuthStore, useConfigStore }
 }
 
-async function assertUnreadableCiphertextIsPreserved(persistent: boolean): Promise<void> {
+async function assertCiphertextPreserved(persistent: boolean): Promise<void> {
     const { snapshots } = await seedAuthentication(persistent, 'stored-key')
-    const source        = persistent ? localStorage : sessionStorage
-    const alternate     = persistent ? sessionStorage : localStorage
-    let fetchCallCount  = 0
+    const source = persistent ? localStorage : sessionStorage
+    const alternate = persistent ? sessionStorage : localStorage
+    let fetchCallCount = 0
     installDecryptFailure()
     const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
@@ -239,23 +208,30 @@ async function assertUnreadableCiphertextIsPreserved(persistent: boolean): Promi
     assert.equal(state.sessionRestoreStatus, 'failed')
 }
 
-async function runUnreadableBundleWithInvalidMetadataScenario(): Promise<void> {
+async function runUnreadableBundleBadMetadata(): Promise<void> {
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
-    const transactionId     = 'unreadable-bundle-transaction'
+    const transactionId = 'unreadable-bundle-transaction'
     localStorage.setItem('cli-proxy-auth:transaction', transactionId)
-    assert.equal(await secureStorage.setItem('cli-proxy-auth:credentials', {
-        version: 2,
-        apiBase: 'https://example.test',
-        sessionToken: tokenFor('stored-key'),
-        transactionId,
-    }, { persistent: true }), 'stored')
+    assert.equal(
+        await secureStorage.setItem(
+            'cli-proxy-auth:credentials',
+            {
+                version: 2,
+                apiBase: 'https://example.test',
+                sessionToken: tokenFor('stored-key'),
+                transactionId,
+            },
+            { persistent: true }
+        ),
+        'stored'
+    )
     const encryptedBundle = localStorage.getItem('cli-proxy-auth:credentials')
     assert.ok(encryptedBundle)
     localStorage.setItem('cli-proxy-auth', JSON.stringify('invalid metadata'))
     localStorage.setItem('isLoggedIn', 'true')
     installDecryptFailure()
 
-    let fetchCallCount     = 0
+    let fetchCallCount = 0
     const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
@@ -268,16 +244,20 @@ async function runUnreadableBundleWithInvalidMetadataScenario(): Promise<void> {
     assert.equal(useAuthStore.getState().storageClearFailed, false)
 }
 
-async function runSessionBarrierScenario(): Promise<void> {
-    await seedAuthentication(false, 'stale-session-key')
-    sessionStorage.setItem('cli-proxy-auth:invalidated', 'true')
-    let fetchCallCount     = 0
+async function restoreWithoutFetch() {
+    let fetchCallCount = 0
     const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
-
     assert.equal(await useAuthStore.getState().restoreSession(), false)
     assert.equal(fetchCallCount, 0)
+    return useAuthStore
+}
+
+async function runSessionBarrierScenario(): Promise<void> {
+    await seedAuthentication(false, 'stale-session-key')
+    sessionStorage.setItem('cli-proxy-auth:invalidated', 'true')
+    const useAuthStore = await restoreWithoutFetch()
     assert.equal(useAuthStore.getState().sessionToken, '')
     assert.equal(useAuthStore.getState().isAuthenticated, false)
     for (const key of AUTH_STORAGE_KEYS) {
@@ -285,29 +265,34 @@ async function runSessionBarrierScenario(): Promise<void> {
     }
     assert.equal(sessionStorage.getItem('cli-proxy-auth:invalidated'), 'true')
     assert.equal(await useAuthStore.getState().restoreSession(), false)
-    assert.equal([...cookies.keys()].some((name) => name.startsWith('cpam_auth_invalidated_')), false)
+    assert.equal(
+        [...cookies.keys()].some(name => name.startsWith('cpam_auth_invalidated_')),
+        false
+    )
     assert.equal((historyState as Record<string, unknown> | null)?.__cpamAuthInvalidated, undefined)
 }
 
-async function runLocalBarrierPreservesSharedLoginScenario(): Promise<void> {
+async function runLocalBarrierKeepsSharedLogin(): Promise<void> {
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
-    const transactionId     = 'current-shared-login'
+    const transactionId = 'current-shared-login'
     localStorage.setItem('cli-proxy-auth:transaction', transactionId)
-    assert.equal(await secureStorage.setItem('cli-proxy-auth:credentials', {
-        version: 2,
-        apiBase: 'https://current.test',
-        sessionToken: tokenFor('current-key'),
-        transactionId,
-    }, { persistent: true }), 'stored')
+    assert.equal(
+        await secureStorage.setItem(
+            'cli-proxy-auth:credentials',
+            {
+                version: 2,
+                apiBase: 'https://current.test',
+                sessionToken: tokenFor('current-key'),
+                transactionId,
+            },
+            { persistent: true }
+        ),
+        'stored'
+    )
     localStorage.setItem('isLoggedIn', 'true')
     sessionStorage.setItem('cli-proxy-auth:invalidated', 'true')
 
-    let fetchCallCount     = 0
-    const { useAuthStore } = await loadAuthStore(async () => {
-        ++fetchCallCount
-    })
-    assert.equal(await useAuthStore.getState().restoreSession(), false)
-    assert.equal(fetchCallCount, 0)
+    const useAuthStore = await restoreWithoutFetch()
     assert.equal(useAuthStore.getState().sessionToken, '')
     assert.equal(sessionStorage.getItem('cli-proxy-auth:invalidated'), 'true')
     assert.equal(localStorage.getItem('cli-proxy-auth:transaction'), transactionId)
@@ -342,26 +327,26 @@ async function runInvalidStateScenario(): Promise<void> {
     assert.equal(useAuthStore.getState().sessionRestoreStatus, 'failed')
 }
 
-async function runLegacyMigrationFailureScenario(): Promise<void> {
+async function runLegacyMigrationFailure(): Promise<void> {
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
     assert.equal(await secureStorage.setItem('managementKey', 'other-key'), 'stored')
     assert.equal(await secureStorage.setItem('apiBase', 'https://other.test'), 'stored')
 
     const legacyState = JSON.stringify({
-                                           state: {
-                                               apiBase: 'https://example.test',
-                                               managementKey: 'legacy-key',
-                                               rememberPassword: true,
-                                           },
-                                           version: 0,
-                                       })
+        state: {
+            apiBase: 'https://example.test',
+            managementKey: 'legacy-key',
+            rememberPassword: true,
+        },
+        version: 0,
+    })
     localStorage.setItem('cli-proxy-auth', `plain::${JSON.stringify(legacyState)}`)
     localStorage.setItem('apiBase', `plain::${JSON.stringify('https://example.test')}`)
     localStorage.setItem('managementKey', `plain::${JSON.stringify('legacy-key')}`)
     localStorage.setItem('isLoggedIn', 'true')
     browserWindow.isSecureContext = false
 
-    let fetchCallCount     = 0
+    let fetchCallCount = 0
     const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
@@ -378,7 +363,7 @@ async function runLegacyMigrationFailureScenario(): Promise<void> {
 async function runEncodedPrefixKeyScenario(): Promise<void> {
     const managementKey = 'enc::v2::synthetic-management-key'
     await seedLegacyAuthentication(true, managementKey)
-    let fetchCallCount     = 0
+    let fetchCallCount = 0
     const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
@@ -393,26 +378,24 @@ async function runEncodedPrefixKeyScenario(): Promise<void> {
 
 async function runSameGenerationWriteScenario(): Promise<void> {
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
-    const { useAuthStore }  = await loadAuthStore()
+    const { useAuthStore } = await loadAuthStore()
     await useAuthStore.getState().login({
-                                            apiBase: 'https://example.test',
-                                            managementKey: 'synthetic-key',
-                                            rememberPassword: false,
-                                        })
+        apiBase: 'https://example.test',
+        managementKey: 'synthetic-key',
+        rememberPassword: false,
+    })
 
     const originalCrypto = globalThis.crypto
-    let releaseFirst     = () => {
-    }
-    let markStarted      = () => {
-    }
-    const firstStarted   = new Promise<void>((resolve) => {
+    let releaseFirst = () => {}
+    let markStarted = () => {}
+    const firstStarted = new Promise<void>(resolve => {
         markStarted = resolve
     })
-    const firstGate      = new Promise<void>((resolve) => {
+    const firstGate = new Promise<void>(resolve => {
         releaseFirst = resolve
     })
     let encryptCallCount = 0
-    const subtle         = new Proxy(originalCrypto.subtle, {
+    const subtle = new Proxy(originalCrypto.subtle, {
         get: (target, property) => {
             const value = Reflect.get(target, property, target)
             if (property === 'encrypt') {
@@ -428,19 +411,7 @@ async function runSameGenerationWriteScenario(): Promise<void> {
             return typeof value === 'function' ? value.bind(target) : value
         },
     })
-    Object.defineProperty(globalThis, 'crypto', {
-        configurable: true,
-        writable: true,
-        value: new Proxy(originalCrypto, {
-            get: (target, property) => {
-                if (property === 'subtle') {
-                    return subtle
-                }
-                const value = Reflect.get(target, property, target)
-                return typeof value === 'function' ? value.bind(target) : value
-            },
-        }),
-    })
+    installSubtleCrypto(originalCrypto, subtle)
 
     const firstWrite = useAuthStore.setState({ serverVersion: 'stale-version' }) as unknown as Promise<void>
     await firstStarted
@@ -459,38 +430,37 @@ async function runSameGenerationWriteScenario(): Promise<void> {
 }
 
 async function runStaleLoginScenario(): Promise<void> {
-    let rejectFirst: (error: Error) => void = (error) => {
+    let rejectFirst: (error: Error) => void = error => {
         throw error
     }
-    let startFirst                          = () => {
-    }
-    const firstStarted                      = new Promise<void>((resolve) => {
+    let startFirst = () => {}
+    const firstStarted = new Promise<void>(resolve => {
         startFirst = resolve
     })
-    const firstRequest                      = new Promise<void>((_resolve, reject) => {
+    const firstRequest = new Promise<void>((_resolve, reject) => {
         rejectFirst = reject
     })
-    let fetchCallCount                      = 0
-    const { secureStorage }                 = await import('../../src/services/storage/secureStorage')
-    const { useAuthStore }                  = await loadAuthStore(async () => {
+    let fetchCallCount = 0
+    const { secureStorage } = await import('../../src/services/storage/secureStorage')
+    const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
         if (fetchCallCount === 1) {
             startFirst()
-            return firstRequest
+            await firstRequest
         }
     })
 
     const staleLogin = useAuthStore.getState().login({
-                                                         apiBase: 'https://stale.test',
-                                                         managementKey: 'stale-key',
-                                                         rememberPassword: true,
-                                                     })
+        apiBase: 'https://stale.test',
+        managementKey: 'stale-key',
+        rememberPassword: true,
+    })
     await firstStarted
     await useAuthStore.getState().login({
-                                            apiBase: 'https://current.test',
-                                            managementKey: 'current-key',
-                                            rememberPassword: true,
-                                        })
+        apiBase: 'https://current.test',
+        managementKey: 'current-key',
+        rememberPassword: true,
+    })
     rejectFirst(Object.assign(new Error('stale unauthorized'), { status: 401 }))
     await assert.rejects(staleLogin)
     await delay()
@@ -511,10 +481,10 @@ async function runStaleLoginScenario(): Promise<void> {
     assert.ok(storedCredentials?.transactionId)
 }
 
-async function prepareAtomicCredentialWriteScenario(): Promise<ReloadPayload> {
-    const { snapshots }    = await seedAuthentication(true, 'old-key')
-    const storageError     = new Error('second login failed')
-    let fetchCallCount     = 0
+async function prepareAtomicCredentialWrite(): Promise<ReloadPayload> {
+    const { snapshots } = await seedAuthentication(true, 'old-key')
+    const storageError = new Error('second login failed')
+    let fetchCallCount = 0
     const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
         if (fetchCallCount === 2) {
@@ -523,18 +493,16 @@ async function prepareAtomicCredentialWriteScenario(): Promise<ReloadPayload> {
     })
 
     const originalCrypto = globalThis.crypto
-    let releaseWrite     = () => {
-    }
-    let markWriteStarted = () => {
-    }
-    const writeStarted   = new Promise<void>((resolve) => {
+    let releaseWrite = () => {}
+    let markWriteStarted = () => {}
+    const writeStarted = new Promise<void>(resolve => {
         markWriteStarted = resolve
     })
-    const writeGate      = new Promise<void>((resolve) => {
+    const writeGate = new Promise<void>(resolve => {
         releaseWrite = resolve
     })
     let encryptCallCount = 0
-    const subtle         = new Proxy(originalCrypto.subtle, {
+    const subtle = new Proxy(originalCrypto.subtle, {
         get: (target, property) => {
             const value = Reflect.get(target, property, target)
             if (property === 'encrypt') {
@@ -550,31 +518,19 @@ async function prepareAtomicCredentialWriteScenario(): Promise<ReloadPayload> {
             return typeof value === 'function' ? value.bind(target) : value
         },
     })
-    Object.defineProperty(globalThis, 'crypto', {
-        configurable: true,
-        writable: true,
-        value: new Proxy(originalCrypto, {
-            get: (target, property) => {
-                if (property === 'subtle') {
-                    return subtle
-                }
-                const value = Reflect.get(target, property, target)
-                return typeof value === 'function' ? value.bind(target) : value
-            },
-        }),
-    })
+    installSubtleCrypto(originalCrypto, subtle)
 
     const firstLogin = useAuthStore.getState().login({
-                                                         apiBase: 'https://first.test',
-                                                         managementKey: 'first-key',
-                                                         rememberPassword: true,
-                                                     })
+        apiBase: 'https://first.test',
+        managementKey: 'first-key',
+        rememberPassword: true,
+    })
     await writeStarted
     const secondLogin = useAuthStore.getState().login({
-                                                          apiBase: 'https://second.test',
-                                                          managementKey: 'second-key',
-                                                          rememberPassword: true,
-                                                      })
+        apiBase: 'https://second.test',
+        managementKey: 'second-key',
+        rememberPassword: true,
+    })
     releaseWrite()
     await assert.rejects(firstLogin, /superseded/)
     await assert.rejects(secondLogin, (error: unknown) => error === storageError)
@@ -599,20 +555,12 @@ async function prepareAtomicCredentialWriteScenario(): Promise<ReloadPayload> {
     }
 }
 
-async function runAtomicCredentialWriteReloadScenario(payload: ReloadPayload): Promise<void> {
-    browserWindow.location.host     = payload.host
-    browserWindow.location.port     = payload.port
-    browserWindow.location.protocol = payload.protocol
-    restoreStorage(localStorageValue, payload.local)
-    restoreStorage(sessionStorageValue, payload.session)
-    historyState = payload.history
-    for (const [name, value] of Object.entries(payload.cookies)) {
-        cookies.set(name, value)
-    }
+async function runAtomicCredentialWriteReload(payload: ReloadPayload): Promise<void> {
+    restoreBrowserProfile(payload)
 
-    let fetchCallCount      = 0
+    let fetchCallCount = 0
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
-    const { useAuthStore }  = await loadAuthStore(async () => {
+    const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
     assert.equal(await useAuthStore.getState().restoreSession(), true)
@@ -631,35 +579,38 @@ async function runAtomicCredentialWriteReloadScenario(payload: ReloadPayload): P
     assert.ok(storedCredentials?.transactionId)
 }
 
-async function prepareProtectedLoginFailureScenario(): Promise<ReloadPayload> {
-    let loginError: Error | null           = null
+async function prepareProtectedLoginFailure(): Promise<ReloadPayload> {
+    let loginError: Error | null = null
     const { useAuthStore, useConfigStore } = await loadAuthStore(async () => {
         if (loginError) {
             throw loginError
         }
     })
     await useAuthStore.getState().login({
-                                            apiBase: 'https://old.test',
-                                            managementKey: 'old-key',
-                                            rememberPassword: true,
-                                        })
+        apiBase: 'https://old.test',
+        managementKey: 'old-key',
+        rememberPassword: true,
+    })
     const encryptedBundle = localStorage.getItem('cli-proxy-auth:credentials')
-    const committedToken  = localStorage.getItem('cli-proxy-auth:transaction')
+    const committedToken = localStorage.getItem('cli-proxy-auth:transaction')
     assert.ok(encryptedBundle)
     assert.ok(committedToken)
     assert.equal(localStorage.getItem('cli-proxy-auth:intent'), committedToken)
 
     loginError = new Error('temporary network failure')
     useConfigStore.setState({
-                                fetchConfig: async () => {
-                                    throw loginError
-                                },
-                            })
-    await assert.rejects(useAuthStore.getState().login({
-                                                           apiBase: 'https://new.test',
-                                                           managementKey: 'new-key',
-                                                           rememberPassword: true,
-                                                       }), (error: unknown) => error === loginError)
+        fetchConfig: async () => {
+            throw loginError
+        },
+    })
+    await assert.rejects(
+        useAuthStore.getState().login({
+            apiBase: 'https://new.test',
+            managementKey: 'new-key',
+            rememberPassword: true,
+        }),
+        (error: unknown) => error === loginError
+    )
 
     assert.equal(localStorage.getItem('cli-proxy-auth:credentials'), encryptedBundle)
     assert.equal(localStorage.getItem('cli-proxy-auth:transaction'), committedToken)
@@ -675,18 +626,10 @@ async function prepareProtectedLoginFailureScenario(): Promise<ReloadPayload> {
     }
 }
 
-async function runProtectedLoginFailureReloadScenario(payload: ReloadPayload): Promise<void> {
-    browserWindow.location.host     = payload.host
-    browserWindow.location.port     = payload.port
-    browserWindow.location.protocol = payload.protocol
-    restoreStorage(localStorageValue, payload.local)
-    restoreStorage(sessionStorageValue, payload.session)
-    historyState = payload.history
-    for (const [name, value] of Object.entries(payload.cookies)) {
-        cookies.set(name, value)
-    }
+async function runProtectedLoginFailureReload(payload: ReloadPayload): Promise<void> {
+    restoreBrowserProfile(payload)
 
-    let fetchCallCount     = 0
+    let fetchCallCount = 0
     const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
@@ -696,13 +639,13 @@ async function runProtectedLoginFailureReloadScenario(payload: ReloadPayload): P
     assert.equal(useAuthStore.getState().sessionToken, tokenFor('old-key'))
 }
 
-async function prepareSessionLogoutReloadScenario(): Promise<ReloadPayload> {
+async function prepareSessionLogoutReload(): Promise<ReloadPayload> {
     const { useAuthStore } = await loadAuthStore()
     await useAuthStore.getState().login({
-                                            apiBase: 'https://session.test',
-                                            managementKey: 'session-key',
-                                            rememberPassword: false,
-                                        })
+        apiBase: 'https://session.test',
+        managementKey: 'session-key',
+        rememberPassword: false,
+    })
     assert.equal(sessionStorage.getItem('cli-proxy-auth:credentials')?.startsWith('enc::v3::'), true)
     assert.ok(sessionStorage.getItem('cli-proxy-auth:transaction'))
     assert.ok(localStorage.getItem('cli-proxy-auth:intent'))
@@ -718,51 +661,40 @@ async function prepareSessionLogoutReloadScenario(): Promise<ReloadPayload> {
     }
 }
 
-async function runSessionLogoutReloadScenario(payload: ReloadPayload): Promise<void> {
-    browserWindow.location.host     = payload.host
-    browserWindow.location.port     = payload.port
-    browserWindow.location.protocol = payload.protocol
-    restoreStorage(localStorageValue, payload.local)
-    restoreStorage(sessionStorageValue, payload.session)
-    historyState = payload.history
-    for (const [name, value] of Object.entries(payload.cookies)) {
-        cookies.set(name, value)
-    }
+async function runSessionLogoutReload(payload: ReloadPayload): Promise<void> {
+    restoreBrowserProfile(payload)
     const encryptedBundle = sessionStorage.getItem('cli-proxy-auth:credentials')
 
-    let fetchCallCount     = 0
-    const { useAuthStore } = await loadAuthStore(async () => {
-        ++fetchCallCount
-    })
-    assert.equal(await useAuthStore.getState().restoreSession(), false)
-    assert.equal(fetchCallCount, 0)
+    const useAuthStore = await restoreWithoutFetch()
     assert.equal(useAuthStore.getState().sessionToken, '')
     assert.equal(useAuthStore.getState().sessionRestoreStatus, 'skipped')
     assert.equal(sessionStorage.getItem('cli-proxy-auth:credentials'), encryptedBundle)
     assert.equal(localStorage.getItem('cli-proxy-auth:intent'), null)
 }
 
-async function runPendingCrossTabLoginBlocksRestoreScenario(): Promise<void> {
-    const { secureStorage }      = await import('../../src/services/storage/secureStorage')
+async function runPendingLoginSkipsRestore(): Promise<void> {
+    const { secureStorage } = await import('../../src/services/storage/secureStorage')
     const committedTransactionId = 'committed-before-pending-login'
     localStorage.setItem('cli-proxy-auth:intent', committedTransactionId)
     localStorage.setItem('cli-proxy-auth:transaction', committedTransactionId)
-    assert.equal(await secureStorage.setItem('cli-proxy-auth:credentials', {
-        version: 2,
-        apiBase: 'https://committed.test',
-        sessionToken: tokenFor('committed-key'),
-        transactionId: committedTransactionId,
-    }, { persistent: true }), 'stored')
+    assert.equal(
+        await secureStorage.setItem(
+            'cli-proxy-auth:credentials',
+            {
+                version: 2,
+                apiBase: 'https://committed.test',
+                sessionToken: tokenFor('committed-key'),
+                transactionId: committedTransactionId,
+            },
+            { persistent: true }
+        ),
+        'stored'
+    )
     localStorage.setItem('isLoggedIn', 'true')
     localStorage.setItem('cli-proxy-auth:intent', 'pending-cross-tab-login')
     const encryptedBundle = localStorage.getItem('cli-proxy-auth:credentials')
 
-    let fetchCallCount     = 0
-    const { useAuthStore } = await loadAuthStore(async () => {
-        ++fetchCallCount
-    })
-    assert.equal(await useAuthStore.getState().restoreSession(), false)
-    assert.equal(fetchCallCount, 0)
+    const useAuthStore = await restoreWithoutFetch()
     assert.equal(useAuthStore.getState().sessionToken, '')
     assert.equal(useAuthStore.getState().sessionRestoreStatus, 'skipped')
     assert.equal(localStorage.getItem('cli-proxy-auth:credentials'), encryptedBundle)
@@ -771,48 +703,60 @@ async function runPendingCrossTabLoginBlocksRestoreScenario(): Promise<void> {
     assert.equal(localStorage.getItem('isLoggedIn'), 'true')
 }
 
+function commitSharedLogin(write: Storage['setItem'], transactionId: string, ciphertext: string): Promise<void> {
+    return testLockManager.request(AUTH_STORAGE_TEST_LOCK_NAME, () => {
+        write('cli-proxy-auth:intent', transactionId)
+        write('cli-proxy-auth:credentials', ciphertext)
+        write('cli-proxy-auth:transaction', transactionId)
+        write('isLoggedIn', 'true')
+    })
+}
+
 async function runCrossTabRestoreClaimScenario(): Promise<void> {
-    const [{ secureStorage }, { encryptData }] = await Promise.all(
-        [
-            import('../../src/services/storage/secureStorage'),
-            import('../../src/utils/encryption'),
-        ])
-    const restoredTransactionId                = 'cross-tab-restored-login'
+    const [{ secureStorage }, { encryptData }] = await Promise.all([
+        import('../../src/services/storage/secureStorage'),
+        import('../../src/utils/encryption'),
+    ])
+    const restoredTransactionId = 'cross-tab-restored-login'
     localStorage.setItem('cli-proxy-auth:intent', restoredTransactionId)
     localStorage.setItem('cli-proxy-auth:transaction', restoredTransactionId)
-    assert.equal(await secureStorage.setItem('cli-proxy-auth:credentials', {
-        version: 2,
-        apiBase: 'https://restored.test',
-        sessionToken: tokenFor('restored-key'),
-        transactionId: restoredTransactionId,
-    }, { persistent: true }), 'stored')
+    assert.equal(
+        await secureStorage.setItem(
+            'cli-proxy-auth:credentials',
+            {
+                version: 2,
+                apiBase: 'https://restored.test',
+                sessionToken: tokenFor('restored-key'),
+                transactionId: restoredTransactionId,
+            },
+            { persistent: true }
+        ),
+        'stored'
+    )
     localStorage.setItem('isLoggedIn', 'true')
 
-    let fetchCallCount                      = 0
-    const { useAuthStore }                  = await loadAuthStore(async () => {
+    let fetchCallCount = 0
+    const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
-    const currentTransactionId              = 'cross-tab-current-restore'
-    const currentCiphertext                 = await encryptData(JSON.stringify({
-                                                                                   version: 2,
-                                                                                   apiBase: 'https://current.test',
-        sessionToken: tokenFor('current-key'),
-                                                                                   transactionId: currentTransactionId,
-                                                                               }))
-    const originalGetItem                   = localStorage.getItem
-    const originalSetItem                   = localStorage.setItem
+    const currentTransactionId = 'cross-tab-current-restore'
+    const currentCiphertext = await encryptData(
+        JSON.stringify({
+            version: 2,
+            apiBase: 'https://current.test',
+            sessionToken: tokenFor('current-key'),
+            transactionId: currentTransactionId,
+        })
+    )
+    const originalGetItem = localStorage.getItem
+    const originalSetItem = localStorage.setItem
     let currentCommit: Promise<void> | null = null
-    let injected                            = false
-    localStorage.getItem                    = (key) => {
+    let injected = false
+    localStorage.getItem = key => {
         const value = originalGetItem(key)
         if (key === 'cli-proxy-auth:credentials' && !injected) {
-            injected      = true
-            currentCommit = testLockManager.request(AUTH_STORAGE_TEST_LOCK_NAME, () => {
-                originalSetItem('cli-proxy-auth:intent', currentTransactionId)
-                originalSetItem('cli-proxy-auth:credentials', currentCiphertext)
-                originalSetItem('cli-proxy-auth:transaction', currentTransactionId)
-                originalSetItem('isLoggedIn', 'true')
-            })
+            injected = true
+            currentCommit = commitSharedLogin(originalSetItem, currentTransactionId, currentCiphertext)
         }
         return value
     }
@@ -840,42 +784,37 @@ async function runCrossTabRestoreClaimScenario(): Promise<void> {
 }
 
 async function runCrossTabDelayedLoginScenario(): Promise<void> {
-    const [{ secureStorage }, { encryptData }] = await Promise.all(
-        [
-            import('../../src/services/storage/secureStorage'),
-            import('../../src/utils/encryption'),
-        ])
-    const { useAuthStore }                     = await loadAuthStore()
-    const currentTransactionId                 = 'cross-tab-current-login'
-    const currentCiphertext                    = await encryptData(JSON.stringify(
-        {
+    const [{ secureStorage }, { encryptData }] = await Promise.all([
+        import('../../src/services/storage/secureStorage'),
+        import('../../src/utils/encryption'),
+    ])
+    const { useAuthStore } = await loadAuthStore()
+    const currentTransactionId = 'cross-tab-current-login'
+    const currentCiphertext = await encryptData(
+        JSON.stringify({
             version: 2,
             apiBase: 'https://current.test',
             sessionToken: tokenFor('current-key'),
             transactionId: currentTransactionId,
-        }))
-    const originalSetItem                      = localStorage.setItem
-    let currentCommit: Promise<void> | null    = null
-    let injected                               = false
-    localStorage.setItem                       = (key, value) => {
+        })
+    )
+    const originalSetItem = localStorage.setItem
+    let currentCommit: Promise<void> | null = null
+    let injected = false
+    localStorage.setItem = (key, value) => {
         if (key === 'cli-proxy-auth:credentials' && !injected) {
-            injected      = true
-            currentCommit = testLockManager.request(AUTH_STORAGE_TEST_LOCK_NAME, () => {
-                originalSetItem('cli-proxy-auth:intent', currentTransactionId)
-                originalSetItem('cli-proxy-auth:credentials', currentCiphertext)
-                originalSetItem('cli-proxy-auth:transaction', currentTransactionId)
-                originalSetItem('isLoggedIn', 'true')
-            })
+            injected = true
+            currentCommit = commitSharedLogin(originalSetItem, currentTransactionId, currentCiphertext)
         }
         originalSetItem(key, value)
     }
 
     try {
         await useAuthStore.getState().login({
-                                                apiBase: 'https://old.test',
-                                                managementKey: 'old-key',
-                                                rememberPassword: true,
-                                            })
+            apiBase: 'https://old.test',
+            managementKey: 'old-key',
+            rememberPassword: true,
+        })
         assert.equal(injected, true)
         assert.ok(currentCommit)
         // noinspection ES6RedundantAwait
@@ -895,40 +834,36 @@ async function runCrossTabDelayedLoginScenario(): Promise<void> {
     assert.equal(storedCredentials?.transactionId, currentTransactionId)
 }
 
-async function runCrossTabStale401Scenario(): Promise<ReloadPayload> {
-    const [{ secureStorage }, { encryptData }] = await Promise.all(
-        [
-            import('../../src/services/storage/secureStorage'),
-            import('../../src/utils/encryption'),
-        ])
-    const { useAuthStore }                     = await loadAuthStore()
+async function runCrossTabStaleUnauthorized(): Promise<ReloadPayload> {
+    const [{ secureStorage }, { encryptData }] = await Promise.all([
+        import('../../src/services/storage/secureStorage'),
+        import('../../src/utils/encryption'),
+    ])
+    const { useAuthStore } = await loadAuthStore()
     await useAuthStore.getState().login({
-                                            apiBase: 'https://old.test',
-                                            managementKey: 'old-key',
-                                            rememberPassword: true,
-                                        })
+        apiBase: 'https://old.test',
+        managementKey: 'old-key',
+        rememberPassword: true,
+    })
 
-    const currentTransactionId              = 'cross-tab-current-401'
-    const currentCiphertext                 = await encryptData(JSON.stringify({
-                                                                                   version: 2,
-                                                                                   apiBase: 'https://current.test',
-        sessionToken: tokenFor('current-key'),
-                                                                                   transactionId: currentTransactionId,
-                                                                               }))
-    const originalGetItem                   = localStorage.getItem
-    const originalSetItem                   = localStorage.setItem
+    const currentTransactionId = 'cross-tab-current-401'
+    const currentCiphertext = await encryptData(
+        JSON.stringify({
+            version: 2,
+            apiBase: 'https://current.test',
+            sessionToken: tokenFor('current-key'),
+            transactionId: currentTransactionId,
+        })
+    )
+    const originalGetItem = localStorage.getItem
+    const originalSetItem = localStorage.setItem
     let currentCommit: Promise<void> | null = null
-    let injected                            = false
-    localStorage.getItem                    = (key) => {
+    let injected = false
+    localStorage.getItem = key => {
         const value = originalGetItem(key)
         if (key === 'cli-proxy-auth:intent' && !injected) {
-            injected      = true
-            currentCommit = testLockManager.request(AUTH_STORAGE_TEST_LOCK_NAME, () => {
-                originalSetItem('cli-proxy-auth:intent', currentTransactionId)
-                originalSetItem('cli-proxy-auth:credentials', currentCiphertext)
-                originalSetItem('cli-proxy-auth:transaction', currentTransactionId)
-                originalSetItem('isLoggedIn', 'true')
-            })
+            injected = true
+            currentCommit = commitSharedLogin(originalSetItem, currentTransactionId, currentCiphertext)
         }
         return value
     }
@@ -968,20 +903,12 @@ async function runCrossTabStale401Scenario(): Promise<ReloadPayload> {
     }
 }
 
-async function runCrossTabStale401ReloadScenario(payload: ReloadPayload): Promise<void> {
-    browserWindow.location.host     = payload.host
-    browserWindow.location.port     = payload.port
-    browserWindow.location.protocol = payload.protocol
-    restoreStorage(localStorageValue, payload.local)
-    restoreStorage(sessionStorageValue, payload.session)
-    historyState = payload.history
-    for (const [name, value] of Object.entries(payload.cookies)) {
-        cookies.set(name, value)
-    }
+async function runCrossTabUnauthorizedReload(payload: ReloadPayload): Promise<void> {
+    restoreBrowserProfile(payload)
 
-    let fetchCallCount      = 0
+    let fetchCallCount = 0
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
-    const { useAuthStore }  = await loadAuthStore(async () => {
+    const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
     assert.equal(await useAuthStore.getState().restoreSession(), true)
@@ -998,39 +925,35 @@ async function runCrossTabStale401ReloadScenario(payload: ReloadPayload): Promis
     assert.equal(storedCredentials?.transactionId, committedTransaction)
 }
 
-async function runCrossTabLogoutOrderingScenario(): Promise<void> {
-    const [{ secureStorage }, { encryptData }] = await Promise.all(
-        [
-            import('../../src/services/storage/secureStorage'),
-            import('../../src/utils/encryption'),
-        ])
-    const { useAuthStore }                     = await loadAuthStore()
+async function runCrossTabLogoutOrdering(): Promise<void> {
+    const [{ secureStorage }, { encryptData }] = await Promise.all([
+        import('../../src/services/storage/secureStorage'),
+        import('../../src/utils/encryption'),
+    ])
+    const { useAuthStore } = await loadAuthStore()
     await useAuthStore.getState().login({
-                                            apiBase: 'https://old.test',
-                                            managementKey: 'old-key',
-                                            rememberPassword: true,
-                                        })
+        apiBase: 'https://old.test',
+        managementKey: 'old-key',
+        rememberPassword: true,
+    })
 
-    const currentTransactionId              = 'cross-tab-current-after-logout'
-    const currentCiphertext                 = await encryptData(JSON.stringify({
-                                                                                   version: 2,
-                                                                                   apiBase: 'https://current.test',
-        sessionToken: tokenFor('current-key'),
-                                                                                   transactionId: currentTransactionId,
-                                                                               }))
-    const originalRemoveItem                = localStorage.removeItem
-    const originalSetItem                   = localStorage.setItem
+    const currentTransactionId = 'cross-tab-current-after-logout'
+    const currentCiphertext = await encryptData(
+        JSON.stringify({
+            version: 2,
+            apiBase: 'https://current.test',
+            sessionToken: tokenFor('current-key'),
+            transactionId: currentTransactionId,
+        })
+    )
+    const originalRemoveItem = localStorage.removeItem
+    const originalSetItem = localStorage.setItem
     let currentCommit: Promise<void> | null = null
-    let injected                            = false
-    localStorage.removeItem                 = (key) => {
+    let injected = false
+    localStorage.removeItem = key => {
         if (key === 'cli-proxy-auth:credentials' && !injected) {
-            injected      = true
-            currentCommit = testLockManager.request(AUTH_STORAGE_TEST_LOCK_NAME, () => {
-                originalSetItem('cli-proxy-auth:intent', currentTransactionId)
-                originalSetItem('cli-proxy-auth:credentials', currentCiphertext)
-                originalSetItem('cli-proxy-auth:transaction', currentTransactionId)
-                originalSetItem('isLoggedIn', 'true')
-            })
+            injected = true
+            currentCommit = commitSharedLogin(originalSetItem, currentTransactionId, currentCiphertext)
         }
         originalRemoveItem(key)
     }
@@ -1058,13 +981,13 @@ async function runCrossTabLogoutOrderingScenario(): Promise<void> {
     assert.equal(storedCredentials?.transactionId, currentTransactionId)
 }
 
-async function runCrossTabPendingLoginStale401Scenario(): Promise<void> {
+async function runCrossTabPendingUnauthorized(): Promise<void> {
     const { useAuthStore } = await loadAuthStore()
     await useAuthStore.getState().login({
-                                            apiBase: 'https://old.test',
-                                            managementKey: 'old-key',
-                                            rememberPassword: true,
-                                        })
+        apiBase: 'https://old.test',
+        managementKey: 'old-key',
+        rememberPassword: true,
+    })
     const committedTransaction = localStorage.getItem('cli-proxy-auth:transaction')
     assert.ok(committedTransaction)
     localStorage.setItem('cli-proxy-auth:intent', 'pending-cross-tab-login')
@@ -1081,26 +1004,38 @@ async function runCrossTabPendingLoginStale401Scenario(): Promise<void> {
     assert.equal(sessionStorage.getItem('cli-proxy-auth:invalidated'), 'true')
 }
 
-async function runCrossTabMemoryOnlyStale401Scenario(): Promise<void> {
+async function loginWithoutCrypto() {
     browserWindow.isSecureContext = false
-    const { secureStorage }       = await import('../../src/services/storage/secureStorage')
-    const { useAuthStore }        = await loadAuthStore()
+    const { secureStorage } = await import('../../src/services/storage/secureStorage')
+    const { useAuthStore } = await loadAuthStore()
     await useAuthStore.getState().login({
-                                            apiBase: 'https://memory.test',
-                                            managementKey: 'memory-key',
-                                            rememberPassword: true,
-                                        })
+        apiBase: 'https://memory.test',
+        managementKey: 'memory-key',
+        rememberPassword: true,
+    })
     assert.equal(useAuthStore.getState().storagePersistenceFailed, true)
+    return { secureStorage, useAuthStore }
+}
+
+async function runMemoryOnlyStaleUnauthorized(): Promise<void> {
+    const { secureStorage, useAuthStore } = await loginWithoutCrypto()
 
     browserWindow.isSecureContext = true
-    const currentTransactionId    = 'cross-tab-current-after-memory-only'
+    const currentTransactionId = 'cross-tab-current-after-memory-only'
     localStorage.setItem('cli-proxy-auth:intent', currentTransactionId)
-    assert.equal(await secureStorage.setItem('cli-proxy-auth:credentials', {
-        version: 2,
-        apiBase: 'https://current.test',
-        sessionToken: tokenFor('current-key'),
-        transactionId: currentTransactionId,
-    }, { persistent: true }), 'stored')
+    assert.equal(
+        await secureStorage.setItem(
+            'cli-proxy-auth:credentials',
+            {
+                version: 2,
+                apiBase: 'https://current.test',
+                sessionToken: tokenFor('current-key'),
+                transactionId: currentTransactionId,
+            },
+            { persistent: true }
+        ),
+        'stored'
+    )
     localStorage.setItem('cli-proxy-auth:transaction', currentTransactionId)
     localStorage.setItem('isLoggedIn', 'true')
 
@@ -1118,17 +1053,24 @@ async function runCrossTabMemoryOnlyStale401Scenario(): Promise<void> {
 
 async function runStaleAuthBlobScenario(): Promise<void> {
     const { secureStorage } = await seedLegacyAuthentication(true, 'old-key')
-    const transactionId     = 'current-bundle-transaction'
+    const transactionId = 'current-bundle-transaction'
     localStorage.setItem('cli-proxy-auth:intent', transactionId)
     localStorage.setItem('cli-proxy-auth:transaction', transactionId)
-    assert.equal(await secureStorage.setItem('cli-proxy-auth:credentials', {
-        version: 2,
-        apiBase: 'https://current.test',
-        sessionToken: tokenFor('current-key'),
-        transactionId,
-    }, { persistent: true }), 'stored')
+    assert.equal(
+        await secureStorage.setItem(
+            'cli-proxy-auth:credentials',
+            {
+                version: 2,
+                apiBase: 'https://current.test',
+                sessionToken: tokenFor('current-key'),
+                transactionId,
+            },
+            { persistent: true }
+        ),
+        'stored'
+    )
 
-    let fetchCallCount     = 0
+    let fetchCallCount = 0
     const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
@@ -1146,12 +1088,12 @@ async function runStaleAuthBlobScenario(): Promise<void> {
     assert.equal(persistedState.state.managementKey, undefined)
 }
 
-async function runMismatchedLegacySourcesScenario(): Promise<void> {
+async function runMismatchedLegacySources(): Promise<void> {
     const { secureStorage } = await seedLegacyAuthentication(true, 'old-key')
     assert.equal(await secureStorage.setItem('apiBase', 'https://current.test', { persistent: true }), 'stored')
     assert.equal(await secureStorage.setItem('managementKey', 'current-key', { persistent: true }), 'stored')
 
-    let fetchCallCount     = 0
+    let fetchCallCount = 0
     const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
@@ -1165,8 +1107,8 @@ async function runMismatchedLegacySourcesScenario(): Promise<void> {
     }
 }
 
-async function runCurrentLogin401Scenario(): Promise<void> {
-    const unauthorized     = Object.assign(new Error('unauthorized'), { status: 401 })
+async function runCurrentLoginUnauthorized(): Promise<void> {
+    const unauthorized = Object.assign(new Error('unauthorized'), { status: 401 })
     const { useAuthStore } = await loadAuthStore(async () => {
         browserWindow.dispatchEvent(new Event('unauthorized'))
         throw unauthorized
@@ -1174,11 +1116,11 @@ async function runCurrentLogin401Scenario(): Promise<void> {
 
     await assert.rejects(
         useAuthStore.getState().login({
-                                          apiBase: 'https://example.test',
-                                          managementKey: 'expired-key',
-                                          rememberPassword: true,
-                                      }),
-        (error: unknown) => error === unauthorized,
+            apiBase: 'https://example.test',
+            managementKey: 'expired-key',
+            rememberPassword: true,
+        }),
+        (error: unknown) => error === unauthorized
     )
     const state = useAuthStore.getState()
     assert.equal(state.isAuthenticated, false)
@@ -1193,31 +1135,21 @@ async function runCurrentLogin401Scenario(): Promise<void> {
     }
 }
 
-async function runMemoryOnlySuccessfulRetryScenario(): Promise<void> {
-    browserWindow.isSecureContext = false
-    const { secureStorage }       = await import('../../src/services/storage/secureStorage')
-    const { useAuthStore }        = await loadAuthStore()
-    await useAuthStore.getState().login({
-                                            apiBase: 'https://memory.test',
-                                            managementKey: 'memory-key',
-                                            rememberPassword: true,
-                                        })
-    assert.equal(useAuthStore.getState().storagePersistenceFailed, true)
+async function runMemoryOnlySuccessfulRetry(): Promise<void> {
+    const { secureStorage, useAuthStore } = await loginWithoutCrypto()
 
     browserWindow.isSecureContext = true
-    const originalCrypto          = globalThis.crypto
-    let releaseWrites             = () => {
-    }
-    let markWritesStarted         = () => {
-    }
-    const writesStarted           = new Promise<void>((resolve) => {
+    const originalCrypto = globalThis.crypto
+    let releaseWrites = () => {}
+    let markWritesStarted = () => {}
+    const writesStarted = new Promise<void>(resolve => {
         markWritesStarted = resolve
     })
-    const writeGate               = new Promise<void>((resolve) => {
+    const writeGate = new Promise<void>(resolve => {
         releaseWrites = resolve
     })
-    let encryptCallCount          = 0
-    const subtle                  = new Proxy(originalCrypto.subtle, {
+    let encryptCallCount = 0
+    const subtle = new Proxy(originalCrypto.subtle, {
         get: (target, property) => {
             const value = Reflect.get(target, property, target)
             if (property === 'encrypt') {
@@ -1233,25 +1165,13 @@ async function runMemoryOnlySuccessfulRetryScenario(): Promise<void> {
             return typeof value === 'function' ? value.bind(target) : value
         },
     })
-    Object.defineProperty(globalThis, 'crypto', {
-        configurable: true,
-        writable: true,
-        value: new Proxy(originalCrypto, {
-            get: (target, property) => {
-                if (property === 'subtle') {
-                    return subtle
-                }
-                const value = Reflect.get(target, property, target)
-                return typeof value === 'function' ? value.bind(target) : value
-            },
-        }),
-    })
+    installSubtleCrypto(originalCrypto, subtle)
 
     const retry = useAuthStore.getState().login({
-                                                    apiBase: 'https://retry.test',
-                                                    managementKey: 'current-key',
-                                                    rememberPassword: false,
-                                                })
+        apiBase: 'https://retry.test',
+        managementKey: 'current-key',
+        rememberPassword: false,
+    })
     await writesStarted
     useAuthStore.setState({ serverVersion: 'interleaving-update' })
     await delay()
@@ -1283,32 +1203,34 @@ async function runMemoryOnlySuccessfulRetryScenario(): Promise<void> {
 }
 
 async function runMemoryOnlyRetryScenario(): Promise<void> {
-    browserWindow.isSecureContext          = false
-    let nextError: Error | null            = null
+    browserWindow.isSecureContext = false
+    let nextError: Error | null = null
     const { useAuthStore, useConfigStore } = await loadAuthStore(async () => {
         if (nextError) {
             throw nextError
         }
     })
     await useAuthStore.getState().login({
-                                            apiBase: 'https://memory.test',
-                                            managementKey: 'memory-key',
-                                            rememberPassword: true,
-                                        })
+        apiBase: 'https://memory.test',
+        managementKey: 'memory-key',
+        rememberPassword: true,
+    })
     assert.equal(useAuthStore.getState().storagePersistenceFailed, true)
 
     browserWindow.isSecureContext = true
-    nextError                     = new Error('temporary network failure')
+    nextError = new Error('temporary network failure')
     useConfigStore.setState({
-                                fetchConfig: async () => {
-                                    throw nextError
-                                },
-                            })
-    await assert.rejects(useAuthStore.getState().login({
-                                                           apiBase: 'https://retry.test',
-                                                           managementKey: 'retry-key',
-                                                           rememberPassword: false,
-                                                       }))
+        fetchConfig: async () => {
+            throw nextError
+        },
+    })
+    await assert.rejects(
+        useAuthStore.getState().login({
+            apiBase: 'https://retry.test',
+            managementKey: 'retry-key',
+            rememberPassword: false,
+        })
+    )
     await delay()
 
     for (const key of ['cli-proxy-auth', 'cli-proxy-auth:credentials', 'apiBase', 'managementKey']) {
@@ -1324,12 +1246,12 @@ async function runMemoryOnlyRetryScenario(): Promise<void> {
 
 async function runRememberSwitchScenario(): Promise<void> {
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
-    const { useAuthStore }  = await loadAuthStore()
+    const { useAuthStore } = await loadAuthStore()
     await useAuthStore.getState().login({
-                                            apiBase: 'https://example.test',
-                                            managementKey: 'remembered-key',
-                                            rememberPassword: true,
-                                        })
+        apiBase: 'https://example.test',
+        managementKey: 'remembered-key',
+        rememberPassword: true,
+    })
     await delay()
     assert.equal(localStorage.getItem('cli-proxy-auth:credentials')?.startsWith('enc::v3::'), true)
     assert.equal(sessionStorage.getItem('cli-proxy-auth:credentials'), null)
@@ -1337,10 +1259,10 @@ async function runRememberSwitchScenario(): Promise<void> {
     assert.equal(localStorage.getItem('isLoggedIn'), 'true')
 
     await useAuthStore.getState().login({
-                                            apiBase: 'https://example.test',
-                                            managementKey: 'session-key',
-                                            rememberPassword: false,
-                                        })
+        apiBase: 'https://example.test',
+        managementKey: 'session-key',
+        rememberPassword: false,
+    })
     await delay()
     assert.equal(localStorage.getItem('cli-proxy-auth:credentials'), null)
     assert.equal(localStorage.getItem('cli-proxy-auth'), null)
@@ -1362,7 +1284,7 @@ async function runTombstoneScenario(): Promise<void> {
     await seedAuthentication(true, 'stored-key')
     const { useAuthStore } = await loadAuthStore()
     assert.equal(await useAuthStore.getState().restoreSession(), true)
-    const originalRemove    = localStorage.removeItem
+    const originalRemove = localStorage.removeItem
     localStorage.removeItem = () => {
         throw new Error('remove unavailable')
     }
@@ -1383,20 +1305,20 @@ async function runClearFailureScenario(): Promise<void> {
     await seedAuthentication(true, 'stored-key')
     const { useAuthStore } = await loadAuthStore()
     assert.equal(await useAuthStore.getState().restoreSession(), true)
-    const localRemove         = localStorage.removeItem
-    const localSet            = localStorage.setItem
-    const sessionRemove       = sessionStorage.removeItem
-    const sessionSet          = sessionStorage.setItem
-    localStorage.removeItem   = () => {
+    const localRemove = localStorage.removeItem
+    const localSet = localStorage.setItem
+    const sessionRemove = sessionStorage.removeItem
+    const sessionSet = sessionStorage.setItem
+    localStorage.removeItem = () => {
         throw new Error('remove unavailable')
     }
-    localStorage.setItem      = () => {
+    localStorage.setItem = () => {
         throw new Error('write unavailable')
     }
     sessionStorage.removeItem = () => {
         throw new Error('remove unavailable')
     }
-    sessionStorage.setItem    = () => {
+    sessionStorage.setItem = () => {
         throw new Error('write unavailable')
     }
 
@@ -1411,10 +1333,10 @@ async function runClearFailureScenario(): Promise<void> {
     assert.equal(state.sessionRestoreStatus, 'failed')
     assert.equal(await state.restoreSession(), false)
 
-    localStorage.removeItem   = localRemove
-    localStorage.setItem      = localSet
+    localStorage.removeItem = localRemove
+    localStorage.setItem = localSet
     sessionStorage.removeItem = sessionRemove
-    sessionStorage.setItem    = sessionSet
+    sessionStorage.setItem = sessionSet
     assert.equal(localStorage.getItem('cli-proxy-auth:credentials')?.startsWith('enc::v3::'), true)
 }
 
@@ -1439,7 +1361,7 @@ async function prepareTotalDenialReloadScenario(): Promise<ReloadPayload> {
     assert.equal((historyState as Record<string, unknown>).__cpamAuthInvalidated, true)
     assert.equal(
         [...cookies].some(([name, value]) => name.startsWith('cpam_auth_invalidated_') && value === '1'),
-        true,
+        true
     )
 
     Object.defineProperty(globalThis, 'localStorage', {
@@ -1464,8 +1386,8 @@ async function prepareTotalDenialReloadScenario(): Promise<ReloadPayload> {
 }
 
 async function runTotalDenialReloadScenario(payload: ReloadPayload): Promise<void> {
-    browserWindow.location.host     = payload.host
-    browserWindow.location.port     = payload.port
+    browserWindow.location.host = payload.host
+    browserWindow.location.port = payload.port
     browserWindow.location.protocol = payload.protocol
     restoreStorage(localStorageValue, payload.local)
     restoreStorage(sessionStorageValue, payload.session)
@@ -1479,20 +1401,20 @@ async function runTotalDenialReloadScenario(payload: ReloadPayload): Promise<voi
     assert.equal(sessionStorage.getItem('cli-proxy-auth:invalidated'), null)
     assert.equal(
         [...cookies].some(([name, value]) => name.startsWith('cpam_auth_invalidated_') && value === '1'),
-        true,
+        true
     )
 
-    let fetchCallCount                           = 0
+    let fetchCallCount = 0
     const [{ useAuthStore }, { useConfigStore }] = await Promise.all([
-                                                                         import('../../src/stores/useAuthStore'),
-                                                                         import('../../src/stores/useConfigStore'),
-                                                                     ])
+        import('../../src/stores/useAuthStore'),
+        import('../../src/stores/useConfigStore'),
+    ])
     useConfigStore.setState({
-                                fetchConfig: async () => {
-                                    ++fetchCallCount
-                                    return {}
-                                },
-                            })
+        fetchConfig: async () => {
+            ++fetchCallCount
+            return {}
+        },
+    })
     await useAuthStore.persist.rehydrate()
     assert.equal(await useAuthStore.getState().restoreSession(), false)
     assert.equal(fetchCallCount, 0)
@@ -1503,18 +1425,18 @@ async function runTotalDenialReloadScenario(payload: ReloadPayload): Promise<voi
 async function runOtherPortCookieScenario(payload: ReloadPayload): Promise<void> {
     browserWindow.location.host = 'secure-storage.test:8317'
     browserWindow.location.port = '8317'
-    historyState                = null
+    historyState = null
     cookies.clear()
     for (const [name, value] of Object.entries(payload.cookies)) {
         cookies.set(name, value)
     }
     assert.equal(
         [...cookies].some(([name, value]) => name.startsWith('cpam_auth_invalidated_') && value === '1'),
-        true,
+        true
     )
 
     await seedAuthentication(true, 'other-port-key')
-    let fetchCallCount     = 0
+    let fetchCallCount = 0
     const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
@@ -1524,15 +1446,15 @@ async function runOtherPortCookieScenario(payload: ReloadPayload): Promise<void>
     assert.equal(useAuthStore.getState().isAuthenticated, true)
 }
 
-async function runFailedIntentWithNewSharedCommitScenario(withoutLocks: boolean): Promise<void> {
+async function runFailedIntentWithSharedLogin(withoutLocks: boolean): Promise<void> {
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
-    const connected         = Promise.withResolvers<void>()
-    const release           = Promise.withResolvers<void>()
-    const { useAuthStore }  = await loadAuthStore(async () => {
+    const connected = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const { useAuthStore } = await loadAuthStore(async () => {
         connected.resolve()
         await release.promise
     })
-    const originalSetItem   = sessionStorage.setItem
+    const originalSetItem = sessionStorage.setItem
     if (withoutLocks) {
         Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined })
     } else {
@@ -1544,17 +1466,27 @@ async function runFailedIntentWithNewSharedCommitScenario(withoutLocks: boolean)
         }
     }
     const olderLogin = useAuthStore.getState().login({
-                                                         apiBase: 'https://older.test',
-                                                         managementKey: 'older-key',
-                                                         rememberPassword: true,
-                                                     })
+        apiBase: 'https://older.test',
+        managementKey: 'older-key',
+        rememberPassword: true,
+    })
     await connected.promise
     const transactionId = 'synthetic-newer-other-tab-transaction'
     await testLockManager.request(AUTH_STORAGE_TEST_LOCK_NAME, async () => {
         localStorage.setItem('cli-proxy-auth:intent', transactionId)
-        assert.equal(await secureStorage.setItem('cli-proxy-auth:credentials', {
-            version: 2, apiBase: 'https://newer.test', sessionToken: tokenFor('newer-key'), transactionId,
-        }, { persistent: true }), 'stored')
+        assert.equal(
+            await secureStorage.setItem(
+                'cli-proxy-auth:credentials',
+                {
+                    version: 2,
+                    apiBase: 'https://newer.test',
+                    sessionToken: tokenFor('newer-key'),
+                    transactionId,
+                },
+                { persistent: true }
+            ),
+            'stored'
+        )
         localStorage.setItem('cli-proxy-auth:transaction', transactionId)
         localStorage.setItem('isLoggedIn', 'true')
     })
@@ -1576,22 +1508,29 @@ async function runFailedIntentWithNewSharedCommitScenario(withoutLocks: boolean)
     assert.equal(sessionStorage.getItem('cli-proxy-auth:invalidated'), 'true')
     assert.equal(
         [...cookies].some(([name, value]) => name.startsWith('cpam_auth_invalidated_') && value === '1'),
-        false,
+        false
     )
     assert.equal(await useAuthStore.getState().restoreSession(), true)
 }
 
 async function runLockRequestFailureScenario(): Promise<void> {
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
-    const transactionId     = 'stored-before-lock-failure'
+    const transactionId = 'stored-before-lock-failure'
     localStorage.setItem('cli-proxy-auth:intent', transactionId)
     localStorage.setItem('cli-proxy-auth:transaction', transactionId)
-    assert.equal(await secureStorage.setItem('cli-proxy-auth:credentials', {
-        version: 2,
-        apiBase: 'https://stored.test',
-        sessionToken: tokenFor('stored-key'),
-        transactionId,
-    }, { persistent: true }), 'stored')
+    assert.equal(
+        await secureStorage.setItem(
+            'cli-proxy-auth:credentials',
+            {
+                version: 2,
+                apiBase: 'https://stored.test',
+                sessionToken: tokenFor('stored-key'),
+                transactionId,
+            },
+            { persistent: true }
+        ),
+        'stored'
+    )
     localStorage.setItem('isLoggedIn', 'true')
     const encryptedBundle = localStorage.getItem('cli-proxy-auth:credentials')
     Object.defineProperty(navigator, 'locks', {
@@ -1605,10 +1544,10 @@ async function runLockRequestFailureScenario(): Promise<void> {
 
     const { useAuthStore } = await loadAuthStore()
     await useAuthStore.getState().login({
-                                            apiBase: 'https://memory.test',
-                                            managementKey: 'memory-key',
-                                            rememberPassword: true,
-                                        })
+        apiBase: 'https://memory.test',
+        managementKey: 'memory-key',
+        rememberPassword: true,
+    })
 
     const state = useAuthStore.getState()
     assert.equal(state.isAuthenticated, true)
@@ -1623,9 +1562,12 @@ async function runLockRequestFailureScenario(): Promise<void> {
     assert.equal(sessionStorage.getItem('cli-proxy-auth:invalidated'), 'true')
     assert.equal(
         [...cookies].some(([name, value]) => name.startsWith('cpam_auth_invalidated_') && value === '1'),
-        true,
+        true
     )
-    assert.equal(Object.values(snapshotStorage(localStorage)).some((value) => value.includes('plain::')), false)
+    assert.equal(
+        Object.values(snapshotStorage(localStorage)).some(value => value.includes('plain::')),
+        false
+    )
 }
 
 async function runLockUnavailableScenario(): Promise<void> {
@@ -1635,7 +1577,7 @@ async function runLockUnavailableScenario(): Promise<void> {
     })
     const { isSecureStorageProtected } = await import('../../src/services/storage/secureStorage')
     assert.equal(isSecureStorageProtected(), false)
-    let fetchCallCount     = 0
+    let fetchCallCount = 0
     const { useAuthStore } = await loadAuthStore(async () => {
         ++fetchCallCount
     })
@@ -1644,10 +1586,10 @@ async function runLockUnavailableScenario(): Promise<void> {
     assert.equal(useAuthStore.getState().storageRestoreFailed, false)
     assert.equal(useAuthStore.getState().sessionRestoreStatus, 'skipped')
     await useAuthStore.getState().login({
-                                            apiBase: 'https://memory.test',
-                                            managementKey: 'memory-key',
-                                            rememberPassword: true,
-                                        })
+        apiBase: 'https://memory.test',
+        managementKey: 'memory-key',
+        rememberPassword: true,
+    })
 
     const state = useAuthStore.getState()
     assert.equal(state.isAuthenticated, true)
@@ -1665,7 +1607,10 @@ async function runLockUnavailableScenario(): Promise<void> {
         ]) {
             assert.equal(storage.getItem(key), null)
         }
-        assert.equal(Object.values(snapshotStorage(storage)).some((value) => value.includes('plain::')), false)
+        assert.equal(
+            Object.values(snapshotStorage(storage)).some(value => value.includes('plain::')),
+            false
+        )
     }
     assert.equal(localStorage.getItem('isLoggedIn'), null)
 }
@@ -1696,11 +1641,11 @@ async function runTransientDenialReloadScenario(): Promise<void> {
 
     let fetchCallCount = 0
     useConfigStore.setState({
-                                fetchConfig: async () => {
-                                    ++fetchCallCount
-                                    return {}
-                                },
-                            })
+        fetchConfig: async () => {
+            ++fetchCallCount
+            return {}
+        },
+    })
     const freshModuleUrl = new URL('../../src/stores/useAuthStore.ts', import.meta.url)
     freshModuleUrl.searchParams.set('reload', 'transient-denial')
     const { useAuthStore: freshAuthStore } = await import(freshModuleUrl.href)
@@ -1713,35 +1658,45 @@ async function runTransientDenialReloadScenario(): Promise<void> {
     assert.equal(sessionStorage.getItem('cli-proxy-auth:invalidated'), 'true')
 }
 
-async function runFailedIntentAfterSharedCommitScenario(): Promise<void> {
+async function runIntentFailsAfterSharedLogin(): Promise<void> {
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
-    const connected         = Promise.withResolvers<void>()
-    const release           = Promise.withResolvers<void>()
-    const { useAuthStore }  = await loadAuthStore(async () => {
+    const connected = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const { useAuthStore } = await loadAuthStore(async () => {
         connected.resolve()
         await release.promise
     })
-    const originalSetItem   = sessionStorage.setItem
-    sessionStorage.setItem  = (key, value) => {
+    const originalSetItem = sessionStorage.setItem
+    sessionStorage.setItem = (key, value) => {
         if (key === 'cli-proxy-auth:intent') {
             throw new Error('synthetic session intent failure')
         }
         originalSetItem(key, value)
     }
-    const pending           = useAuthStore.getState().login({
-                                                                apiBase: 'https://older.test',
-                                                                managementKey: 'older-key',
-                                                                rememberPassword: true,
-                                                            })
+    const pending = useAuthStore.getState().login({
+        apiBase: 'https://older.test',
+        managementKey: 'older-key',
+        rememberPassword: true,
+    })
     try {
         await connected.promise
         const transactionId = 'synthetic-newer-other-tab-transaction'
         await testLockManager.request(AUTH_STORAGE_TEST_LOCK_NAME, async () => {
             localStorage.setItem('cli-proxy-auth:intent', transactionId)
             localStorage.setItem('cli-proxy-auth:transaction', transactionId)
-            assert.equal(await secureStorage.setItem('cli-proxy-auth:credentials', {
-                version: 2, apiBase: 'https://newer.test', sessionToken: tokenFor('newer-key'), transactionId,
-            }, { persistent: true }), 'stored')
+            assert.equal(
+                await secureStorage.setItem(
+                    'cli-proxy-auth:credentials',
+                    {
+                        version: 2,
+                        apiBase: 'https://newer.test',
+                        sessionToken: tokenFor('newer-key'),
+                        transactionId,
+                    },
+                    { persistent: true }
+                ),
+                'stored'
+            )
             localStorage.setItem('isLoggedIn', 'true')
         })
         const ciphertext = localStorage.getItem('cli-proxy-auth:credentials')
@@ -1753,7 +1708,7 @@ async function runFailedIntentAfterSharedCommitScenario(): Promise<void> {
         assert.equal(localStorage.getItem('isLoggedIn'), 'true')
         assert.equal(
             [...cookies].some(([name, value]) => name.startsWith('cpam_auth_invalidated_') && value === '1'),
-            false,
+            false
         )
         assert.equal(useAuthStore.getState().isAuthenticated, true)
         assert.equal(useAuthStore.getState().storagePersistenceFailed, true)
@@ -1764,29 +1719,35 @@ async function runFailedIntentAfterSharedCommitScenario(): Promise<void> {
     }
 }
 
+function readReloadPayload(): ReloadPayload {
+    const encoded = process.argv[3]
+    assert.ok(encoded)
+    return JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as ReloadPayload
+}
+
 const scenario = process.argv[2]
-let output     = `secure-storage-auth-recovery:${scenario}=PASS`
+let output = `secure-storage-auth-recovery:${scenario}=PASS`
 switch (scenario) {
     case 'persistent-unreadable':
-        await assertUnreadableCiphertextIsPreserved(true)
+        await assertCiphertextPreserved(true)
         break
     case 'session-unreadable':
-        await assertUnreadableCiphertextIsPreserved(false)
+        await assertCiphertextPreserved(false)
         break
     case 'unreadable-bundle-invalid-metadata':
-        await runUnreadableBundleWithInvalidMetadataScenario()
+        await runUnreadableBundleBadMetadata()
         break
     case 'session-barrier':
         await runSessionBarrierScenario()
         break
     case 'local-barrier-preserves-shared-login':
-        await runLocalBarrierPreservesSharedLoginScenario()
+        await runLocalBarrierKeepsSharedLogin()
         break
     case 'invalid-state':
         await runInvalidStateScenario()
         break
     case 'legacy-migration-failure':
-        await runLegacyMigrationFailureScenario()
+        await runLegacyMigrationFailure()
         break
     case 'encoded-prefix-key':
         await runEncodedPrefixKeyScenario()
@@ -1798,37 +1759,25 @@ switch (scenario) {
         await runStaleLoginScenario()
         break
     case 'prepare-protected-login-failure':
-        output = JSON.stringify(await prepareProtectedLoginFailureScenario())
+        output = JSON.stringify(await prepareProtectedLoginFailure())
         break
-    case 'protected-login-failure-reload': {
-        const encoded = process.argv[3]
-        assert.ok(encoded)
-        const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as ReloadPayload
-        await runProtectedLoginFailureReloadScenario(payload)
+    case 'protected-login-failure-reload':
+        await runProtectedLoginFailureReload(readReloadPayload())
         break
-    }
     case 'prepare-atomic-credential-write':
-        output = JSON.stringify(await prepareAtomicCredentialWriteScenario())
+        output = JSON.stringify(await prepareAtomicCredentialWrite())
         break
-    case 'atomic-credential-write-reload': {
-        const encoded = process.argv[3]
-        assert.ok(encoded)
-        const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as ReloadPayload
-        await runAtomicCredentialWriteReloadScenario(payload)
+    case 'atomic-credential-write-reload':
+        await runAtomicCredentialWriteReload(readReloadPayload())
         break
-    }
     case 'prepare-session-logout-reload':
-        output = JSON.stringify(await prepareSessionLogoutReloadScenario())
+        output = JSON.stringify(await prepareSessionLogoutReload())
         break
-    case 'session-logout-reload': {
-        const encoded = process.argv[3]
-        assert.ok(encoded)
-        const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as ReloadPayload
-        await runSessionLogoutReloadScenario(payload)
+    case 'session-logout-reload':
+        await runSessionLogoutReload(readReloadPayload())
         break
-    }
     case 'pending-cross-tab-login-blocks-restore':
-        await runPendingCrossTabLoginBlocksRestoreScenario()
+        await runPendingLoginSkipsRestore()
         break
     case 'cross-tab-restore-claim':
         await runCrossTabRestoreClaimScenario()
@@ -1837,38 +1786,34 @@ switch (scenario) {
         await runCrossTabDelayedLoginScenario()
         break
     case 'cross-tab-stale-401':
-        await runCrossTabStale401Scenario()
+        await runCrossTabStaleUnauthorized()
         break
     case 'prepare-cross-tab-stale-401-reload':
-        output = JSON.stringify(await runCrossTabStale401Scenario())
+        output = JSON.stringify(await runCrossTabStaleUnauthorized())
         break
-    case 'cross-tab-stale-401-reload': {
-        const encoded = process.argv[3]
-        assert.ok(encoded)
-        const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as ReloadPayload
-        await runCrossTabStale401ReloadScenario(payload)
+    case 'cross-tab-stale-401-reload':
+        await runCrossTabUnauthorizedReload(readReloadPayload())
         break
-    }
     case 'cross-tab-logout-ordering':
-        await runCrossTabLogoutOrderingScenario()
+        await runCrossTabLogoutOrdering()
         break
     case 'cross-tab-pending-login-stale-401':
-        await runCrossTabPendingLoginStale401Scenario()
+        await runCrossTabPendingUnauthorized()
         break
     case 'cross-tab-memory-only-stale-401':
-        await runCrossTabMemoryOnlyStale401Scenario()
+        await runMemoryOnlyStaleUnauthorized()
         break
     case 'stale-auth-blob':
         await runStaleAuthBlobScenario()
         break
     case 'mismatched-legacy-sources':
-        await runMismatchedLegacySourcesScenario()
+        await runMismatchedLegacySources()
         break
     case 'current-login-401':
-        await runCurrentLogin401Scenario()
+        await runCurrentLoginUnauthorized()
         break
     case 'memory-only-successful-retry':
-        await runMemoryOnlySuccessfulRetryScenario()
+        await runMemoryOnlySuccessfulRetry()
         break
     case 'memory-only-retry':
         await runMemoryOnlyRetryScenario()
@@ -1884,10 +1829,10 @@ switch (scenario) {
         break
     case 'failed-intent-new-shared-commit':
     case 'no-locks-new-shared-commit':
-        await runFailedIntentWithNewSharedCommitScenario(scenario === 'no-locks-new-shared-commit')
+        await runFailedIntentWithSharedLogin(scenario === 'no-locks-new-shared-commit')
         break
     case 'failed-intent-after-shared-commit':
-        await runFailedIntentAfterSharedCommitScenario()
+        await runIntentFailsAfterSharedLogin()
         break
     case 'lock-request-failure':
         await runLockRequestFailureScenario()
@@ -1901,20 +1846,12 @@ switch (scenario) {
     case 'prepare-total-denial-reload':
         output = JSON.stringify(await prepareTotalDenialReloadScenario())
         break
-    case 'total-denial-reload': {
-        const encoded = process.argv[3]
-        assert.ok(encoded)
-        const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as ReloadPayload
-        await runTotalDenialReloadScenario(payload)
+    case 'total-denial-reload':
+        await runTotalDenialReloadScenario(readReloadPayload())
         break
-    }
-    case 'other-port-cookie': {
-        const encoded = process.argv[3]
-        assert.ok(encoded)
-        const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as ReloadPayload
-        await runOtherPortCookieScenario(payload)
+    case 'other-port-cookie':
+        await runOtherPortCookieScenario(readReloadPayload())
         break
-    }
     default:
         throw new Error(`Unknown secure storage auth scenario: ${scenario || '<missing>'}`)
 }

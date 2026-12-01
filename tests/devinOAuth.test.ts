@@ -1,17 +1,15 @@
-import {validateDevinCallback} from '@/components/credentials/devinOAuth'
-import {shouldFinalizeOAuthAttempt} from '@/components/credentials/oauthAttempts'
-import {describe, expect, test} from 'bun:test'
+import { validateDevinCallback } from '@/components/credentials/devinOAuth'
+import { shouldFinalizeOAuthAttempt } from '@/components/credentials/oauthAttempts'
+import { describe, expect, test } from 'bun:test'
 
 describe('Devin OAuth callback validation', () => {
     test('accepts only the complete callback for the current attempt', () => {
-        expect(validateDevinCallback(
-            ' http://127.0.0.1:1455/callback?code=fixture&state=current ',
-            'current',
-        )).toBeUndefined()
-        expect(validateDevinCallback(
-            'https://proxy.example/callback?error=access_denied&state=current',
-            'current',
-        )).toBeUndefined()
+        expect(
+            validateDevinCallback(' http://127.0.0.1:1455/callback?code=fixture&state=current ', 'current')
+        ).toBeUndefined()
+        expect(
+            validateDevinCallback('https://proxy.example/callback?error=access_denied&state=current', 'current')
+        ).toBeUndefined()
     })
 
     test('rejects callbacks with a different or missing state', () => {

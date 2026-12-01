@@ -1,4 +1,4 @@
-import type {ErrorLogFile} from '@/services/api/logs'
+import type { ErrorLogFile } from '@/services/api/logs'
 
 type PreviewMetadata = { totalLines: number; truncated: boolean }
 
@@ -14,20 +14,19 @@ export type ErrorLogViewerAction =
     | { type: 'error'; message: string }
     | { type: 'close' }
 
-export function errorLogViewerReducer(
-    state: ErrorLogViewerState,
-    action: ErrorLogViewerAction,
-): ErrorLogViewerState {
+export function errorLogViewerReducer(state: ErrorLogViewerState, action: ErrorLogViewerAction): ErrorLogViewerState {
     switch (action.type) {
         case 'open':
             return { status: 'loading', item: action.item }
         case 'ready':
             return state.status === 'loading'
-                   ? {
-                    status: 'ready', item: state.item, text: action.text,
-                    ...(action.metadata && { metadata: action.metadata }),
-                }
-                   : state
+                ? {
+                      status: 'ready',
+                      item: state.item,
+                      text: action.text,
+                      ...(action.metadata && { metadata: action.metadata }),
+                  }
+                : state
         case 'error':
             return state.status === 'loading' ? { status: 'error', item: state.item, message: action.message } : state
         case 'close':

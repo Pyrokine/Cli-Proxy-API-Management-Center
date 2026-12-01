@@ -3,7 +3,7 @@
  */
 
 import i18n from '@/i18n'
-import {apiClient, MUTATION_TARGET_REACHED} from './client'
+import { apiClient, MUTATION_TARGET_REACHED } from './client'
 
 const USAGE_TIMEOUT_MS = 60 * 1000
 
@@ -25,7 +25,7 @@ function backupPasswordHeaders(value?: string): Record<string, string> | undefin
     }
     // Browser request headers cannot carry arbitrary UTF-8 bytes.
     const bytes = new TextEncoder().encode(password)
-    return { 'X-Usage-Backup-Key-Base64': btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join('')) }
+    return { 'X-Usage-Backup-Key-Base64': btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join('')) }
 }
 
 /**
@@ -46,7 +46,7 @@ function localToIsoUtc(value: string): string {
     }
     // datetime-local input 没有秒,补 :00 或 T00:00 让 Date 解析稳定
     const normalized = value.includes('T') ? value : `${value}T00:00`
-    const d          = new Date(normalized)
+    const d = new Date(normalized)
     if (Number.isNaN(d.getTime())) {
         return value
     }
@@ -56,10 +56,10 @@ function localToIsoUtc(value: string): string {
 function appendQueryValues(
     searchParams: URLSearchParams,
     name: string,
-    value: string | readonly string[] | undefined,
+    value: string | readonly string[] | undefined
 ): void {
     if (typeof value !== 'string') {
-        value?.forEach((item) => {
+        value?.forEach(item => {
             if (item.trim()) {
                 searchParams.append(name, item)
             }
@@ -72,8 +72,13 @@ function appendQueryValues(
 }
 
 function validateSpeedFilter(payload: unknown, speed: RequestSpeed | '' | undefined): void {
-    if (speed && (payload === null || typeof payload !== 'object' ||
-                  !('speed_filter' in payload) || payload.speed_filter !== speed)) {
+    if (
+        speed &&
+        (payload === null ||
+            typeof payload !== 'object' ||
+            !('speed_filter' in payload) ||
+            payload.speed_filter !== speed)
+    ) {
         throw new Error(i18n.t('usage_stats.request_events_speed_filter_unsupported'))
     }
 }
@@ -259,19 +264,13 @@ export interface UsageThinking {
 }
 
 export type RequestLogState =
-    | 'pending'
-    | 'available'
-    | 'disabled'
-    | 'not_captured'
-    | 'publish_failed'
-    | 'expired'
-    | 'legacy_unknown'
+    'pending' | 'available' | 'disabled' | 'not_captured' | 'publish_failed' | 'expired' | 'legacy_unknown'
 
 export type RequestLogLocation = 'local' | 'home'
 export type UsageCostStatus = 'complete' | 'partial' | 'unpriced'
 
 export const REQUEST_SPEEDS = ['standard', 'fast', 'ultrafast', 'flex', 'batch', 'unknown'] as const
-export type RequestSpeed = typeof REQUEST_SPEEDS[number]
+export type RequestSpeed = (typeof REQUEST_SPEEDS)[number]
 export type RequestSpeedSource = 'response_speed' | 'response_service_tier' | 'unknown'
 
 type PricingLineItemCategory =
@@ -466,15 +465,18 @@ export const usageApi = {
      * 导出使用统计快照,可选筛选
      * 不传 filters 或全部为空 = 导出全量
      */
-    exportUsage: async (filters?: {
-        from?: string
-        to?: string
-        model?: string
-        api_key?: string | readonly string[]
-        api_key_identity?: 'canonical'
-        credential?: string
-        speed?: RequestSpeed | ''
-    }, options?: UsageBackupOptions) => {
+    exportUsage: async (
+        filters?: {
+            from?: string
+            to?: string
+            model?: string
+            api_key?: string | readonly string[]
+            api_key_identity?: 'canonical'
+            credential?: string
+            speed?: RequestSpeed | ''
+        },
+        options?: UsageBackupOptions
+    ) => {
         const params = new URLSearchParams()
         if (filters) {
             const { from, to, ...rest } = filters
@@ -498,8 +500,8 @@ export const usageApi = {
                 params.set('speed', rest.speed)
             }
         }
-        const qs       = params.toString()
-        const url      = qs ? `/usage/export?${qs}` : '/usage/export'
+        const qs = params.toString()
+        const url = qs ? `/usage/export?${qs}` : '/usage/export'
         const response = await apiClient.getRaw(url, {
             timeout: USAGE_TIMEOUT_MS,
             responseType: 'blob',
@@ -508,9 +510,7 @@ export const usageApi = {
         })
         if (filters?.speed) {
             let payload: unknown = response.data
-            const text           = payload instanceof Blob ?
-                                   await payload.text() :
-                                   typeof payload === 'string' ? payload : null
+            const text = payload instanceof Blob ? await payload.text() : typeof payload === 'string' ? payload : null
             if (text !== null) {
                 try {
                     payload = JSON.parse(text)
@@ -534,7 +534,7 @@ export const usageApi = {
                 ...backupPasswordHeaders(options?.backupPassword),
                 ...(typeof payload === 'string' ? { 'Content-Type': 'text/csv' } : {}),
             },
-            mutationReadback: async (data) => {
+            mutationReadback: async data => {
                 await usageApi.getDBSize()
                 const result = data as UsageImportResponse | undefined
                 if (result?.added === 0 && typeof result.skipped === 'number' && !result.warning) {
@@ -552,11 +552,9 @@ export const usageApi = {
      * 更新数据保留配置
      */
     putRetention: (retention: Partial<UsageRetention>) =>
-        apiClient.put<UsageRetention & { status: string }>(
-            '/usage-retention',
-            retention,
-            { mutationReadback: () => usageApi.getRetention() },
-        ),
+        apiClient.put<UsageRetention & { status: string }>('/usage-retention', retention, {
+            mutationReadback: () => usageApi.getRetention(),
+        }),
 
     /**
      * 预览即将清理的数据（不实际删除）
@@ -568,22 +566,26 @@ export const usageApi = {
      */
     triggerTrim: async (onSizeReadback?: (result: DBSizeReadback) => void) => {
         let readback: DBSizeReadback | undefined
-        const result = await apiClient.post<TrimResponse>('/usage-retention/trim', {}, {
-            mutationReadback: async (data) => {
-                try {
-                    readback = { data: await usageApi.getDBSize() }
-                } catch (error: unknown) {
-                    if (!onSizeReadback) {
-                        throw error
+        const result = await apiClient.post<TrimResponse>(
+            '/usage-retention/trim',
+            {},
+            {
+                mutationReadback: async data => {
+                    try {
+                        readback = { data: await usageApi.getDBSize() }
+                    } catch (error: unknown) {
+                        if (!onSizeReadback) {
+                            throw error
+                        }
+                        readback = { error: error instanceof Error ? error.message : String(error) }
                     }
-                    readback = { error: error instanceof Error ? error.message : String(error) }
-                }
-                const response = data as TrimResponse | undefined
-                if (response?.status === 'ok' && response.deleted === 0) {
-                    return MUTATION_TARGET_REACHED
-                }
-            },
-        })
+                    const response = data as TrimResponse | undefined
+                    if (response?.status === 'ok' && response.deleted === 0) {
+                        return MUTATION_TARGET_REACHED
+                    }
+                },
+            }
+        )
         if (readback) {
             onSizeReadback?.(readback)
         }
@@ -598,7 +600,7 @@ export const usageApi = {
     /**
      * 获取聚合后的使用统计摘要
      */
-    getSummary: (
+    getSummary: async (
         params?: {
             from?: string
             to?: string
@@ -611,7 +613,7 @@ export const usageApi = {
             auth_index_groups?: boolean
             auth_index_granularity?: '10m' | 'hourly' | 'daily'
         },
-        options?: { signal?: AbortSignal },
+        options?: { signal?: AbortSignal }
     ) => {
         const searchParams = new URLSearchParams()
         if (params?.from) {
@@ -643,10 +645,14 @@ export const usageApi = {
             searchParams.set('auth_index_granularity', params.auth_index_granularity)
         }
         const qs = searchParams.toString()
-        return apiClient.get<UsageSummary>(`/usage/summary${qs ? `?${qs}` : ''}`, {
+        const summary = await apiClient.get<UsageSummary>(`/usage/summary${qs ? `?${qs}` : ''}`, {
             timeout: USAGE_TIMEOUT_MS,
             signal: options?.signal,
         })
+        if (!summary || typeof summary !== 'object' || Array.isArray(summary)) {
+            throw new Error('Invalid usage summary response')
+        }
+        return summary
     },
 
     /**
@@ -700,12 +706,15 @@ export const usageApi = {
         if (params?.view) {
             searchParams.set('view', params.view)
         }
-        const qs   = searchParams.toString()
+        const qs = searchParams.toString()
         const data = await apiClient.get<EventsResponse>(`/usage/events${qs ? `?${qs}` : ''}`, {
             timeout: USAGE_TIMEOUT_MS,
             signal: options?.signal,
             headers: params?.export ? backupPasswordHeaders(options?.backupPassword) : undefined,
         })
+        if (!Array.isArray(data?.events)) {
+            throw new Error('Invalid usage events response')
+        }
         if (params?.speed) {
             validateSpeedFilter(data, params.speed)
         }

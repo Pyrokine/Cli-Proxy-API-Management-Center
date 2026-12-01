@@ -1,17 +1,16 @@
 import i18n from '@/i18n'
-import {apiClient} from '@/services/api/client'
-import {quotaApi} from '@/services/api/quota'
-import type {ManagementMutationReceipt, ManagementMutationResult} from '@/types/api'
-import {AxiosError, type AxiosInstance, type InternalAxiosRequestConfig} from 'axios'
-import {afterEach, beforeEach, expect, spyOn, test} from 'bun:test'
+import { apiClient } from '@/services/api/client'
+import { quotaApi } from '@/services/api/quota'
+import type { ManagementMutationReceipt, ManagementMutationResult } from '@/types/api'
+import { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 
-const instance        = (apiClient as unknown as { instance: AxiosInstance }).instance
+const instance = (apiClient as unknown as { instance: AxiosInstance }).instance
 const originalAdapter = instance.defaults.adapter
-const identity        = 'synthetic-index'
-const completed       = { status: 'ok', consumed: true, phase: 'completed', auth_index: identity, models: [] }
-const cleared         = { files: [{ name: 'synthetic.json', auth_index: identity, cooldowns: [] }] }
-let restoreReceipt    = () => {
-}
+const identity = 'synthetic-index'
+const completed = { status: 'ok', consumed: true, phase: 'completed', auth_index: identity, models: [] }
+const cleared = { files: [{ name: 'synthetic.json', auth_index: identity, cooldowns: [] }] }
+let restoreReceipt = () => {}
 
 beforeEach(() => {
     apiClient.setConfig({ apiBase: 'https://synthetic-a.invalid', sessionToken: 'synthetic-management-key' })
@@ -22,20 +21,22 @@ afterEach(() => {
     apiClient.setConfig({ apiBase: '', sessionToken: '' })
 })
 
-function transport(options: {
-    body?: Record<string, unknown>
-    files?: unknown
-    outcome?: ManagementMutationResult['outcome']
-    legacy?: boolean
-    failure?: '/quota/status' | '/auth-files'
-    duringRead?: '/quota/status' | '/auth-files'
-    change?: () => void
-} = {}) {
-    const calls: Array<[string, string]>        = []
+function transport(
+    options: {
+        body?: Record<string, unknown>
+        files?: unknown
+        outcome?: ManagementMutationResult['outcome']
+        legacy?: boolean
+        failure?: '/quota/status' | '/auth-files'
+        duringRead?: '/quota/status' | '/auth-files'
+        change?: () => void
+    } = {}
+) {
+    const calls: Array<[string, string]> = []
     const observed: ManagementMutationReceipt[] = []
-    let id                                      = ''
-    const outcome                               = options.outcome ?? 'uncertain'
-    const receipt                               = (): ManagementMutationResult => ({
+    let id = ''
+    const outcome = options.outcome ?? 'uncertain'
+    const receipt = (): ManagementMutationResult => ({
         mutation_id: id,
         request_id: 'synthetic-noop-request',
         outcome,
@@ -43,22 +44,23 @@ function transport(options: {
         effects: outcome === 'succeeded' || outcome === 'partial' ? [{ kind: 'quota.consumed', target: 'quota' }] : [],
         audit_available: true,
     })
-    const reply                                 = (
-        config: InternalAxiosRequestConfig,
-        data: unknown,
-        headers: Record<string, string> = {},
-    ) => ({ config, data, headers, status: 200, statusText: 'OK' })
-    const reconcile                             = apiClient.reconcileMutation.bind(apiClient)
-    const observer                              = spyOn(apiClient, 'reconcileMutation')
-        .mockImplementation(async (value) => {
-            const result = await reconcile(value)
-            observed.push(result)
-            return result
-        })
-    restoreReceipt                              = () => {
+    const reply = (config: InternalAxiosRequestConfig, data: unknown, headers: Record<string, string> = {}) => ({
+        config,
+        data,
+        headers,
+        status: 200,
+        statusText: 'OK',
+    })
+    const reconcile = apiClient.reconcileMutation.bind(apiClient)
+    const observer = spyOn(apiClient, 'reconcileMutation').mockImplementation(async value => {
+        const result = await reconcile(value)
+        observed.push(result)
+        return result
+    })
+    restoreReceipt = () => {
         observer.mockRestore()
     }
-    instance.defaults.adapter                   = async (config) => {
+    instance.defaults.adapter = async config => {
         const url = config.url ?? ''
         calls.push([config.method ?? '', url])
         if (config.method === 'post') {
@@ -68,7 +70,7 @@ function transport(options: {
             return reply(
                 config,
                 { ...completed, ...options.body },
-                options.legacy ? {} : { 'X-CPA-Mutation-Result': JSON.stringify(receipt()) },
+                options.legacy ? {} : { 'X-CPA-Mutation-Result': JSON.stringify(receipt()) }
             )
         }
         if (url.startsWith('/mutations/')) {
@@ -78,10 +80,10 @@ function transport(options: {
             options.change?.()
         }
         if (url === options.failure) {
-            throw new AxiosError(
-                'synthetic snapshot unavailable', 'ERR_BAD_RESPONSE', config, undefined,
-                { ...reply(config, { error: 'synthetic snapshot unavailable' }), status: 503 },
-            )
+            throw new AxiosError('synthetic snapshot unavailable', 'ERR_BAD_RESPONSE', config, undefined, {
+                ...reply(config, { error: 'synthetic snapshot unavailable' }),
+                status: 503,
+            })
         }
         if (url === '/quota/status') {
             return reply(config, { credentials: {} })
@@ -95,32 +97,29 @@ function transport(options: {
 }
 
 test(
-    (
-        'real reset client accepts an already-redeemed completed target ' +
-        'and preserves its uncertain receipt and both identities'
-    ),
+    'real reset client accepts an already-redeemed completed target ' +
+        'and preserves its uncertain receipt and both identities',
     async () => {
         const fixture = transport()
         expect(quotaApi.reset(identity)).resolves.toBeUndefined()
         expect(fixture.calls).toEqual([
-                                          ['post', '/reset-quota'],
-                                          ['get', `/mutations/${fixture.id()}`],
-                                          ['get', '/quota/status'],
-                                          ['get', '/auth-files'],
-                                      ])
-        expect(fixture.observed[fixture.observed.length - 1]).toMatchObject(
-            {
+            ['post', '/reset-quota'],
+            ['get', `/mutations/${fixture.id()}`],
+            ['get', '/quota/status'],
+            ['get', '/auth-files'],
+        ])
+        expect(fixture.observed[fixture.observed.length - 1]).toMatchObject({
+            mutation_id: fixture.id(),
+            request_id: 'synthetic-noop-request',
+            result: {
+                outcome: 'uncertain',
+                confirmed_effect: false,
+                effects: [],
                 mutation_id: fixture.id(),
                 request_id: 'synthetic-noop-request',
-                result: {
-                    outcome: 'uncertain',
-                    confirmed_effect: false,
-                    effects: [],
-                    mutation_id: fixture.id(),
-                    request_id: 'synthetic-noop-request',
-                },
-            })
-    },
+            },
+        })
+    }
 )
 
 for (const [name, body] of [
@@ -163,11 +162,21 @@ for (const [name, files] of [
     ],
     [
         'unbound shared-file metadata',
-        { files: [{ name: 'synthetic.json', cooldowns: [] }, { name: 'synthetic.json', auth_index: identity }] },
+        {
+            files: [
+                { name: 'synthetic.json', cooldowns: [] },
+                { name: 'synthetic.json', auth_index: identity },
+            ],
+        },
     ],
     [
         'conflicting snapshots of the same identity',
-        { files: [{ auth_index: identity, cooldowns: [] }, { auth_index: identity, cooldowns: null }] },
+        {
+            files: [
+                { auth_index: identity, cooldowns: [] },
+                { auth_index: identity, cooldowns: null },
+            ],
+        },
     ],
 ] as const) {
     test(`${name} does not confirm a reset target through another identity or unknown state`, async () => {
@@ -182,7 +191,7 @@ for (const failure of ['/quota/status', '/auth-files'] as const) {
     test(`${failure} readback failure remains visible with the original mutation identity`, async () => {
         const fixture = transport({ failure })
         try {
-            await quotaApi.reset(identity);
+            await quotaApi.reset(identity)
             // noinspection ExceptionCaughtLocallyJS
             throw new Error('Expected readback failure')
         } catch (error) {
@@ -198,20 +207,21 @@ for (const failure of ['/quota/status', '/auth-files'] as const) {
 for (const duringRead of ['/quota/status', '/auth-files'] as const) {
     test(`A-B-A connection changes during ${duringRead} cannot confirm the original reset`, async () => {
         const fixture = transport({
-                                      duringRead, change: () => {
+            duringRead,
+            change: () => {
                 apiClient.setConfig({ apiBase: 'https://synthetic-b.invalid', sessionToken: 'synthetic-b' })
                 apiClient.setConfig({
-                                        apiBase: 'https://synthetic-a.invalid',
-                                        sessionToken: 'synthetic-management-key',
-                                    })
+                    apiBase: 'https://synthetic-a.invalid',
+                    sessionToken: 'synthetic-management-key',
+                })
             },
-                                  })
+        })
         expect(quotaApi.reset(identity)).rejects.toThrow(i18n.t('common.connection_changed'))
         expect(fixture.calls.filter(([method]) => method !== 'get')).toHaveLength(1)
         if (duringRead === '/quota/status') {
             expect(fixture.calls.some(([, path]) => path === '/auth-files')).toBe(false)
         }
-        expect(fixture.observed.every((value) => value.result?.outcome === 'uncertain')).toBe(true)
+        expect(fixture.observed.every(value => value.result?.outcome === 'uncertain')).toBe(true)
     })
 }
 
@@ -228,16 +238,19 @@ for (const legacy of [true, false]) {
     test(`ordinary successful reset legacy=${legacy} keeps its old response and readback contract`, async () => {
         const fixture = transport({ legacy, outcome: 'succeeded', body: { consumed: undefined, phase: undefined } })
         expect(quotaApi.reset(identity)).resolves.toBeUndefined()
-        expect(fixture.calls).toEqual([['post', '/reset-quota'], ['get', '/quota/status']])
+        expect(fixture.calls).toEqual([
+            ['post', '/reset-quota'],
+            ['get', '/quota/status'],
+        ])
     })
 }
 
 test('cancelling an already-completed reset during target readback does not confirm or replay it', async () => {
     const controller = new AbortController()
-    const fixture    = transport({ duringRead: '/auth-files', change: () => controller.abort() })
+    const fixture = transport({ duringRead: '/auth-files', change: () => controller.abort() })
     expect(quotaApi.reset(identity, { signal: controller.signal })).rejects.toHaveProperty(
         'mutation.result.outcome',
-        'uncertain',
+        'uncertain'
     )
     expect(fixture.calls.filter(([method]) => method !== 'get')).toEqual([['post', '/reset-quota']])
 })

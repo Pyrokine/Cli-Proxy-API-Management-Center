@@ -3,8 +3,8 @@
  * 服务端存储模型价格配置，替代 localStorage
  */
 
-import type {ModelPrice} from '@/utils/usage'
-import {apiClient} from './client'
+import type { ModelPrice } from '@/utils/usage'
+import { apiClient } from './client'
 
 interface GetModelPricesResponse {
     prices: Record<string, ModelPrice>
@@ -56,10 +56,14 @@ interface WaitForRecalculationOptions extends RecalculationRequestOptions {
 function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
         const timer = setTimeout(resolve, milliseconds)
-        signal?.addEventListener('abort', () => {
-            clearTimeout(timer)
-            reject(new DOMException('The operation was aborted', 'AbortError'))
-        }, { once: true })
+        signal?.addEventListener(
+            'abort',
+            () => {
+                clearTimeout(timer)
+                reject(new DOMException('The operation was aborted', 'AbortError'))
+            },
+            { once: true }
+        )
     })
 }
 
@@ -73,31 +77,25 @@ export const modelPricesApi = {
         return apiClient.put<PutModelPricesResponse>(
             '/model-prices',
             { prices },
-            { mutationReadback: () => modelPricesApi.get() },
+            { mutationReadback: () => modelPricesApi.get() }
         )
     },
 
     async startRecalculation(options: RecalculationRequestOptions = {}): Promise<CostRecalculationStatus> {
-        return apiClient.post<CostRecalculationStatus>(
-            '/usage/recalculate-costs',
-            undefined,
-            {
-                ...(options),
-                mutationReadback: () => modelPricesApi.getRecalculationStatus(),
-            },
-        )
+        return apiClient.post<CostRecalculationStatus>('/usage/recalculate-costs', undefined, {
+            ...options,
+            mutationReadback: () => modelPricesApi.getRecalculationStatus(),
+        })
     },
 
     async getRecalculationStatus(options: RecalculationRequestOptions = {}): Promise<CostRecalculationStatus> {
         return apiClient.get<CostRecalculationStatus>('/usage/recalculate-costs', options)
     },
 
-    async waitForRecalculation(
-        options: WaitForRecalculationOptions = {},
-    ): Promise<CostRecalculationStatus | null> {
-        const timeoutMs      = options.timeoutMs ?? 310_000
+    async waitForRecalculation(options: WaitForRecalculationOptions = {}): Promise<CostRecalculationStatus | null> {
+        const timeoutMs = options.timeoutMs ?? 310_000
         const pollIntervalMs = options.pollIntervalMs ?? 5000
-        const deadline       = Date.now() + timeoutMs
+        const deadline = Date.now() + timeoutMs
         while (Date.now() < deadline) {
             const status = await this.getRecalculationStatus({ signal: options.signal })
             if (!status.running) {

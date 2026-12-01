@@ -251,9 +251,10 @@
     overflow: hidden;
     cursor: pointer;
     text-overflow: ellipsis;
-    transition: border-color 0.15s ease,
-    color 0.15s ease,
-    background-color 0.15s ease;
+    transition:
+        border-color 0.15s ease,
+        color 0.15s ease,
+        background-color 0.15s ease;
 
     &:hover:not(:disabled) {
         color: var(--text-primary);
@@ -931,8 +932,9 @@
     );
     flex: 0 0 auto;
     cursor: pointer;
-    transition: background-color 0.15s ease,
-    border-color 0.15s ease;
+    transition:
+        background-color 0.15s ease,
+        border-color 0.15s ease;
 
     &:hover {
         background: rgba($primary-color, 0.16);

@@ -1,6 +1,6 @@
-import {authFilesApi} from '@/services/api/authFiles'
-import {apiClient} from '@/services/api/client'
-import {create} from 'zustand'
+import { authFilesApi } from '@/services/api/authFiles'
+import { apiClient } from '@/services/api/client'
+import { create } from 'zustand'
 
 interface AuthFilesSummaryState {
     count: number | null
@@ -13,39 +13,34 @@ interface AuthFilesSummaryState {
 
 let summaryRequestId = 0
 
-export const useAuthFilesSummaryStore = create<AuthFilesSummaryState>((set) => ({
+export const useAuthFilesSummaryStore = create<AuthFilesSummaryState>(set => ({
     count: null,
     loading: false,
     error: null,
-    setCount: (count) => {
+    setCount: count => {
         summaryRequestId += 1
         set({ count: Math.max(0, Math.trunc(count)), loading: false, error: null })
     },
     refresh: async () => {
-        const requestId      = ++summaryRequestId
+        summaryRequestId += 1
+        const requestId = summaryRequestId
         const authGeneration = apiClient.getAuthGeneration()
         set({ loading: true, error: null })
         try {
             const response = await authFilesApi.list()
-            if (
-                requestId !== summaryRequestId ||
-                authGeneration !== apiClient.getAuthGeneration()
-            ) {
+            if (requestId !== summaryRequestId || authGeneration !== apiClient.getAuthGeneration()) {
                 return
             }
             set({ count: response.files.length, loading: false, error: null })
         } catch (error: unknown) {
-            if (
-                requestId !== summaryRequestId ||
-                authGeneration !== apiClient.getAuthGeneration()
-            ) {
+            if (requestId !== summaryRequestId || authGeneration !== apiClient.getAuthGeneration()) {
                 return
             }
             set({
-                    count: null,
-                    loading: false,
-                    error: error instanceof Error ? error.message : 'Failed to load credential count',
-                })
+                count: null,
+                loading: false,
+                error: error instanceof Error ? error.message : 'Failed to load credential count',
+            })
         }
     },
     clear: () => {

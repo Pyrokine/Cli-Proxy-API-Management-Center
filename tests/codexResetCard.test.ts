@@ -26,6 +26,8 @@ import { quotaCredentialKey } from '@/utils/quota/credentialKey'
 import {
     normalizeCodexAccountCredits,
     normalizePlanType,
+    parseQuotaRecord as asRecord,
+    parseQuotaScalarNumber,
 } from '@/utils/quota/parsers'
 import { parseOffsetSecondsToMs, resolveResetMs } from '@/utils/quota/resetInstants'
 import { resolveCodexPlanType, resolveCodexSubscriptionActiveUntil } from '@/utils/quota/resolvers'
@@ -38,7 +40,6 @@ import { useTranslation } from 'react-i18next'
 import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
 const mapperPath = 'components/credentials/hooks/useBackendQuotaRegistration.ts'
-const asRecord = sourceCallback(mapperPath, 'asRecord', {})
 const mapCodex = sourceCallback<(data: unknown) => CodexQuotaState>(mapperPath, 'mapCodex', {
     i18n,
     formatDateTime,
@@ -47,7 +48,7 @@ const mapCodex = sourceCallback<(data: unknown) => CodexQuotaState>(mapperPath, 
     parseOffsetSecondsToMs,
     resolveResetMs,
     asRecord,
-    numberValue: sourceCallback(mapperPath, 'numberValue', { asRecord }),
+    numberValue: sourceCallback(mapperPath, 'numberValue', { asRecord, parseQuotaScalarNumber }),
     invalidQuotaPayload: sourceCallback(mapperPath, 'invalidQuotaPayload', { i18n }),
 })
 const key = quotaCredentialKey('codex', 'reset-fixture.json', 'reset-fixture-index')
@@ -237,6 +238,35 @@ function countField(html: string): string {
     expect(field).toBeDefined()
     return field!
 }
+
+test('Codex maps all three rate-limit families and account exhaustion from encoded objects', () => {
+    const resolveEntryStatus = sourceCallback<(type: string, status: string, data: unknown) => string>(
+        mapperPath,
+        'resolveEntryStatus',
+        { isCodexQuotaExceeded: sourceCallback(mapperPath, 'isCodexQuotaExceeded', { asRecord }) }
+    )
+    const main = { allowed: false, primary_window: { limit_window_seconds: 18_000 } }
+    const codeReview = { secondaryWindow: { usedPercent: 25, limitWindowSeconds: 604_800 } }
+    const extra = { limitName: 'Fixture meter', rateLimit: { primary_window: { used_percent: 0 } } }
+    const plain = { plan_type: 'pro', rate_limit: main, codeReviewRateLimit: codeReview, additionalRateLimits: [extra] }
+    const encoded = {
+        ...plain,
+        rate_limit: JSON.stringify(main),
+        codeReviewRateLimit: JSON.stringify(codeReview),
+        additionalRateLimits: [{ ...extra, rateLimit: JSON.stringify(extra.rateLimit) }],
+    }
+
+    const windows = mapCodex(plain).windows
+    expect(windows).toMatchObject([
+        { id: 'main-primary', usedPercent: 100 },
+        { id: 'cr-secondary', usedPercent: 25 },
+        { id: 'add-0-primary', usedPercent: 0 },
+    ])
+    for (const data of [plain, encoded, JSON.stringify(encoded)]) {
+        expect(mapCodex(data).windows).toEqual(windows)
+        expect(resolveEntryStatus('codex', 'success', data)).toBe('quota_exceeded')
+    }
+})
 
 describe('Codex reset credits in the actual vendor card', () => {
     test('shows the owned reset and enables confirmation when the applicable count is zero', () => {

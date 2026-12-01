@@ -1,34 +1,37 @@
-import {yaml} from '@codemirror/lang-yaml'
-import {search, searchKeymap} from '@codemirror/search'
-import {EditorState} from '@codemirror/state'
-import {keymap} from '@codemirror/view'
-import {describe, expect, mock, test} from 'bun:test'
-import {readFileSync} from 'node:fs'
-import {type BlockerFunction, createHashRouter, createMemoryRouter} from 'react-router'
-import {sourceCallback} from './sourceCallbacks'
+import { yaml } from '@codemirror/lang-yaml'
+import { search, searchKeymap } from '@codemirror/search'
+import { EditorState } from '@codemirror/state'
+import { keymap } from '@codemirror/view'
+import { describe, expect, mock, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { type BlockerFunction, createHashRouter, createMemoryRouter } from 'react-router'
+import { sourceCallback } from './sourceCallbacks'
+import { expectSourceToContain } from './sourceContractAssertions'
 
 const guardFile = 'hooks/useUnsavedChangesGuard.ts'
 
 describe('upgraded data router', () => {
     test('keeps hash paths and query parameters in the single HTML location', async () => {
-        const location     = new URL('http://localhost/management.html#/config?mode=source')
+        const location = new URL('http://localhost/management.html#/config?mode=source')
         let state: unknown = { idx: 0 }
-        const update       = (next: unknown, _title: string, href?: string | URL | null) => {
+        const update = (next: unknown, _title: string, href?: string | URL | null) => {
             state = next
             if (href) {
                 location.href = new URL(href, location).href
             }
         }
-        const browser      = Object.assign(new EventTarget(), {
+        const browser = Object.assign(new EventTarget(), {
             location,
             document: { createElement: () => ({}), querySelector: () => null },
             history: {
                 get state() {
                     return state
-                }, replaceState: update, pushState: update,
+                },
+                replaceState: update,
+                pushState: update,
             },
         })
-        const router       = createHashRouter([{ path: '*', element: null }], {
+        const router = createHashRouter([{ path: '*', element: null }], {
             window: browser as unknown as Window,
             hydrationData: {},
         })
@@ -44,24 +47,21 @@ describe('upgraded data router', () => {
 
     test('cancels, confirms and releases only the saved navigation before protecting the next edit', async () => {
         const allowNextNavigationUntilRef = { current: 0 }
-        const allowNextNavigationKeyRef   = { current: '' }
-        const scope                       = {
+        const allowNextNavigationKeyRef = { current: '' }
+        const scope = {
             allowNextNavigationUntilRef,
             allowNextNavigationKeyRef,
             shouldBlock: true,
         }
-        const shouldBlock                 = sourceCallback<BlockerFunction>(guardFile, 'shouldBlockFunction', scope)
-        const allowNextNavigation         = sourceCallback<() => void>(guardFile, 'allowNextNavigation', scope)
-        const resetAllowance              = sourceCallback<() => void>(
+        const shouldBlock = sourceCallback<BlockerFunction>(guardFile, 'shouldBlockFunction', scope)
+        const allowNextNavigation = sourceCallback<() => void>(guardFile, 'allowNextNavigation', scope)
+        const resetAllowance = sourceCallback<() => void>(
             guardFile,
             'useEffect',
             scope,
-            'allowNextNavigationUntilRef.current === 0',
+            'allowNextNavigationUntilRef.current === 0'
         )
-        const router                      = createMemoryRouter(
-            [{ path: '*', element: null }],
-            { initialEntries: ['/config'] },
-        )
+        const router = createMemoryRouter([{ path: '*', element: null }], { initialEntries: ['/config'] })
         router.getBlocker('draft', shouldBlock)
         try {
             for (const action of ['cancel', 'confirm'] as const) {
@@ -69,22 +69,27 @@ describe('upgraded data router', () => {
                 const blocker = router.getBlocker('draft', shouldBlock)
                 expect(blocker.state).toBe('blocked')
                 let confirmation: { onConfirm: () => void; onCancel: () => void } | undefined
-                const present = sourceCallback<() => void>(guardFile, 'useEffect', {
-                    blocker,
-                    blockedKey: '/credentials',
-                    lastBlockedRef: { current: '' },
-                    activeGuard: {
-                        dialog: {
-                            title: 'Discard edits',
-                            message: 'Unsaved draft',
-                            confirmText: 'Discard',
-                            cancelText: 'Keep editing',
+                const present = sourceCallback<() => void>(
+                    guardFile,
+                    'useEffect',
+                    {
+                        blocker,
+                        blockedKey: '/credentials',
+                        lastBlockedRef: { current: '' },
+                        activeGuard: {
+                            dialog: {
+                                title: 'Discard edits',
+                                message: 'Unsaved draft',
+                                confirmText: 'Discard',
+                                cancelText: 'Keep editing',
+                            },
+                        },
+                        showConfirmation: (value: typeof confirmation) => {
+                            confirmation = value
                         },
                     },
-                    showConfirmation: (value: typeof confirmation) => {
-                        confirmation = value
-                    },
-                }, 'blocker.state')
+                    'blocker.state'
+                )
                 present()
                 expect(confirmation).toBeDefined()
                 if (action === 'cancel') {
@@ -112,11 +117,17 @@ describe('upgraded data router', () => {
     test('protects document exit only while the current draft guard is active', () => {
         const browser = new EventTarget()
         for (const guardEnabled of [true, false]) {
-            const register = sourceCallback<() => (() => void) | undefined>(guardFile, 'useEffect', {
-                guardEnabled, window: browser,
-            }, 'handleBeforeUnload')
-            const cleanup  = register()
-            const exit     = new Event('beforeunload', { cancelable: true })
+            const register = sourceCallback<() => (() => void) | undefined>(
+                guardFile,
+                'useEffect',
+                {
+                    guardEnabled,
+                    window: browser,
+                },
+                'handleBeforeUnload'
+            )
+            const cleanup = register()
+            const exit = new Event('beforeunload', { cancelable: true })
             browser.dispatchEvent(exit)
             expect(exit.defaultPrevented).toBe(guardEnabled)
             cleanup?.()
@@ -128,18 +139,22 @@ describe('upgraded data router', () => {
 
     test('uses the DOM provider and keeps React transitions explicitly disabled', () => {
         const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-        expect(app).toContain('import {RouterProvider} from \'react-router/dom\'')
-        expect(app).toContain('<RouterProvider router={router} useTransitions={false} />')
-        expect(app).toContain('path: \'/login\'')
+        expectSourceToContain(app, "import { RouterProvider } from 'react-router/dom'")
+        expectSourceToContain(
+            app,
+            // language=TEXT format=false
+            '<RouterProvider router={router} useTransitions={false} />'
+        )
+        expect(app).toContain("path: '/login'")
         expect(app).toContain('<ProtectedRoute>')
     })
 })
 
 test('shares CodeMirror state across the YAML, search and view extensions', () => {
-    const state   = EditorState.create({
-                                           doc: 'debug: false\n',
-                                           extensions: [yaml(), search(), keymap.of(searchKeymap)],
-                                       })
+    const state = EditorState.create({
+        doc: 'debug: false\n',
+        extensions: [yaml(), search(), keymap.of(searchKeymap)],
+    })
     const updated = state.update({ changes: { from: 7, to: 12, insert: 'true' } }).state
     expect(updated).toBeInstanceOf(EditorState)
     expect(updated.doc.toString()).toBe('debug: true\n')
@@ -150,17 +165,13 @@ for (const variant of ['vertical', 'ios']) {
         for (const completion of ['finished', 'visible', 'timeout', 'unmount'] as const) {
             const controls: Array<{ finished: Promise<void>; finish: () => void; stop: ReturnType<typeof mock> }> = []
 
-            const listeners   = new Map<string, () => void>()
+            const listeners = new Map<string, () => void>()
             let timeout: (() => void) | undefined
-            let animating     = true
-            let layers        = [
-                { status: 'exiting' },
-                { status: 'current' },
-            ]
-            const nextLayers  = [{ status: 'current' }]
-            const clearStyles = mock(
-                () => undefined)
-            const effect      = sourceCallback<() => () => void>(
+            let animating = true
+            let layers = [{ status: 'exiting' }, { status: 'current' }]
+            const nextLayers = [{ status: 'current' }]
+            const clearStyles = mock(() => undefined)
+            const effect = sourceCallback<() => () => void>(
                 'components/common/PageTransition.tsx',
                 'useLayoutEffect',
                 {
@@ -197,7 +208,7 @@ for (const variant of ['vertical', 'ios']) {
                     window: {
                         matchMedia: () => ({ matches: false }),
                         setTimeout: (callback: () => void) => {
-                            timeout = callback;
+                            timeout = callback
                             return 1
                         },
                     },
@@ -208,20 +219,20 @@ for (const variant of ['vertical', 'ios']) {
                     },
                     animate: () => {
                         let finish!: () => void
-                        const finished = new Promise<void>((resolve) => {
+                        const finished = new Promise<void>(resolve => {
                             finish = resolve
                         })
-                        const control  = { finished, finish, stop: mock(() => finish()) }
+                        const control = { finished, finish, stop: mock(() => finish()) }
                         controls.push(control)
                         return control
                     },
                 },
-                'const activeAnimations',
+                'const activeAnimations'
             )
-            const cleanup     = effect()
+            const cleanup = effect()
             expect(controls).toHaveLength(2)
             if (completion === 'finished') {
-                controls.forEach((control) => control.finish())
+                controls.forEach(control => control.finish())
             } else if (completion === 'visible') {
                 listeners.get('visibilitychange')!()
             } else if (completion === 'timeout') {
@@ -229,7 +240,7 @@ for (const variant of ['vertical', 'ios']) {
             } else {
                 cleanup()
             }
-            await Promise.all(controls.map((control) => control.finished))
+            await Promise.all(controls.map(control => control.finished))
             await Promise.resolve()
             if (completion === 'unmount') {
                 expect(animating).toBe(true)
@@ -241,7 +252,7 @@ for (const variant of ['vertical', 'ios']) {
                 cleanup()
             }
             expect(listeners.size).toBe(0)
-            controls.forEach((control) => expect(control.stop).toHaveBeenCalled())
+            controls.forEach(control => expect(control.stop).toHaveBeenCalled())
         }
     })
 }

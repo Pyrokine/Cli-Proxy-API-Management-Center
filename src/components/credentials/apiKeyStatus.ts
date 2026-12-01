@@ -1,5 +1,5 @@
-import type {GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig} from '@/types'
-import {hasExcludedModelRule} from '@/utils/excludedModels'
+import type { GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types'
+import { hasExcludedModelRule } from '@/utils/excludedModels'
 
 type ApiKeyStatusFilter = 'all' | 'available' | 'exhausted' | 'error' | 'disabled' | 'problem' | 'disabled-problem'
 export type ManualKeyConfig = GeminiKeyConfig | ProviderKeyConfig | OpenAIProviderConfig
@@ -14,10 +14,13 @@ export interface ManualKeyCardItem {
     disabled: boolean
 }
 
-type RuntimeStatus = {
-                         status?: string
-                         reason?: string
-                     } | null | undefined
+type RuntimeStatus =
+    | {
+          status?: string
+          reason?: string
+      }
+    | null
+    | undefined
 
 export function buildManualKeyCardItems(vendorId: string, values: ManualKeyConfig[]): ManualKeyCardItem[] {
     if (vendorId !== 'openai') {
@@ -62,16 +65,14 @@ export function buildManualKeyCardItems(vendorId: string, values: ManualKeyConfi
 export function apiKeyMatchesStatus(
     value: unknown,
     statusFilter: ApiKeyStatusFilter,
-    runtimeStatus?: RuntimeStatus,
+    runtimeStatus?: RuntimeStatus
 ): boolean {
     if (statusFilter === 'all') {
         return true
     }
 
     const configuredDisabled = value && typeof value === 'object' && 'disabled' in value ? value.disabled : undefined
-    const disabled           = typeof configuredDisabled === 'boolean' ?
-                               configuredDisabled :
-                               runtimeStatus?.status === 'disabled'
+    const disabled = typeof configuredDisabled === 'boolean' ? configuredDisabled : runtimeStatus?.status === 'disabled'
     if (statusFilter === 'problem' || statusFilter === 'disabled-problem') {
         const hasProblem = runtimeStatus?.status === 'unavailable' && Boolean(runtimeStatus.reason)
         return hasProblem && (statusFilter !== 'disabled-problem' || disabled)
@@ -94,7 +95,7 @@ export function apiKeyMatchesStatus(
 export function filterApiKeysByStatus<T>(
     values: T[],
     statusFilter: ApiKeyStatusFilter,
-    runtimeStatus?: (value: T) => RuntimeStatus,
+    runtimeStatus?: (value: T) => RuntimeStatus
 ): T[] {
-    return values.filter((value) => apiKeyMatchesStatus(value, statusFilter, runtimeStatus?.(value)))
+    return values.filter(value => apiKeyMatchesStatus(value, statusFilter, runtimeStatus?.(value)))
 }

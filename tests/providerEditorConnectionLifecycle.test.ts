@@ -502,20 +502,24 @@ describe('credential quota and cooldown connection lifecycle', () => {
     for (const quotaProvider of ['codex', 'copilot'] as const) {
         for (const outcome of ['success', 'failure'] as const) {
             test(`${quotaProvider} quota refresh ignores an old ${outcome}`, async () => {
-                let generation         = 1
-                const pending          = Promise.withResolvers<void>()
-                const onRefresh        = mock(async () => {
-                })
+                let generation = 1
+                const pending = Promise.withResolvers<void>()
+                const onRefresh = mock(async () => {})
                 const showNotification = mock()
-                const refreshNow       = mock((_key: string) => pending.promise)
-                const refreshMany      = mock((_keys: string[]) => pending.promise)
-                const handle           = sourceCallback<() => Promise<void>>(vendorFile, 'handleQuotaRefresh', {
-                    apiClient: { getAuthGeneration: () => generation }, authGeneration: 1,
-                    scheduler: { refreshNow, refreshMany }, quotaKey: 'fixture-quota',
-                    quotaProvider, onRefresh, showNotification, t,
+                const refreshNow = mock((_key: string) => pending.promise)
+                const refreshMany = mock((_keys: string[]) => pending.promise)
+                const handle = sourceCallback<() => Promise<void>>(vendorFile, 'handleQuotaRefresh', {
+                    apiClient: { getAuthGeneration: () => generation },
+                    authGeneration: 1,
+                    scheduler: { refreshNow, refreshMany },
+                    quotaKey: 'fixture-quota',
+                    quotaProvider,
+                    onRefresh,
+                    showNotification,
+                    t,
                 })
-                const work             = handle()
-                generation             = 2
+                const work = handle()
+                generation = 2
                 if (outcome === 'success') {
                     pending.resolve()
                 } else {
@@ -533,23 +537,29 @@ describe('credential quota and cooldown connection lifecycle', () => {
 
     for (const phase of ['before confirmation', 'request', 'refresh'] as const) {
         test(`cooldown confirmation cannot cross sources during ${phase}`, async () => {
-            let generation           = 1
-            const pending            = Promise.withResolvers<void>()
-            const refreshStarted     = Promise.withResolvers<void>()
-            const clearLocalCooldown = mock(async () => phase === 'request' ? pending.promise : undefined)
-            const onRefresh          = mock(async () => {
+            let generation = 1
+            const pending = Promise.withResolvers<void>()
+            const refreshStarted = Promise.withResolvers<void>()
+            const clearLocalCooldown = mock(async () => (phase === 'request' ? pending.promise : undefined))
+            const onRefresh = mock(async () => {
                 refreshStarted.resolve()
                 return phase === 'refresh' ? pending.promise : undefined
             })
-            const showNotification   = mock()
+            const showNotification = mock()
             let confirm: (() => Promise<void>) | undefined
-            const handle             = sourceCallback<() => void>(vendorFile, 'handleClearCooldown', {
-                apiClient: { getAuthGeneration: () => generation }, authGeneration: 1, authIndex: 'fixture-auth',
-                file: { name: 'fixture.json' }, formatAuthFileDisplayName: (name: string) => name,
+            const handle = sourceCallback<() => void>(vendorFile, 'handleClearCooldown', {
+                apiClient: { getAuthGeneration: () => generation },
+                authGeneration: 1,
+                authIndex: 'fixture-auth',
+                file: { name: 'fixture.json' },
+                formatAuthFileDisplayName: (name: string) => name,
                 showConfirmation: (options: { onConfirm: () => Promise<void> }) => {
                     confirm = options.onConfirm
                 },
-                authFilesApi: { clearLocalCooldown }, onRefresh, showNotification, t,
+                authFilesApi: { clearLocalCooldown },
+                onRefresh,
+                showNotification,
+                t,
             })
             handle()
             if (!confirm) {

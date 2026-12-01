@@ -1,9 +1,9 @@
-import {BusyOverlay} from '@/components/common/BusyOverlay'
-import {CardSkeleton} from '@/components/common/CardSkeleton'
+import { BusyOverlay } from '@/components/common/BusyOverlay'
+import { CardSkeleton } from '@/components/common/CardSkeleton'
 import pageStyles from '@/pages/UsagePage.module.scss'
-import type {UsageSummary} from '@/services/api/usage'
-import {useTimezoneStore} from '@/stores/useTimezoneStore'
-import {formatUnixTimestamp} from '@/utils/format'
+import type { UsageSummary } from '@/services/api/usage'
+import { useTimezoneStore } from '@/stores/useTimezoneStore'
+import { formatUnixTimestamp } from '@/utils/format'
 import {
     buildChartDataFromSummary,
     buildTokenBreakdownChartData,
@@ -14,12 +14,12 @@ import {
     METRIC_COLORS,
     type TokenCategory,
 } from '@/utils/usage'
-import {buildChartOptions, getHourChartMinWidth} from '@/utils/usage/chartConfig'
-import {summaryToApiKeyStats} from '@/utils/usage/summaryHelpers'
-import type {ChartOptions} from 'chart.js'
-import {type CSSProperties, useCallback, useMemo, useState} from 'react'
-import {Line} from 'react-chartjs-2'
-import {useTranslation} from 'react-i18next'
+import { buildChartOptions, getHourChartMinWidth } from '@/utils/usage/chartConfig'
+import { summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
+import type { ChartOptions } from 'chart.js'
+import { type CSSProperties, useCallback, useMemo, useState } from 'react'
+import { Line } from 'react-chartjs-2'
+import { useTranslation } from 'react-i18next'
 import styles from './UnifiedTrendChart.module.scss'
 
 type Metric = 'requests' | 'tokens' | 'cost' | 'token_breakdown'
@@ -45,20 +45,20 @@ const METRIC_ACCENTS: Record<Metric, { border: string; soft: string; labelKey: s
 }
 
 export function UnifiedTrendChart({
-                                      summary,
-                                      liveSummary,
-                                      aliases,
-                                      loading,
-                                      error,
-                                      chartDimension,
-                                      isMobile = false,
-                                      metric: fixedMetric,
-                                  }: UnifiedTrendChartProps) {
-    const timezone                            = useTimezoneStore((state) => state.timezone)
-    const { t, i18n }                         = useTranslation()
+    summary,
+    liveSummary,
+    aliases,
+    loading,
+    error,
+    chartDimension,
+    isMobile = false,
+    metric: fixedMetric,
+}: UnifiedTrendChartProps) {
+    const timezone = useTimezoneStore(state => state.timezone)
+    const { t, i18n } = useTranslation()
     const [internalMetric, setInternalMetric] = useState<Metric>('requests')
-    const metric                              = fixedMetric ?? internalMetric
-    const [hiddenSeries, setHiddenSeries]     = useState<Set<string>>(new Set())
+    const metric = fixedMetric ?? internalMetric
+    const [hiddenSeries, setHiddenSeries] = useState<Set<string>>(new Set())
 
     const handleMetricChange = useCallback((next: Metric) => {
         setInternalMetric(next)
@@ -66,7 +66,7 @@ export function UnifiedTrendChart({
     }, [])
 
     const toggleDataset = useCallback((key: string) => {
-        setHiddenSeries((prev) => {
+        setHiddenSeries(prev => {
             const next = new Set(prev)
             if (next.has(key)) {
                 next.delete(key)
@@ -78,13 +78,12 @@ export function UnifiedTrendChart({
     }, [])
 
     const period = useMemo<'hour' | 'day'>(() => {
-        const ts = summary?.time_series
-        if (ts && ts.length >= 2) {
-            const t0 = new Date(ts[0].time).getTime()
-            const t1 = new Date(ts[1].time).getTime()
-            return t1 - t0 >= 20 * 3600_000 ? 'day' : 'hour'
+        const [first, second] = summary?.time_series ?? []
+        if (!first || !second) {
+            return 'hour'
         }
-        return 'hour'
+        const intervalMs = new Date(second.time).getTime() - new Date(first.time).getTime()
+        return intervalMs >= 20 * 3600_000 ? 'day' : 'hour'
     }, [summary])
 
     const chartData = useMemo(() => {
@@ -100,16 +99,24 @@ export function UnifiedTrendChart({
             }
             return buildTokenBreakdownChartData(summary, categoryLabels, timezone || undefined)
         }
-        const keyLabels = Object.fromEntries(summaryToApiKeyStats(summary.by_api_key ?? {}, aliases)
-                                                 .map((row) => [row.key!, row.model]))
-        return buildChartDataFromSummary(summary, metric, chartDimension, {
-            ...aliases, ...keyLabels,
-        }, timezone || undefined)
+        const keyLabels = Object.fromEntries(
+            summaryToApiKeyStats(summary.by_api_key ?? {}, aliases).map(row => [row.key!, row.model])
+        )
+        return buildChartDataFromSummary(
+            summary,
+            metric,
+            chartDimension,
+            {
+                ...aliases,
+                ...keyLabels,
+            },
+            timezone || undefined
+        )
     }, [summary, metric, chartDimension, t, aliases, timezone])
 
     const summaryValues = useMemo(() => {
         const zero = metric === 'cost' ? formatUsd(0) : formatCompactNumber(0)
-        const fmt  = (v: number) => (metric === 'cost' ? formatUsd(v) : formatCompactNumber(v))
+        const fmt = (v: number) => (metric === 'cost' ? formatUsd(v) : formatCompactNumber(v))
 
         const totalOf = (source: UsageSummary | null | undefined) => {
             const totals = source?.totals
@@ -166,20 +173,18 @@ export function UnifiedTrendChart({
                     ticks: {
                         ...(base.scales?.y && 'ticks' in base.scales.y ? base.scales.y.ticks : {}),
                         callback: (value: string | number, _index: number, ticks: { value: number }[]) => {
-                            const steps  = ticks.slice(1)
-                                                .map((tick, index) => Math.abs(tick.value - ticks[index].value))
-                                                .filter((step) => step > 0)
-                            const step   = Math.min(...steps)
-                            const digits = Number.isFinite(step) ?
-                                           Math.min(20, Math.max(2, Math.ceil(-Math.log10(step)))) :
-                                           2
-                            return `$${Number(value).toLocaleString(
-                                i18n.language,
-                                {
-                                    minimumFractionDigits: digits,
-                                    maximumFractionDigits: digits,
-                                },
-                            )}`
+                            const steps = ticks
+                                .slice(1)
+                                .map((tick, index) => Math.abs(tick.value - ticks[index].value))
+                                .filter(step => step > 0)
+                            const step = Math.min(...steps)
+                            const digits = Number.isFinite(step)
+                                ? Math.min(20, Math.max(2, Math.ceil(-Math.log10(step))))
+                                : 2
+                            return `$${Number(value).toLocaleString(i18n.language, {
+                                minimumFractionDigits: digits,
+                                maximumFractionDigits: digits,
+                            })}`
                         },
                     },
                 },
@@ -211,7 +216,7 @@ export function UnifiedTrendChart({
         }
         return {
             labels: chartData.labels,
-            datasets: chartData.datasets.map((ds) => ({
+            datasets: chartData.datasets.map(ds => ({
                 ...ds,
                 id: ds.id ?? ds.label,
                 hidden: hiddenSeries.has(ds.id ?? ds.label),
@@ -226,8 +231,8 @@ export function UnifiedTrendChart({
         { key: 'cost', label: t('usage_stats.cost_trend') },
     ]
 
-    const isEmpty     = chartData.labels.length === 0
-    const accent      = METRIC_ACCENTS[metric]
+    const isEmpty = chartData.labels.length === 0
+    const accent = METRIC_ACCENTS[metric]
     const metricLabel = t(accent.labelKey)
 
     // First-load skeleton: show only when there's no prior data — refreshes
@@ -246,7 +251,7 @@ export function UnifiedTrendChart({
                         <div className={styles.trendLoadingPrimary} />
                         <div className={styles.trendLoadingSecondary} />
                     </div>
-                    <CardSkeleton variant='chart' rowCount={1} showTitle={false} className={styles.trendLoadingChart} />
+                    <CardSkeleton variant="chart" rowCount={1} showTitle={false} className={styles.trendLoadingChart} />
                 </div>
             </div>
         )
@@ -273,7 +278,7 @@ export function UnifiedTrendChart({
                         {metricTabs.map(({ key, label }) => (
                             <button
                                 key={key}
-                                type='button'
+                                type="button"
                                 className={`${styles.metricTab} ${metric === key ? styles.metricTabActive : ''}`}
                                 onClick={() => handleMetricChange(key)}
                             >
@@ -283,17 +288,17 @@ export function UnifiedTrendChart({
                     </div>
                 </div>
             ) : (
-                 <div className={styles.headerFixed}>
+                <div className={styles.headerFixed}>
                     <span className={styles.metricTitle} style={{ '--metric-accent': accent.border } as CSSProperties}>
                         {metricLabel}
                     </span>
-                     {dataStartLabel && (
-                         <span className={styles.dataStartsAt}>
+                    {dataStartLabel && (
+                        <span className={styles.dataStartsAt}>
                             {t('usage_stats.data_starts_at', { date: dataStartLabel, defaultValue: 'Starts {{date}}' })}
                         </span>
-                     )}
-                 </div>
-             )}
+                    )}
+                </div>
+            )}
 
             <div className={pageStyles.cardLoadingShell}>
                 {loading && summary && <BusyOverlay label={t('common.loading')} />}
@@ -301,9 +306,7 @@ export function UnifiedTrendChart({
                     <div className={styles.summaryBar}>
                         <span className={styles.summaryTotal}>
                             {summaryValues.total}
-                            <span className={styles.summaryLabel}>
-                                {t('usage_stats.unified_total_label')}
-                            </span>
+                            <span className={styles.summaryLabel}>{t('usage_stats.unified_total_label')}</span>
                         </span>
                         <span className={styles.summaryLive}>
                             <span className={styles.liveDot} />
@@ -315,20 +318,20 @@ export function UnifiedTrendChart({
                     <div className={styles.chartBody}>
                         <div className={pageStyles.chartWrapper}>
                             {chartData.datasets.length > 1 && (
-                                <div className={pageStyles.chartLegend} aria-label='Chart legend'>
+                                <div className={pageStyles.chartLegend} aria-label="Chart legend">
                                     {chartData.datasets.map((dataset, index) => (
                                         <div
                                             key={dataset.id ?? `${dataset.label}-${index}`}
                                             className={`${pageStyles.legendItem} ${
-                                                hiddenSeries.has(dataset.id ?? dataset.label) ?
-                                                pageStyles.legendItemHidden :
-                                                ''
+                                                hiddenSeries.has(dataset.id ?? dataset.label)
+                                                    ? pageStyles.legendItemHidden
+                                                    : ''
                                             }`}
                                             title={dataset.label}
-                                            role='button'
+                                            role="button"
                                             tabIndex={0}
                                             onClick={() => toggleDataset(dataset.id ?? dataset.label)}
-                                            onKeyDown={(e) => {
+                                            onKeyDown={e => {
                                                 if (e.key === 'Enter' || e.key === ' ') {
                                                     e.preventDefault()
                                                     toggleDataset(dataset.id ?? dataset.label)
@@ -350,11 +353,11 @@ export function UnifiedTrendChart({
                                         className={pageStyles.chartCanvas}
                                         style={
                                             period === 'hour'
-                                            ? { minWidth: getHourChartMinWidth(chartData.labels.length, isMobile) }
-                                            : undefined
+                                                ? { minWidth: getHourChartMinWidth(chartData.labels.length, isMobile) }
+                                                : undefined
                                         }
                                     >
-                                        <Line data={visibleChartData} options={chartOptions} datasetIdKey='id' />
+                                        <Line data={visibleChartData} options={chartOptions} datasetIdKey="id" />
                                     </div>
                                 </div>
                             </div>

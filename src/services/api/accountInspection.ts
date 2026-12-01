@@ -1,5 +1,5 @@
-import {apiClient} from './client'
-import type {QuotaRefreshTask} from './quota'
+import { apiClient } from './client'
+import type { QuotaRefreshTask } from './quota'
 
 export type AccountInspectionStatus = 'idle' | 'running' | 'completed' | 'stopped' | 'error'
 export type AccountHealthStatus = 'normal' | 'unavailable' | 'unknown' | 'disabled'
@@ -122,11 +122,11 @@ const getAccountInspectionResults = (params?: AccountInspectionResultsParams) =>
     })
 
 async function getAllAccountInspectionResults(
-    params?: Omit<AccountInspectionResultsParams, 'page' | 'pageSize'>,
+    params?: Omit<AccountInspectionResultsParams, 'page' | 'pageSize'>
 ): Promise<AccountInspectionResult[]> {
     const pageSize = 500
-    const first    = await getAccountInspectionResults({ ...params, page: 1, pageSize })
-    const results  = [...(first.results ?? [])]
+    const first = await getAccountInspectionResults({ ...params, page: 1, pageSize })
+    const results = [...(first.results ?? [])]
     for (let page = 2; page <= first.total_pages; ++page) {
         const next = await getAccountInspectionResults({ ...params, page, pageSize })
         results.push(...(next.results ?? []))
@@ -144,28 +144,22 @@ export const accountInspectionApi = {
     getLogs: () => apiClient.get<AccountInspectionLogsResponse>('/account-inspection/logs'),
 
     updateSchedule: (schedule: AccountInspectionSchedule) =>
-        apiClient.put<AccountInspectionSchedule>(
-            '/account-inspection/schedule',
-            schedule,
-            { mutationReadback: () => accountInspectionApi.getStatus() },
-        ),
+        apiClient.put<AccountInspectionSchedule>('/account-inspection/schedule', schedule, {
+            mutationReadback: () => accountInspectionApi.getStatus(),
+        }),
 
-    run: () => apiClient.post<AccountInspectionRun>(
-        '/account-inspection/run',
-        undefined,
-        { mutationReadback: () => accountInspectionApi.getStatus() },
-    ),
+    run: () =>
+        apiClient.post<AccountInspectionRun>('/account-inspection/run', undefined, {
+            mutationReadback: () => accountInspectionApi.getStatus(),
+        }),
 
     inspectOne: (target: { id?: string; file_name?: string; auth_index?: string }) =>
-        apiClient.post<AccountInspectionRun>(
-            '/account-inspection/inspect-one',
-            target,
-            { mutationReadback: () => accountInspectionApi.getStatus() },
-        ),
+        apiClient.post<AccountInspectionRun>('/account-inspection/inspect-one', target, {
+            mutationReadback: () => accountInspectionApi.getStatus(),
+        }),
 
-    stop: () => apiClient.post<{ status: AccountInspectionStatus }>(
-        '/account-inspection/stop',
-        undefined,
-        { mutationReadback: () => accountInspectionApi.getStatus() },
-    ),
+    stop: () =>
+        apiClient.post<{ status: AccountInspectionStatus }>('/account-inspection/stop', undefined, {
+            mutationReadback: () => accountInspectionApi.getStatus(),
+        }),
 }

@@ -48,7 +48,7 @@ function titleCase(value: string): string {
     return value
         .split(/[-_\s]+/)
         .filter(Boolean)
-        .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
+        .map(part => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
         .join(' ')
 }
 
@@ -103,7 +103,7 @@ export function getModelProvider(model: string): string {
 function claudeGeneration(lower: string): string | null {
     const direct = lower.match(/^claude-(?:opus|sonnet|haiku|fable)-(?<version>.+)$/)
     if (direct?.groups?.version) {
-        const parts = direct.groups.version.split('-').filter((part) => /^\d+$/.test(part))
+        const parts = direct.groups.version.split('-').filter(part => /^\d+$/.test(part))
         if (parts.length > 0) {
             const version = parts.length > 1 && parts[1].length <= 2 ? `${parts[0]}.${parts[1]}` : parts[0]
             return `Claude ${version}`
@@ -231,7 +231,7 @@ function qwenFamily(lower: string): string | null {
 }
 
 export function getModelMetadata(model: string): ModelMetadata {
-    const lower    = model.toLowerCase()
+    const lower = model.toLowerCase()
     const provider = getModelProvider(model)
 
     if (provider === 'Claude') {
@@ -266,9 +266,7 @@ export function getModelMetadata(model: string): ModelMetadata {
         const version = lower.match(/^deepseek-v(?<version>\d+(?:\.\d+)?)/)?.groups?.version
         return {
             provider,
-            generation: lower.startsWith('deepseek-r1') ?
-                        'DeepSeek R1' :
-                        version ? `DeepSeek V${version}` : 'DeepSeek',
+            generation: lower.startsWith('deepseek-r1') ? 'DeepSeek R1' : version ? `DeepSeek V${version}` : 'DeepSeek',
             family: lower.startsWith('deepseek-r1') ? 'R1' : version ? `V${version}` : 'DeepSeek',
         }
     }
@@ -316,11 +314,13 @@ export function getModelProviderChannels(provider: string): string[] {
 }
 
 export function sortModelProviders(left: string, right: string): number {
-    const leftIndex  = modelProviderOrder.indexOf(left)
+    const leftIndex = modelProviderOrder.indexOf(left)
     const rightIndex = modelProviderOrder.indexOf(right)
     if (leftIndex !== -1 || rightIndex !== -1) {
-        return (leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex) -
-               (rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex)
+        return (
+            (leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex) -
+            (rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex)
+        )
     }
     return left.localeCompare(right)
 }
@@ -342,16 +342,21 @@ function compareModelLabels(firstLabel: string, secondLabel: string): number {
     return modelLabelCollator.compare(firstLabel, secondLabel)
 }
 
-export function buildModelTree(models: Array<string | {
-    model: string;
-    group?: string;
-    provider?: string
-}>): ModelTreeNode[] {
+export function buildModelTree(
+    models: Array<
+        | string
+        | {
+              model: string
+              group?: string
+              provider?: string
+          }
+    >
+): ModelTreeNode[] {
     const providers = new Map<string, Map<string, string[]>>()
     for (const item of models) {
-        const trimmed        = (typeof item === 'string' ? item : item.model).trim()
-        const customGroup    = typeof item === 'string' ? '' : item.group?.trim() ?? ''
-        const customProvider = typeof item === 'string' ? '' : item.provider?.trim() ?? ''
+        const trimmed = (typeof item === 'string' ? item : item.model).trim()
+        const customGroup = typeof item === 'string' ? '' : (item.group?.trim() ?? '')
+        const customProvider = typeof item === 'string' ? '' : (item.provider?.trim() ?? '')
         if (!trimmed) {
             continue
         }
@@ -361,7 +366,7 @@ export function buildModelTree(models: Array<string | {
             providers.set(provider, new Map())
         }
         const groups = providers.get(provider)!
-        const group  = customGroup || generationGroupLabel(provider, metadata.generation, metadata.family)
+        const group = customGroup || generationGroupLabel(provider, metadata.generation, metadata.family)
         if (!groups.has(group)) {
             groups.set(group, [])
         }
@@ -369,27 +374,27 @@ export function buildModelTree(models: Array<string | {
     }
 
     return Array.from(providers.entries())
-                .sort(([left], [right]) => sortModelProviders(left, right))
-                .map(([provider, groups]) => ({
-                    id: `provider:${provider}`,
-                    label: provider,
+        .sort(([left], [right]) => sortModelProviders(left, right))
+        .map(([provider, groups]) => ({
+            id: `provider:${provider}`,
+            label: provider,
+            provider,
+            kind: 'provider' as const,
+            children: Array.from(groups.entries())
+                .sort(([left], [right]) => compareModelLabels(left, right))
+                .map(([group, groupModels]) => ({
+                    id: `group:${provider}:${group}`,
+                    label: group,
                     provider,
-                    kind: 'provider' as const,
-                    children: Array.from(groups.entries())
-                                   .sort(([left], [right]) => compareModelLabels(left, right))
-                                   .map(([group, groupModels]) => ({
-                                       id: `group:${provider}:${group}`,
-                                       label: group,
-                                       provider,
-                                       kind: 'group' as const,
-                                       children: groupModels.sort(compareModelLabels).map((model) => ({
-                                           id: model,
-                                           label: model,
-                                           provider,
-                                           kind: 'model' as const,
-                                       })),
-                                   })),
-                }))
+                    kind: 'group' as const,
+                    children: groupModels.sort(compareModelLabels).map(model => ({
+                        id: model,
+                        label: model,
+                        provider,
+                        kind: 'model' as const,
+                    })),
+                })),
+        }))
 }
 
 export function modelLeaves(node: ModelTreeNode): string[] {
@@ -408,7 +413,7 @@ export function selectionState(node: ModelTreeNode, selected: Set<string>): 'non
     if (leaves.length === 0) {
         return 'none'
     }
-    const selectedCount = leaves.filter((model) => selected.has(model)).length
+    const selectedCount = leaves.filter(model => selected.has(model)).length
     if (selectedCount === 0) {
         return 'none'
     }
@@ -426,9 +431,9 @@ export function modelKeyCandidates(model: string): string[] {
 
 export function getGloballyExcludedModelKeys(excludedModels?: Record<string, string[]> | null): Set<string> {
     const keys = new Set<string>()
-    Object.values(excludedModels ?? {}).forEach((models) => {
-        models.forEach((model) => {
-            modelKeyCandidates(model).forEach((candidate) => keys.add(candidate))
+    Object.values(excludedModels ?? {}).forEach(models => {
+        models.forEach(model => {
+            modelKeyCandidates(model).forEach(candidate => keys.add(candidate))
         })
     })
     return keys
@@ -441,9 +446,9 @@ function matchWildcard(pattern: string, value: string): boolean {
     if (!pattern.includes('*')) {
         return pattern === value
     }
-    const parts  = pattern.split('*')
+    const parts = pattern.split('*')
     const prefix = parts[0]
-    let rest     = value
+    let rest = value
     if (prefix) {
         if (!rest.startsWith(prefix)) {
             return false
@@ -473,7 +478,7 @@ function matchWildcard(pattern: string, value: string): boolean {
 
 export function isModelGloballyExcluded(model: string, excludedKeys: Set<string>): boolean {
     const excludedPatterns = Array.from(excludedKeys)
-    return modelKeyCandidates(model).some((candidate) =>
-                                              excludedPatterns.some((pattern) => matchWildcard(pattern, candidate)),
+    return modelKeyCandidates(model).some(candidate =>
+        excludedPatterns.some(pattern => matchWildcard(pattern, candidate))
     )
 }

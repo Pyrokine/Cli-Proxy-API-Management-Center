@@ -1,34 +1,41 @@
-import type {QuotaConfig} from '@/services/api/quota'
-import {expect, test} from 'bun:test'
-import {sourceInitializer} from './sourceCallbacks'
+import type { QuotaConfig } from '@/services/api/quota'
+import { expect, test } from 'bun:test'
+import { sourceInitializer } from './sourceCallbacks'
 
 function configuration(
     draft: { enabled: boolean; intervalMinutes: string; maxIntervalMinutes: string },
-    enabled = true,
+    enabled = true
 ) {
-    const writes: Partial<QuotaConfig>[]                           = []
+    const writes: Partial<QuotaConfig>[] = []
     const confirmations: Array<{ onConfirm: () => Promise<void> }> = []
-    const errors: string[]                                         = []
-    const current                                                  = { enabled, interval: 600, 'max-interval': 1800 }
-    const scope                                                    = {
-        quotaConfigLoaded: true, dataGeneration: 1, authGeneration: 1, apiClient: { getAuthGeneration: () => 1 },
-        quotaDraft: draft, quotaConfig: current, quotaDraftStateRef: { current: { generation: 1, dirty: true } },
-        setActionError: (message: string) => errors.push(message), t: (key: string) => key, showNotification: () => {
-        },
+    const errors: string[] = []
+    const current = { enabled, interval: 600, 'max-interval': 1800 }
+    const scope = {
+        quotaConfigLoaded: true,
+        dataGeneration: 1,
+        authGeneration: 1,
+        apiClient: { getAuthGeneration: () => 1 },
+        quotaDraft: draft,
+        quotaConfig: current,
+        quotaDraftStateRef: { current: { generation: 1, dirty: true } },
+        setActionError: (message: string) => errors.push(message),
+        t: (key: string) => key,
+        showNotification: () => {},
         quotaApi: {
             setConfig: async (patch: Partial<QuotaConfig>) => {
-                writes.push(patch);
+                writes.push(patch)
                 Object.assign(current, patch)
             },
         },
         showConfirmation: (confirmation: { onConfirm: () => Promise<void> }) => confirmations.push(confirmation),
         runAction: async (_name: string, action: (isCurrent: () => boolean) => Promise<void>) => action(() => true),
     }
-    const save                                                     = () => sourceInitializer<() => Promise<void>>(
-        'components/credentials/AccountInspectionPanel.tsx',
-        'handleSaveQuotaConfig',
-        scope,
-    )()
+    const save = () =>
+        sourceInitializer<() => Promise<void>>(
+            'components/credentials/AccountInspectionPanel.tsx',
+            'handleSaveQuotaConfig',
+            scope
+        )()
     return { save, draft, current, writes, confirmations, errors }
 }
 

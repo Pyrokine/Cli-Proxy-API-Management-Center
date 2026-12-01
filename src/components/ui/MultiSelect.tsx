@@ -1,10 +1,10 @@
-import type {ReactNode} from 'react'
-import {type MouseEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {DropdownPanel} from './DropdownPanel'
-import {IconCheck, IconChevronDown, IconX} from './icons'
+import type { ReactNode } from 'react'
+import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { DropdownPanel } from './DropdownPanel'
+import { IconCheck, IconChevronDown, IconX } from './icons'
 import styles from './MultiSelect.module.scss'
-import {useDropdown} from './useDropdown'
+import { useDropdown } from './useDropdown'
 
 interface MultiSelectOption {
     value: string
@@ -24,21 +24,21 @@ interface MultiSelectProps {
 }
 
 export function MultiSelect({
-                                values,
-                                options,
-                                onChange,
-                                placeholder,
-                                className,
-                                disabled = false,
-                                ariaLabel,
-                                fullWidth = true,
-                                allLabel,
-                            }: MultiSelectProps) {
+    values,
+    options,
+    onChange,
+    placeholder,
+    className,
+    disabled = false,
+    ariaLabel,
+    fullWidth = true,
+    allLabel,
+}: MultiSelectProps) {
     const { isOpen, pos, wrapRef, dropdownRef, toggle, onKeyDown } = useDropdown(options.length, 280, disabled)
 
     const [search, setSearch] = useState('')
-    const searchRef           = useRef<HTMLInputElement | null>(null)
-    const { t }               = useTranslation()
+    const searchRef = useRef<HTMLInputElement | null>(null)
+    const { t } = useTranslation()
 
     // Clear search when dropdown closes
     const [prevOpen, setPrevOpen] = useState(isOpen)
@@ -56,7 +56,7 @@ export function MultiSelect({
         }
     }, [isOpen])
 
-    const selectedSet   = useMemo(() => new Set(values), [values])
+    const selectedSet = useMemo(() => new Set(values), [values])
     const isAllSelected = values.length === 0
 
     const filteredOptions = useMemo(() => {
@@ -64,7 +64,7 @@ export function MultiSelect({
             return options
         }
         const query = search.trim().toLowerCase()
-        return options.filter((opt) => opt.label.toLowerCase().includes(query))
+        return options.filter(opt => opt.label.toLowerCase().includes(query))
     }, [options, search])
 
     const showSearch = options.length > 8
@@ -75,7 +75,7 @@ export function MultiSelect({
                 return text
             }
             const query = search.trim()
-            const idx   = text.toLowerCase().indexOf(query.toLowerCase())
+            const idx = text.toLowerCase().indexOf(query.toLowerCase())
             if (idx === -1) {
                 return text
             }
@@ -87,18 +87,18 @@ export function MultiSelect({
                 </>
             )
         },
-        [search],
+        [search]
     )
 
     const handleOptionClick = useCallback(
         (value: string) => {
             if (selectedSet.has(value)) {
-                onChange(values.filter((v) => v !== value))
+                onChange(values.filter(v => v !== value))
             } else {
                 onChange([...values, value])
             }
         },
-        [selectedSet, values, onChange],
+        [selectedSet, values, onChange]
     )
 
     const handleSelectAll = () => {
@@ -110,7 +110,7 @@ export function MultiSelect({
             return allLabel ?? placeholder ?? ''
         }
         if (values.length === 1) {
-            const matched = options.find((o) => o.value === values[0])
+            const matched = options.find(o => o.value === values[0])
             return matched?.label ?? values[0]
         }
         return t('multi_select.selected', { count: values.length })
@@ -122,13 +122,16 @@ export function MultiSelect({
     }
 
     return (
-        <div className={`${styles.wrap} ${fullWidth ? styles.wrapFullWidth : ''} ${className ?? ''}`} ref={wrapRef}
-             onKeyDown={onKeyDown}>
+        <div
+            className={`${styles.wrap} ${fullWidth ? styles.wrapFullWidth : ''} ${className ?? ''}`}
+            ref={wrapRef}
+            onKeyDown={onKeyDown}
+        >
             <button
-                type='button'
+                type="button"
                 className={styles.trigger}
                 onClick={toggle}
-                aria-haspopup='listbox'
+                aria-haspopup="listbox"
                 aria-expanded={isOpen}
                 aria-label={ariaLabel}
                 disabled={disabled}
@@ -140,7 +143,7 @@ export function MultiSelect({
                     {!isAllSelected && (
                         <span
                             className={styles.clearButton}
-                            role='button'
+                            role="button"
                             tabIndex={-1}
                             onClick={handleClear}
                             aria-label={t('multi_select.clear')}
@@ -148,7 +151,7 @@ export function MultiSelect({
                             <IconX size={12} />
                         </span>
                     )}
-                    <span className={styles.triggerIcon} aria-hidden='true'>
+                    <span className={styles.triggerIcon} aria-hidden="true">
                         <IconChevronDown size={14} />
                     </span>
                 </span>
@@ -165,19 +168,19 @@ export function MultiSelect({
                     {showSearch && (
                         <input
                             ref={searchRef}
-                            type='text'
+                            type="text"
                             className={styles.searchInput}
                             placeholder={t('multi_select.search_placeholder')}
                             value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            onClick={(e) => e.stopPropagation()}
-                            autoComplete='off'
+                            onChange={e => setSearch(e.target.value)}
+                            onClick={e => e.stopPropagation()}
+                            autoComplete="off"
                         />
                     )}
                     {!search.trim() && (
                         <button
-                            type='button'
-                            role='option'
+                            type="button"
+                            role="option"
                             aria-selected={isAllSelected}
                             className={`${styles.option} ${isAllSelected ? styles.optionActive : ''}`}
                             onClick={handleSelectAll}
@@ -189,23 +192,23 @@ export function MultiSelect({
                     {filteredOptions.length === 0 ? (
                         <div className={styles.emptyResult}>{t('multi_select.no_match')}</div>
                     ) : (
-                         filteredOptions.map((opt) => {
-                             const active = selectedSet.has(opt.value)
-                             return (
-                                 <button
-                                     key={opt.value}
-                                     type='button'
-                                     role='option'
-                                     aria-selected={active}
-                                     className={`${styles.option} ${active ? styles.optionActive : ''}`}
-                                     onClick={() => handleOptionClick(opt.value)}
-                                 >
-                                     <span className={styles.optionCheck}>{active && <IconCheck size={14} />}</span>
-                                     <span className={styles.optionLabel}>{highlightMatch(opt.label)}</span>
-                                 </button>
-                             )
-                         })
-                     )}
+                        filteredOptions.map(opt => {
+                            const active = selectedSet.has(opt.value)
+                            return (
+                                <button
+                                    key={opt.value}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={active}
+                                    className={`${styles.option} ${active ? styles.optionActive : ''}`}
+                                    onClick={() => handleOptionClick(opt.value)}
+                                >
+                                    <span className={styles.optionCheck}>{active && <IconCheck size={14} />}</span>
+                                    <span className={styles.optionLabel}>{highlightMatch(opt.label)}</span>
+                                </button>
+                            )
+                        })
+                    )}
                 </DropdownPanel>
             )}
         </div>

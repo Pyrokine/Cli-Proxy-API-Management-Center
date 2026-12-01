@@ -1,60 +1,37 @@
-import {secureStorage} from '@/services/storage/secureStorage'
-import {encryptData} from '@/utils/encryption'
-import {afterEach, beforeEach, describe, expect, test} from 'bun:test'
-import {fileURLToPath} from 'node:url'
+import { secureStorage } from '@/services/storage/secureStorage'
+import { encryptData } from '@/utils/encryption'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { fileURLToPath } from 'node:url'
 import {
     createMemoryKeyDatabase,
     installMemoryStorageEnvironment,
     type MemoryStorageWindow,
 } from './fixtures/memoryStorage'
+import { installDecryptFailure, installSubtleCrypto } from './fixtures/secureStorage'
 
 const originalDescriptors = new Map(
-    ['window', 'localStorage', 'sessionStorage', 'indexedDB', 'navigator'].map((name) => [
+    ['window', 'localStorage', 'sessionStorage', 'indexedDB', 'navigator'].map(name => [
         name,
         Object.getOwnPropertyDescriptor(globalThis, name),
-    ]),
+    ])
 )
 
 let browserWindow: MemoryStorageWindow
 
 async function runFixture(fixture: string, args: string[] = []): Promise<string> {
-    const child                      = Bun.spawn([process.execPath, fixture, ...args], {
+    const child = Bun.spawn([process.execPath, fixture, ...args], {
         stdout: 'pipe',
         stderr: 'pipe',
     })
     const [exitCode, stdout, stderr] = await Promise.all([
-                                                             child.exited,
-                                                             new Response(child.stdout).text(),
-                                                             new Response(child.stderr).text(),
-                                                         ])
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+    ])
     if (exitCode !== 0) {
         throw new Error(stderr || stdout || `auth lifecycle fixture exited with ${exitCode}`)
     }
     return stdout.trim()
-}
-
-function installSubtleCrypto(originalCrypto: Crypto, subtle: SubtleCrypto): () => void {
-    const cryptoProxy = new Proxy(originalCrypto, {
-        get: (target, property) => {
-            if (property === 'subtle') {
-                return subtle
-            }
-            const value = Reflect.get(target, property, target)
-            return typeof value === 'function' ? value.bind(target) : value
-        },
-    })
-    Object.defineProperty(globalThis, 'crypto', {
-        configurable: true,
-        writable: true,
-        value: cryptoProxy,
-    })
-    return () => {
-        Object.defineProperty(globalThis, 'crypto', {
-            configurable: true,
-            writable: true,
-            value: originalCrypto,
-        })
-    }
 }
 
 beforeEach(() => {
@@ -111,20 +88,22 @@ describe('secure storage lifecycle', () => {
     })
 
     test('uses one non-exportable key for concurrent first writes', async () => {
-        expect(await Promise.all([
-                                     secureStorage.setItem('session', 'one'),
-                                     secureStorage.setItem('persistent', 'two', { persistent: true }),
-                                 ])).toEqual(['stored', 'stored'])
+        expect(
+            await Promise.all([
+                secureStorage.setItem('session', 'one'),
+                secureStorage.setItem('persistent', 'two', { persistent: true }),
+            ])
+        ).toEqual(['stored', 'stored'])
         const db = await new Promise<IDBDatabase>((resolve, reject) => {
-            const request     = indexedDB.open('cli-proxy-api-webui-storage-keys', 1)
+            const request = indexedDB.open('cli-proxy-api-webui-storage-keys', 1)
             request.onsuccess = () => resolve(request.result)
-            request.onerror   = () => reject(request.error)
+            request.onerror = () => reject(request.error)
         })
         try {
             const key = await new Promise<CryptoKey>((resolve, reject) => {
-                const request     = db.transaction('keys').objectStore('keys').get('v3')
+                const request = db.transaction('keys').objectStore('keys').get('v3')
                 request.onsuccess = () => resolve(request.result as CryptoKey)
-                request.onerror   = () => reject(request.error)
+                request.onerror = () => reject(request.error)
             })
             expect(key.extractable).toBe(false)
             expect(crypto.subtle.exportKey('raw', key)).rejects.toThrow()
@@ -137,15 +116,15 @@ describe('secure storage lifecycle', () => {
 
     test('preserves current ciphertext when the browser storage key is missing', async () => {
         expect(await secureStorage.setItem('secret', 'protected', { persistent: true })).toBe('stored')
-        const encrypted      = localStorage.getItem('secret')
-        const profile        = indexedDB
+        const encrypted = localStorage.getItem('secret')
+        const profile = indexedDB
         globalThis.indexedDB = createMemoryKeyDatabase()
 
         expect(encrypted?.startsWith('enc::v3::')).toBe(true)
         expect(await secureStorage.getItemResult('secret', { persistent: true })).toEqual({
-                                                                                              status: 'unreadable',
-                                                                                              value: null,
-                                                                                          })
+            status: 'unreadable',
+            value: null,
+        })
         expect(localStorage.getItem('secret')).toBe(encrypted)
 
         globalThis.indexedDB = profile
@@ -161,8 +140,8 @@ describe('secure storage lifecycle', () => {
 
     test('preserves protected storage when a replacement write fails', async () => {
         expect(await secureStorage.setItem('secret', 'protected', { persistent: true })).toBe('stored')
-        const encrypted      = localStorage.getItem('secret')
-        const originalSet    = localStorage.setItem
+        const encrypted = localStorage.getItem('secret')
+        const originalSet = localStorage.setItem
         localStorage.setItem = () => {
             throw new Error('storage unavailable')
         }
@@ -177,18 +156,16 @@ describe('secure storage lifecycle', () => {
 
     test('does not let a late failed write delete current storage', async () => {
         const originalCrypto = globalThis.crypto
-        let rejectEncryption = () => {
-        }
-        let markStarted      = () => {
-        }
-        const started        = new Promise<void>((resolve) => {
+        let rejectEncryption = () => {}
+        let markStarted = () => {}
+        const started = new Promise<void>(resolve => {
             markStarted = resolve
         })
-        const rejected       = new Promise<ArrayBuffer>((_resolve, reject) => {
+        const rejected = new Promise<ArrayBuffer>((_resolve, reject) => {
             rejectEncryption = () => reject(new Error('late encryption failure'))
         })
-        let encryptCalls     = 0
-        const subtle         = new Proxy(originalCrypto.subtle, {
+        let encryptCalls = 0
+        const subtle = new Proxy(originalCrypto.subtle, {
             get: (target, property) => {
                 const value = Reflect.get(target, property, target)
                 if (property === 'encrypt') {
@@ -204,10 +181,10 @@ describe('secure storage lifecycle', () => {
                 return typeof value === 'function' ? value.bind(target) : value
             },
         })
-        const restoreCrypto  = installSubtleCrypto(originalCrypto, subtle)
+        const restoreCrypto = installSubtleCrypto(originalCrypto, subtle)
 
         try {
-            let generation   = 1
+            let generation = 1
             const staleWrite = secureStorage.setItem('secret', 'stale', {
                 persistent: true,
                 shouldCommit: () => generation === 1,
@@ -228,10 +205,12 @@ describe('secure storage lifecycle', () => {
         expect(await secureStorage.setItem('secret', 'current', { persistent: true })).toBe('stored')
         const current = localStorage.getItem('secret')
 
-        expect(await secureStorage.setItem('secret', 'stale', {
-            persistent: true,
-            shouldCommit: () => false,
-        })).toBe('cancelled')
+        expect(
+            await secureStorage.setItem('secret', 'stale', {
+                persistent: true,
+                shouldCommit: () => false,
+            })
+        ).toBe('cancelled')
         expect(localStorage.getItem('secret')).toBe(current)
     })
 
@@ -253,27 +232,14 @@ describe('secure storage lifecycle', () => {
 
     test('preserves valid ciphertext when decryption is temporarily unavailable', async () => {
         expect(await secureStorage.setItem('secret', 'protected', { persistent: true })).toBe('stored')
-        const encrypted      = localStorage.getItem('secret')
-        const originalCrypto = globalThis.crypto
-        const subtle         = new Proxy(originalCrypto.subtle, {
-            get: (target, property) => {
-                if (property === 'decrypt') {
-                    return async () => {
-                        throw new Error('temporary decrypt failure')
-                    }
-                }
-                const value = Reflect.get(target, property, target)
-                return typeof value === 'function' ? value.bind(target) : value
-            },
-        })
-        const restoreCrypto  = installSubtleCrypto(originalCrypto, subtle)
+        const encrypted = localStorage.getItem('secret')
+        const restoreCrypto = installDecryptFailure()
 
         try {
-            expect(await secureStorage.getItemResult<string>('secret', { persistent: true })).toEqual(
-                {
-                    status: 'unreadable',
-                    value: null,
-                })
+            expect(await secureStorage.getItemResult<string>('secret', { persistent: true })).toEqual({
+                status: 'unreadable',
+                value: null,
+            })
             expect(localStorage.getItem('secret')).toBe(encrypted)
         } finally {
             restoreCrypto()
@@ -292,24 +258,24 @@ describe('secure storage lifecycle', () => {
             })
             localStorage.setItem('legacy', stored)
             expect(await secureStorage.getItemResult('legacy', { persistent: true })).toEqual({
-                                                                                                  status: 'value',
-                                                                                                  value,
-                                                                                              })
+                status: 'value',
+                value,
+            })
             const migrated = localStorage.getItem('legacy')
             expect(migrated?.startsWith('enc::v3::')).toBe(true)
             expect(await secureStorage.getItemResult('legacy', { persistent: true })).toEqual({
-                                                                                                  status: 'value',
-                                                                                                  value,
-                                                                                              })
+                status: 'value',
+                value,
+            })
             expect(localStorage.getItem('legacy')).toBe(migrated)
         })
     }
 
     test('does not replace a newer value that arrives during migration', async () => {
         const originalCrypto = globalThis.crypto
-        const started        = Promise.withResolvers<void>()
-        const release        = Promise.withResolvers<void>()
-        const subtle         = new Proxy(originalCrypto.subtle, {
+        const started = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<void>()
+        const subtle = new Proxy(originalCrypto.subtle, {
             get: (target, property) => {
                 if (property === 'encrypt') {
                     return async (...args: Parameters<SubtleCrypto['encrypt']>) => {
@@ -322,7 +288,7 @@ describe('secure storage lifecycle', () => {
                 return typeof value === 'function' ? value.bind(target) : value
             },
         })
-        const restoreCrypto  = installSubtleCrypto(originalCrypto, subtle)
+        const restoreCrypto = installSubtleCrypto(originalCrypto, subtle)
         try {
             localStorage.setItem('secret', 'plain::"old"')
             const migration = secureStorage.getItemResult('secret', { persistent: true })
@@ -341,47 +307,46 @@ describe('secure storage lifecycle', () => {
         browserWindow.isSecureContext = false
 
         expect(await secureStorage.getItemResult<string>('legacy', { persistent: true })).toEqual({
-                                                                                                      status: 'invalid',
-                                                                                                      value: null,
-                                                                                                  })
+            status: 'invalid',
+            value: null,
+        })
         expect(localStorage.getItem('legacy')).toBeNull()
     })
 
     test('does not accept a migrated copy when the legacy source cannot be invalidated', async () => {
-        const legacy         = `plain::${JSON.stringify('legacy-secret')}`
+        const legacy = `plain::${JSON.stringify('legacy-secret')}`
         const originalRemove = localStorage.removeItem
-        const originalSet    = localStorage.setItem
+        const originalSet = localStorage.setItem
         localStorage.setItem('legacy', legacy)
         localStorage.removeItem = () => {
             throw new Error('remove unavailable')
         }
-        localStorage.setItem    = () => {
+        localStorage.setItem = () => {
             throw new Error('write unavailable')
         }
 
         try {
             expect(await secureStorage.getItemResult<string>('legacy')).toEqual({
-                                                                                    status: 'invalid',
-                                                                                    value: null,
-                                                                                })
+                status: 'invalid',
+                value: null,
+            })
             expect(sessionStorage.getItem('legacy')).toBeNull()
             expect(localStorage.getItem('legacy')).toBe(legacy)
         } finally {
             localStorage.removeItem = originalRemove
-            localStorage.setItem    = originalSet
+            localStorage.setItem = originalSet
         }
     })
 
     test('keeps protected ciphertext when the current context cannot decrypt it', async () => {
         expect(await secureStorage.setItem('secret', 'protected', { persistent: true })).toBe('stored')
-        const encrypted               = localStorage.getItem('secret')
+        const encrypted = localStorage.getItem('secret')
         browserWindow.isSecureContext = false
 
-        expect(await secureStorage.getItemResult<string>('secret', { persistent: true })).toEqual(
-            {
-                status: 'unreadable',
-                value: null,
-            })
+        expect(await secureStorage.getItemResult<string>('secret', { persistent: true })).toEqual({
+            status: 'unreadable',
+            value: null,
+        })
         expect(localStorage.getItem('secret')).toBe(encrypted)
     })
 
@@ -399,7 +364,7 @@ describe('secure storage lifecycle', () => {
 
     test('uses a secret-free tombstone when removeItem fails', () => {
         localStorage.setItem('secret', 'enc::v2::protected')
-        const originalRemove    = localStorage.removeItem
+        const originalRemove = localStorage.removeItem
         localStorage.removeItem = () => {
             throw new Error('remove unavailable')
         }
@@ -414,12 +379,12 @@ describe('secure storage lifecycle', () => {
 
     test('reports cleanup failure when removeItem and tombstone writes fail', () => {
         localStorage.setItem('secret', 'enc::v2::protected')
-        const originalRemove    = localStorage.removeItem
-        const originalSet       = localStorage.setItem
+        const originalRemove = localStorage.removeItem
+        const originalSet = localStorage.setItem
         localStorage.removeItem = () => {
             throw new Error('remove unavailable')
         }
-        localStorage.setItem    = () => {
+        localStorage.setItem = () => {
             throw new Error('write unavailable')
         }
 
@@ -428,12 +393,17 @@ describe('secure storage lifecycle', () => {
             expect(localStorage.getItem('secret')).toBe('enc::v2::protected')
         } finally {
             localStorage.removeItem = originalRemove
-            localStorage.setItem    = originalSet
+            localStorage.setItem = originalSet
         }
     })
 
     for (const scenario of [
-        'snapshot', 'late-success', 'late-401', 'late-network-failure', 'unsupported-logout', 'old-backend',
+        'snapshot',
+        'late-success',
+        'late-401',
+        'late-network-failure',
+        'unsupported-logout',
+        'old-backend',
     ]) {
         test(`scopes management session revocation to the captured login: ${scenario}`, async () => {
             const fixture = fileURLToPath(new URL('./fixtures/pluginSessionLogout.ts', import.meta.url))
@@ -447,7 +417,7 @@ describe('secure storage lifecycle', () => {
     })
 
     test('covers authentication recovery, ordering, migration, and cleanup boundaries', async () => {
-        const fixture   = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
+        const fixture = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
         const scenarios = [
             'persistent-unreadable',
             'session-unreadable',
@@ -479,12 +449,8 @@ describe('secure storage lifecycle', () => {
             'lock-unavailable',
             'transient-denial-reload',
         ]
-        const outputs   = await Promise.all(
-            scenarios.map((scenario) => runFixture(fixture, [scenario])),
-        )
-        expect(outputs).toEqual(
-            scenarios.map((scenario) => `secure-storage-auth-recovery:${scenario}=PASS`),
-        )
+        const outputs = await Promise.all(scenarios.map(scenario => runFixture(fixture, [scenario])))
+        expect(outputs).toEqual(scenarios.map(scenario => `secure-storage-auth-recovery:${scenario}=PASS`))
     })
 
     for (const scenario of ['failed-intent-new-shared-commit', 'no-locks-new-shared-commit']) {
@@ -495,50 +461,50 @@ describe('secure storage lifecycle', () => {
     }
 
     test('keeps the committed credential snapshot after a non-401 login failure', async () => {
-        const fixture  = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
+        const fixture = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
         const prepared = await runFixture(fixture, ['prepare-protected-login-failure'])
-        const payload  = Buffer.from(prepared, 'utf8').toString('base64url')
+        const payload = Buffer.from(prepared, 'utf8').toString('base64url')
         expect(await runFixture(fixture, ['protected-login-failure-reload', payload])).toBe(
-            'secure-storage-auth-recovery:protected-login-failure-reload=PASS',
+            'secure-storage-auth-recovery:protected-login-failure-reload=PASS'
         )
     })
 
     test('commits apiBase and sessionToken as one credential snapshot', async () => {
-        const fixture  = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
+        const fixture = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
         const prepared = await runFixture(fixture, ['prepare-atomic-credential-write'])
-        const payload  = Buffer.from(prepared, 'utf8').toString('base64url')
+        const payload = Buffer.from(prepared, 'utf8').toString('base64url')
         expect(await runFixture(fixture, ['atomic-credential-write-reload', payload])).toBe(
-            'secure-storage-auth-recovery:atomic-credential-write-reload=PASS',
+            'secure-storage-auth-recovery:atomic-credential-write-reload=PASS'
         )
     })
 
     test('keeps a newer cross-tab login after the stale tab reloads', async () => {
-        const fixture  = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
+        const fixture = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
         const prepared = await runFixture(fixture, ['prepare-cross-tab-stale-401-reload'])
-        const payload  = Buffer.from(prepared, 'utf8').toString('base64url')
+        const payload = Buffer.from(prepared, 'utf8').toString('base64url')
         expect(await runFixture(fixture, ['cross-tab-stale-401-reload', payload])).toBe(
-            'secure-storage-auth-recovery:cross-tab-stale-401-reload=PASS',
+            'secure-storage-auth-recovery:cross-tab-stale-401-reload=PASS'
         )
     })
 
     test('does not restore a session credential after another tab clears the shared intent', async () => {
-        const fixture  = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
+        const fixture = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
         const prepared = await runFixture(fixture, ['prepare-session-logout-reload'])
-        const payload  = Buffer.from(prepared, 'utf8').toString('base64url')
+        const payload = Buffer.from(prepared, 'utf8').toString('base64url')
         expect(await runFixture(fixture, ['session-logout-reload', payload])).toBe(
-            'secure-storage-auth-recovery:session-logout-reload=PASS',
+            'secure-storage-auth-recovery:session-logout-reload=PASS'
         )
     })
 
     test('blocks a fresh process from restoring credentials after both Storage APIs reject invalidation', async () => {
-        const fixture  = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
+        const fixture = fileURLToPath(new URL('./fixtures/secureStorageAuthRecovery.ts', import.meta.url))
         const prepared = await runFixture(fixture, ['prepare-total-denial-reload'])
-        const payload  = Buffer.from(prepared, 'utf8').toString('base64url')
+        const payload = Buffer.from(prepared, 'utf8').toString('base64url')
         expect(await runFixture(fixture, ['total-denial-reload', payload])).toBe(
-            'secure-storage-auth-recovery:total-denial-reload=PASS',
+            'secure-storage-auth-recovery:total-denial-reload=PASS'
         )
         expect(await runFixture(fixture, ['other-port-cookie', payload])).toBe(
-            'secure-storage-auth-recovery:other-port-cookie=PASS',
+            'secure-storage-auth-recovery:other-port-cookie=PASS'
         )
     })
 })

@@ -57,14 +57,15 @@ const COMMON_WEAK_TERMS = [
     'demo',
 ] as const
 
-const REPEAT_WEIGHT         = 0.25
-const SEQUENCE_WEIGHT       = 0.35
-const COMMON_TERM_FACTOR    = 0.4
-const BITS_FOR_FAIR         = 40
-const BITS_FOR_GOOD         = 64
-const BITS_FOR_STRONG       = 96
-const RECOMMENDED_LENGTH    = 24
+const REPEAT_WEIGHT = 0.25
+const SEQUENCE_WEIGHT = 0.35
+const COMMON_TERM_FACTOR = 0.4
+const BITS_FOR_FAIR = 40
+const BITS_FOR_GOOD = 64
+const BITS_FOR_STRONG = 96
+const RECOMMENDED_LENGTH = 24
 const MIN_UNIQUE_CHARACTERS = 5
+const MAX_VISIBLE_MASKED_KEY_CHARACTERS = 16
 
 const LENGTH_CAPS: ReadonlyArray<{ below: number; level: Exclude<ApiKeyStrengthLevel, 'empty' | 'masked'> }> = [
     { below: 8, level: 'weak' },
@@ -83,27 +84,25 @@ function isMaskedValue(value: string): boolean {
     }
 
     const visibleCharacters = value.replace(/[*•●]/g, '').length
-    return visibleCharacters <= 16
+    return visibleCharacters <= MAX_VISIBLE_MASKED_KEY_CHARACTERS
 }
 
 function characterClassCount(key: string): number {
-    return CHARSET_CLASSES.reduce((count, characterClass) => (
-        characterClass.pattern.test(key) ? count + 1 : count
-    ), 0)
+    return CHARSET_CLASSES.reduce((count, characterClass) => (characterClass.pattern.test(key) ? count + 1 : count), 0)
 }
 
 function charsetSize(key: string): number {
-    return CHARSET_CLASSES.reduce((size, characterClass) => (
-        characterClass.pattern.test(key) ? size + characterClass.size : size
-    ), 0)
+    return CHARSET_CLASSES.reduce(
+        (size, characterClass) => (characterClass.pattern.test(key) ? size + characterClass.size : size),
+        0
+    )
 }
 
 function isSequentialPair(previous: string, current: string): boolean {
     const previousLower = previous.toLowerCase()
-    const currentLower  = current.toLowerCase()
-    const sameClass     =
-              (/[a-z]/.test(previousLower) && /[a-z]/.test(currentLower)) ||
-              (/[0-9]/.test(previous) && /[0-9]/.test(current))
+    const currentLower = current.toLowerCase()
+    const sameClass =
+        (/[a-z]/.test(previousLower) && /[a-z]/.test(currentLower)) || (/[0-9]/.test(previous) && /[0-9]/.test(current))
 
     if (!sameClass) {
         return false
@@ -119,7 +118,7 @@ function hasSequentialRun(key: string): boolean {
 
     for (let index = 1; index < key.length; ++index) {
         const previous = key[index - 1]
-        const current  = key[index]
+        const current = key[index]
         if (!isSequentialPair(previous, current)) {
             runLength = 1
             direction = 0
@@ -143,11 +142,11 @@ function hasSequentialRun(key: string): boolean {
 }
 
 function effectiveLength(key: string): number {
-    let total       = 0
+    let total = 0
     let sequenceRun = 1
 
     for (let index = 0; index < key.length; ++index) {
-        const current  = key[index]
+        const current = key[index]
         const previous = index > 0 ? key[index - 1] : ''
 
         if (current === previous) {
@@ -189,14 +188,14 @@ function levelForBits(bits: number): Exclude<ApiKeyStrengthLevel, 'empty' | 'mas
 
 function capLevel(
     level: Exclude<ApiKeyStrengthLevel, 'empty' | 'masked'>,
-    cap: Exclude<ApiKeyStrengthLevel, 'empty' | 'masked'>,
+    cap: Exclude<ApiKeyStrengthLevel, 'empty' | 'masked'>
 ): Exclude<ApiKeyStrengthLevel, 'empty' | 'masked'> {
     return EVALUATED_LEVELS.indexOf(level) <= EVALUATED_LEVELS.indexOf(cap) ? level : cap
 }
 
 function collectPatterns(key: string): ApiKeyWeakPattern[] {
     const patterns: ApiKeyWeakPattern[] = []
-    const period                        = smallestPeriod(key)
+    const period = smallestPeriod(key)
 
     if (key.length < RECOMMENDED_LENGTH) {
         patterns.push('short')
@@ -216,7 +215,7 @@ function collectPatterns(key: string): ApiKeyWeakPattern[] {
     if (hasSequentialRun(key)) {
         patterns.push('sequential_characters')
     }
-    if (COMMON_WEAK_TERMS.some((term) => key.toLowerCase().includes(term))) {
+    if (COMMON_WEAK_TERMS.some(term => key.toLowerCase().includes(term))) {
         patterns.push('common_term')
     }
 
@@ -225,10 +224,10 @@ function collectPatterns(key: string): ApiKeyWeakPattern[] {
 
 function collectSuggestions(
     level: Exclude<ApiKeyStrengthLevel, 'empty' | 'masked'>,
-    patterns: ApiKeyWeakPattern[],
+    patterns: ApiKeyWeakPattern[]
 ): ApiKeyStrengthSuggestion[] {
     const suggestions: ApiKeyStrengthSuggestion[] = []
-    const add                                     = (suggestion: ApiKeyStrengthSuggestion) => {
+    const add = (suggestion: ApiKeyStrengthSuggestion) => {
         if (!suggestions.includes(suggestion)) {
             suggestions.push(suggestion)
         }
@@ -282,12 +281,12 @@ export function evaluateApiKeyStrength(rawKey: string): ApiKeyStrengthEvaluation
         }
     }
 
-    const patterns   = collectPatterns(key)
-    const period     = smallestPeriod(key)
+    const patterns = collectPatterns(key)
+    const period = smallestPeriod(key)
     const baseLength = effectiveLength(key.slice(0, period))
     const tailLength = (key.length - period) * REPEAT_WEIGHT
-    const factor     = patterns.includes('common_term') ? COMMON_TERM_FACTOR : 1
-    const bits       = Math.floor((baseLength + tailLength) * Math.log2(charsetSize(key)) * factor)
+    const factor = patterns.includes('common_term') ? COMMON_TERM_FACTOR : 1
+    const bits = Math.floor((baseLength + tailLength) * Math.log2(charsetSize(key)) * factor)
 
     let level = levelForBits(bits)
     for (const { below, level: cap } of LENGTH_CAPS) {

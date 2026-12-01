@@ -1,28 +1,28 @@
 // cspell:ignoreRegExp /abcdefghijklmnopqrstuvwxyz0123456789/g
-import {evaluateApiKeyStrength} from '@/utils/apiKeyStrength'
-import {describe, expect, test} from 'bun:test'
-import {readFileSync} from 'node:fs'
+import { evaluateApiKeyStrength } from '@/utils/apiKeyStrength'
+import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 
 const GENERATED_KEY = `sk-${'7f3a9c2e4b6d8f10'.repeat(4)}`
 
 describe('API key strength evaluator', () => {
     test('uses explicit empty and masked levels without estimating strength', () => {
         expect(evaluateApiKeyStrength('')).toEqual({
-                                                       level: 'empty',
-                                                       segments: 0,
-                                                       bits: 0,
-                                                       patterns: [],
-                                                       suggestions: [],
-                                                   })
+            level: 'empty',
+            segments: 0,
+            bits: 0,
+            patterns: [],
+            suggestions: [],
+        })
 
         for (const value of ['***', 'ab****yz', '••••••', '[REDACTED]']) {
             expect(evaluateApiKeyStrength(value)).toEqual({
-                                                              level: 'masked',
-                                                              segments: 0,
-                                                              bits: 0,
-                                                              patterns: [],
-                                                              suggestions: ['replace_masked_value'],
-                                                          })
+                level: 'masked',
+                segments: 0,
+                bits: 0,
+                patterns: [],
+                suggestions: ['replace_masked_value'],
+            })
         }
     })
 
@@ -35,8 +35,9 @@ describe('API key strength evaluator', () => {
         ] as const
 
         for (const [level, value] of samples) {
-            expect(evaluateApiKeyStrength(value).level).toBe(level)
-            expect(evaluateApiKeyStrength(value)).toEqual(evaluateApiKeyStrength(value))
+            const first = evaluateApiKeyStrength(value)
+            expect(first.level).toBe(level)
+            expect(evaluateApiKeyStrength(value)).toEqual(first)
         }
     })
 
@@ -65,7 +66,7 @@ describe('API key strength evaluator', () => {
     test('rewards mixed character classes and long random-looking values', () => {
         // noinspection SpellCheckingInspection
         const singleClass = evaluateApiKeyStrength('abcdefghijklmnopqrstuvwx')
-        const mixed       = evaluateApiKeyStrength('aB3!eF6@gH9#kL2$mN5%qR8&')
+        const mixed = evaluateApiKeyStrength('aB3!eF6@gH9#kL2$mN5%qR8&')
 
         expect(singleClass.patterns).toContain('limited_character_classes')
         expect(singleClass.suggestions).toContain('mix_character_classes')

@@ -1,1 +1,1 @@
-export {Collapsible} from './Collapsible'
+export { Collapsible } from './Collapsible'

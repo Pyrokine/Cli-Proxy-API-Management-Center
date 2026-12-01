@@ -13,7 +13,7 @@ export function validateDevinCallback(input: string, expectedState?: string): De
         !['http:', 'https:'].includes(url.protocol) ||
         params.getAll('state').length !== 1 ||
         !params.get('state')?.trim() ||
-        !['code', 'error', 'error_description'].some((key) => params.get(key)?.trim())
+        !['code', 'error', 'error_description'].some(key => params.get(key)?.trim())
     ) {
         return 'invalid'
     }

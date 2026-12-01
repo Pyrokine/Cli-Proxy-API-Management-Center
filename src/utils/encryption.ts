@@ -1,15 +1,16 @@
-const ENC_V3_PREFIX    = 'enc::v3::'
-const ENC_V2_PREFIX    = 'enc::v2::'
-const ENC_V1_PREFIX    = 'enc::v1::'
+const ENC_V3_PREFIX = 'enc::v3::'
+const ENC_V2_PREFIX = 'enc::v2::'
+const ENC_V1_PREFIX = 'enc::v1::'
 const PLAINTEXT_PREFIX = 'plain::'
-const LEGACY_PREFIXES  = [ENC_V2_PREFIX, ENC_V1_PREFIX, PLAINTEXT_PREFIX]
-const KEY_DATABASE     = 'cli-proxy-api-webui-storage-keys'
-const KEY_STORE        = 'keys'
-const STORAGE_KEY      = 'v3'
-const LEGACY_SALT      = 'cli-proxy-api-webui::secure-storage'
-const PBKDF2_ITER      = 100_000
-const IV_SIZE          = 12
-const GCM_KEY          = { name: 'AES-GCM', length: 256 }
+const LEGACY_PREFIXES = [ENC_V2_PREFIX, ENC_V1_PREFIX, PLAINTEXT_PREFIX]
+const KEY_DATABASE = 'cli-proxy-api-webui-storage-keys'
+const KEY_STORE = 'keys'
+const STORAGE_KEY = 'v3'
+const LEGACY_SALT = 'cli-proxy-api-webui::secure-storage'
+const PBKDF2_ITER = 100_000
+const IV_SIZE = 12
+const GCM_TAG_SIZE = 16
+const GCM_KEY = { name: 'AES-GCM', length: 256 }
 
 export class InvalidEncryptedStorageValueError extends Error {
     override name = 'InvalidEncryptedStorageValueError'
@@ -18,7 +19,7 @@ export class InvalidEncryptedStorageValueError extends Error {
 let cachedLegacyKey: CryptoKey | undefined
 
 export function containsEncodedStorageValue(value: string): boolean {
-    return value.includes(ENC_V3_PREFIX) || LEGACY_PREFIXES.some((prefix) => value.includes(prefix))
+    return value.includes(ENC_V3_PREFIX) || LEGACY_PREFIXES.some(prefix => value.includes(prefix))
 }
 
 export function isEncodedStorageValue(payload: string): boolean {
@@ -27,7 +28,7 @@ export function isEncodedStorageValue(payload: string): boolean {
 
 export function needsSecureStorageMigration(payload: string): boolean {
     const value = payload.trim()
-    return LEGACY_PREFIXES.some((prefix) => value.startsWith(prefix))
+    return LEGACY_PREFIXES.some(prefix => value.startsWith(prefix))
 }
 
 export function isProtectedStorageValue(payload: string): boolean {
@@ -35,8 +36,12 @@ export function isProtectedStorageValue(payload: string): boolean {
 }
 
 function hasSecureWebCrypto(): boolean {
-    return typeof window !== 'undefined' && window.isSecureContext &&
-           typeof crypto !== 'undefined' && typeof crypto.subtle !== 'undefined'
+    return (
+        typeof window !== 'undefined' &&
+        window.isSecureContext &&
+        typeof crypto !== 'undefined' &&
+        typeof crypto.subtle !== 'undefined'
+    )
 }
 
 export function isSecureStorageEncryptionAvailable(): boolean {
@@ -49,15 +54,15 @@ export function isSecureStorageEncryptionAvailable(): boolean {
 
 function openKeyDatabase(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
-        const request           = indexedDB.open(KEY_DATABASE, 1)
-        let blocked             = false
+        const request = indexedDB.open(KEY_DATABASE, 1)
+        let blocked = false
         request.onupgradeneeded = () => request.result.createObjectStore(KEY_STORE)
-        request.onblocked       = () => {
+        request.onblocked = () => {
             blocked = true
             reject(new Error('Storage key database is blocked'))
         }
-        request.onerror         = () => reject(request.error)
-        request.onsuccess       = () => {
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
             const db = request.result
             if (blocked) {
                 db.close()
@@ -71,11 +76,11 @@ function openKeyDatabase(): Promise<IDBDatabase> {
 
 function readOrStoreKey(db: IDBDatabase, candidate?: CryptoKey): Promise<unknown> {
     return new Promise((resolve, reject) => {
-        const transaction      = db.transaction(KEY_STORE, candidate ? 'readwrite' : 'readonly')
-        const store            = transaction.objectStore(KEY_STORE)
-        const request          = store.get(STORAGE_KEY)
+        const transaction = db.transaction(KEY_STORE, candidate ? 'readwrite' : 'readonly')
+        const store = transaction.objectStore(KEY_STORE)
+        const request = store.get(STORAGE_KEY)
         let key: unknown
-        request.onsuccess      = () => {
+        request.onsuccess = () => {
             key = request.result
             if (key === undefined && candidate) {
                 try {
@@ -87,7 +92,7 @@ function readOrStoreKey(db: IDBDatabase, candidate?: CryptoKey): Promise<unknown
                 }
             }
         }
-        transaction.onabort    = () => reject(transaction.error ?? new Error('Storage key transaction aborted'))
+        transaction.onabort = () => reject(transaction.error ?? new Error('Storage key transaction aborted'))
         transaction.oncomplete = () => resolve(key)
     })
 }
@@ -99,11 +104,17 @@ async function getStorageKey(create: boolean): Promise<CryptoKey> {
         if (key === undefined && create) {
             const candidate = await crypto.subtle.generateKey(GCM_KEY, false, ['encrypt', 'decrypt'])
             // The write transaction checks again before adding the key shared by this origin
-            key             = await readOrStoreKey(db, candidate)
+            key = await readOrStoreKey(db, candidate)
         }
-        if (!(key instanceof CryptoKey) || key.type !== 'secret' || key.extractable ||
-            key.algorithm.name !== GCM_KEY.name || (key.algorithm as AesKeyAlgorithm).length !== GCM_KEY.length ||
-            !key.usages.includes('encrypt') || !key.usages.includes('decrypt')) {
+        if (
+            !(key instanceof CryptoKey) ||
+            key.type !== 'secret' ||
+            key.extractable ||
+            key.algorithm.name !== GCM_KEY.name ||
+            (key.algorithm as AesKeyAlgorithm).length !== GCM_KEY.length ||
+            !key.usages.includes('encrypt') ||
+            !key.usages.includes('decrypt')
+        ) {
             throw new Error('The browser storage key is missing or invalid')
         }
         return key
@@ -125,7 +136,7 @@ async function deriveLegacyKey(): Promise<CryptoKey> {
         return cachedLegacyKey
     }
 
-    const enc      = new TextEncoder()
+    const enc = new TextEncoder()
     const material = await crypto.subtle.importKey('raw', enc.encode(getKeyMaterial()), 'PBKDF2', false, ['deriveKey'])
 
     cachedLegacyKey = await crypto.subtle.deriveKey(
@@ -133,7 +144,7 @@ async function deriveLegacyKey(): Promise<CryptoKey> {
         material,
         GCM_KEY,
         false,
-        ['decrypt'],
+        ['decrypt']
     )
     return cachedLegacyKey
 }
@@ -148,7 +159,7 @@ function toBase64(bytes: Uint8Array): string {
 
 function fromBase64(base64: string): Uint8Array {
     const binary = atob(base64)
-    const bytes  = new Uint8Array(binary.length)
+    const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i)
     }
@@ -167,7 +178,7 @@ export async function encryptData(value: string): Promise<string> {
 
     try {
         const key = await getStorageKey(true)
-        const iv  = crypto.getRandomValues(new Uint8Array(IV_SIZE))
+        const iv = crypto.getRandomValues(new Uint8Array(IV_SIZE))
         const enc = new TextEncoder()
 
         const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(value))
@@ -204,13 +215,13 @@ export async function decryptData(payload: string): Promise<string> {
         } catch {
             throw new InvalidEncryptedStorageValueError('Encrypted storage value is malformed')
         }
-        if (combined.byteLength < IV_SIZE + 16) {
+        if (combined.byteLength < IV_SIZE + GCM_TAG_SIZE) {
             throw new InvalidEncryptedStorageValueError('Encrypted storage value is malformed')
         }
 
         try {
-            const key       = await (current ? getStorageKey(false) : deriveLegacyKey())
-            const iv        = combined.slice(0, IV_SIZE)
+            const key = await (current ? getStorageKey(false) : deriveLegacyKey())
+            const iv = combined.slice(0, IV_SIZE)
             const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, combined.slice(IV_SIZE))
             return new TextDecoder().decode(decrypted)
         } catch {
@@ -221,10 +232,10 @@ export async function decryptData(payload: string): Promise<string> {
     // v1 兼容：XOR，由 secureStorage 读取后迁移为 v3
     if (payload.startsWith(ENC_V1_PREFIX)) {
         try {
-            const enc       = new TextEncoder()
-            const keyBytes  = enc.encode(getKeyMaterial())
+            const enc = new TextEncoder()
+            const keyBytes = enc.encode(getKeyMaterial())
             const encrypted = fromBase64(payload.slice(ENC_V1_PREFIX.length))
-            const result    = new Uint8Array(encrypted.length)
+            const result = new Uint8Array(encrypted.length)
             for (let i = 0; i < encrypted.length; i++) {
                 result[i] = encrypted[i] ^ keyBytes[i % keyBytes.length]
             }

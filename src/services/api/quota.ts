@@ -4,7 +4,7 @@
  */
 
 import i18n from '@/i18n'
-import {apiClient, MUTATION_TARGET_REACHED} from './client'
+import { apiClient, MUTATION_TARGET_REACHED } from './client'
 
 export interface QuotaEntry {
     file_name: string
@@ -66,24 +66,10 @@ export interface QuotaConfig {
 }
 
 export type QuotaRefreshTaskStatus =
-    | 'queued'
-    | 'running'
-    | 'paused'
-    | 'succeeded'
-    | 'failed'
-    | 'cancelled'
-    | 'inconclusive'
-    | 'interrupted'
+    'queued' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'inconclusive' | 'interrupted'
 
 export type QuotaRefreshTargetStatus =
-    | 'queued'
-    | 'running'
-    | 'succeeded'
-    | 'failed'
-    | 'skipped'
-    | 'cancelled'
-    | 'inconclusive'
-    | 'interrupted'
+    'queued' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'cancelled' | 'inconclusive' | 'interrupted'
 
 export interface QuotaRefreshTaskSummary {
     total: number
@@ -138,31 +124,42 @@ type QuotaFetchOptions = QuotaRequestOptions & {
     pluginId?: string
 }
 
-const quotaRefreshTaskPath = (taskId: string): string =>
-    `/quota/refresh-tasks/${encodeURIComponent(taskId)}`
+const quotaRefreshTaskPath = (taskId: string): string => `/quota/refresh-tasks/${encodeURIComponent(taskId)}`
 
 export const quotaApi = {
     getStatus: () => apiClient.get<QuotaStatusResponse>('/quota/status'),
 
     fetchCredential: (authIndex: string, provider?: string, options?: QuotaFetchOptions) => {
         if (options?.pluginId && !options.purpose) {
-            return apiClient.post<unknown>(`/plugins/${encodeURIComponent(options.pluginId)}/quota`, {
-                auth_index: authIndex,
-            }, { signal: options.signal })
+            return apiClient.post<unknown>(
+                `/plugins/${encodeURIComponent(options.pluginId)}/quota`,
+                {
+                    auth_index: authIndex,
+                },
+                { signal: options.signal }
+            )
         }
-        return apiClient.post<unknown>('/quota/fetch', {
-            auth_index: authIndex,
-            ...(provider ? { provider } : {}),
-            ...(options?.pluginId ? { plugin_id: options.pluginId } : {}),
-            ...(options?.purpose ? { purpose: options.purpose } : {}),
-        }, { signal: options?.signal })
+        return apiClient.post<unknown>(
+            '/quota/fetch',
+            {
+                auth_index: authIndex,
+                ...(provider ? { provider } : {}),
+                ...(options?.pluginId ? { plugin_id: options.pluginId } : {}),
+                ...(options?.purpose ? { purpose: options.purpose } : {}),
+            },
+            { signal: options?.signal }
+        )
     },
 
     refresh: (credentials?: string[], options?: QuotaRequestOptions & { allowRecovery?: boolean }) =>
-        apiClient.post<QuotaRefreshTask>('/quota/refresh', {
-            ...(credentials ? { credentials } : {}),
-            ...(options?.allowRecovery !== undefined ? { allow_recovery: options.allowRecovery } : {}),
-        }, { ...({ signal: options?.signal }), mutationReadback: () => quotaApi.getStatus() }),
+        apiClient.post<QuotaRefreshTask>(
+            '/quota/refresh',
+            {
+                ...(credentials ? { credentials } : {}),
+                ...(options?.allowRecovery !== undefined && { allow_recovery: options.allowRecovery }),
+            },
+            { ...{ signal: options?.signal }, mutationReadback: () => quotaApi.getStatus() }
+        ),
 
     listTasks: () => apiClient.get<QuotaRefreshTaskList>('/quota/refresh-tasks'),
 
@@ -171,23 +168,26 @@ export const quotaApi = {
 
     pauseTask: (taskId: string, options?: QuotaRequestOptions) =>
         apiClient.post<QuotaRefreshTask>(`${quotaRefreshTaskPath(taskId)}/pause`, undefined, {
-            ...({
+            ...{
                 signal: options?.signal,
-            }), mutationReadback: () => quotaApi.getTask(taskId),
+            },
+            mutationReadback: () => quotaApi.getTask(taskId),
         }),
 
     resumeTask: (taskId: string, options?: QuotaRequestOptions) =>
         apiClient.post<QuotaRefreshTask>(`${quotaRefreshTaskPath(taskId)}/resume`, undefined, {
-            ...({
+            ...{
                 signal: options?.signal,
-            }), mutationReadback: () => quotaApi.getTask(taskId),
+            },
+            mutationReadback: () => quotaApi.getTask(taskId),
         }),
 
     cancelTask: (taskId: string, options?: QuotaRequestOptions) =>
         apiClient.post<QuotaRefreshTask>(`${quotaRefreshTaskPath(taskId)}/cancel`, undefined, {
-            ...({
+            ...{
                 signal: options?.signal,
-            }), mutationReadback: () => quotaApi.getTask(taskId),
+            },
+            mutationReadback: () => quotaApi.getTask(taskId),
         }),
 
     reset: async (authIndex: string, options?: QuotaRequestOptions): Promise<void> => {
@@ -196,91 +196,61 @@ export const quotaApi = {
             throw new Error(i18n.t('auth_files.quota_reset_manual_missing_auth_index'))
         }
         const generation = apiClient.getAuthGeneration()
-        const result     = await apiClient.post<{ status: string; auth_index: string }>(
-            '/reset-quota', {
+        const result = await apiClient.post<{ status: string; auth_index: string }>(
+            '/reset-quota',
+            {
                 auth_index: identity,
             },
             {
                 signal: options?.signal,
-                mutationReadback: async (
-                    data,
-                    receipt,
-                ) => {
+                mutationReadback: async (data, receipt) => {
                     await quotaApi.getStatus()
                     const completed = data as {
-                                                  status?: unknown;
-                                                  consumed?: unknown;
-                                                  phase?: unknown;
-                                                  auth_index?: unknown
-                                              } | null
-                    if (generation !==
-                        apiClient.getAuthGeneration() ||
-                        receipt.authGeneration !==
-                        generation ||
+                        status?: unknown
+                        consumed?: unknown
+                        phase?: unknown
+                        auth_index?: unknown
+                    } | null
+                    if (
+                        generation !== apiClient.getAuthGeneration() ||
+                        receipt.authGeneration !== generation ||
                         options?.signal?.aborted ||
-                        completed?.status !==
-                        'ok' ||
-                        completed.consumed !==
-                        true ||
-                        completed.phase !==
-                        'completed' ||
-                        completed.auth_index !==
-                        identity ||
-                        receipt.result?.outcome !==
-                        'uncertain' ||
+                        completed?.status !== 'ok' ||
+                        completed.consumed !== true ||
+                        completed.phase !== 'completed' ||
+                        completed.auth_index !== identity ||
+                        receipt.result?.outcome !== 'uncertain' ||
                         receipt.result.confirmed_effect ||
-                        receipt.result.effects.length !==
-                        0) {
+                        receipt.result.effects.length !== 0
+                    ) {
                         return
                     }
                     const snapshot = await apiClient.get<{
                         files?: unknown
-                    }>(
-                        '/auth-files',
-                        { signal: options?.signal },
-                    )
-                    if (generation !==
-                        apiClient.getAuthGeneration() ||
-                        options?.signal?.aborted) {
+                    }>('/auth-files', { signal: options?.signal })
+                    if (generation !== apiClient.getAuthGeneration() || options?.signal?.aborted) {
                         return
                     }
-                    const files: Array<Record<string, unknown>> = Array.isArray(
-                        snapshot?.files) ?
-                                                                  snapshot.files :
-                        []
+                    const files: Array<Record<string, unknown>> = Array.isArray(snapshot?.files) ? snapshot.files : []
 
-                    const targets = files.filter(
-                        (file) => {
-                            if (!file ||
-                                typeof file !==
-                                'object' ||
-                                Array.isArray(
-                                    file)) {
-                                return false
-                            }
-                            const index = file.auth_index ??
-                                          file.authIndex
-                            return (typeof index ===
-                                    'string' ||
-                                    (typeof index ===
-                                     'number' &&
-                                     Number.isSafeInteger(
-                                         index))) &&
-                                   String(
-                                       index)
-                                       .trim() ===
-                                   identity
-                        })
-                    if (targets.length >
-                        0 &&
-                        targets.every((file) => Array.isArray(
-                                                    file.cooldowns) &&
-                        file.cooldowns.length ===
-                        0)) {
+                    const targets = files.filter(file => {
+                        if (!file || typeof file !== 'object' || Array.isArray(file)) {
+                            return false
+                        }
+                        const index = file.auth_index ?? file.authIndex
+                        return (
+                            (typeof index === 'string' || (typeof index === 'number' && Number.isSafeInteger(index))) &&
+                            String(index).trim() === identity
+                        )
+                    })
+                    if (
+                        targets.length > 0 &&
+                        targets.every(file => Array.isArray(file.cooldowns) && file.cooldowns.length === 0)
+                    ) {
                         return MUTATION_TARGET_REACHED
                     }
                 },
-            },
+            }
         )
         if (generation !== apiClient.getAuthGeneration()) {
             throw new Error(i18n.t('common.connection_changed'))
@@ -291,9 +261,6 @@ export const quotaApi = {
     },
 
     getConfig: () => apiClient.get<QuotaConfig>('/quota/config'),
-    setConfig: (config: Partial<QuotaConfig>) => apiClient.put<QuotaConfig>(
-        '/quota/config',
-        config,
-        { mutationReadback: () => quotaApi.getConfig() },
-    ),
+    setConfig: (config: Partial<QuotaConfig>) =>
+        apiClient.put<QuotaConfig>('/quota/config', config, { mutationReadback: () => quotaApi.getConfig() }),
 }

@@ -1,5 +1,5 @@
-import type {Config} from '@/types'
-import {useTranslation} from 'react-i18next'
+import type { Config } from '@/types'
+import { useTranslation } from 'react-i18next'
 import styles from './GlobalSettings.module.scss'
 
 interface GlobalSettingsProps {
@@ -8,7 +8,7 @@ interface GlobalSettingsProps {
 }
 
 export function GlobalSettings({ config }: GlobalSettingsProps) {
-    const { t }            = useTranslation()
+    const { t } = useTranslation()
     const formatSavedValue = (value: boolean | undefined) =>
         value === undefined ? '—' : t(value ? 'common.enabled' : 'common.disabled')
 

@@ -1,19 +1,8 @@
-import type {ClaudeQuotaWindow, ClaudeUsageLimit, KimiQuotaRow} from '@/types'
-import {formatQuotaResetTime} from './formatters'
-import {parseIsoToMs, parseOffsetSecondsToMs, resolveResetMs} from './resetInstants'
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-    if (typeof value === 'string' && value.trim()) {
-        try {
-            return asRecord(JSON.parse(value))
-        } catch {
-            return null
-        }
-    }
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ?
-           value as Record<string, unknown> :
-           null
-}
+import type { ClaudeQuotaWindow, ClaudeUsageLimit, KimiQuotaRow } from '@/types'
+import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from '@/utils/time/durations'
+import { formatQuotaResetTime } from './formatters'
+import { parseQuotaRecord as asRecord } from './parsers'
+import { parseIsoToMs, parseOffsetSecondsToMs, resolveResetMs } from './resetInstants'
 
 function numberValue(value: unknown): number | null {
     if (typeof value === 'number' && Number.isFinite(value)) {
@@ -43,10 +32,10 @@ function stringValue(value: unknown): string | null {
 }
 
 function formatKimiResetDuration(totalSeconds: number): string {
-    const totalMinutes = Math.floor(totalSeconds / 60)
-    const days         = Math.floor(totalMinutes / 1440)
-    const hours        = Math.floor((totalMinutes % 1440) / 60)
-    const minutes      = totalMinutes % 60
+    const totalMinutes = Math.floor(totalSeconds / SECONDS_PER_MINUTE)
+    const days = Math.floor(totalMinutes / MINUTES_PER_DAY)
+    const hours = Math.floor((totalMinutes % MINUTES_PER_DAY) / MINUTES_PER_HOUR)
+    const minutes = totalMinutes % MINUTES_PER_HOUR
 
     if (days > 0) {
         return `${days}d ${hours}h`
@@ -63,10 +52,22 @@ function formatKimiResetDuration(totalSeconds: number): string {
     return '<1m'
 }
 
+const DAYS_PER_KIMI_MONTH = 30
+const DAYS_PER_WEEK = 7
+const HOURS_PER_DAY = DAY_MS / HOUR_MS
+const MINUTES_PER_HOUR = HOUR_MS / MINUTE_MS
+const MINUTES_PER_DAY = DAY_MS / MINUTE_MS
+const SECONDS_PER_MINUTE = MINUTE_MS / SECOND_MS
 type KimiTimeUnit = 'second' | 'minute' | 'hour' | 'day' | 'week'
 
 function normalizeKimiTimeUnit(rawUnit: unknown): KimiTimeUnit | null {
-    const unit = typeof rawUnit === 'string' ? rawUnit.trim().toUpperCase().replace(/^TIME_UNIT_/, '') : ''
+    const unit =
+        typeof rawUnit === 'string'
+            ? rawUnit
+                  .trim()
+                  .toUpperCase()
+                  .replace(/^TIME_UNIT_/, '')
+            : ''
     if (unit === 'SECOND' || unit === 'SECONDS') {
         return 'second'
     }
@@ -100,7 +101,7 @@ function kimiDurationToken(duration: number, rawUnit: unknown): string {
         return `${duration}w`
     }
     if (unit === 'minute') {
-        return duration % 60 === 0 ? `${duration / 60}h` : `${duration}m`
+        return duration % MINUTES_PER_HOUR === 0 ? `${duration / MINUTES_PER_HOUR}h` : `${duration}m`
     }
     const visibleUnit = stringValue(rawUnit)
     return visibleUnit ? `${duration} ${visibleUnit}` : `${duration}m`
@@ -108,34 +109,31 @@ function kimiDurationToken(duration: number, rawUnit: unknown): string {
 
 function kimiPeriodHours(label: string | undefined, duration: number | null, rawUnit: unknown): number | null {
     if (duration !== null && duration > 0) {
-        const unit = normalizeKimiTimeUnit(rawUnit)
-        if (unit === 'second') {
-            return duration / 3600
+        switch (normalizeKimiTimeUnit(rawUnit)) {
+            case 'second':
+                return duration / (HOUR_MS / SECOND_MS)
+            case 'minute':
+                return duration / MINUTES_PER_HOUR
+            case 'hour':
+                return duration
+            case 'day':
+                return duration * HOURS_PER_DAY
+            case 'week':
+                return duration * DAYS_PER_WEEK * HOURS_PER_DAY
+            default:
+                return null
         }
-        if (unit === 'minute') {
-            return duration / 60
-        }
-        if (unit === 'hour') {
-            return duration
-        }
-        if (unit === 'day') {
-            return duration * 24
-        }
-        if (unit === 'week') {
-            return duration * 7 * 24
-        }
-        return null
     }
 
     const normalized = (label ?? '').toLowerCase()
     if (normalized.includes('weekly') || normalized.includes('week')) {
-        return 7 * 24
+        return DAYS_PER_WEEK * HOURS_PER_DAY
     }
     if (normalized.includes('daily') || normalized.includes('day')) {
-        return 24
+        return HOURS_PER_DAY
     }
     if (normalized.includes('monthly') || normalized.includes('month')) {
-        return 30 * 24
+        return DAYS_PER_KIMI_MONTH * HOURS_PER_DAY
     }
     if (normalized.includes('5h') || normalized.includes('five hour')) {
         return 5
@@ -149,6 +147,7 @@ interface KimiResetInfo {
 }
 
 function kimiResetInfo(data: Record<string, unknown>, nowMs: number | null): KimiResetInfo {
+    let resetHint: string | null = null
     for (const key of ['reset_at', 'resetAt', 'reset_time', 'resetTime']) {
         const raw = stringValue(data[key])
         if (!raw) {
@@ -156,36 +155,31 @@ function kimiResetInfo(data: Record<string, unknown>, nowMs: number | null): Kim
         }
         const resetAtMs = parseIsoToMs(raw)
         if (resetAtMs === null) {
-            return { resetHint: raw, resetAtMs: null }
+            resetHint ??= raw
+            continue
         }
-        const deltaSeconds = nowMs === null ? 0 : Math.floor((resetAtMs - nowMs) / 1000)
+        const deltaSeconds = nowMs === null ? 0 : Math.floor((resetAtMs - nowMs) / SECOND_MS)
         return {
             resetHint: deltaSeconds > 0 ? formatKimiResetDuration(deltaSeconds) : undefined,
             resetAtMs,
         }
     }
 
-    if (nowMs === null) {
-        return { resetAtMs: null, resetHint: stringValue(data.reset_hint ?? data.resetHint) ?? undefined }
-    }
-
-    for (const key of ['reset_in', 'resetIn', 'ttl']) {
-        const raw       = data[key]
-        const resetAtMs = parseOffsetSecondsToMs(raw, nowMs)
-        if (resetAtMs !== null) {
-            return {
-                resetHint: formatKimiResetDuration(Math.floor((resetAtMs - nowMs) / 1000)),
-                resetAtMs,
+    if (nowMs !== null) {
+        for (const key of ['reset_in', 'resetIn', 'ttl']) {
+            const raw = data[key]
+            const resetAtMs = parseOffsetSecondsToMs(raw, nowMs)
+            if (resetAtMs !== null) {
+                return {
+                    resetHint: formatKimiResetDuration(Math.floor((resetAtMs - nowMs) / SECOND_MS)),
+                    resetAtMs,
+                }
             }
-        }
-        const visible = stringValue(raw)
-        if (visible) {
-            return { resetHint: visible, resetAtMs: null }
+            resetHint ??= stringValue(raw)
         }
     }
 
-    const resetHint = stringValue(data.reset_hint ?? data.resetHint) ?? undefined
-    return { resetHint, resetAtMs: null }
+    return { resetHint: resetHint ?? stringValue(data.reset_hint ?? data.resetHint) ?? undefined, resetAtMs: null }
 }
 
 interface KimiRowLabel {
@@ -198,7 +192,7 @@ function kimiLimitLabel(
     item: Record<string, unknown>,
     detail: Record<string, unknown>,
     window: Record<string, unknown>,
-    index: number,
+    index: number
 ): KimiRowLabel {
     for (const key of ['name', 'title', 'scope']) {
         const label = stringValue(item[key] ?? detail[key])
@@ -208,8 +202,8 @@ function kimiLimitLabel(
     }
 
     const duration = integerValue(window.duration ?? item.duration ?? detail.duration)
-    const timeUnit = window.timeUnit ?? window.time_unit ?? item.timeUnit ?? item.time_unit ??
-                     detail.timeUnit ?? detail.time_unit
+    const timeUnit =
+        window.timeUnit ?? window.time_unit ?? item.timeUnit ?? item.time_unit ?? detail.timeUnit ?? detail.time_unit
     if (duration !== null && duration > 0) {
         return {
             labelKey: 'kimi_quota.limit_window',
@@ -228,42 +222,43 @@ function toKimiRow(
     id: string,
     nowMs: number | null,
     duration: number | null = null,
-    timeUnit?: unknown,
+    timeUnit?: unknown
 ): KimiQuotaRow | null {
     const limit = integerValue(data.limit)
-    let used    = integerValue(data.used)
-    if (used === null && limit !== null) {
-        const remaining = integerValue(data.remaining)
-        if (remaining !== null) {
-            used = limit - remaining
-        }
+    if (limit === null || limit <= 0) {
+        return null
     }
-    if (used === null && limit === null) {
+    let used = integerValue(data.used)
+    if (used === null || used < 0) {
+        const remaining = integerValue(data.remaining)
+        used = remaining === null ? null : limit - remaining
+    }
+    if (used === null || !Number.isFinite(used) || used < 0) {
         return null
     }
 
     const explicitLabel = stringValue(data.name ?? data.title ?? data.label)
-    const reset         = kimiResetInfo(data, nowMs)
-    const label         = explicitLabel ? { label: explicitLabel } : fallbackLabel
+    const reset = kimiResetInfo(data, nowMs)
+    const label = explicitLabel ? { label: explicitLabel } : fallbackLabel
     return {
         id,
         ...label,
-        used: used ?? 0,
-        limit: limit ?? 0,
+        used,
+        limit,
         resetHint: reset.resetHint,
         resetAtMs: reset.resetAtMs,
         periodHours: kimiPeriodHours(
             explicitLabel ?? fallbackLabel.label ?? fallbackLabel.labelKey,
             duration,
-            timeUnit,
+            timeUnit
         ),
     }
 }
 
 export function buildKimiQuotaRows(payload: unknown, nowMs: number | null = Date.now()): KimiQuotaRow[] {
-    const root                 = asRecord(payload)
+    const root = asRecord(payload)
     const rows: KimiQuotaRow[] = []
-    const limits               = root?.limits
+    const limits = root?.limits
 
     if (Array.isArray(limits)) {
         limits.forEach((rawItem, index) => {
@@ -271,18 +266,23 @@ export function buildKimiQuotaRows(payload: unknown, nowMs: number | null = Date
             if (!item) {
                 return
             }
-            const detail   = asRecord(item.detail) ?? item
-            const window   = asRecord(item.window) ?? {}
+            const detail = asRecord(item.detail) ?? item
+            const window = asRecord(item.window) ?? {}
             const duration = integerValue(window.duration ?? item.duration ?? detail.duration)
-            const timeUnit = window.timeUnit ?? window.time_unit ?? item.timeUnit ?? item.time_unit ??
-                             detail.timeUnit ?? detail.time_unit
-            const row      = toKimiRow(
+            const timeUnit =
+                window.timeUnit ??
+                window.time_unit ??
+                item.timeUnit ??
+                item.time_unit ??
+                detail.timeUnit ??
+                detail.time_unit
+            const row = toKimiRow(
                 detail,
                 kimiLimitLabel(item, detail, window, index),
                 `limit-${index}`,
                 nowMs,
                 duration,
-                timeUnit,
+                timeUnit
             )
             if (row) {
                 rows.push(row)
@@ -298,14 +298,16 @@ export function buildKimiQuotaRows(payload: unknown, nowMs: number | null = Date
         }
     }
 
-    const monthly      = asRecord(asRecord(root?.usages)?.limit_month_total)
+    const monthly = asRecord(asRecord(root?.usages)?.limit_month_total)
     const monthlyRatio = numberValue(monthly?.used_ratio)
     if (monthly && monthlyRatio !== null && monthlyRatio >= 0) {
         const used = Math.round(monthlyRatio * 100)
         if (Number.isSafeInteger(used)) {
             const row = toKimiRow(
                 { used, limit: 100, reset_time: monthly.reset_time },
-                { labelKey: 'kimi_quota.monthly_limit' }, 'monthly', nowMs,
+                { labelKey: 'kimi_quota.monthly_limit' },
+                'monthly',
+                nowMs
             )
             if (row) {
                 rows.push(row)
@@ -323,8 +325,8 @@ export function buildKimiQuotaRows(payload: unknown, nowMs: number | null = Date
         if (!row) {
             return []
         }
-        const id     = stringValue(row.id ?? row.name ?? row.label) ?? `row-${index}`
-        const label  = stringValue(row.label ?? row.name ?? row.id) ?? id
+        const id = stringValue(row.id ?? row.name ?? row.label) ?? `row-${index}`
+        const label = stringValue(row.label ?? row.name ?? row.id) ?? id
         const mapped = toKimiRow(row, { label }, id, nowMs)
         return mapped ? [mapped] : []
     })
@@ -374,89 +376,93 @@ function findFableLimit(usage: Record<string, unknown>): ClaudeUsageLimit | null
         if (!limit) {
             return false
         }
-        const kind        = stringValue(limit.kind)?.toLowerCase()
+        const kind = stringValue(limit.kind)?.toLowerCase()
         const displayName = stringValue(asRecord(asRecord(limit.scope)?.model)?.display_name)?.toLowerCase()
-        return kind === 'weekly_scoped' &&
-               (displayName === 'fable' || displayName === 'fable 5') &&
-               numberValue(limit.percent) !== null
+        return (
+            kind === 'weekly_scoped' &&
+            (displayName === 'fable' || displayName === 'fable 5') &&
+            numberValue(limit.percent) !== null
+        )
     })
-    return candidates.find((limit) => limit.is_active === true) ?? candidates[0] ?? null
+    return candidates.find(limit => limit.is_active === true) ?? candidates[0] ?? null
 }
 
 export function buildClaudeQuotaWindows(
     usage: Record<string, unknown>,
-    translate: (key: string) => string,
+    translate: (key: string) => string
 ): ClaudeQuotaWindow[] {
     const windows: ClaudeQuotaWindow[] = []
-    const fableLimit                   = findFableLimit(usage)
-    const balanceKeys                  = new Set<string>()
+    const fableLimit = findFableLimit(usage)
+    const balanceKeys = new Set<string>()
 
     for (const [key, raw] of Object.entries(usage)) {
         const balance = asRecord(raw)
-        if (!balance || (key !== 'iguana_necktie' && (
-            claudeWindowDefinitions.some((definition) => definition.key === key) ||
-            !['limit_dollars', 'used_dollars', 'remaining_dollars', 'utilization', 'resets_at'].every(
-                (field) => Object.prototype.hasOwnProperty.call(balance, field),
-            )
-        ))) {
+        if (
+            !balance ||
+            (key !== 'iguana_necktie' &&
+                (claudeWindowDefinitions.some(definition => definition.key === key) ||
+                    !['limit_dollars', 'used_dollars', 'remaining_dollars', 'utilization', 'resets_at'].every(field =>
+                        Object.prototype.hasOwnProperty.call(balance, field)
+                    )))
+        ) {
             continue
         }
         const remaining = numberValue(balance.remaining_dollars)
-        const used      = numberValue(balance.used_dollars)
-        const limit     = numberValue(balance.limit_dollars)
-        if ([remaining, used, limit].every((amount) => amount === null)) {
+        const used = numberValue(balance.used_dollars)
+        const limit = numberValue(balance.limit_dollars)
+        if ([remaining, used, limit].every(amount => amount === null)) {
             continue
         }
-        const reset    = stringValue(balance.resets_at)
+        const reset = stringValue(balance.resets_at)
         const labelKey = key === 'iguana_necktie' ? 'claude_quota.cloud_session_credits' : 'claude_quota.dollar_balance'
         balanceKeys.add(key)
         windows.push({
-                         id: key === 'iguana_necktie' ? 'cloud-session-credits' : `dollar-${key}`,
-                         label: translate(labelKey),
-                         labelKey,
-                         usedPercent: numberValue(balance.utilization),
-                         resetLabel: formatQuotaResetTime(reset ?? undefined),
-                         resetAtMs: resolveResetMs([reset]),
-                         periodHours: null,
-                         dollarAmounts: { remaining, used, limit },
-                     })
+            id: key === 'iguana_necktie' ? 'cloud-session-credits' : `dollar-${key}`,
+            label: translate(labelKey),
+            labelKey,
+            usedPercent: numberValue(balance.utilization),
+            resetLabel: formatQuotaResetTime(reset ?? undefined),
+            resetAtMs: resolveResetMs([reset]),
+            periodHours: null,
+            dollarAmounts: { remaining, used, limit },
+        })
     }
 
     for (const definition of claudeWindowDefinitions) {
         if (balanceKeys.has(definition.key) || (definition.key === 'iguana_necktie' && fableLimit)) {
             continue
         }
-        const window      = asRecord(usage[definition.key])
+        const window = asRecord(usage[definition.key])
         const usedPercent = numberValue(window?.utilization)
         if (!window || usedPercent === null) {
             continue
         }
         const reset = stringValue(window.resets_at)
         windows.push({
-                         id: definition.id,
-                         label: translate(definition.labelKey),
-                         labelKey: definition.labelKey,
-                         usedPercent,
-                         resetLabel: formatQuotaResetTime(reset ?? undefined),
-                         resetAtMs: resolveResetMs([reset]),
-                         periodHours: definition.periodHours,
-                     })
+            id: definition.id,
+            label: translate(definition.labelKey),
+            labelKey: definition.labelKey,
+            usedPercent,
+            resetLabel: formatQuotaResetTime(reset ?? undefined),
+            resetAtMs: resolveResetMs([reset]),
+            periodHours: definition.periodHours,
+        })
     }
 
     if (fableLimit) {
         const usedPercent = numberValue(fableLimit.percent)
         if (usedPercent !== null) {
-            const reset    = stringValue(fableLimit.resets_at)
+            const reset = stringValue(fableLimit.resets_at)
             const labelKey = 'credentials.quota_window_seven_day_fable'
             windows.push({
-                             id: 'seven-day-fable',
-                             label: translate(labelKey),
-                             labelKey,
-                             usedPercent,
-                             resetLabel: formatQuotaResetTime(reset ?? undefined),
-                             resetAtMs: resolveResetMs([reset]),
-                             periodHours: 168,
-                         })
+                id: 'seven-day-fable',
+                label: translate(labelKey),
+                labelKey,
+                usedPercent,
+                resetLabel: formatQuotaResetTime(reset ?? undefined),
+                resetAtMs: resolveResetMs([reset]),
+                periodHours: 168,
+            })
         }
     }
 

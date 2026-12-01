@@ -1,9 +1,4 @@
 {
-    "entry": [
-        "tests/**/*.{ts,js}"
-    ],
-    "project": [
-        "src/**/*.{ts,tsx}",
-        "tests/**/*.{ts,js}"
-    ]
+    "entry": ["tests/**/*.{ts,js}"],
+    "project": ["src/**/*.{ts,tsx}", "tests/**/*.{ts,js}"]
 }

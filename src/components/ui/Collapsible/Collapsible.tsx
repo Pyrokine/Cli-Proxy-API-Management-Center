@@ -1,5 +1,5 @@
-import {type HTMLAttributes, type PropsWithChildren, type ReactNode, type SyntheticEvent, useState} from 'react'
-import {IconChevronDown} from '../icons'
+import { type HTMLAttributes, type PropsWithChildren, type ReactNode, type SyntheticEvent, useState } from 'react'
+import { IconChevronDown } from '../icons'
 import styles from './Collapsible.module.scss'
 
 interface CollapsibleProps extends HTMLAttributes<HTMLDetailsElement> {
@@ -12,26 +12,26 @@ interface CollapsibleProps extends HTMLAttributes<HTMLDetailsElement> {
 }
 
 export function Collapsible({
-                                label,
-                                hint,
-                                defaultOpen = false,
-                                open,
-                                onToggle,
-                                flush,
-                                children,
-                                className,
-                                ...rest
-                            }: PropsWithChildren<CollapsibleProps>) {
+    label,
+    hint,
+    defaultOpen = false,
+    open,
+    onToggle,
+    flush,
+    children,
+    className,
+    ...rest
+}: PropsWithChildren<CollapsibleProps>) {
     const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen)
-    const resolvedOpen                            = open ?? uncontrolledOpen
-    const cls                                     = [styles.root, className].filter(Boolean).join(' ')
-    const contentCls                              = flush ? styles.contentFlush : styles.content
+    const resolvedOpen = open ?? uncontrolledOpen
+    const cls = [styles.root, className].filter(Boolean).join(' ')
+    const contentCls = flush ? styles.contentFlush : styles.content
 
     return (
         <details
             className={cls}
             open={resolvedOpen}
-            onToggle={(event) => {
+            onToggle={event => {
                 if (open === undefined) {
                     setUncontrolledOpen(event.currentTarget.open)
                 }
@@ -44,7 +44,7 @@ export function Collapsible({
                     <span>{label}</span>
                     {hint ? <span className={styles.summaryHint}>{hint}</span> : null}
                 </span>
-                <span className={styles.chevron} aria-hidden='true'>
+                <span className={styles.chevron} aria-hidden="true">
                     <IconChevronDown size={16} />
                 </span>
             </summary>

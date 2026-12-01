@@ -1,20 +1,14 @@
 {
-    "extends": [
-        "stylelint-config-standard"
-    ],
+    "extends": ["stylelint-config-standard"],
     "customSyntax": "postcss-scss",
     "overrides": [
         {
-            "files": [
-                "**/*.scss"
-            ],
+            "files": ["**/*.scss"],
             "rules": {
                 "at-rule-prelude-no-invalid": [
                     true,
                     {
-                        "ignoreAtRules": [
-                            "mixin"
-                        ]
+                        "ignoreAtRules": ["mixin"]
                     }
                 ],
                 "value-no-invalid": null
@@ -43,9 +37,7 @@
         "property-no-unknown": [
             true,
             {
-                "ignoreProperties": [
-                    "composes"
-                ]
+                "ignoreProperties": ["composes"]
             }
         ],
         "property-no-vendor-prefix": null,
@@ -55,9 +47,7 @@
         "selector-pseudo-class-no-unknown": [
             true,
             {
-                "ignorePseudoClasses": [
-                    "global"
-                ]
+                "ignorePseudoClasses": ["global"]
             }
         ],
         "shorthand-property-no-redundant-values": null,

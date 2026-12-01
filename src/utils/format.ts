@@ -3,14 +3,14 @@
  * 从原项目 src/utils/string.js 迁移
  */
 
-import {getEffectiveTimezone} from '@/stores/useTimezoneStore'
+import { getEffectiveTimezone } from '@/stores/useTimezoneStore'
 
 const resolveDefaultLocale = (): string | undefined => {
-    const fromDocument = typeof document !== 'undefined' ? document.documentElement?.lang?.trim() : ''
+    const fromDocument = typeof document === 'undefined' ? '' : document.documentElement?.lang?.trim()
     if (fromDocument) {
         return fromDocument
     }
-    const fromNavigator = typeof navigator !== 'undefined' ? navigator.language?.trim() : ''
+    const fromNavigator = typeof navigator === 'undefined' ? '' : navigator.language?.trim()
     return fromNavigator || undefined
 }
 
@@ -39,8 +39,8 @@ export function formatFileSize(bytes: number): string {
     }
 
     const units = ['B', 'KB', 'MB', 'GB']
-    const k     = 1024
-    const i     = Math.floor(Math.log(bytes) / Math.log(k))
+    const k = 1024
+    const i = Math.floor(Math.log(bytes) / Math.log(k))
 
     return `${(bytes / Math.pow(k, i)).toFixed(2)} ${units[i]}`
 }
@@ -60,7 +60,7 @@ export function formatDateTime(date: string | Date, locale?: string): string {
     }
 
     const resolvedLocale = locale?.trim() || resolveDefaultLocale()
-    const timeZone       = getEffectiveTimezone()
+    const timeZone = getEffectiveTimezone()
     return d.toLocaleString(resolvedLocale, {
         year: 'numeric',
         month: '2-digit',
@@ -99,36 +99,36 @@ export function formatUnixTimestamp(value: unknown, locale?: string): string {
     }
 
     const asNumber = typeof value === 'number' ? value : Number(value)
-    const date     = (() => {
-        if (!Number.isFinite(asNumber) || Number.isNaN(asNumber)) {
+    const date = (() => {
+        if (!Number.isFinite(asNumber)) {
             return new Date(String(value).replace(/(?<fraction>\.\d{3})\d+/, '$1'))
         }
 
         const abs = Math.abs(asNumber)
 
-        // 秒：常见 10 位（~1e9）
-        if (abs < 1e11) {
+        // 秒：常见 10 位
+        if (abs < 100_000_000_000) {
             return new Date(asNumber * 1000)
         }
 
-        // 毫秒：常见 13 位（~1e12）
-        if (abs < 1e14) {
+        // 毫秒：常见 13 位
+        if (abs < 100_000_000_000_000) {
             return new Date(asNumber)
         }
 
-        // 微秒：常见 16 位（~1e15）
-        if (abs < 1e17) {
+        // 微秒：常见 16 位
+        if (abs < 100_000_000_000_000_000) {
             return new Date(Math.round(asNumber / 1000))
         }
 
-        // 纳秒：常见 19 位（~1e18）
-        return new Date(Math.round(asNumber / 1e6))
+        // 纳秒：常见 19 位
+        return new Date(Math.round(asNumber / 1_000_000))
     })()
 
     if (Number.isNaN(date.getTime())) {
         return ''
     }
-    const timeZone: string | undefined     = getEffectiveTimezone() || undefined
+    const timeZone: string | undefined = getEffectiveTimezone() || undefined
     const opts: Intl.DateTimeFormatOptions = {
         year: 'numeric',
         month: '2-digit',
@@ -159,14 +159,14 @@ export function formatNumber(value: number, locale?: string): string {
  * 将 Date 转为 datetime-local 输入框所需的 "YYYY-MM-DDTHH:mm" 格式
  */
 export function toLocalDateTimeString(date: Date): string {
-    const pad      = (n: number) => String(n).padStart(2, '0')
+    const pad = (n: number) => String(n).padStart(2, '0')
     const datePart = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
     const timePart = `${pad(date.getHours())}:${pad(date.getMinutes())}`
     return `${datePart}T${timePart}`
 }
 
 export function toLocalDateTimeSecondsString(date: Date): string {
-    const pad      = (n: number) => String(n).padStart(2, '0')
+    const pad = (n: number) => String(n).padStart(2, '0')
     const datePart = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
     const timePart = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
     return `${datePart}T${timePart}`

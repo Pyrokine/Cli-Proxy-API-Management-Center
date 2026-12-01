@@ -397,8 +397,9 @@
     width: 100%;
     height: 100%;
     border-radius: 2px;
-    transition: transform 0.15s ease,
-    opacity 0.15s ease;
+    transition:
+        transform 0.15s ease,
+        opacity 0.15s ease;
 
     .healthBlockWrapper:hover &,
     .healthBlockWrapper.healthBlockActive & {

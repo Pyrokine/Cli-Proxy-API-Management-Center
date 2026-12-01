@@ -3,7 +3,7 @@
  * 迁移自基线 utils/models.js
  */
 
-import {getModelProvider, sortModelProviders} from './modelTree'
+import { getModelProvider, sortModelProviders } from './modelTree'
 
 export interface ModelInfo {
     name: string
@@ -42,13 +42,33 @@ function localizeCategoryLabel(id: string, fallback: string, t?: Translator): st
 const providerCategoryId = (provider: string) => provider.toLowerCase().replace(/\s+/g, '-')
 
 const matchCategory = (text: string) => {
-    const provider   = getModelProvider(text)
+    const provider = getModelProvider(text)
     const categoryId = providerCategoryId(provider)
-    return MODEL_CATEGORIES.some((category) => category.id === categoryId) ? categoryId : null
+    return MODEL_CATEGORIES.some(category => category.id === categoryId) ? categoryId : null
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value)
+
+export function readModelListEntries(payload: unknown): unknown[] | null {
+    if (Array.isArray(payload)) {
+        return payload
+    }
+    if (isRecord(payload)) {
+        if (Array.isArray(payload.data)) {
+            return payload.data
+        }
+        if (Array.isArray(payload.models)) {
+            return payload.models
+        }
+    }
+    return null
+}
+
+export function readModelName(entry: Record<string, unknown>): unknown {
+    const { id, name, model, value } = entry
+    return [id, name, model, value].find(Boolean)
+}
 
 export function normalizeModelList(payload: unknown, { dedupe = false, runtime = false } = {}): ModelInfo[] {
     const toModel = (entry: unknown): ModelInfo | null => {
@@ -58,14 +78,14 @@ export function normalizeModelList(payload: unknown, { dedupe = false, runtime =
         if (!isRecord(entry)) {
             return null
         }
-        const name = entry.id || entry.name || entry.model || entry.value
+        const name = readModelName(entry)
         if (!name) {
             return null
         }
 
-        const alias            = entry.alias
-        const displayName      = entry.display_name || entry.displayName
-        const description      = entry.description || entry.note || entry.comment
+        const alias = entry.alias
+        const displayName = entry.display_name || entry.displayName
+        const description = entry.description || entry.note || entry.comment
         const model: ModelInfo = { name: String(name) }
         if (runtime && entry.type === 'copilot' && entry.owned_by === 'copilot') {
             model.provider = 'copilot'
@@ -82,25 +102,14 @@ export function normalizeModelList(payload: unknown, { dedupe = false, runtime =
         return model
     }
 
-    let models: (ModelInfo | null)[] = []
-
-    if (Array.isArray(payload)) {
-        models = payload.map(toModel)
-    } else if (isRecord(payload)) {
-        if (Array.isArray(payload.data)) {
-            models = payload.data.map(toModel)
-        } else if (Array.isArray(payload.models)) {
-            models = payload.models.map(toModel)
-        }
-    }
-
-    const normalized = models.filter(Boolean) as ModelInfo[]
+    const entries = readModelListEntries(payload) ?? []
+    const normalized = entries.map(toModel).filter(model => model !== null)
     if (!dedupe) {
         return normalized
     }
 
     const seen = new Set<string>()
-    return normalized.filter((model) => {
+    return normalized.filter(model => {
         const key = model?.name || ''
         if (!key || seen.has(key)) {
             return false
@@ -125,10 +134,10 @@ interface ModelGroup {
 }
 
 export function classifyModels(
-    models: ModelInfo[]                                                  = [],
-    { otherLabel = 'Other', t }: { otherLabel?: string; t?: Translator } = {},
+    models: ModelInfo[] = [],
+    { otherLabel = 'Other', t }: { otherLabel?: string; t?: Translator } = {}
 ): ModelGroup[] {
-    const groups: ModelGroup[] = MODEL_CATEGORIES.map((category) => ({
+    const groups: ModelGroup[] = MODEL_CATEGORIES.map(category => ({
         id: category.id,
         label: localizeCategoryLabel(category.id, category.label, t),
         items: [],
@@ -136,10 +145,10 @@ export function classifyModels(
 
     const otherGroup: ModelGroup = { id: 'other', label: otherLabel, items: [] }
 
-    models.forEach((model) => {
-        const name      = (model?.name || '').toString()
+    models.forEach(model => {
+        const name = (model?.name || '').toString()
         const matchedId = model.provider ?? matchCategory(name) ?? matchCategory(model.alias || model.displayName || '')
-        const target    = matchedId ? groups.find((group) => group.id === matchedId) : null
+        const target = matchedId ? groups.find(group => group.id === matchedId) : null
 
         if (target) {
             target.items.push(model)
@@ -149,7 +158,7 @@ export function classifyModels(
     })
 
     const populatedGroups = groups
-        .filter((group) => group.items.length > 0)
+        .filter(group => group.items.length > 0)
         .sort((left, right) => sortModelProviders(left.label, right.label))
     if (otherGroup.items.length) {
         populatedGroups.push(otherGroup)

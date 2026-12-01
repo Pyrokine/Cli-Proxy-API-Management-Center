@@ -1,7 +1,7 @@
-import {useEdgeSwipeBack} from '@/hooks/useEdgeSwipeBack'
-import {resolveProviderEditModalState} from '@/hooks/useProviderEditPresentation'
-import {useCallback, useEffect} from 'react'
-import {useLocation, useNavigate} from 'react-router'
+import { useEdgeSwipeBack } from '@/hooks/useEdgeSwipeBack'
+import { resolveProviderEditModalState } from '@/hooks/useProviderEditPresentation'
+import { useCallback, useEffect } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 
 type LocationState = { fromAiProviders?: boolean } | null
 
@@ -10,8 +10,8 @@ type LocationState = { fromAiProviders?: boolean } | null
  * handleBack (with history-aware fallback), Escape key listener, and edge swipe support.
  */
 export function useEditPageNavigation(fallbackPath = '/credentials') {
-    const navigate          = useNavigate()
-    const location          = useLocation()
+    const navigate = useNavigate()
+    const location = useLocation()
     const modalPresentation = resolveProviderEditModalState(location.state, location.pathname)
 
     const handleBack = useCallback(() => {

@@ -196,6 +196,17 @@ bun run build
 
 `bun run lint` 将 warning 视为失败
 
+### 格式化改动文件
+
+执行 `bun install --frozen-lockfile` 后，按文件执行格式化和检查：
+
+```bash
+bun run format src/App.tsx
+bun run format:check src/App.tsx
+```
+
+编辑器使用项目的 `node_modules/prettier`，与命令行共用版本和规则。ESLint 和 Stylelint 单独执行检查
+
 ## 常见问题
 
 - 无法连接或收到 401：检查 API 地址与管理密钥；远程访问还需要 `allow-remote: true`

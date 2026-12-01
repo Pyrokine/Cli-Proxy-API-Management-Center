@@ -1,5 +1,5 @@
-import {usageApi, type UsageSummary} from '@/services/api/usage'
-import {useCallback, useEffect, useRef, useState} from 'react'
+import { usageApi, type UsageSummary } from '@/services/api/usage'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 type Granularity = 'hourly' | 'daily'
 
@@ -24,17 +24,15 @@ function summaryTimeKey(value: string | undefined): string | number {
 
 export function usageSummaryRequestKey(params: UsageSummaryParams = {}): string {
     return JSON.stringify({
-                              from: summaryTimeKey(params.from),
-                              to: summaryTimeKey(params.to),
-                              granularity: params.granularity ?? '',
-                              model: params.model ?? '',
-                              api_key: typeof params.api_key === 'string' ?
-                                       params.api_key :
-                                  [...(params.api_key ?? [])],
-                              api_key_identity: params.api_key_identity ?? '',
-                              credential: params.credential ?? '',
-                              groups: params.groups ?? '',
-                          })
+        from: summaryTimeKey(params.from),
+        to: summaryTimeKey(params.to),
+        granularity: params.granularity ?? '',
+        model: params.model ?? '',
+        api_key: typeof params.api_key === 'string' ? params.api_key : [...(params.api_key ?? [])],
+        api_key_identity: params.api_key_identity ?? '',
+        credential: params.credential ?? '',
+        groups: params.groups ?? '',
+    })
 }
 
 interface UseUsageSummaryReturn {
@@ -50,19 +48,16 @@ interface UseUsageSummaryOptions {
     refreshToken?: number
 }
 
-export function useUsageSummary(
-    params?: UsageSummaryParams,
-    options?: UseUsageSummaryOptions,
-): UseUsageSummaryReturn {
+export function useUsageSummary(params?: UsageSummaryParams, options?: UseUsageSummaryOptions): UseUsageSummaryReturn {
     const { enabled = true, refreshToken } = options ?? {}
-    const [summary, setSummary]            = useState<UsageSummary | null>(null)
-    const [loading, setLoading]            = useState(enabled)
-    const [error, setError]                = useState('')
-    const inflightRef                      = useRef<AbortController | null>(null)
-    const visibleSummary                   = enabled ? summary : null
-    const visibleLoading                   = enabled ? loading : false
-    const visibleError                     = enabled ? error : ''
-    const resolved                         = enabled && !visibleLoading && !visibleError && visibleSummary !== null
+    const [summary, setSummary] = useState<UsageSummary | null>(null)
+    const [loading, setLoading] = useState(enabled)
+    const [error, setError] = useState('')
+    const inflightRef = useRef<AbortController | null>(null)
+    const visibleSummary = enabled ? summary : null
+    const visibleLoading = enabled ? loading : false
+    const visibleError = enabled ? error : ''
+    const resolved = enabled && !visibleLoading && !visibleError && visibleSummary !== null
 
     const reload = useCallback(
         async (overrides?: UsageSummaryParams) => {
@@ -73,14 +68,14 @@ export function useUsageSummary(
             // 3+ concurrent /usage/summary calls and let stale data race the
             // newest one. Last writer wins is the only correct outcome.
             inflightRef.current?.abort()
-            const controller    = new AbortController()
+            const controller = new AbortController()
             inflightRef.current = controller
 
             setLoading(true)
             setError('')
             try {
                 const merged = { ...params, ...overrides }
-                const data   = await usageApi.getSummary(merged, { signal: controller.signal })
+                const data = await usageApi.getSummary(merged, { signal: controller.signal })
                 if (!controller.signal.aborted) {
                     setSummary(data)
                 }
@@ -98,7 +93,7 @@ export function useUsageSummary(
                 }
             }
         },
-        [enabled, params],
+        [enabled, params]
     )
 
     useEffect(() => {
@@ -116,7 +111,7 @@ export function useUsageSummary(
         () => () => {
             inflightRef.current?.abort()
         },
-        [],
+        []
     )
 
     return { summary: visibleSummary, loading: visibleLoading, error: visibleError, resolved, reload }

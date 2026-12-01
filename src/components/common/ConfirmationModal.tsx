@@ -1,13 +1,13 @@
-import {Button} from '@/components/ui/Button'
-import {Modal} from '@/components/ui/Modal'
-import {useNotificationStore} from '@/stores'
-import {useTranslation} from 'react-i18next'
+import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
+import { useNotificationStore } from '@/stores'
+import { useTranslation } from 'react-i18next'
 
 export function ConfirmationModal() {
-    const { t }                  = useTranslation()
-    const confirmation           = useNotificationStore((state) => state.confirmation)
-    const hideConfirmation       = useNotificationStore((state) => state.hideConfirmation)
-    const setConfirmationLoading = useNotificationStore((state) => state.setConfirmationLoading)
+    const { t } = useTranslation()
+    const confirmation = useNotificationStore(state => state.confirmation)
+    const hideConfirmation = useNotificationStore(state => state.hideConfirmation)
+    const setConfirmationLoading = useNotificationStore(state => state.setConfirmationLoading)
 
     const { isOpen, isLoading, options } = confirmation
 
@@ -16,15 +16,15 @@ export function ConfirmationModal() {
     }
 
     const {
-              title,
-              message,
-              onConfirm,
-              onCancel,
-              confirmText,
-              cancelText,
-              variant         = 'primary',
-              confirmDisabled = false,
-          } = options
+        title,
+        message,
+        onConfirm,
+        onCancel,
+        confirmText,
+        cancelText,
+        variant = 'primary',
+        confirmDisabled = false,
+    } = options
 
     const handleConfirm = async () => {
         if (confirmDisabled) {
@@ -56,12 +56,12 @@ export function ConfirmationModal() {
     return (
         <Modal open={isOpen} onClose={handleCancel} title={title} closeDisabled={isLoading}>
             {typeof message === 'string' ? (
-                <p className='confirmation-message'>{message}</p>
+                <p className="confirmation-message">{message}</p>
             ) : (
-                 <div className='confirmation-message'>{message}</div>
-             )}
-            <div className='confirmation-actions'>
-                <Button variant='ghost' onClick={handleCancel} disabled={isLoading}>
+                <div className="confirmation-message">{message}</div>
+            )}
+            <div className="confirmation-actions">
+                <Button variant="ghost" onClick={handleCancel} disabled={isLoading}>
                     {cancelText || t('common.cancel')}
                 </Button>
                 <Button variant={variant} onClick={handleConfirm} loading={isLoading} disabled={confirmDisabled}>

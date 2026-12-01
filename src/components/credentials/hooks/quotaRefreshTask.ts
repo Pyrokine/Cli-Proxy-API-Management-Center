@@ -6,27 +6,26 @@ import {
 } from '@/services/api/quota'
 
 const terminalTaskStatuses = new Set<QuotaRefreshTaskStatus>([
-                                                                 'succeeded',
-                                                                 'failed',
-                                                                 'cancelled',
-                                                                 'inconclusive',
-                                                                 'interrupted',
-                                                             ])
+    'succeeded',
+    'failed',
+    'cancelled',
+    'inconclusive',
+    'interrupted',
+])
 
 const terminalTargetStatuses = new Set<QuotaRefreshTargetStatus>([
-                                                                     'succeeded',
-                                                                     'failed',
-                                                                     'skipped',
-                                                                     'cancelled',
-                                                                     'inconclusive',
-                                                                     'interrupted',
-                                                                 ])
+    'succeeded',
+    'failed',
+    'skipped',
+    'cancelled',
+    'inconclusive',
+    'interrupted',
+])
 
-const isQuotaRefreshTargetTerminal = (status: QuotaRefreshTargetStatus): boolean =>
-    terminalTargetStatuses.has(status)
+const isQuotaRefreshTargetTerminal = (status: QuotaRefreshTargetStatus): boolean => terminalTargetStatuses.has(status)
 
 export const isQuotaRefreshTaskTerminal = (task: QuotaRefreshTask): boolean =>
-    terminalTaskStatuses.has(task.status) && task.targets.every((target) => isQuotaRefreshTargetTerminal(target.status))
+    terminalTaskStatuses.has(task.status) && task.targets.every(target => isQuotaRefreshTargetTerminal(target.status))
 
 export class QuotaRefreshTaskWaitCancelledError extends Error {
     constructor() {
@@ -40,28 +39,26 @@ export class QuotaRefreshTaskWaitTimeoutError extends Error {
 
     constructor(taskId: string) {
         super(`quota refresh task ${taskId} did not reach a terminal state before timeout`)
-        this.name   = 'QuotaRefreshTaskWaitTimeoutError'
+        this.name = 'QuotaRefreshTaskWaitTimeoutError'
         this.taskId = taskId
     }
 }
 
-type QuotaRefreshTaskRequest = (
-    taskId: string,
-    options?: { signal?: AbortSignal },
-) => Promise<QuotaRefreshTask>
+type QuotaRefreshTaskRequest = (taskId: string, options?: { signal?: AbortSignal }) => Promise<QuotaRefreshTask>
 
 type WaitForQuotaRefreshTaskOptions = {
     signal?: AbortSignal
     timeoutMs?: number
     pollIntervalMs?: number
     fetchTask?: QuotaRefreshTaskRequest
+    isCurrent?: () => boolean
     onProgress?: () => Promise<void>
     now?: () => number
     wait?: (milliseconds: number, signal?: AbortSignal) => Promise<void>
 }
 
-const throwIfWaitCancelled = (signal: AbortSignal | undefined): void => {
-    if (signal?.aborted) {
+const throwIfWaitCancelled = ({ signal, isCurrent }: WaitForQuotaRefreshTaskOptions): void => {
+    if (signal?.aborted || isCurrent?.() === false) {
         throw new QuotaRefreshTaskWaitCancelledError()
     }
 }
@@ -72,7 +69,7 @@ const waitForDelay = (milliseconds: number, signal?: AbortSignal): Promise<void>
             reject(new QuotaRefreshTaskWaitCancelledError())
             return
         }
-        const timeoutId   = globalThis.setTimeout(() => {
+        const timeoutId = globalThis.setTimeout(() => {
             signal?.removeEventListener('abort', handleAbort)
             resolve()
         }, milliseconds)
@@ -85,18 +82,18 @@ const waitForDelay = (milliseconds: number, signal?: AbortSignal): Promise<void>
 
 export async function waitForQuotaRefreshTask(
     initialTask: QuotaRefreshTask,
-    options: WaitForQuotaRefreshTaskOptions = {},
+    options: WaitForQuotaRefreshTaskOptions = {}
 ): Promise<QuotaRefreshTask> {
-    const fetchTask      = options.fetchTask ?? quotaApi.getTask
-    const now            = options.now ?? Date.now
-    const wait           = options.wait ?? waitForDelay
-    const timeoutMs      = options.timeoutMs ?? 10 * 60 * 1000
+    const fetchTask = options.fetchTask ?? quotaApi.getTask
+    const now = options.now ?? Date.now
+    const wait = options.wait ?? waitForDelay
+    const timeoutMs = options.timeoutMs ?? 10 * 60 * 1000
     const pollIntervalMs = options.pollIntervalMs ?? 1000
-    const startedAt      = now()
-    let task             = initialTask
+    const startedAt = now()
+    let task = initialTask
 
-    for (; ;) {
-        throwIfWaitCancelled(options.signal)
+    while (true) {
+        throwIfWaitCancelled(options)
         if (isQuotaRefreshTaskTerminal(task)) {
             return task
         }
@@ -106,19 +103,19 @@ export async function waitForQuotaRefreshTask(
         try {
             task = await fetchTask(task.id, { signal: options.signal })
         } catch (error) {
-            throwIfWaitCancelled(options.signal)
+            throwIfWaitCancelled(options)
             throw error
         }
-        throwIfWaitCancelled(options.signal)
+        throwIfWaitCancelled(options)
         if (isQuotaRefreshTaskTerminal(task)) {
             return task
         }
         await options.onProgress?.()
-        throwIfWaitCancelled(options.signal)
+        throwIfWaitCancelled(options)
         try {
             await wait(pollIntervalMs, options.signal)
         } catch (error) {
-            throwIfWaitCancelled(options.signal)
+            throwIfWaitCancelled(options)
             throw error
         }
     }

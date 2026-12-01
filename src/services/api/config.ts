@@ -2,9 +2,9 @@
  * 配置相关 API
  */
 
-import type {Config} from '@/types'
-import {apiClient} from './client'
-import {normalizeConfigResponse} from './transformers'
+import type { Config } from '@/types'
+import { apiClient } from './client'
+import { normalizeConfigResponse } from './transformers'
 
 // noinspection JSUnusedLocalSymbols,JSUnusedGlobalSymbols
 export const configApi = {
@@ -24,20 +24,14 @@ export const configApi = {
     /**
      * 更新 Debug 模式
      */
-    updateDebug: (enabled: boolean) => apiClient.put(
-        '/debug',
-        { value: enabled },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateDebug: (enabled: boolean) =>
+        apiClient.put('/debug', { value: enabled }, { mutationReadback: () => configApi.getConfig() }),
 
     /**
      * 更新代理 URL
      */
-    updateProxyUrl: (proxyUrl: string) => apiClient.put(
-        '/proxy-url',
-        { value: proxyUrl },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateProxyUrl: (proxyUrl: string) =>
+        apiClient.put('/proxy-url', { value: proxyUrl }, { mutationReadback: () => configApi.getConfig() }),
 
     /**
      * 清除代理 URL
@@ -47,20 +41,18 @@ export const configApi = {
     /**
      * 更新重试次数
      */
-    updateRequestRetry: (retryCount: number) => apiClient.put(
-        '/request-retry',
-        { value: retryCount },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateRequestRetry: (retryCount: number) =>
+        apiClient.put('/request-retry', { value: retryCount }, { mutationReadback: () => configApi.getConfig() }),
 
     /**
      * 配额回退：切换项目
      */
-    updateSwitchProject: (enabled: boolean) => apiClient.put(
-        '/quota-exceeded/switch-project',
-        { value: enabled },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateSwitchProject: (enabled: boolean) =>
+        apiClient.put(
+            '/quota-exceeded/switch-project',
+            { value: enabled },
+            { mutationReadback: () => configApi.getConfig() }
+        ),
 
     /**
      * 配额回退：切换预览模型
@@ -69,42 +61,37 @@ export const configApi = {
         apiClient.put(
             '/quota-exceeded/switch-preview-model',
             { value: enabled },
-            { mutationReadback: () => configApi.getConfig() },
+            { mutationReadback: () => configApi.getConfig() }
         ),
 
     /**
      * 使用统计开关
      */
-    updateUsageStatistics: (enabled: boolean) => apiClient.put(
-        '/usage-statistics-enabled',
-        { value: enabled },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateUsageStatistics: (enabled: boolean) =>
+        apiClient.put(
+            '/usage-statistics-enabled',
+            { value: enabled },
+            { mutationReadback: () => configApi.getConfig() }
+        ),
 
     /**
      * 请求日志开关
      */
-    updateRequestLog: (enabled: boolean) => apiClient.put(
-        '/request-log',
-        { value: enabled },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateRequestLog: (enabled: boolean) =>
+        apiClient.put('/request-log', { value: enabled }, { mutationReadback: () => configApi.getConfig() }),
 
     /**
      * 写日志到文件开关
      */
-    updateLoggingToFile: (enabled: boolean) => apiClient.put(
-        '/logging-to-file',
-        { value: enabled },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateLoggingToFile: (enabled: boolean) =>
+        apiClient.put('/logging-to-file', { value: enabled }, { mutationReadback: () => configApi.getConfig() }),
 
     /**
      * 获取日志总大小上限（MB）
      */
     async getLogsMaxTotalSizeMb(): Promise<number> {
-        const data   = await apiClient.get<Record<string, unknown>>('/logs-max-total-size-mb')
-        const value  = data?.['logs-max-total-size-mb'] ?? data?.logsMaxTotalSizeMb ?? 0
+        const data = await apiClient.get<Record<string, unknown>>('/logs-max-total-size-mb')
+        const value = data?.['logs-max-total-size-mb'] ?? data?.logsMaxTotalSizeMb ?? 0
         const parsed = Number(value)
         return Number.isFinite(parsed) ? parsed : 0
     },
@@ -112,20 +99,14 @@ export const configApi = {
     /**
      * 更新日志总大小上限（MB）
      */
-    updateLogsMaxTotalSizeMb: (value: number) => apiClient.put(
-        '/logs-max-total-size-mb',
-        { value },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateLogsMaxTotalSizeMb: (value: number) =>
+        apiClient.put('/logs-max-total-size-mb', { value }, { mutationReadback: () => configApi.getConfig() }),
 
     /**
      * WebSocket 鉴权开关
      */
-    updateWsAuth: (enabled: boolean) => apiClient.put(
-        '/ws-auth',
-        { value: enabled },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateWsAuth: (enabled: boolean) =>
+        apiClient.put('/ws-auth', { value: enabled }, { mutationReadback: () => configApi.getConfig() }),
 
     /**
      * 获取强制模型前缀开关
@@ -138,17 +119,14 @@ export const configApi = {
     /**
      * 更新强制模型前缀开关
      */
-    updateForceModelPrefix: (enabled: boolean) => apiClient.put(
-        '/force-model-prefix',
-        { value: enabled },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateForceModelPrefix: (enabled: boolean) =>
+        apiClient.put('/force-model-prefix', { value: enabled }, { mutationReadback: () => configApi.getConfig() }),
 
     /**
      * 获取路由策略
      */
     async getRoutingStrategy(): Promise<string> {
-        const data     = await apiClient.get<Record<string, unknown>>('/routing/strategy')
+        const data = await apiClient.get<Record<string, unknown>>('/routing/strategy')
         const strategy = data?.strategy ?? data?.['routing-strategy'] ?? data?.routingStrategy
         return typeof strategy === 'string' ? strategy : 'round-robin'
     },
@@ -156,18 +134,15 @@ export const configApi = {
     /**
      * 更新路由策略
      */
-    updateRoutingStrategy: (strategy: string) => apiClient.put(
-        '/routing/strategy',
-        { value: strategy },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateRoutingStrategy: (strategy: string) =>
+        apiClient.put('/routing/strategy', { value: strategy }, { mutationReadback: () => configApi.getConfig() }),
 
     /**
      * 获取自动刷新间隔（秒）
      */
     async getAutoRefreshInterval(): Promise<number> {
-        const data   = await apiClient.get<Record<string, unknown>>('/auto-refresh-interval')
-        const value  = data?.['auto-refresh-interval'] ?? data?.autoRefreshInterval ?? 3
+        const data = await apiClient.get<Record<string, unknown>>('/auto-refresh-interval')
+        const value = data?.['auto-refresh-interval'] ?? data?.autoRefreshInterval ?? 3
         const parsed = Number(value)
         return Number.isFinite(parsed) && parsed >= 0 ? parsed : 3
     },
@@ -175,9 +150,6 @@ export const configApi = {
     /**
      * 更新自动刷新间隔（秒）
      */
-    updateAutoRefreshInterval: (seconds: number) => apiClient.put(
-        '/auto-refresh-interval',
-        { value: seconds },
-        { mutationReadback: () => configApi.getConfig() },
-    ),
+    updateAutoRefreshInterval: (seconds: number) =>
+        apiClient.put('/auto-refresh-interval', { value: seconds }, { mutationReadback: () => configApi.getConfig() }),
 }

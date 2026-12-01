@@ -3,8 +3,8 @@
  */
 
 import i18n from '@/i18n'
-import type {ManagementMutationReceipt} from '@/types/api'
-import {apiClient, MUTATION_TARGET_REACHED} from './client'
+import type { ManagementMutationReceipt } from '@/types/api'
+import { apiClient, MUTATION_TARGET_REACHED } from './client'
 
 export interface UpdateStatus {
     status: 'idle' | 'downloading' | 'verifying' | 'draining' | 'replacing' | 'done' | 'error'
@@ -48,12 +48,16 @@ export interface PanelUpdateState {
     matches_target: boolean
 }
 
+function normalizePanelDigest(value: unknown): string | null {
+    return typeof value === 'string' && /^sha256:[a-f\d]{64}$/i.test(value) ? value.toLowerCase() : null
+}
+
 export const updateApi = {
     trigger: (version: string, attemptID: string) =>
         apiClient.post<{
-            status: string;
-            target_version: string;
-            attempt_id: string;
+            status: string
+            target_version: string
+            attempt_id: string
             compatibility?: UpdateCompatibility
         }>(
             '/update',
@@ -62,9 +66,9 @@ export const updateApi = {
                 attempt_id: attemptID,
             },
             {
-                ...({ validateStatus: (status) => status === 202 }),
+                ...{ validateStatus: status => status === 202 },
                 mutationReadback: () => updateApi.status({ attemptID }),
-            },
+            }
         ),
 
     status: (options?: { signal?: AbortSignal; attemptID?: string }) =>
@@ -77,56 +81,41 @@ export const updateApi = {
         apiClient.get<UpdateCompatibility>(`/update-compatibility?version=${encodeURIComponent(version)}`),
 
     // version is optional; empty string means "latest".
-    getPanelUpdateState: (version?: string) => apiClient.get<PanelUpdateState>('/panel-update', {
-        params: version ? { version } : undefined,
-    }),
+    getPanelUpdateState: (version?: string) =>
+        apiClient.get<PanelUpdateState>('/panel-update', {
+            params: version ? { version } : undefined,
+        }),
 
     async panelUpdate(version?: string) {
         let receipt: ManagementMutationReceipt | undefined
         let alreadyCurrent = false
-        const result       = await apiClient.post<{ status: string; message: string }>(
+        const result = await apiClient.post<{ status: string; message: string }>(
             '/panel-update',
             { version: version ?? '' },
             {
-                onMutationReceipt: (value) => {
+                onMutationReceipt: value => {
                     receipt = value
                 },
-                mutationReadback: async (
-                    _data,
-                    current,
-                ) => {
+                mutationReadback: async (_data, current) => {
                     receipt = current
-                    if (!current.metadata_present &&
-                        !current.result &&
-                        !current.recovery) {
+                    if (!current.metadata_present && !current.result && !current.recovery) {
                         return
                     }
-                    const state  = await updateApi.getPanelUpdateState(version)
-                    const digest = /^sha256:[a-f\d]{64}$/i
-                    // noinspection PointlessBooleanExpressionJS
-                    if (state?.installed !==
-                        true ||
-                        state.matches_target !==
-                        true ||
-                        typeof state.digest !==
-                        'string' ||
-                        typeof state.target_digest !==
-                        'string' ||
-                        !digest.test(state.digest) ||
-                        !digest.test(state.target_digest) ||
-                        state.digest.toLowerCase() !==
-                        state.target_digest.toLowerCase()) {
+                    const state = await updateApi.getPanelUpdateState(version)
+                    const installedDigest = normalizePanelDigest(state?.digest)
+                    const targetDigest = normalizePanelDigest(state?.target_digest)
+                    const matchesDigest = installedDigest !== null && installedDigest === targetDigest
+                    const installedTarget = state?.installed === true && state.matches_target === true
+                    if (!installedTarget || !matchesDigest) {
                         throw new Error(i18n.t('common.mutation_uncertain'))
                     }
                     alreadyCurrent =
-                        current.result?.outcome ===
-                        'uncertain' &&
+                        current.result?.outcome === 'uncertain' &&
                         !current.result.confirmed_effect &&
-                        current.result.effects.length ===
-                        0
+                        current.result.effects.length === 0
                     return MUTATION_TARGET_REACHED
                 },
-            },
+            }
         )
         return { ...result, alreadyCurrent, ...(receipt ? { mutation: receipt } : {}) }
     },

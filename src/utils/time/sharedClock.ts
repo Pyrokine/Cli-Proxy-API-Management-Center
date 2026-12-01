@@ -1,4 +1,4 @@
-import {MINUTE_MS, SECOND_MS} from './durations'
+import { MINUTE_MS, SECOND_MS } from './durations'
 
 interface SharedClock {
     subscribe(listener: () => void): () => void
@@ -21,18 +21,18 @@ interface TestableSharedClock extends SharedClock {
 
 export function createSharedClock(options: SharedClockOptions = {}): TestableSharedClock {
     const {
-              intervalMs = MINUTE_MS,
-              now        = Date.now,
-              setTimer   = (callback, delay) => setInterval(callback, delay),
-              clearTimer = (timerId) => clearInterval(timerId as ReturnType<typeof setInterval>),
-          }              = options
-    const listeners      = new Set<() => void>()
-    let current          = now()
+        intervalMs = MINUTE_MS,
+        now = Date.now,
+        setTimer = (callback, delay) => setInterval(callback, delay),
+        clearTimer = timerId => clearInterval(timerId as ReturnType<typeof setInterval>),
+    } = options
+    const listeners = new Set<() => void>()
+    let current = now()
     let timerId: unknown = null
 
     const tick = () => {
         current = now()
-        listeners.forEach((listener) => listener())
+        listeners.forEach(listener => listener())
     }
 
     return {

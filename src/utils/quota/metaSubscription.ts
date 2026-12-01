@@ -8,8 +8,12 @@ export function parseMetaSubscriptionSnapshot(value: unknown): MetaSubscriptionS
         return null
     }
     const data = value as Record<string, unknown>
-    if (data.available !== false || data.reason !== 'usage_not_provided' ||
-        !Array.isArray(data.windows) || data.windows.length !== 0) {
+    if (
+        data.available !== false ||
+        data.reason !== 'usage_not_provided' ||
+        !Array.isArray(data.windows) ||
+        data.windows.length !== 0
+    ) {
         return null
     }
     return {

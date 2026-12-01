@@ -1,17 +1,17 @@
-import type {ModelEntry} from '@/components/ui/modelInputListUtils'
-import {apiClient} from '@/services/api/client'
-import {resolveProviderProbeProxy} from '@/services/api/providers'
-import {useAuthStore, useNotificationStore} from '@/stores'
-import {buildHeaderObject} from '@/utils/headers'
-import type {ModelInfo} from '@/utils/models'
+import type { ModelEntry } from '@/components/ui/modelInputListUtils'
+import { apiClient } from '@/services/api/client'
+import { resolveProviderProbeProxy } from '@/services/api/providers'
+import { useAuthStore, useNotificationStore } from '@/stores'
+import { buildHeaderObject } from '@/utils/headers'
+import type { ModelInfo } from '@/utils/models'
 import {
     canApplyDiscoveredModels,
     filterProviderDiscoveryModels,
     findMissingProviderModelNames,
     mergeProviderModelEntries,
 } from '@/utils/providerModels'
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {useTranslation} from 'react-i18next'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // ---- Types ----
 
@@ -30,7 +30,7 @@ interface ModelDiscoveryConfig {
         apiKey: string | undefined,
         headers: Record<string, string>,
         proxyUrl: string | undefined,
-        signal: AbortSignal,
+        signal: AbortSignal
     ) => Promise<ModelInfo[]>
 
     /**
@@ -45,7 +45,7 @@ interface ModelDiscoveryConfig {
         context: {
             apiKey: string
             headers: Record<string, string>
-        },
+        }
     ) => string
 
     /** Normalize a model name (e.g. strip Gemini resource prefix) */
@@ -103,25 +103,25 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
         invalidIndexParam: boolean
         invalidIndex: boolean
     },
-    discoveryConfig: ModelDiscoveryConfig,
+    discoveryConfig: ModelDiscoveryConfig
 ): ModelDiscoveryReturn {
-    const { t }                                         = useTranslation()
-    const { showNotification }                          = useNotificationStore()
-    const authGeneration                                = useAuthStore(() => apiClient.getAuthGeneration())
+    const { t } = useTranslation()
+    const { showNotification } = useNotificationStore()
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const [discoveryGeneration, setDiscoveryGeneration] = useState(authGeneration)
-    const sourceLoaded                                  = discoveryGeneration === authGeneration
+    const sourceLoaded = discoveryGeneration === authGeneration
 
-    const [open, setOpen]                         = useState(false)
-    const [endpoint, setEndpoint]                 = useState('')
+    const [open, setOpen] = useState(false)
+    const [endpoint, setEndpoint] = useState('')
     const [discoveredModels, setDiscoveredModels] = useState<ModelInfo[]>([])
-    const [fetching, setFetching]                 = useState(false)
-    const [error, setError]                       = useState('')
-    const [search, setSearch]                     = useState('')
-    const [selected, setSelected]                 = useState<Set<string>>(new Set())
-    const autoFetchSignatureRef                   = useRef<string>('')
-    const requestIdRef                            = useRef(0)
-    const requestControllerRef                    = useRef<AbortController | null>(null)
-    const discoveryConfigRef                      = useRef(discoveryConfig)
+    const [fetching, setFetching] = useState(false)
+    const [error, setError] = useState('')
+    const [search, setSearch] = useState('')
+    const [selected, setSelected] = useState<Set<string>>(new Set())
+    const autoFetchSignatureRef = useRef<string>('')
+    const requestIdRef = useRef(0)
+    const requestControllerRef = useRef<AbortController | null>(null)
+    const discoveryConfigRef = useRef(discoveryConfig)
 
     useEffect(() => {
         discoveryConfigRef.current = discoveryConfig
@@ -136,12 +136,12 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
 
     const filteredModels = useMemo(
         () => filterProviderDiscoveryModels(discoveredModels, search),
-        [discoveredModels, search],
+        [discoveredModels, search]
     )
 
     const missingModelNames = useMemo(
         () => findMissingProviderModelNames(formState.modelEntries, discoveredModels, normalizeName),
-        [discoveredModels, formState.modelEntries, normalizeName],
+        [discoveredModels, formState.modelEntries, normalizeName]
     )
 
     // ---- Merge discovered models into form ----
@@ -153,12 +153,12 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
             }
 
             let addedCount = 0
-            setForm((prev) => {
+            setForm(prev => {
                 if (authGeneration !== apiClient.getAuthGeneration()) {
                     return prev
                 }
                 const merged = mergeProviderModelEntries(prev.modelEntries, selectedModels, normalizeName)
-                addedCount   = merged.addedCount
+                addedCount = merged.addedCount
                 return {
                     ...prev,
                     modelEntries: merged.entries,
@@ -170,155 +170,151 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
                 showNotification(t(key, { count: addedCount }), 'success')
             }
         },
-        [authGeneration, normalizeName, setForm, showNotification, t],
+        [authGeneration, normalizeName, setForm, showNotification, t]
     )
 
     // ---- Fetch models ----
 
-    const fetchDiscovery = useCallback(
-        async () => {
-            if (authGeneration !== apiClient.getAuthGeneration()) {
+    const fetchDiscovery = useCallback(async () => {
+        if (authGeneration !== apiClient.getAuthGeneration()) {
+            return
+        }
+        requestControllerRef.current?.abort()
+        const controller = new AbortController()
+        requestControllerRef.current = controller
+        const requestId = (requestIdRef.current += 1)
+        const isCurrentRequest = () =>
+            authGeneration === apiClient.getAuthGeneration() &&
+            requestIdRef.current === requestId &&
+            !controller.signal.aborted
+        setDiscoveredModels([])
+        setSelected(new Set())
+        setDiscoveryGeneration(authGeneration)
+        setFetching(true)
+        setError('')
+
+        let headerObject: Record<string, string> = {}
+        try {
+            const config = discoveryConfigRef.current
+            headerObject = buildHeaderObject(formState.headers)
+            const apiKey = formState.apiKey.trim() || undefined
+            const proxyUrl = formState.originalProxyUrl
+                ? await resolveProviderProbeProxy(formState.proxyUrl, formState.originalProxyUrl, controller.signal)
+                : formState.proxyUrl?.trim() || undefined
+            if (!isCurrentRequest()) {
                 return
             }
-            requestControllerRef.current?.abort()
-            const controller             = new AbortController()
-            requestControllerRef.current = controller
-            const requestId              = (requestIdRef.current += 1)
-            setDiscoveredModels([])
-            setSelected(new Set())
-            setDiscoveryGeneration(authGeneration)
-            setFetching(true)
-            setError('')
-
-            try {
-                const config       = discoveryConfigRef.current
-                const headerObject = buildHeaderObject(formState.headers)
-                const apiKey       = formState.apiKey.trim() || undefined
-                const proxyUrl     = formState.originalProxyUrl ? await resolveProviderProbeProxy(
-                    formState.proxyUrl, formState.originalProxyUrl, controller.signal,
-                ) : formState.proxyUrl?.trim() || undefined
-                if (controller.signal.aborted || authGeneration !== apiClient.getAuthGeneration()) {
-                    return
-                }
-                const list = await config.fetchModels(
-                    formState.baseUrl ?? '',
-                    apiKey,
-                    headerObject,
-                    proxyUrl,
-                    controller.signal,
-                )
-                if (authGeneration !== apiClient.getAuthGeneration() || requestIdRef.current !== requestId ||
-                    controller.signal.aborted) {
-                    return
-                }
-                setDiscoveredModels(list)
-            } catch (err: unknown) {
-                if (authGeneration !== apiClient.getAuthGeneration() || requestIdRef.current !== requestId ||
-                    controller.signal.aborted) {
-                    return
-                }
-                setDiscoveredModels([])
-                const headerObject = buildHeaderObject(formState.headers)
-                setError(
-                    discoveryConfigRef.current.buildErrorMessage(err, {
-                        apiKey: formState.apiKey.trim(),
-                        headers: headerObject,
-                    }),
-                )
-            } finally {
-                if (requestControllerRef.current === controller) {
-                    requestControllerRef.current = null
-                }
-                if (authGeneration === apiClient.getAuthGeneration() && requestIdRef.current === requestId &&
-                    !controller.signal.aborted) {
-                    setFetching(false)
-                }
+            const list = await config.fetchModels(
+                formState.baseUrl ?? '',
+                apiKey,
+                headerObject,
+                proxyUrl,
+                controller.signal
+            )
+            if (!isCurrentRequest()) {
+                return
             }
-        },
-        [
-            authGeneration,
-            formState.apiKey,
-            formState.baseUrl,
-            formState.headers,
-            formState.originalProxyUrl,
-            formState.proxyUrl,
-        ],
-    )
+            setDiscoveredModels(list)
+        } catch (err: unknown) {
+            if (!isCurrentRequest()) {
+                return
+            }
+            setDiscoveredModels([])
+            setError(
+                discoveryConfigRef.current.buildErrorMessage(err, {
+                    apiKey: formState.apiKey.trim(),
+                    headers: headerObject,
+                })
+            )
+        } finally {
+            if (requestControllerRef.current === controller) {
+                requestControllerRef.current = null
+            }
+            if (isCurrentRequest()) {
+                setFetching(false)
+            }
+        }
+    }, [
+        authGeneration,
+        formState.apiKey,
+        formState.baseUrl,
+        formState.headers,
+        formState.originalProxyUrl,
+        formState.proxyUrl,
+    ])
 
     // ---- Auto-fetch when modal opens ----
 
-    useEffect(
-        () => {
-            let cancelled = false
-            queueMicrotask(() => {
-                if (cancelled || authGeneration !== apiClient.getAuthGeneration()) {
-                    return
-                }
-                if (!open) {
-                    autoFetchSignatureRef.current = ''
-                    requestControllerRef.current?.abort()
-                    requestControllerRef.current = null
-                    requestIdRef.current += 1
-                    setFetching(false)
-                    setDiscoveredModels([])
-                    setSelected(new Set())
-                    setEndpoint('')
-                    setError('')
-                    setSearch('')
-                    setDiscoveryGeneration(authGeneration)
-                    return
-                }
-
-                const config          = discoveryConfigRef.current
-                const nextEndpoint    = config.buildEndpoint(formState.baseUrl ?? '')
-                const headerObject    = buildHeaderObject(formState.headers)
-                const headerSignature = Object.entries(headerObject)
-                                              .sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()))
-                const signature       = JSON.stringify([
-                                                           authGeneration,
-                                                           formState.authIndex?.trim() ?? '',
-                                                           nextEndpoint,
-                                                           formState.apiKey.trim(),
-                                                           formState.proxyUrl?.trim() ?? '',
-                                                           formState.originalProxyUrl?.trim() ?? '',
-                                                           headerSignature,
-                                                       ])
-                if (autoFetchSignatureRef.current === signature) {
-                    return
-                }
-                autoFetchSignatureRef.current = signature
-
+    useEffect(() => {
+        let cancelled = false
+        queueMicrotask(() => {
+            if (cancelled || authGeneration !== apiClient.getAuthGeneration()) {
+                return
+            }
+            if (!open) {
+                autoFetchSignatureRef.current = ''
                 requestControllerRef.current?.abort()
                 requestControllerRef.current = null
                 requestIdRef.current += 1
                 setFetching(false)
-                setEndpoint(nextEndpoint)
                 setDiscoveredModels([])
-                setSearch('')
                 setSelected(new Set())
+                setEndpoint('')
                 setError('')
+                setSearch('')
                 setDiscoveryGeneration(authGeneration)
-
-                if (nextEndpoint && config.canAutoFetch(formState.apiKey.trim(), headerObject)) {
-                    void fetchDiscovery()
-                }
-            })
-            return () => {
-                cancelled = true
+                return
             }
-        },
-        [
-            authGeneration,
-            fetchDiscovery,
-            formState.apiKey,
-            formState.authIndex,
-            formState.baseUrl,
-            formState.headers,
-            formState.originalProxyUrl,
-            formState.proxyUrl,
-            open,
-        ],
-    )
+
+            const config = discoveryConfigRef.current
+            const nextEndpoint = config.buildEndpoint(formState.baseUrl ?? '')
+            const headerObject = buildHeaderObject(formState.headers)
+            const headerSignature = Object.entries(headerObject).sort(([a], [b]) =>
+                a.toLowerCase().localeCompare(b.toLowerCase())
+            )
+            const signature = JSON.stringify([
+                authGeneration,
+                formState.authIndex?.trim() ?? '',
+                nextEndpoint,
+                formState.apiKey.trim(),
+                formState.proxyUrl?.trim() ?? '',
+                formState.originalProxyUrl?.trim() ?? '',
+                headerSignature,
+            ])
+            if (autoFetchSignatureRef.current === signature) {
+                return
+            }
+            autoFetchSignatureRef.current = signature
+
+            requestControllerRef.current?.abort()
+            requestControllerRef.current = null
+            requestIdRef.current += 1
+            setFetching(false)
+            setEndpoint(nextEndpoint)
+            setDiscoveredModels([])
+            setSearch('')
+            setSelected(new Set())
+            setError('')
+            setDiscoveryGeneration(authGeneration)
+
+            if (nextEndpoint && config.canAutoFetch(formState.apiKey.trim(), headerObject)) {
+                void fetchDiscovery()
+            }
+        })
+        return () => {
+            cancelled = true
+        }
+    }, [
+        authGeneration,
+        fetchDiscovery,
+        formState.apiKey,
+        formState.authIndex,
+        formState.baseUrl,
+        formState.headers,
+        formState.originalProxyUrl,
+        formState.proxyUrl,
+        open,
+    ])
 
     useEffect(
         () => () => {
@@ -326,13 +322,13 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
             requestControllerRef.current = null
             requestIdRef.current += 1
         },
-        [],
+        []
     )
 
     // ---- Toggle selection ----
 
     const toggleSelection = (name: string) => {
-        setSelected((prev) => {
+        setSelected(prev => {
             const next = new Set(prev)
             if (next.has(name)) {
                 next.delete(name)
@@ -349,7 +345,7 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
         if (!sourceLoaded || authGeneration !== apiClient.getAuthGeneration()) {
             return
         }
-        const selectedModels = discoveredModels.filter((model) => selected.has(model.name))
+        const selectedModels = discoveredModels.filter(model => selected.has(model.name))
         if (selectedModels.length) {
             mergeDiscoveredModels(selectedModels)
         }
@@ -359,14 +355,10 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
     // ---- Derived flags ----
 
     const canOpen =
-              !flags.disableControls &&
-              !flags.saving &&
-              !flags.loading &&
-              !flags.invalidIndexParam &&
-              !flags.invalidIndex
+        !flags.disableControls && !flags.saving && !flags.loading && !flags.invalidIndexParam && !flags.invalidIndex
 
-    const canApply = sourceLoaded &&
-                     canApplyDiscoveredModels(selected.size, flags.disableControls, flags.saving, fetching)
+    const canApply =
+        sourceLoaded && canApplyDiscoveredModels(selected.size, flags.disableControls, flags.saving, fetching)
 
     return {
         open,

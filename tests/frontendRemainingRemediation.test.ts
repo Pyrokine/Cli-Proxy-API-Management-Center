@@ -1,34 +1,33 @@
-import {Sheet} from '@/components/common/Sheet'
-import {findConfigFieldById, getVisualConfigSectionId} from '@/components/config/configSearchIndex'
-import {shouldFinalizeOAuthAttempt} from '@/components/credentials/oauthAttempts'
-import {Button} from '@/components/ui/Button'
-import {Pagination} from '@/components/ui/Pagination'
+import { Sheet } from '@/components/common/Sheet'
+import { findConfigFieldById, getVisualConfigSectionId } from '@/components/config/configSearchIndex'
+import { shouldFinalizeOAuthAttempt } from '@/components/credentials/oauthAttempts'
+import { Button } from '@/components/ui/Button'
+import { Pagination } from '@/components/ui/Pagination'
 import {
     createUsageEventExport,
     USAGE_EVENT_EXPORT_PAGE_SIZE,
     UsageEventExportLimitError,
 } from '@/components/usage/usageEventExport'
-import {usePagination} from '@/hooks/usePagination'
-import {ModelCheckboxList} from '@/pages/ModelCheckboxList'
-import {collectPluginResourceEntries, resolvePluginAssetURL} from '@/pages/pluginResources'
-import {prepareApiCallAuth} from '@/services/api/apiCall'
-import {MANAGEMENT_SESSION_HEADER} from '@/services/api/client'
-import {DEFAULT_VISUAL_VALUES} from '@/types/visualConfig'
-import {normalizeApiBase} from '@/utils/connection'
-import {buildHeaderObject, hasHeader} from '@/utils/headers'
-import {getErrorMessage} from '@/utils/helpers'
-import {parseXaiQuotaPayload} from '@/utils/quota/xaiBilling'
-import {safeExternalUrl} from '@/utils/validation'
-import {describe, expect, test} from 'bun:test'
-import {createInstance} from 'i18next'
-import {readFileSync} from 'node:fs'
-import React, {createElement, type ReactElement} from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
+import { usePagination } from '@/hooks/usePagination'
+import { translations } from '@/i18n/locales'
+import { ModelCheckboxList } from '@/pages/ModelCheckboxList'
+import { collectPluginResourceEntries, resolvePluginAssetURL } from '@/pages/pluginResources'
+import { prepareApiCallAuth } from '@/services/api/apiCall'
+import { MANAGEMENT_SESSION_HEADER } from '@/services/api/client'
+import { DEFAULT_VISUAL_VALUES } from '@/types/visualConfig'
+import { normalizeApiBase } from '@/utils/connection'
+import { buildHeaderObject, hasHeader } from '@/utils/headers'
+import { getErrorMessage } from '@/utils/helpers'
+import { parseXaiQuotaPayload } from '@/utils/quota/xaiBilling'
+import { safeExternalUrl } from '@/utils/validation'
+import { describe, expect, test } from 'bun:test'
+import { createInstance } from 'i18next'
+import React, { createElement, type ReactElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import {sourceCallback, sourceExpression, sourceInitializer} from './sourceCallbacks'
+import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
-const noop      = () => {
-}
+const noop = () => {}
 const translate = (key: string) => key
 const eventFile = 'components/usage/RequestEventsDetailsCard.tsx'
 
@@ -36,24 +35,33 @@ describe('remaining frontend remediation contracts', () => {
     test('publishes real OAuth phases and refreshes credentials only after final success', () => {
         const phases: string[] = []
         let result!: (value: { status: string; phase: string }) => boolean
-        let successes          = 0
-        const attempt          = {
-            signal: new AbortController().signal, invalidate: noop,
+        let successes = 0
+        const attempt = {
+            signal: new AbortController().signal,
+            invalidate: noop,
             poll: (_request: unknown, receive: typeof result) => {
                 result = receive
             },
         }
-        const poll             = sourceCallback<(state: string, nonce: string, attempt: object) => void>(
+        const poll = sourceCallback<(state: string, nonce: string, attempt: object) => void>(
             'components/credentials/OAuthLoginAction.tsx',
             'startPolling',
             {
-                oauthApi: {}, setPhase: (value: string) => phases.push(value), setStatus: noop, setError: noop,
-                setOauthState: noop, setUserCode: noop, nonceRef: { current: 'synthetic' },
-                scopedSession: { current: null }, onSuccess: () => {
+                oauthApi: {},
+                setPhase: (value: string) => phases.push(value),
+                setStatus: noop,
+                setError: noop,
+                setOauthState: noop,
+                setUserCode: noop,
+                nonceRef: { current: 'synthetic' },
+                scopedSession: { current: null },
+                onSuccess: () => {
                     successes++
                 },
-                t: translate, POLL_INTERVAL: 2000, shouldFinalizeOAuthAttempt,
-            },
+                t: translate,
+                POLL_INTERVAL: 2000,
+                shouldFinalizeOAuthAttempt,
+            }
         )
         poll('state', 'nonce', attempt)
         for (const phase of ['accepted', 'exchanging', 'publishing_file', 'publishing_auth']) {
@@ -69,27 +77,24 @@ describe('remaining frontend remediation contracts', () => {
         const messages = sourceInitializer<Record<string, string>>(
             'components/credentials/OAuthLoginAction.tsx',
             'oauthPhaseMessages',
-            {},
+            {}
         )
-        for (const language of ['en', 'ru', 'zh-CN', 'zh-TW']) {
+        for (const language of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
             const instance = createInstance()
             await instance.init({
-                                    lng: language,
-                                    resources: {
-                                        [language]: {
-                                            translation: JSON.parse(readFileSync(new URL(
-                                                `../src/i18n/locales/${language}.json`,
-                                                import.meta.url,
-                                            ), 'utf8')),
-                                        },
-                                    },
-                                })
+                lng: language,
+                resources: {
+                    [language]: {
+                        translation: translations[language],
+                    },
+                },
+            })
             for (const phase of ['accepted', 'exchanging', 'publishing_file', 'publishing_auth', 'saving']) {
                 expect(instance.t(messages[phase])).not.toBe(messages[phase])
             }
             const errors: string[] = []
-            const attempt          = { signal: new AbortController().signal, isCurrent: () => true, invalidate: noop }
-            const start            = sourceCallback<() => Promise<void>>(
+            const attempt = { signal: new AbortController().signal, isCurrent: () => true, invalidate: noop }
+            const start = sourceCallback<() => Promise<void>>(
                 'components/credentials/OAuthLoginAction.tsx',
                 'startAuth',
                 {
@@ -118,7 +123,7 @@ describe('remaining frontend remediation contracts', () => {
                     startPolling: () => {
                         throw new Error('invalid URL must not poll')
                     },
-                },
+                }
             )
             await start()
             expect(errors[errors.length - 1]).toBe(instance.t('credentials.oauth_invalid_url'))
@@ -126,31 +131,40 @@ describe('remaining frontend remediation contracts', () => {
     })
 
     test('infers xAI subscription from the retained minor-unit limits and preserves explicit plans', () => {
-        for (const [limit, expected] of [[15000, 'supergrok'], [150000, 'supergrokheavy']] as const) {
-            expect(parseXaiQuotaPayload({
-                                            schema_version: 1,
-                                            normalized: { monthly_limit: limit, amount_unit: 'cents' },
-                                        })?.planType).toBe(expected)
+        for (const [limit, expected] of [
+            [15000, 'supergrok'],
+            [150000, 'supergrokheavy'],
+        ] as const) {
+            expect(
+                parseXaiQuotaPayload({
+                    schema_version: 1,
+                    normalized: { monthly_limit: limit, amount_unit: 'cents' },
+                })?.planType
+            ).toBe(expected)
             expect(parseXaiQuotaPayload({ monthly_limit_cents: limit })?.planType).toBe(expected)
-            expect(parseXaiQuotaPayload({
-                                            schema_version: 1,
-                                            normalized: { monthly_limit: limit, amount_unit: 'dollars' },
-                                        })?.planType).toBeNull()
-            expect(parseXaiQuotaPayload({
-                                            schema_version: 1,
-                                            normalized: {
-                                                monthly_limit: limit,
-                                                amount_unit: 'cents',
-                                                plan_name: 'Explicit',
-                                            },
-                                        })?.planType).toBe('Explicit')
+            expect(
+                parseXaiQuotaPayload({
+                    schema_version: 1,
+                    normalized: { monthly_limit: limit, amount_unit: 'dollars' },
+                })?.planType
+            ).toBeNull()
+            expect(
+                parseXaiQuotaPayload({
+                    schema_version: 1,
+                    normalized: {
+                        monthly_limit: limit,
+                        amount_unit: 'cents',
+                        plan_name: 'Explicit',
+                    },
+                })?.planType
+            ).toBe('Explicit')
         }
     })
 
     test('surfaces duplicate Codex authentication headers without sending a connectivity request', async () => {
         const errors: string[] = []
-        let requests           = 0
-        const run              = sourceInitializer<() => Promise<void>>(
+        let requests = 0
+        const run = sourceInitializer<() => Promise<void>>(
             'pages/AiProvidersCodexEditPage.tsx',
             'runCodexConnectivityTest',
             {
@@ -183,7 +197,7 @@ describe('remaining frontend remediation contracts', () => {
                 runConnectivityTest: () => {
                     requests++
                 },
-            },
+            }
         )
         await run()
         expect(requests).toBe(0)
@@ -202,12 +216,12 @@ describe('remaining frontend remediation contracts', () => {
                     },
                 },
                 getErrorMessage,
-            },
+            }
         )
         expect(initial).toEqual({ value: '30000', error: 'storage denied' })
-        let current  = initial
-        let fail     = true
-        let reloads  = 0
+        let current = initial
+        let fail = true
+        let reloads = 0
         const change = sourceInitializer<(value: string) => void>('pages/SystemPage.tsx', 'changeModelsCacheExpiry', {
             localStorage: {
                 setItem: () => {
@@ -215,9 +229,10 @@ describe('remaining frontend remediation contracts', () => {
                         throw new Error('write denied')
                     }
                 },
-            }, getErrorMessage,
+            },
+            getErrorMessage,
             // noinspection JSUnusedGlobalSymbols
-            'setModelsCachePreference': (next: typeof current | ((previous: typeof current) => typeof current)) => {
+            setModelsCachePreference: (next: typeof current | ((previous: typeof current) => typeof current)) => {
                 current = typeof next === 'function' ? next(current) : next
             },
             window: {
@@ -238,16 +253,18 @@ describe('remaining frontend remediation contracts', () => {
     })
 
     test(
-        ('maps controls to their sections, directs quota refresh to inspection, and keeps snapshots out of dirty ' +
-            'sections'),
+        'maps controls to their sections, directs quota refresh to inspection, and keeps snapshots out of dirty ' +
+            'sections',
         () => {
-            expect(Object.keys(DEFAULT_VISUAL_VALUES).filter((field) => !getVisualConfigSectionId(field)))
-                .toEqual(['yamlFields', 'yamlFieldEdits'])
+            expect(Object.keys(DEFAULT_VISUAL_VALUES).filter(field => !getVisualConfigSectionId(field))).toEqual([
+                'yamlFields',
+                'yamlFieldEdits',
+            ])
             for (const field of ['quotaRefreshEnabled', 'quotaRefreshInterval', 'quotaRefreshMaxInterval']) {
                 expect(findConfigFieldById(field)).toMatchObject({
-                                                                     sectionId: 'quota',
+                    sectionId: 'quota',
                     destination: '/credentials?tab=inspection#quota-refresh-settings',
-                                                                 })
+                })
             }
             const dirtySections = sourceCallback<() => Set<string>>(
                 'components/config/VisualConfigEditor.tsx',
@@ -261,8 +278,8 @@ describe('remaining frontend remediation contracts', () => {
                     },
                     baselineValues: DEFAULT_VISUAL_VALUES,
                     // noinspection JSUnusedGlobalSymbols
-                    'getVisualConfigSectionId': getVisualConfigSectionId,
-                },
+                    getVisualConfigSectionId: getVisualConfigSectionId,
+                }
             )()
             expect([...dirtySections].sort()).toEqual(['connectivity', 'network'])
             const nav = sourceInitializer<ReactElement>('components/config/VisualConfigEditor.tsx', 'navContent', {
@@ -280,46 +297,52 @@ describe('remaining frontend remediation contracts', () => {
                 activeSectionId: 'network',
                 dirtySections,
                 handleSectionJump: noop,
-                t: (key: string, options?: { count?: number }) => key.endsWith('nav_errors') ?
-                                                                  `${options?.count} errors` :
-                                                                  'Unsaved changes',
+                t: (key: string, options?: { count?: number }) =>
+                    key.endsWith('nav_errors') ? `${options?.count} errors` : 'Unsaved changes',
             })
             expect(renderToStaticMarkup(nav)).toContain('aria-label="Network · Routing · 2 errors · Unsaved changes"')
-        },
+        }
     )
 
     test('paginates discovery models and notification items through the shared controls', () => {
         const models = Array.from({ length: 23 }, (_, index) => ({ name: `model-${index}` }))
-        const html   = renderToStaticMarkup(createElement(ModelCheckboxList, {
-            models,
-            selected: new Set<string>(),
-            missingModelNames: new Set(models.map((model) => model.name)),
-            onToggle: noop,
-        }))
+        const html = renderToStaticMarkup(
+            createElement(ModelCheckboxList, {
+                models,
+                selected: new Set<string>(),
+                missingModelNames: new Set(models.map(model => model.name)),
+                onToggle: noop,
+            })
+        )
         expect(html).toContain('model-19')
         expect(html).not.toContain('model-20')
-        const items         = Array.from(
-            { length: 12 },
-            (_, index) => ({
-                id: String(index),
-                source: 'release',
-                type: 'info',
-                read: false,
-                message: `Message ${index}`,
-                timestamp: Date.now(),
-            }),
-        )
-        const scope         = {
-            React, ...React, styles: {}, useTranslation: () => ({ t: translate }), Button, Pagination, usePagination,
-            IconBell: () => null, IconCheckCheck: () => null, IconTrash2: () => null,
+        const items = Array.from({ length: 12 }, (_, index) => ({
+            id: String(index),
+            source: 'release',
+            type: 'info',
+            read: false,
+            message: `Message ${index}`,
+            timestamp: Date.now(),
+        }))
+        const scope = {
+            React,
+            ...React,
+            styles: {},
+            useTranslation: () => ({ t: translate }),
+            Button,
+            Pagination,
+            usePagination,
+            IconBell: () => null,
+            IconCheckCheck: () => null,
+            IconTrash2: () => null,
         }
-        const item          = sourceCallback('components/common/NotificationCenter.tsx', 'NotificationItem', {
+        const item = sourceCallback('components/common/NotificationCenter.tsx', 'NotificationItem', {
             React,
             styles: {},
             PERSISTENT_NOTIFICATION_SOURCES: { release: { labelKey: 'Release' } },
             formatRelativeTime: () => 'now',
         })
-        const store         = {
+        const store = {
             panelOpen: true,
             persistentNotifications: items,
             togglePanel: noop,
@@ -328,16 +351,16 @@ describe('remaining frontend remediation contracts', () => {
             markAllAsRead: noop,
             clearAllPersistent: noop,
             // noinspection JSUnusedGlobalSymbols
-            'unreadCount': () => 12,
+            unreadCount: () => 12,
         }
-        const Center        = sourceCallback<React.ComponentType>(
+        const Center = sourceCallback<React.ComponentType>(
             'components/common/NotificationCenter.tsx',
             'NotificationCenter',
             {
                 ...scope,
                 NotificationItem: item,
                 useNotificationStore: (selector: (value: typeof store) => unknown) => selector(store),
-            },
+            }
         )
         const notifications = renderToStaticMarkup(createElement(Center))
         expect(notifications).toContain('Message 4')
@@ -345,14 +368,13 @@ describe('remaining frontend remediation contracts', () => {
     })
 
     test('connects model-management pagination to the actual shared table', () => {
-        const rows  = Array.from({ length: 30 }, (_, index) => ({ key: String(index), name: `Catalog item ${index}` }))
+        const rows = Array.from({ length: 30 }, (_, index) => ({ key: String(index), name: `Catalog item ${index}` }))
         const table = sourceExpression<ReactElement>(
             'pages/ModelManagementPage.tsx',
-            (node, tree) => ts.isJsxSelfClosingElement(node) &&
-                            node.tagName.getText(tree) ===
-                            'Sheet' &&
-                            node.getText(tree)
-                                .includes('visibleTreeTableRows'),
+            (node, tree) =>
+                ts.isJsxSelfClosingElement(node) &&
+                node.tagName.getText(tree) === 'Sheet' &&
+                node.getText(tree).includes('visibleTreeTableRows'),
             {
                 React,
                 Sheet,
@@ -380,17 +402,19 @@ describe('remaining frontend remediation contracts', () => {
                 setSearchValue: noop,
                 refreshing: false,
                 renderModelTreeRow: undefined,
-            },
+            }
         )
-        const html  = renderToStaticMarkup(table)
+        const html = renderToStaticMarkup(table)
         expect(html).toContain('Catalog item 24')
         expect(html).not.toContain('Catalog item 25')
     })
 
     test('retains populated event rows while displaying and clearing refresh failure feedback', () => {
-        const requestEventColumns   = [{ key: 'name', header: 'Name', cell: (row: { name: string }) => row.name }]
+        const requestEventColumns = [{ key: 'name', header: 'Name', cell: (row: { name: string }) => row.name }]
         const renderRequestEventRow = sourceCallback<(row: { id: string; name: string }) => ReactElement>(
-            eventFile, 'renderRequestEventRow', {
+            eventFile,
+            'renderRequestEventRow',
+            {
                 React,
                 Fragment: React.Fragment,
                 styles: {},
@@ -400,47 +424,46 @@ describe('remaining frontend remediation contracts', () => {
                 renderRequestLog: noop,
                 requestLogLabel: 'Request log',
                 t: translate,
-            },
+            }
         )
-        const render                = (fetchError: string | null) => sourceExpression<ReactElement>(
-            eventFile,
-            (
-                node,
-                tree,
-            ) => ts.isConditionalExpression(node) &&
-                 node.condition.getText(tree) ===
-                 'isLoading && rows.length === 0',
-            {
-                React,
-                styles: {},
-                isLoading: false,
-                rows: [
-                    {
-                        id: 'fixture',
-                        name: 'Retained event',
-                    },
-                ],
-                totalCount: 101,
-                fetchError,
-                fetching: false,
-                eventsData: { page: fetchError ? 1 : 2, page_size: 50, total_pages: 3 },
-                accessiblePages: 3,
-                hasActiveFilters: false,
-                t: (key: string, params?: { requested?: number; shown?: number }) =>
-                    key === 'usage_stats.request_events_page_load_failed'
-                    ? `${key}: requested ${params?.requested}, showing ${params?.shown}` : key,
-                isRefreshingRows: false,
-                requestEventColumns,
-                renderRequestEventRow,
-                Sheet,
-                Pagination: ({ page }: { page: number }) => createElement('span', { 'data-page': page }),
-                page: 2,
-                pageSize: 50,
-                setPage: noop,
-                setPageSize: noop,
-            },
-        )
-        const failed                = renderToStaticMarkup(render('Synthetic refresh failure'))
+        const render = (fetchError: string | null) =>
+            sourceExpression<ReactElement>(
+                eventFile,
+                (node, tree) =>
+                    ts.isConditionalExpression(node) &&
+                    node.condition.getText(tree) === 'isLoading && rows.length === 0',
+                {
+                    React,
+                    styles: {},
+                    isLoading: false,
+                    rows: [
+                        {
+                            id: 'fixture',
+                            name: 'Retained event',
+                        },
+                    ],
+                    totalCount: 101,
+                    fetchError,
+                    fetching: false,
+                    eventsData: { page: fetchError ? 1 : 2, page_size: 50, total_pages: 3 },
+                    accessiblePages: 3,
+                    hasActiveFilters: false,
+                    t: (key: string, params?: { requested?: number; shown?: number }) =>
+                        key === 'usage_stats.request_events_page_load_failed'
+                            ? `${key}: requested ${params?.requested}, showing ${params?.shown}`
+                            : key,
+                    isRefreshingRows: false,
+                    requestEventColumns,
+                    renderRequestEventRow,
+                    Sheet,
+                    Pagination: ({ page }: { page: number }) => createElement('span', { 'data-page': page }),
+                    page: 2,
+                    pageSize: 50,
+                    setPage: noop,
+                    setPageSize: noop,
+                }
+            )
+        const failed = renderToStaticMarkup(render('Synthetic refresh failure'))
         expect(failed).toContain('role="alert"')
         expect(failed).toContain('requested 2, showing 1: Synthetic refresh failure')
         expect(failed).toContain('Retained event')
@@ -453,7 +476,7 @@ describe('remaining frontend remediation contracts', () => {
 
     test('exports canonical and sealed event identities after the backup password is supplied', async () => {
         const password = 'fixture-backup-password'
-        const event    = {
+        const event = {
             timestamp: '2026-10-23T10:00:00Z',
             model: 'fixture-model',
             source: 'fixture-source',
@@ -469,7 +492,7 @@ describe('remaining frontend remediation contracts', () => {
         for (const format of ['json', 'csv'] as const) {
             let blob: Blob | undefined
             let confirm: ((password: string) => Promise<void>) | undefined
-            let requests       = 0
+            let requests = 0
             const exportEvents = sourceCallback<(format: string, password: string) => Promise<void>>(
                 eventFile,
                 'exportEvents',
@@ -481,12 +504,9 @@ describe('remaining frontend remediation contracts', () => {
                     authFileMap: new Map(),
                     i18n: { language: 'en' },
                     noApiKeyLabel: '',
-                    notRecordedLabel: '',
-                    modelAliasLookup: {},
                     t: translate,
                     aliases: {},
-                    eventToRow: () => ({
-                        apiKeyMasked: 'My alias',
+                    readRequestEventFields: () => ({
                         user: 'Fixture',
                         requestId: '',
                         completed: null,
@@ -495,27 +515,18 @@ describe('remaining frontend remediation contracts', () => {
                     createUsageEventExport,
                     UsageEventExportLimitError,
                     USAGE_EVENT_EXPORT_PAGE_SIZE,
-                    USAGE_EVENT_CSV_HEADER: sourceInitializer(
-                        eventFile,
-                        'USAGE_EVENT_CSV_HEADER',
-                        {},
-                    ),
+                    USAGE_EVENT_CSV_HEADER: sourceInitializer(eventFile, 'USAGE_EVENT_CSV_HEADER', {}),
                     usageApi: {
-                        getEvents: async (
-                            params: unknown,
-                            options: unknown,
-                        ) => {
+                        getEvents: async (params: unknown, options: unknown) => {
                             requests++
-                            expect(params)
-                                .toEqual({
-                                             page: 1,
-                                             export: true,
-                                         })
-                            expect(options)
-                                .toEqual({
-                                             signal: expect.any(AbortSignal),
-                                             backupPassword: password,
-                                         })
+                            expect(params).toEqual({
+                                page: 1,
+                                export: true,
+                            })
+                            expect(options).toEqual({
+                                signal: expect.any(AbortSignal),
+                                backupPassword: password,
+                            })
                             return {
                                 events: [event],
                                 page: 1,
@@ -527,32 +538,18 @@ describe('remaining frontend remediation contracts', () => {
                     },
                     buildExportParams: () => ({ page: 1 }),
                     normalizeUsageThinking: () => null,
-                    sanitizeUpstreamUrl: sourceCallback(
-                        eventFile,
-                        'sanitizeUpstreamUrl',
-                        {},
-                    ),
-                    observedRequestSpeed: sourceCallback(
-                        eventFile,
-                        'observedRequestSpeed',
-                        {},
-                    ),
-                    encodeCsv: sourceInitializer(
-                        eventFile,
-                        'encodeCsv',
-                        {},
-                    ),
-                    downloadBlob: (value: {
-                        blob: Blob
-                    }) => {
-                        blob =
-                            value.blob
+                    sanitizeUpstreamUrl: sourceCallback(eventFile, 'sanitizeUpstreamUrl', {}),
+                    observedRequestSpeed: sourceCallback(eventFile, 'observedRequestSpeed', {}),
+                    encodeCsv: sourceInitializer(eventFile, 'encodeCsv', {}),
+                    downloadBlob: (value: { blob: Blob }) => {
+                        blob = value.blob
                     },
                     showNotification: noop,
-                },
+                }
             )
             sourceInitializer<(format: string) => void>(eventFile, 'handleExport', {
-                t: translate, exportEvents,
+                t: translate,
+                exportEvents,
                 requestBackupPassword: ({ onConfirm }: { onConfirm: typeof confirm }) => {
                     confirm = onConfirm
                 },
@@ -567,7 +564,10 @@ describe('remaining frontend remediation contracts', () => {
             if (format === 'json') {
                 expect(JSON.parse(text)).toMatchObject([event])
             } else {
-                const [header, row] = text.trimEnd().split('\n').map((line) => line.split(','))
+                const [header, row] = text
+                    .trimEnd()
+                    .split('\n')
+                    .map(line => line.split(','))
                 expect(row[header.indexOf('api_key')]).toBe(`"${event.api_key}"`)
                 expect(row[header.indexOf('raw_api_key')]).toBe(`"${event.raw_api_key}"`)
                 expect(row[header.indexOf('import_data')]).toBe(`"${event.import_data}"`)
@@ -576,21 +576,21 @@ describe('remaining frontend remediation contracts', () => {
     })
 
     test('header refresh dispatches each registered plugin page loader including resource preflight', async () => {
-        const shared                      = globalThis as unknown as {
+        const shared = globalThis as unknown as {
             activeHeaderRefreshHandler?: (() => void | Promise<void>) | null
         }
-        const previous                    = shared.activeHeaderRefreshHandler
+        const previous = shared.activeHeaderRefreshHandler
         shared.activeHeaderRefreshHandler = null
-        const requests: string[]          = []
-        const frames: string[]            = []
-        const entry                       = {
+        const requests: string[] = []
+        const frames: string[] = []
+        const entry = {
             id: 'fixture',
             effective_enabled: true,
             metadata: { name: 'Fixture' },
             logo: '',
             menus: [{ path: '/v0/resource/plugins/fixture/index.html', menu: 'Fixture', description: 'Fixture' }],
         }
-        const common                      = {
+        const common = {
             isCurrentConnection: () => true,
             setLoading: noop,
             setError: noop,
@@ -600,8 +600,8 @@ describe('remaining frontend remediation contracts', () => {
             authGeneration: 7,
             apiClient: { getAuthGeneration: () => 7 },
         }
-        const sessionToken                = 'a'.repeat(64)
-        const resourceScope               = {
+        const sessionToken = 'a'.repeat(64)
+        const resourceScope = {
             ...common,
             loadSeqRef: { current: 0 },
             loadAbortRef: { current: null },
@@ -609,7 +609,7 @@ describe('remaining frontend remediation contracts', () => {
             resourceKey: entry.menus[0].path,
             pluginsApi: {
                 list: async () => {
-                    requests.push('resource-list');
+                    requests.push('resource-list')
                     return { plugins: [entry] }
                 },
             },
@@ -619,33 +619,29 @@ describe('remaining frontend remediation contracts', () => {
             sessionToken,
             MANAGEMENT_SESSION_HEADER,
             // noinspection JSUnusedGlobalSymbols
-            'setIframeSrc': (value: string) => {
+            setIframeSrc: (value: string) => {
                 if (value) {
                     frames.push(value)
                 }
             },
-            trustedPluginResourceURL: sourceInitializer(
-                'pages/PluginResourcePage.tsx',
-                'trustedPluginResourceURL',
-                {
-                    normalizeApiBase,
-                    pluginResourcePathPrefix: '/v0/resource/plugins/',
-                    window: { location: { origin: 'https://fixture.invalid' } },
-                },
-            ),
+            trustedPluginResourceURL: sourceInitializer('pages/PluginResourcePage.tsx', 'trustedPluginResourceURL', {
+                normalizeApiBase,
+                pluginResourcePathPrefix: '/v0/resource/plugins/',
+                window: { location: { origin: 'https://fixture.invalid' } },
+            }),
             fetch: async (url: string, options: RequestInit) => {
                 expect(url).toBe('https://fixture.invalid/cpa/v0/resource/plugins/fixture/index.html')
                 expect(options).toEqual({
-                                            credentials: 'include',
-                                            headers: { [MANAGEMENT_SESSION_HEADER]: sessionToken },
-                                            redirect: 'error',
-                                            signal: expect.any(AbortSignal),
-                                        })
+                    credentials: 'include',
+                    headers: { [MANAGEMENT_SESSION_HEADER]: sessionToken },
+                    redirect: 'error',
+                    signal: expect.any(AbortSignal),
+                })
                 requests.push('resource-preflight')
                 return { ok: true }
             },
         }
-        const pages                       = [
+        const pages = [
             {
                 file: 'pages/PluginManagementPage.tsx',
                 loader: 'fetchPlugins',
@@ -657,7 +653,7 @@ describe('remaining frontend remediation contracts', () => {
                     setRefreshing: noop,
                     pluginsApi: {
                         list: async () => {
-                            requests.push('management');
+                            requests.push('management')
                             return { plugins: [entry] }
                         },
                     },
@@ -668,17 +664,22 @@ describe('remaining frontend remediation contracts', () => {
                 loader: 'loadStore',
                 registration: 'refreshStore',
                 scope: {
-                    ...common, loadAbortRef: { current: null }, pluginStoreApi: {
+                    ...common,
+                    loadAbortRef: { current: null },
+                    pluginStoreApi: {
                         list: async (config: { params: { refresh: boolean } }) => {
                             expect(config.params).toEqual({ refresh: true })
-                            requests.push('store');
+                            requests.push('store')
                             return { plugins: [] }
                         },
-                    }, isAbortError: () => false,
+                    },
+                    isAbortError: () => false,
                 },
             },
             {
-                file: 'pages/PluginResourcePage.tsx', loader: 'loadResource', registration: 'loadResource',
+                file: 'pages/PluginResourcePage.tsx',
+                loader: 'loadResource',
+                registration: 'loadResource',
                 scope: resourceScope,
             },
         ]
@@ -686,32 +687,32 @@ describe('remaining frontend remediation contracts', () => {
             const trigger = sourceInitializer<() => Promise<void>>(
                 'hooks/useHeaderRefresh.ts',
                 'triggerHeaderRefresh',
-                {},
+                {}
             )
             for (const page of pages) {
-                const load    = sourceCallback<() => Promise<void>>(page.file, page.loader, page.scope)
-                const handler = page.registration === page.loader ? load :
-                                sourceCallback<() => Promise<void>>(page.file, page.registration, {
-                                    ...common, [page.loader]: load, startPluginOperation: () => noop,
-                                    beginPluginOperation: () => noop, showNotification: noop,
-                                })
+                const load = sourceCallback<() => Promise<void>>(page.file, page.loader, page.scope)
+                const handler =
+                    page.registration === page.loader
+                        ? load
+                        : sourceCallback<() => Promise<void>>(page.file, page.registration, {
+                              ...common,
+                              [page.loader]: load,
+                              startPluginOperation: () => noop,
+                              beginPluginOperation: () => noop,
+                              showNotification: noop,
+                          })
                 let cleanup: (() => void) | undefined
                 sourceExpression(
                     page.file,
-                    (node, tree) => ts.isCallExpression(node) &&
-                                    node.expression.getText(tree) ===
-                                    'useHeaderRefresh',
+                    (node, tree) => ts.isCallExpression(node) && node.expression.getText(tree) === 'useHeaderRefresh',
                     {
                         [page.registration]: handler,
                         useHeaderRefresh: (registered: typeof handler) => {
-                            cleanup =
-                                sourceCallback<() => () => void>(
-                                    'hooks/useHeaderRefresh.ts',
-                                    'useEffect',
-                                    { handler: registered },
-                                )()
+                            cleanup = sourceCallback<() => () => void>('hooks/useHeaderRefresh.ts', 'useEffect', {
+                                handler: registered,
+                            })()
                         },
-                    },
+                    }
                 )
                 await trigger()
                 cleanup!()
@@ -730,4 +731,3 @@ describe('remaining frontend remediation contracts', () => {
         }
     })
 })
-

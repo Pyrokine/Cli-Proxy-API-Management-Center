@@ -1,8 +1,8 @@
-import {usePageTransitionLayer} from '@/components/common/PageTransitionLayer'
-import {useNotificationStore} from '@/stores'
-import {createElement, useCallback, useEffect, useMemo, useRef, useSyncExternalStore} from 'react'
-import type {BlockerFunction} from 'react-router'
-import {useBlocker, useLocation} from 'react-router'
+import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer'
+import { useNotificationStore } from '@/stores'
+import { createElement, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import type { BlockerFunction } from 'react-router'
+import { useBlocker, useLocation } from 'react-router'
 
 type ConfirmationVariant = 'danger' | 'primary' | 'secondary'
 
@@ -26,9 +26,9 @@ type GuardEntry = {
     dialog: UnsavedChangesDialog
 }
 
-const guardEntries   = new Map<number, GuardEntry>()
+const guardEntries = new Map<number, GuardEntry>()
 const guardListeners = new Set<() => void>()
-let nextGuardID      = 0
+let nextGuardID = 0
 
 const subscribeGuards = (listener: () => void) => {
     guardListeners.add(listener)
@@ -36,7 +36,7 @@ const subscribeGuards = (listener: () => void) => {
 }
 
 const notifyGuards = () => {
-    guardListeners.forEach((listener) => listener())
+    guardListeners.forEach(listener => listener())
 }
 
 const getActiveGuard = (): GuardEntry | null => {
@@ -60,8 +60,8 @@ const removeGuard = (id: number) => {
 
 function UnsavedChangesBlocker({ activeGuard }: { activeGuard: GuardEntry }) {
     const { showConfirmation } = useNotificationStore()
-    const lastBlockedRef       = useRef('')
-    const blocker              = useBlocker(activeGuard.shouldBlock)
+    const lastBlockedRef = useRef('')
+    const blocker = useBlocker(activeGuard.shouldBlock)
 
     const blockedKey = useMemo(() => {
         if (blocker.state !== 'blocked' || !blocker.location) {
@@ -81,14 +81,14 @@ function UnsavedChangesBlocker({ activeGuard }: { activeGuard: GuardEntry }) {
         lastBlockedRef.current = blockedKey
 
         showConfirmation({
-                             title: activeGuard.dialog.title,
-                             message: activeGuard.dialog.message,
-                             confirmText: activeGuard.dialog.confirmText,
-                             cancelText: activeGuard.dialog.cancelText,
-                             variant: activeGuard.dialog.variant ?? 'danger',
-                             onConfirm: () => blocker.proceed(),
-                             onCancel: () => blocker.reset(),
-                         })
+            title: activeGuard.dialog.title,
+            message: activeGuard.dialog.message,
+            confirmText: activeGuard.dialog.confirmText,
+            cancelText: activeGuard.dialog.cancelText,
+            variant: activeGuard.dialog.variant ?? 'danger',
+            onConfirm: () => blocker.proceed(),
+            onCancel: () => blocker.reset(),
+        })
     }, [activeGuard, blockedKey, blocker, showConfirmation])
 
     return null
@@ -104,29 +104,28 @@ export function UnsavedChangesBlockerHost() {
 
 export function useUnsavedChangesGuard(options: UseUnsavedChangesGuardOptions) {
     const { enabled = true, shouldBlock, dialog } = options
-    const pageTransitionLayer                     = usePageTransitionLayer()
-    const isCurrentLayer                          = pageTransitionLayer ?
-                                                    pageTransitionLayer.status === 'current' :
-                                                    true
-    const guardEnabled                            = enabled && isCurrentLayer
-    const guardIDRef                              = useRef(0)
-    const shouldBlockRef                          = useRef<BlockerFunction>(() => false)
-    const dialogRef                               = useRef(dialog)
-    const allowNextNavigationUntilRef             = useRef(0)
-    const allowNextNavigationKeyRef               = useRef('')
-    const location                                = useLocation()
+    const pageTransitionLayer = usePageTransitionLayer()
+    const isCurrentLayer = pageTransitionLayer ? pageTransitionLayer.status === 'current' : true
+    const guardEnabled = enabled && isCurrentLayer
+    const guardIDRef = useRef(0)
+    const shouldBlockRef = useRef<BlockerFunction>(() => false)
+    const dialogRef = useRef(dialog)
+    const allowNextNavigationUntilRef = useRef(0)
+    const allowNextNavigationKeyRef = useRef('')
+    const location = useLocation()
 
     if (guardIDRef.current === 0) {
-        guardIDRef.current = ++nextGuardID
+        nextGuardID += 1
+        guardIDRef.current = nextGuardID
     }
 
     const allowNextNavigation = useCallback(() => {
         allowNextNavigationUntilRef.current = Date.now() + 2_000
-        allowNextNavigationKeyRef.current   = ''
+        allowNextNavigationKeyRef.current = ''
     }, [])
 
     const shouldBlockFunction = useCallback<BlockerFunction>(
-        (args) => {
+        args => {
             const now = Date.now()
 
             if (allowNextNavigationUntilRef.current > now) {
@@ -139,17 +138,17 @@ export function useUnsavedChangesGuard(options: UseUnsavedChangesGuardOptions) {
                 }
             } else if (allowNextNavigationUntilRef.current !== 0) {
                 allowNextNavigationUntilRef.current = 0
-                allowNextNavigationKeyRef.current   = ''
+                allowNextNavigationKeyRef.current = ''
             }
 
             return typeof shouldBlock === 'function' ? shouldBlock(args) : shouldBlock
         },
-        [shouldBlock],
+        [shouldBlock]
     )
 
     useEffect(() => {
         shouldBlockRef.current = shouldBlockFunction
-        dialogRef.current      = dialog
+        dialogRef.current = dialog
     }, [dialog, shouldBlockFunction])
 
     useEffect(() => {
@@ -159,12 +158,12 @@ export function useUnsavedChangesGuard(options: UseUnsavedChangesGuardOptions) {
         }
 
         upsertGuard({
-                        id: guardIDRef.current,
-                        shouldBlock: (args) => shouldBlockRef.current(args),
-                        get dialog() {
-                            return dialogRef.current
-                        },
-                    })
+            id: guardIDRef.current,
+            shouldBlock: args => shouldBlockRef.current(args),
+            get dialog() {
+                return dialogRef.current
+            },
+        })
         return () => removeGuard(guardIDRef.current)
     }, [guardEnabled])
 
@@ -186,7 +185,7 @@ export function useUnsavedChangesGuard(options: UseUnsavedChangesGuardOptions) {
             return
         }
         allowNextNavigationUntilRef.current = 0
-        allowNextNavigationKeyRef.current   = ''
+        allowNextNavigationKeyRef.current = ''
     }, [location.key])
 
     return { allowNextNavigation }

@@ -2,7 +2,7 @@
  * 版本相关 API
  */
 
-import {apiClient} from './client'
+import { apiClient } from './client'
 
 export interface ServerFeatureFlags {
     plugins?: boolean
@@ -33,9 +33,9 @@ interface ServerVersionInfo {
 }
 
 let inflightVersionRequest: {
-                                generation: number
-                                promise: Promise<ServerVersionInfo>
-                            } | null = null
+    generation: number
+    promise: Promise<ServerVersionInfo>
+} | null = null
 
 function getRunningVersion(): Promise<ServerVersionInfo> {
     const generation = apiClient.getAuthGeneration()
@@ -43,27 +43,29 @@ function getRunningVersion(): Promise<ServerVersionInfo> {
         return inflightVersionRequest.promise
     }
 
-    const promise          = apiClient.get<ServerVersionInfo>('/version').then((version) => {
-        const providers = version.oauth_targeted_relogin_providers
-        if (!Array.isArray(providers)) {
-            return version
-        }
-        return {
-            ...version,
-            features: {
-                ...version.features,
-                oauth_targeted_relogin_providers: providers.filter((provider) => typeof provider === 'string'),
-            },
-        }
-    })
-    const request          = { generation, promise }
-    inflightVersionRequest = request
-    const clearRequest     = () => {
-        if (inflightVersionRequest === request) {
-            inflightVersionRequest = null
-        }
-    }
-    void promise.then(clearRequest, clearRequest)
+    const promise: Promise<ServerVersionInfo> = apiClient
+        .get<ServerVersionInfo>('/version')
+        .then(version => {
+            const providers: unknown = version.oauth_targeted_relogin_providers
+            if (!Array.isArray(providers)) {
+                return version
+            }
+            return {
+                ...version,
+                features: {
+                    ...version.features,
+                    oauth_targeted_relogin_providers: providers.filter(
+                        (provider: unknown): provider is string => typeof provider === 'string'
+                    ),
+                },
+            }
+        })
+        .finally(() => {
+            if (inflightVersionRequest?.promise === promise) {
+                inflightVersionRequest = null
+            }
+        })
+    inflightVersionRequest = { generation, promise }
     return promise
 }
 
@@ -77,4 +79,3 @@ export const versionApi = {
     checkLatest: () => apiClient.get<Record<string, unknown>>('/latest-version'),
     get: () => getRunningVersion(),
 }
-

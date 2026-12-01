@@ -1,6 +1,6 @@
-import {API_KEY_STRENGTH_SEGMENTS, type ApiKeyStrengthLevel, evaluateApiKeyStrength} from '@/utils/apiKeyStrength'
-import {type CSSProperties, memo, useMemo} from 'react'
-import {useTranslation} from 'react-i18next'
+import { API_KEY_STRENGTH_SEGMENTS, type ApiKeyStrengthLevel, evaluateApiKeyStrength } from '@/utils/apiKeyStrength'
+import { type CSSProperties, memo, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import styles from './ApiKeyStrengthMeter.module.scss'
 
 const LEVEL_COLORS: Record<ApiKeyStrengthLevel, string> = {
@@ -14,17 +14,11 @@ const LEVEL_COLORS: Record<ApiKeyStrengthLevel, string> = {
 
 const SEGMENT_INDEXES = Array.from({ length: API_KEY_STRENGTH_SEGMENTS }, (_, index) => index)
 
-export const ApiKeyStrengthMeter = memo(function ApiKeyStrengthMeter({
-                                                                         id,
-                                                                         value,
-                                                                     }: {
-    id?: string
-    value: string
-}) {
-    const { t }                                      = useTranslation()
-    const evaluation                                 = useMemo(() => evaluateApiKeyStrength(value), [value])
+export const ApiKeyStrengthMeter = memo(function ApiKeyStrengthMeter({ id, value }: { id?: string; value: string }) {
+    const { t } = useTranslation()
+    const evaluation = useMemo(() => evaluateApiKeyStrength(value), [value])
     const { level, segments, patterns, suggestions } = evaluation
-    const levelLabel                                 = t(`config_management.visual.api_keys.strength.levels.${level}`)
+    const levelLabel = t(`config_management.visual.api_keys.strength.levels.${level}`)
 
     return (
         <div
@@ -38,18 +32,18 @@ export const ApiKeyStrengthMeter = memo(function ApiKeyStrengthMeter({
             </div>
             <div
                 className={styles.track}
-                role='progressbar'
+                role="progressbar"
                 aria-label={t('config_management.visual.api_keys.strength.label')}
                 aria-valuemin={0}
                 aria-valuemax={API_KEY_STRENGTH_SEGMENTS}
                 aria-valuenow={segments}
                 aria-valuetext={levelLabel}
             >
-                {SEGMENT_INDEXES.map((index) => (
+                {SEGMENT_INDEXES.map(index => (
                     <span
                         key={index}
                         className={`${styles.segment} ${index < segments ? styles.segmentFilled : ''}`}
-                        aria-hidden='true'
+                        aria-hidden="true"
                     />
                 ))}
             </div>
@@ -59,9 +53,9 @@ export const ApiKeyStrengthMeter = memo(function ApiKeyStrengthMeter({
                         {t('config_management.visual.api_keys.strength.patterns_title')}
                     </span>
                     <span>
-                        {patterns.map((pattern) => (
-                            t(`config_management.visual.api_keys.strength.patterns.${pattern}`)
-                        )).join(' · ')}
+                        {patterns
+                            .map(pattern => t(`config_management.visual.api_keys.strength.patterns.${pattern}`))
+                            .join(' · ')}
                     </span>
                 </div>
             ) : null}
@@ -71,7 +65,7 @@ export const ApiKeyStrengthMeter = memo(function ApiKeyStrengthMeter({
                         {t('config_management.visual.api_keys.strength.suggestions_title')}
                     </span>
                     <ul className={styles.suggestions}>
-                        {suggestions.map((suggestion) => (
+                        {suggestions.map(suggestion => (
                             <li key={suggestion}>
                                 {t(`config_management.visual.api_keys.strength.suggestions.${suggestion}`)}
                             </li>

@@ -165,12 +165,9 @@
     max-height: clamp(360px, calc(100vh - 300px), 680px);
     border: 1px solid color-mix(in srgb, var(--border-color) 82%, transparent);
     border-radius: $radius-lg;
-    background: radial-gradient(
-        circle at 0 0,
-        color-mix(in srgb, var(--primary-color) 10%, transparent),
-        transparent 32%
-    ),
-    color-mix(in srgb, var(--bg-primary) 94%, transparent);
+    background:
+        radial-gradient(circle at 0 0, color-mix(in srgb, var(--primary-color) 10%, transparent), transparent 32%),
+        color-mix(in srgb, var(--bg-primary) 94%, transparent);
 }
 
 .modelMatrix {
@@ -276,7 +273,9 @@
 .groupRow {
     cursor: pointer;
     background: color-mix(in srgb, var(--bg-secondary) 50%, transparent);
-    transition: background-color 160ms ease, box-shadow 160ms ease;
+    transition:
+        background-color 160ms ease,
+        box-shadow 160ms ease;
 
     td {
         height: 44px;
@@ -304,7 +303,9 @@
 }
 
 .modelRow {
-    transition: background-color 160ms ease, box-shadow 160ms ease;
+    transition:
+        background-color 160ms ease,
+        box-shadow 160ms ease;
 
     &:hover {
         background: color-mix(in srgb, var(--primary-color) 7%, transparent);

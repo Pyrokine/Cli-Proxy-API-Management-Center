@@ -1,5 +1,5 @@
-import {usePageTransitionLayer} from '@/components/common/PageTransitionLayer'
-import {useEffect} from 'react'
+import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer'
+import { useEffect } from 'react'
 
 type HeaderRefreshHandler = () => void | Promise<void>
 
@@ -13,7 +13,7 @@ export const triggerHeaderRefresh = async () => {
 }
 
 export const useHeaderRefresh = (pageHandler?: HeaderRefreshHandler | null) => {
-    const layer   = usePageTransitionLayer()
+    const layer = usePageTransitionLayer()
     const handler = !layer || layer.status === 'current' ? pageHandler : null
     useEffect(() => {
         if (!handler) {

@@ -4,15 +4,15 @@ export const AUTH_STORAGE_TEST_LOCK_NAME = 'cli-proxy-auth:storage-lock'
 
 export class TestLockManager {
     private readonly heldLocks = new Set<string>()
-    private readonly queues    = new Map<string, Array<() => void>>()
+    private readonly queues = new Map<string, Array<() => void>>()
 
     request<T>(
         name: string,
         optionsOrOperation: LockOperation<T> | { signal?: AbortSignal },
-        callback?: LockOperation<T>,
+        callback?: LockOperation<T>
     ): Promise<T> {
         const operation = typeof optionsOrOperation === 'function' ? optionsOrOperation : callback!
-        const signal    = typeof optionsOrOperation === 'function' ? undefined : optionsOrOperation.signal
+        const signal = typeof optionsOrOperation === 'function' ? undefined : optionsOrOperation.signal
         return new Promise<T>((resolve, reject) => {
             const run = () => {
                 this.heldLocks.add(name)
@@ -26,14 +26,14 @@ export class TestLockManager {
                     return
                 }
                 Promise.resolve(result).then(
-                    (value) => {
+                    value => {
                         this.release(name)
                         resolve(value)
                     },
                     (error: unknown) => {
                         this.release(name)
                         reject(error)
-                    },
+                    }
                 )
             }
 
@@ -49,7 +49,7 @@ export class TestLockManager {
 
     private release(name: string): void {
         const queue = this.queues.get(name)
-        const next  = queue?.shift()
+        const next = queue?.shift()
         if (next) {
             next()
             return
@@ -60,10 +60,9 @@ export class TestLockManager {
 }
 
 export function installTestLockManager(): TestLockManager {
-    const manager   = new TestLockManager()
-    const userAgent = typeof navigator !== 'undefined' && navigator.userAgent ?
-                      navigator.userAgent :
-                      'secure-storage-test'
+    const manager = new TestLockManager()
+    const userAgent =
+        typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : 'secure-storage-test'
     Object.defineProperty(globalThis, 'navigator', {
         configurable: true,
         writable: true,

@@ -1,26 +1,30 @@
-import type {PrefixProxyEditorState} from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
-import {describe, expect, mock, spyOn, test} from 'bun:test'
+import type { PrefixProxyEditorState } from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
 import * as React from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 const storage = {
-    getItem: () => null, setItem: () => undefined, removeItem: () => undefined,
-    clear: () => undefined, key: () => null, length: 0,
+    getItem: () => null,
+    setItem: () => undefined,
+    removeItem: () => undefined,
+    clear: () => undefined,
+    key: () => null,
+    length: 0,
 } satisfies Storage
 Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
 Object.defineProperty(globalThis, 'sessionStorage', { value: storage, configurable: true })
 
 const { useAuthFilesPrefixProxyEditor } = await import('@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor')
-const { authFilesApi }                  = await import('@/services/api/authFiles')
-const { apiClient }                     = await import('@/services/api/client')
-const { useNotificationStore }          = await import('@/stores')
+const { authFilesApi } = await import('@/services/api/authFiles')
+const { apiClient } = await import('@/services/api/client')
+const { useNotificationStore } = await import('@/stores')
 
 function deferred<T>() {
     let resolve!: (value: T) => void
     let reject!: (reason: unknown) => void
     const promise = new Promise<T>((accept, decline) => {
-        resolve = accept;
-        reject  = decline
+        resolve = accept
+        reject = decline
     })
     return { promise, resolve, reject }
 }
@@ -42,53 +46,41 @@ function createEditor() {
         state = typeof value === 'function' ? value(state) : value
     }
 
-    const useState = spyOn(React, 'useState')
-        .mockImplementation(((initial: unknown) =>
-                initial === null ? [state, setState] : originalUseState(initial)
-                            ) as typeof React.useState)
+    const useState = spyOn(React, 'useState').mockImplementation(((initial: unknown) =>
+        initial === null ? [state, setState] : originalUseState(initial)) as typeof React.useState)
 
-    const useRef = spyOn(React, 'useRef')
-        .mockImplementation(((initial: unknown) =>
-                initial && typeof initial === 'object' && 'authGeneration' in initial
-                ? editorRef : originalUseRef(initial)
-                            ) as typeof React.useRef)
+    const useRef = spyOn(React, 'useRef').mockImplementation(((initial: unknown) =>
+        initial && typeof initial === 'object' && 'authGeneration' in initial
+            ? editorRef
+            : originalUseRef(initial)) as typeof React.useRef)
 
-    const useEffect = spyOn(React, 'useEffect')
-        .mockImplementation((effect, deps) => {
-            if (deps?.length === 0) {
-                effects.push(effect)
-            }
-        })
+    const useEffect = spyOn(React, 'useEffect').mockImplementation((effect, deps) => {
+        if (deps?.length === 0) {
+            effects.push(effect)
+        }
+    })
 
-    const generation = spyOn(apiClient, 'getAuthGeneration')
-        .mockReturnValue(1)
+    const generation = spyOn(apiClient, 'getAuthGeneration').mockReturnValue(1)
 
     const downloads: ReturnType<typeof deferred<string>>[] = []
 
     const writes: ReturnType<typeof deferred<unknown>>[] = []
 
-    const download = spyOn(authFilesApi, 'downloadText')
-        .mockImplementation(() => {
-            const work = deferred<string>()
-            downloads.push(work)
-            return work.promise
-        })
-
-    const request = spyOn(apiClient, 'patch')
-        .mockImplementation(<T>() => {
-            const work = deferred<unknown>()
-            writes.push(work)
-            return work.promise as Promise<T>
-        })
-
-    const completeMutation = mock(async () => {
+    const download = spyOn(authFilesApi, 'downloadText').mockImplementation(() => {
+        const work = deferred<string>()
+        downloads.push(work)
+        return work.promise
     })
 
-    const notification = spyOn(
-        useNotificationStore.getInitialState(),
-        'showNotification',
-    ).mockImplementation(() => {
+    const request = spyOn(apiClient, 'patch').mockImplementation(<T>() => {
+        const work = deferred<unknown>()
+        writes.push(work)
+        return work.promise as Promise<T>
     })
+
+    const completeMutation = mock(async () => {})
+
+    const notification = spyOn(useNotificationStore.getInitialState(), 'showNotification').mockImplementation(() => {})
 
     const Probe = () => {
         hook = useAuthFilesPrefixProxyEditor({ disableControls: false, completeMutation })
@@ -100,9 +92,9 @@ function createEditor() {
         return hook
     }
     render()
-    const cleanups     = effects.map((effect) => effect()).filter((cleanup) => typeof cleanup === 'function')
-    const file         = { name: 'shared.json', authIndex: 'shared-auth', type: 'codex' }
-    const open         = () => hook.openPrefixProxyEditor(file)
+    const cleanups = effects.map(effect => effect()).filter(cleanup => typeof cleanup === 'function')
+    const file = { name: 'shared.json', authIndex: 'shared-auth', type: 'codex' }
+    const open = () => hook.openPrefixProxyEditor(file)
     const prepareDraft = async () => {
         const pending = open()
         downloads[downloads.length - 1]!.resolve(JSON.stringify({ prefix: 'original' }))
@@ -113,11 +105,20 @@ function createEditor() {
     return {
         get hook() {
             return hook
-        }, get state() {
+        },
+        get state() {
             return state
         },
-        render, open, prepareDraft, downloads, writes, request, notification, generation, completeMutation,
-        unmount: () => cleanups.forEach((cleanup) => cleanup()),
+        render,
+        open,
+        prepareDraft,
+        downloads,
+        writes,
+        request,
+        notification,
+        generation,
+        completeMutation,
+        unmount: () => cleanups.forEach(cleanup => cleanup()),
         restore: () => {
             useState.mockRestore()
             useRef.mockRestore()
@@ -166,17 +167,17 @@ describe('auth-file editor request ownership', () => {
                     expect(editor.notification).not.toHaveBeenCalled()
                     if (newer) {
                         expect(editor.render().prefixProxyEditor).toMatchObject({
-                                                                                    loading: true,
-                                                                                    prefix: '',
-                                                                                    error: null,
-                                                                                })
+                            loading: true,
+                            prefix: '',
+                            error: null,
+                        })
                         editor.downloads[1]!.resolve('{"prefix":"new"}')
                         await newer
                         expect(editor.render().prefixProxyEditor).toMatchObject({
-                                                                                    loading: false,
-                                                                                    prefix: 'new',
-                                                                                    error: null,
-                                                                                })
+                            loading: false,
+                            prefix: 'new',
+                            error: null,
+                        })
                     }
                 } finally {
                     editor.restore()
@@ -189,7 +190,7 @@ describe('auth-file editor request ownership', () => {
         const editor = createEditor()
         try {
             await editor.prepareDraft()
-            const old      = editor.hook
+            const old = editor.hook
             const expected = editor.state
             editor.generation.mockReturnValue(3)
             expect(editor.render().prefixProxyEditor).toBeNull()
@@ -211,14 +212,14 @@ describe('auth-file editor request ownership', () => {
     for (const phase of ['patch', 'reload'] as const) {
         for (const outcome of ['success', 'failure'] as const) {
             test(`ignores an old save ${outcome} when the connection changes during ${phase}`, async () => {
-                const editor  = createEditor()
-                const reload  = deferred<void>()
+                const editor = createEditor()
+                const reload = deferred<void>()
                 const started = deferred<void>()
                 try {
                     await editor.prepareDraft()
                     if (phase === 'reload') {
                         editor.completeMutation.mockImplementation(() => {
-                            started.resolve();
+                            started.resolve()
                             return reload.promise
                         })
                     }
@@ -235,7 +236,7 @@ describe('auth-file editor request ownership', () => {
                     await newer
                     editor.render()
                     const expected = editor.state
-                    const work     = phase === 'patch' ? editor.writes[0]! : reload
+                    const work = phase === 'patch' ? editor.writes[0]! : reload
                     if (outcome === 'failure') {
                         work.reject(new Error('synthetic old save failed'))
                     } else {
@@ -258,7 +259,7 @@ describe('auth-file editor request ownership', () => {
                 const editor = createEditor()
                 try {
                     await editor.prepareDraft()
-                    const old     = editor.hook
+                    const old = editor.hook
                     const pending = old.handlePrefixProxySave()
                     if (boundary === 'unmount') {
                         editor.unmount()
@@ -296,11 +297,13 @@ describe('auth-file editor request ownership', () => {
             editor.downloads[0]!.reject(new Error('synthetic current download failed'))
             await pending
             expect(editor.render().prefixProxyEditor).toMatchObject({
-                                                                        loading: false,
-                                                                        error: 'synthetic current download failed',
-                                                                    })
-            expect(editor.notification)
-                .toHaveBeenCalledWith(expect.stringContaining('synthetic current download failed'), 'error')
+                loading: false,
+                error: 'synthetic current download failed',
+            })
+            expect(editor.notification).toHaveBeenCalledWith(
+                expect.stringContaining('synthetic current download failed'),
+                'error'
+            )
             editor.hook.closePrefixProxyEditor()
             editor.render()
             const retry = editor.open()
@@ -316,7 +319,7 @@ describe('auth-file editor request ownership', () => {
         const editor = createEditor()
         try {
             await editor.prepareDraft()
-            const first  = editor.hook.handlePrefixProxySave()
+            const first = editor.hook.handlePrefixProxySave()
             const second = editor.hook.handlePrefixProxySave()
             expect(editor.request).toHaveBeenCalledTimes(1)
             await second
@@ -326,7 +329,7 @@ describe('auth-file editor request ownership', () => {
             expect(editor.notification).toHaveBeenCalledTimes(1)
             expect(editor.notification).toHaveBeenCalledWith(
                 expect.stringContaining('synthetic current failure'),
-                'error',
+                'error'
             )
             const retry = editor.hook.handlePrefixProxySave()
             editor.writes[1]!.resolve({ status: 'ok' })

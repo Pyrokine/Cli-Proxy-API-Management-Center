@@ -18,8 +18,8 @@ export function parseLooseSemver(input: string): LooseSemver | null {
     return [
         Number(match.groups.major),
         Number(match.groups.minor),
-        match.groups.patch !== undefined ? Number(match.groups.patch) : 0,
-        match.groups.aug !== undefined ? Number(match.groups.aug) : 0,
+        match.groups.patch === undefined ? 0 : Number(match.groups.patch),
+        match.groups.aug === undefined ? 0 : Number(match.groups.aug),
     ]
 }
 

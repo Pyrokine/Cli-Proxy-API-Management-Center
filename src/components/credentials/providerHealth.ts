@@ -1,7 +1,7 @@
-import type {AccountInspectionStatusResponse} from '@/services/api/accountInspection'
-import type {QuotaStatusResponse} from '@/services/api/quota'
-import type {UsageSummary} from '@/services/api/usage'
-import type {AuthFileItem} from '@/types/authFile'
+import type { AccountInspectionStatusResponse } from '@/services/api/accountInspection'
+import type { QuotaStatusResponse } from '@/services/api/quota'
+import type { UsageSummary } from '@/services/api/usage'
+import type { AuthFileItem } from '@/types/authFile'
 
 type ProviderHealthStatus = 'healthy' | 'warning' | 'error' | 'unknown'
 
@@ -87,7 +87,7 @@ const earlierTime = (current: string | number | null | undefined, next: string |
         return next
     }
     const currentTime = new Date(current).getTime()
-    const nextTime    = new Date(next).getTime()
+    const nextTime = new Date(next).getTime()
     if (Number.isNaN(currentTime)) {
         return next
     }
@@ -112,12 +112,12 @@ const deriveStatus = (row: ProviderHealthRow): ProviderHealthStatus => {
 }
 
 export function buildProviderHealthRows({
-                                            inspectionStatus,
-                                            quotaStatus,
-                                            usageSummary,
-                                            authFiles,
-                                        }: ProviderHealthInput): ProviderHealthRow[] {
-    const rows   = new Map<string, ProviderHealthRow>()
+    inspectionStatus,
+    quotaStatus,
+    usageSummary,
+    authFiles,
+}: ProviderHealthInput): ProviderHealthRow[] {
+    const rows = new Map<string, ProviderHealthRow>()
     const getRow = (providerValue: unknown) => {
         const provider = normalizeProvider(providerValue)
         const existing = rows.get(provider)
@@ -130,28 +130,28 @@ export function buildProviderHealthRows({
     }
 
     const providersWithUsage = new Set<string>()
-    Object.values(usageSummary?.by_provider ?? {}).forEach((summary) => {
+    Object.values(usageSummary?.by_provider ?? {}).forEach(summary => {
         const row = getRow(summary.provider)
         providersWithUsage.add(row.provider)
         row.requestSuccess = toNumber(summary.success)
         row.requestFailure = toNumber(summary.failure)
     })
 
-    Object.values(inspectionStatus?.summary_by_provider ?? {}).forEach((summary) => {
-        const row               = getRow(summary.provider)
+    Object.values(inspectionStatus?.summary_by_provider ?? {}).forEach(summary => {
+        const row = getRow(summary.provider)
         row.inspectionAvailable = true
-        row.accountTotal        = toNumber(summary.total)
-        row.normal              = toNumber(summary.normal)
-        row.abnormal            = toNumber(summary.abnormal)
-        row.disabled            = toNumber(summary.disabled)
-        row.unavailable         = toNumber(summary.unavailable)
-        row.unknown             = toNumber(summary.unknown)
-        row.tokenInvalid        = toNumber(summary.token_invalid)
-        row.refreshFailed       = toNumber(summary.refresh_failed)
-        row.lastCheckedAt       = summary.last_checked_at ?? null
+        row.accountTotal = toNumber(summary.total)
+        row.normal = toNumber(summary.normal)
+        row.abnormal = toNumber(summary.abnormal)
+        row.disabled = toNumber(summary.disabled)
+        row.unavailable = toNumber(summary.unavailable)
+        row.unknown = toNumber(summary.unknown)
+        row.tokenInvalid = toNumber(summary.token_invalid)
+        row.refreshFailed = toNumber(summary.refresh_failed)
+        row.lastCheckedAt = summary.last_checked_at ?? null
     })
 
-    authFiles?.forEach((item) => {
+    authFiles?.forEach(item => {
         const row = getRow(item.provider ?? item.type)
         if (!row.inspectionAvailable) {
             row.accountTotal++
@@ -174,7 +174,7 @@ export function buildProviderHealthRows({
                 row.requestFailure += toNumber(item.failed)
             } else {
                 const buckets = item.recentRequests ?? []
-                buckets.forEach((bucket) => {
+                buckets.forEach(bucket => {
                     row.requestSuccess += toNumber(bucket.success)
                     row.requestFailure += toNumber(bucket.failed)
                 })
@@ -183,28 +183,28 @@ export function buildProviderHealthRows({
         row.nextRetryAfter = earlierTime(row.nextRetryAfter, item.nextRetryAfter)
     })
 
-    Object.values(quotaStatus?.by_provider ?? {}).forEach((summary) => {
-        const row                = getRow(summary.provider)
-        row.quotaAvailable       = true
+    Object.values(quotaStatus?.by_provider ?? {}).forEach(summary => {
+        const row = getRow(summary.provider)
+        row.quotaAvailable = true
         row.quotaCredentialCount = toNumber(summary.credential_count)
-        row.quotaError           = toNumber(summary.error)
-        row.quotaBanned          = toNumber(summary.banned)
-        row.quotaExceeded        = toNumber(summary.quota_exceeded)
-        row.quotaDisabled        = toNumber(summary.disabled)
-        row.quotaFailureCount    = toNumber(summary.failure_count)
-        row.nextRefreshAt        = summary.next_refresh_at ?? null
+        row.quotaError = toNumber(summary.error)
+        row.quotaBanned = toNumber(summary.banned)
+        row.quotaExceeded = toNumber(summary.quota_exceeded)
+        row.quotaDisabled = toNumber(summary.disabled)
+        row.quotaFailureCount = toNumber(summary.failure_count)
+        row.nextRefreshAt = summary.next_refresh_at ?? null
     })
 
-    rows.forEach((row) => {
+    rows.forEach(row => {
         row.accountCountsAvailable = row.inspectionAvailable || authFiles !== undefined
-        row.requestTotal           = row.requestSuccess + row.requestFailure
-        row.errorRate              = row.requestTotal > 0 ? row.requestFailure / row.requestTotal : null
-        row.status                 = deriveStatus(row)
+        row.requestTotal = row.requestSuccess + row.requestFailure
+        row.errorRate = row.requestTotal > 0 ? row.requestFailure / row.requestTotal : null
+        row.status = deriveStatus(row)
     })
 
     return [...rows.values()].sort((a, b) => {
         const statusOrder: Record<ProviderHealthStatus, number> = { error: 0, warning: 1, unknown: 2, healthy: 3 }
-        const statusDiff                                        = statusOrder[a.status] - statusOrder[b.status]
+        const statusDiff = statusOrder[a.status] - statusOrder[b.status]
         return statusDiff === 0 ? a.provider.localeCompare(b.provider) : statusDiff
     })
 }

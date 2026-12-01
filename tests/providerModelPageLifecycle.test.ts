@@ -1,46 +1,52 @@
-import {apiClient} from '@/services/api/client'
-import type {ModelInfo} from '@/utils/models'
-import {findMissingProviderModelNames} from '@/utils/providerModels'
-import {describe, expect, mock, spyOn, test} from 'bun:test'
-import {sourceCallback, sourceInitializer} from './sourceCallbacks'
+import { apiClient } from '@/services/api/client'
+import type { ModelInfo } from '@/utils/models'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
+import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
 const file = 'pages/ProviderModelsPage.tsx'
 
 function page() {
-    const generation                        = spyOn(apiClient, 'getAuthGeneration').mockReturnValue(1)
+    const generation = spyOn(apiClient, 'getAuthGeneration').mockReturnValue(1)
     let resolve!: (value: ModelInfo[]) => void
     let reject!: (reason: unknown) => void
-    const response                          = new Promise<ModelInfo[]>((accept, decline) => {
-        resolve = accept;
-        reject  = decline
+    const response = new Promise<ModelInfo[]>((accept, decline) => {
+        resolve = accept
+        reject = decline
     })
-    const fetchModels                       = mock(() => response)
+    const fetchModels = mock(() => response)
     const updates: Array<[string, unknown]> = []
-    const requestControllerRef              = { current: null as AbortController | null }
-    const requestGenerationRef              = { current: 0 }
-    const scope                             = {
-        apiClient, authGeneration: 1, initialLoading: false, requestControllerRef, requestGenerationRef,
-        configuredModelEntries: [],
+    const requestControllerRef = { current: null as AbortController | null }
+    const requestGenerationRef = { current: 0 }
+    const scope = {
+        apiClient,
+        authGeneration: 1,
+        initialLoading: false,
+        requestControllerRef,
+        requestGenerationRef,
+        fetchModels,
+        buildErrorDiagnostic: undefined,
+        fetchErrorLabel: 'failure',
+        i18nPrefix: 'synthetic',
+        t: (key: string) => key,
+        buildEndpoint: () => 'https://fixture.invalid/v1/models',
         // noinspection JSUnusedGlobalSymbols
-        'findMissingProviderModelNames': findMissingProviderModelNames, fetchModels,
-        buildErrorDiagnostic: undefined, fetchErrorLabel: 'failure', i18nPrefix: 'synthetic',
-        t: (key: string) => key, buildEndpoint: () => 'https://fixture.invalid/v1/models',
+        buildAutoFetchSignature: () => 'fixture',
+        autoFetchSignatureRef: { current: '' },
+        canAutoFetch: () => true,
         // noinspection JSUnusedGlobalSymbols
-        'buildAutoFetchSignature': () => 'fixture', autoFetchSignatureRef: { current: '' }, canAutoFetch: () => true,
-        // noinspection JSUnusedGlobalSymbols
-        'setFetching': (value: boolean) => updates.push(['fetching', value]),
+        setFetching: (value: boolean) => updates.push(['fetching', value]),
         setError: (value: string) => updates.push(['error', value]),
         // noinspection JSUnusedGlobalSymbols
-        'setModels': (value: ModelInfo[]) => updates.push(['models', value]),
+        setModels: (value: ModelInfo[]) => updates.push(['models', value]),
         setSelected: (value: Set<string>) => updates.push(['selected', value]),
         // noinspection JSUnusedGlobalSymbols
-        'setEndpoint': (value: string) => updates.push(['endpoint', value]),
+        setEndpoint: (value: string) => updates.push(['endpoint', value]),
         // noinspection JSUnusedGlobalSymbols
-        'setSearch': (value: string) => updates.push(['search', value]),
+        setSearch: (value: string) => updates.push(['search', value]),
         // noinspection JSUnusedGlobalSymbols
-        'setDiscoveryGeneration': (value: number) => updates.push(['generation', value]),
+        setDiscoveryGeneration: (value: number) => updates.push(['generation', value]),
     }
-    const doFetch                           = sourceCallback<() => Promise<void>>(file, 'doFetch', scope)
+    const doFetch = sourceCallback<() => Promise<void>>(file, 'doFetch', scope)
     return {
         scope: { ...scope, doFetch },
         doFetch,
@@ -59,7 +65,7 @@ describe('shared provider model page result ownership', () => {
             const current = page()
             try {
                 const pending = current.doFetch()
-                const before  = [...current.updates]
+                const before = [...current.updates]
                 current.generation.mockReturnValue(3)
                 if (outcome === 'success') {
                     current.resolve([{ name: 'old-model' }])
@@ -95,7 +101,7 @@ describe('shared provider model page result ownership', () => {
                 file,
                 'useEffect',
                 current.scope,
-                'requestControllerRef.current?.abort()',
+                'requestControllerRef.current?.abort()'
             )()()
             const before = [...current.updates]
             current.resolve([{ name: 'old-model' }])
@@ -116,7 +122,7 @@ describe('shared provider model page result ownership', () => {
                 file,
                 'useEffect',
                 current.scope,
-                'requestControllerRef.current?.abort()',
+                'requestControllerRef.current?.abort()'
             )()()
             current.resolve([])
             await Promise.resolve()
@@ -130,15 +136,14 @@ describe('shared provider model page result ownership', () => {
 
     test('equivalent auto-fetch dependencies leave the current result and request untouched', async () => {
         const current = page()
-        const doFetch = mock(async () => {
-        })
+        const doFetch = mock(async () => {})
         try {
             const scope = { ...current.scope, doFetch }
             sourceCallback<() => (() => void) | void>(file, 'useEffect', scope, 0)()
             await Promise.resolve()
-            const controller                     = new AbortController()
+            const controller = new AbortController()
             current.requestControllerRef.current = controller
-            const before                         = [...current.updates]
+            const before = [...current.updates]
             sourceCallback<() => (() => void) | void>(file, 'useEffect', scope, 0)()
             await Promise.resolve()
             expect(controller.signal.aborted).toBe(false)
@@ -150,11 +155,9 @@ describe('shared provider model page result ownership', () => {
     })
 
     test('old apply callbacks cannot merge models or navigate on another connection', () => {
-        const current               = page()
-        const mergeDiscoveredModels = mock(() => {
-        })
-        const handleBack            = mock(() => {
-        })
+        const current = page()
+        const mergeDiscoveredModels = mock(() => {})
+        const handleBack = mock(() => {})
         try {
             const scope = {
                 ...current.scope,

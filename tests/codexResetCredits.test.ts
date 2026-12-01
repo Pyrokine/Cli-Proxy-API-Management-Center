@@ -6,21 +6,24 @@ import {
     resolveCodexResetCredits,
     runCodexResetCreditAction,
 } from '@/utils/quota/codexResetCredits'
-import {normalizeCodexAccountCredits} from '@/utils/quota/parsers'
-import {describe, expect, test} from 'bun:test'
+import { normalizeCodexAccountCredits } from '@/utils/quota/parsers'
+import { describe, expect, test } from 'bun:test'
 import sharedCases from './fixtures/codex-reset-credit-cases.json'
 
 describe('Codex reset credits', () => {
     for (const item of sharedCases.cases) {
         test(`matches the backend eligibility contract: ${item.name}`, () => {
-            const probe = parseCodexResetCreditProbe({
-                                                         purpose: 'codex_reset_credit',
-                                                         auth_index: 'synthetic-index',
-                                                         generation: 1,
-                                                         checked_at: sharedCases.checked_at,
-                                                         availability: item.expected,
-                                                         data: item.data,
-                                                     }, 'synthetic-index')
+            const probe = parseCodexResetCreditProbe(
+                {
+                    purpose: 'codex_reset_credit',
+                    auth_index: 'synthetic-index',
+                    generation: 1,
+                    checked_at: sharedCases.checked_at,
+                    availability: item.expected,
+                    data: item.data,
+                },
+                'synthetic-index'
+            )
             if (item.expected === 'error') {
                 expect(probe).toBeNull()
             } else {
@@ -29,17 +32,21 @@ describe('Codex reset credits', () => {
         })
     }
 
-    test('recomputes expiration at each current check rather than retaining yesterday\'s expiry state', () => {
-        const details   = {
-            available_count: 1, credits: [
+    test("recomputes expiration at each current check rather than retaining yesterday's expiry state", () => {
+        const details = {
+            available_count: 1,
+            credits: [
                 {
-                    id: 'synthetic-expiring', reset_type: 'codex_rate_limits',
-                    status: 'available', expires_at: '2026-10-21T12:00:00Z', expiryState: 'valid',
+                    id: 'synthetic-expiring',
+                    reset_type: 'codex_rate_limits',
+                    status: 'available',
+                    expires_at: '2026-10-21T12:00:00Z',
+                    expiryState: 'valid',
                 },
             ],
         }
         const yesterday = resolveCodexResetCredits(null, details, Date.parse('2026-10-20T12:00:00Z'))
-        const today     = resolveCodexResetCredits(null, details, Date.parse('2026-10-21T12:00:00Z'))
+        const today = resolveCodexResetCredits(null, details, Date.parse('2026-10-21T12:00:00Z'))
         expect(yesterday.credits[0]?.expiryState).toBe('valid')
         expect(yesterday.availability).toBe('available')
         expect(today.availableCount).toMatchObject({ state: 'known', value: 1 })
@@ -48,24 +55,30 @@ describe('Codex reset credits', () => {
     })
 
     test('awaits a current count query before dispatching a consuming action', async () => {
-        let queries        = 0
-        let consumes       = 0
-        const availability = await runCodexResetCreditAction(async () => {
-            queries += 1
-            return resolveCodexResetCredits({ available_count: 0 }, null).availableCount
-        }, async () => {
-            consumes += 1
-        })
+        let queries = 0
+        let consumes = 0
+        const availability = await runCodexResetCreditAction(
+            async () => {
+                queries += 1
+                return resolveCodexResetCredits({ available_count: 0 }, null).availableCount
+            },
+            async () => {
+                consumes += 1
+            }
+        )
         expect(availability).toBe('none')
         expect(queries).toBe(1)
         expect(consumes).toBe(0)
     })
 
     test('keeps owned credits available when the applicable count is zero', () => {
-        const resolved = resolveCodexResetCredits({
-                                                      available_count: 1,
-                                                      applicable_available_count: 0,
-                                                  }, null)
+        const resolved = resolveCodexResetCredits(
+            {
+                available_count: 1,
+                applicable_available_count: 0,
+            },
+            null
+        )
 
         expect(resolved.availableCount).toMatchObject({ state: 'known', value: 1 })
         expect(resolved.applicableAvailableCount).toMatchObject({ state: 'known', value: 0 })
@@ -74,44 +87,52 @@ describe('Codex reset credits', () => {
     })
 
     test('normalizes snake_case and camelCase payload fields', () => {
-        expect(normalizeCodexResetCreditsPayload({
-                                                     available_count: '3',
-                                                     applicable_available_count: '1',
-                                                 })).toMatchObject({
-                                                                       availableCount: { state: 'known', value: 3 },
-                                                                       applicableAvailableCount: {
-                                                                           state: 'known',
-                                                                           value: 1,
-                                                                       },
-                                                                       payloadState: 'valid',
-                                                                   })
-        expect(normalizeCodexResetCreditsPayload({
-                                                     availableCount: '4',
-                                                     applicableAvailableCount: '2',
-                                                 })).toMatchObject({
-                                                                       availableCount: { state: 'known', value: 4 },
-                                                                       applicableAvailableCount: {
-                                                                           state: 'known',
-                                                                           value: 2,
-                                                                       },
-                                                                       payloadState: 'valid',
-                                                                   })
+        expect(
+            normalizeCodexResetCreditsPayload({
+                available_count: '3',
+                applicable_available_count: '1',
+            })
+        ).toMatchObject({
+            availableCount: { state: 'known', value: 3 },
+            applicableAvailableCount: {
+                state: 'known',
+                value: 1,
+            },
+            payloadState: 'valid',
+        })
+        expect(
+            normalizeCodexResetCreditsPayload({
+                availableCount: '4',
+                applicableAvailableCount: '2',
+            })
+        ).toMatchObject({
+            availableCount: { state: 'known', value: 4 },
+            applicableAvailableCount: {
+                state: 'known',
+                value: 2,
+            },
+            payloadState: 'valid',
+        })
     })
 
     test('uses explicit owned counts without inferring them from applicable counts or detail length', () => {
-        const fromDetails = resolveCodexResetCredits(null, JSON.stringify({
-                                                                              availableCount: 2,
-                                                                              applicableAvailableCount: 1,
-                                                                              credits: [
-                                                                                  {
-                                                                                      id: 'credit-1',
-                                                                                      resetType: 'codex_rate_limits',
-                                                                                      status: 'available',
-                                                                                      grantedAt: '2026-09-01T00:00:00Z',
-                                                                                      expiresAt: '2026-10-01T00:00:00Z',
-                                                                                  },
-                                                                              ],
-                                                                          }), Date.parse('2026-09-10T00:00:00Z'))
+        const fromDetails = resolveCodexResetCredits(
+            null,
+            JSON.stringify({
+                availableCount: 2,
+                applicableAvailableCount: 1,
+                credits: [
+                    {
+                        id: 'credit-1',
+                        resetType: 'codex_rate_limits',
+                        status: 'available',
+                        grantedAt: '2026-09-01T00:00:00Z',
+                        expiresAt: '2026-10-01T00:00:00Z',
+                    },
+                ],
+            }),
+            Date.parse('2026-09-10T00:00:00Z')
+        )
         expect(fromDetails.availableCount).toMatchObject({ state: 'known', value: 2 })
         expect(fromDetails.applicableAvailableCount).toMatchObject({ state: 'known', value: 1 })
         expect(fromDetails.detailsState).toBe('present')
@@ -140,75 +161,73 @@ describe('Codex reset credits', () => {
     test('preserves conflicts between usage, details, and duplicate field spellings', () => {
         const conflict = resolveCodexResetCredits(
             { available_count: 2, applicable_available_count: 1 },
-            { availableCount: 3, applicableAvailableCount: 2 },
+            { availableCount: 3, applicableAvailableCount: 2 }
         )
         expect(conflict.availableCount.state).toBe('conflict')
         expect(conflict.applicableAvailableCount.state).toBe('conflict')
         expect(canUseCodexResetCredit(conflict.availableCount)).toBeFalse()
 
         const duplicateConflict = normalizeCodexResetCreditsPayload({
-                                                                        applicable_available_count: 1,
-                                                                        applicableAvailableCount: 2,
-                                                                    })
+            applicable_available_count: 1,
+            applicableAvailableCount: 2,
+        })
         expect(duplicateConflict.applicableAvailableCount.state).toBe('conflict')
 
-        const matching = resolveCodexResetCredits(
-            { applicable_available_count: 1 },
-            { applicableAvailableCount: '1' },
-        )
+        const matching = resolveCodexResetCredits({ applicable_available_count: 1 }, { applicableAvailableCount: '1' })
         expect(matching.applicableAvailableCount).toMatchObject({ state: 'known', value: 1 })
     })
 
     test('distinguishes valid, missing, invalid, and expired detail expiry values', () => {
-        const nowMs    = Date.parse('2026-09-10T00:00:00Z')
-        const resolved = resolveCodexResetCredits(null, {
-            credits: [
-                {
-                    id: 'valid',
-                    reset_type: 'codex_rate_limits',
-                    status: 'available',
-                    expires_at: '2026-10-01T00:00:00Z',
-                },
-                { id: 'missing', reset_type: 'codex_rate_limits', status: 'available' },
-                {
-                    id: 'invalid',
-                    reset_type: 'codex_rate_limits',
-                    status: 'available',
-                    expires_at: 'not-a-date',
-                },
-                {
-                    id: 'expired',
-                    reset_type: 'codex_rate_limits',
-                    status: 'available',
-                    expires_at: '2026-09-01T00:00:00Z',
-                },
-                {
-                    id: 'conflicting-expiry',
-                    reset_type: 'codex_rate_limits',
-                    status: 'available',
-                    expires_at: '2026-10-01T00:00:00Z',
-                    expiresAt: '2026-11-01T00:00:00Z',
-                },
-                {
-                    id: 'other-type',
-                    reset_type: 'other_reset',
-                    status: 'available',
-                    expires_at: '2026-10-01T00:00:00Z',
-                },
-            ],
-        }, nowMs)
+        const nowMs = Date.parse('2026-09-10T00:00:00Z')
+        const resolved = resolveCodexResetCredits(
+            null,
+            {
+                credits: [
+                    {
+                        id: 'valid',
+                        reset_type: 'codex_rate_limits',
+                        status: 'available',
+                        expires_at: '2026-10-01T00:00:00Z',
+                    },
+                    { id: 'missing', reset_type: 'codex_rate_limits', status: 'available' },
+                    {
+                        id: 'invalid',
+                        reset_type: 'codex_rate_limits',
+                        status: 'available',
+                        expires_at: 'not-a-date',
+                    },
+                    {
+                        id: 'expired',
+                        reset_type: 'codex_rate_limits',
+                        status: 'available',
+                        expires_at: '2026-09-01T00:00:00Z',
+                    },
+                    {
+                        id: 'conflicting-expiry',
+                        reset_type: 'codex_rate_limits',
+                        status: 'available',
+                        expires_at: '2026-10-01T00:00:00Z',
+                        expiresAt: '2026-11-01T00:00:00Z',
+                    },
+                    {
+                        id: 'other-type',
+                        reset_type: 'other_reset',
+                        status: 'available',
+                        expires_at: '2026-10-01T00:00:00Z',
+                    },
+                ],
+            },
+            nowMs
+        )
 
         expect(resolved.detailsState).toBe('present')
-        expect(resolved.credits.map((credit) => [credit.id, credit.expiryState])).toEqual([
-                                                                                              ['valid', 'valid'],
-                                                                                              ['missing', 'missing'],
-                                                                                              ['invalid', 'invalid'],
-                                                                                              ['expired', 'expired'],
-                                                                                              [
-                                                                                                  'conflicting-expiry',
-                                                                                                  'invalid',
-                                                                                              ],
-                                                                                          ])
+        expect(resolved.credits.map(credit => [credit.id, credit.expiryState])).toEqual([
+            ['valid', 'valid'],
+            ['missing', 'missing'],
+            ['invalid', 'invalid'],
+            ['expired', 'expired'],
+            ['conflicting-expiry', 'invalid'],
+        ])
     })
 
     test('distinguishes missing, invalid, and successful-empty details', () => {
@@ -224,49 +243,57 @@ describe('Codex reset credits', () => {
         expect(malformed.detailsState).toBe('invalid')
         expect(malformed.availableCount.state).toBe('invalid')
         expect(canUseCodexResetCredit(malformed.availableCount)).toBeFalse()
-        expect(resolveCodexResetCredits(null, {
-            credits: [{ id: 'missing-type', status: 'available' }],
-        }).detailsState).toBe('invalid')
-        expect(resolveCodexResetCredits(null, {
-            credits: [
-                {
-                    id: 'conflicting-type',
-                    reset_type: 'codex_rate_limits',
-                    resetType: 'other_reset',
-                    status: 'available',
-                },
-            ],
-        }).detailsState).toBe('invalid')
+        expect(
+            resolveCodexResetCredits(null, {
+                credits: [{ id: 'missing-type', status: 'available' }],
+            }).detailsState
+        ).toBe('invalid')
+        expect(
+            resolveCodexResetCredits(null, {
+                credits: [
+                    {
+                        id: 'conflicting-type',
+                        reset_type: 'codex_rate_limits',
+                        resetType: 'other_reset',
+                        status: 'available',
+                    },
+                ],
+            }).detailsState
+        ).toBe('invalid')
     })
 
     test('rechecks owned credits before executing the confirmed action', async () => {
-        const initiallyAvailable = resolveCodexResetCredits({ available_count: 1, applicable_available_count: 0 }, null)
-            .availableCount
+        const initiallyAvailable = resolveCodexResetCredits(
+            { available_count: 1, applicable_available_count: 0 },
+            null
+        ).availableCount
         expect(canUseCodexResetCredit(initiallyAvailable)).toBeTrue()
         let allowedCalls = 0
-        expect(await runCodexResetCreditAction(
-            () => initiallyAvailable,
-            async () => {
-                allowedCalls += 1
-            },
-        )).toBe('available')
+        expect(
+            await runCodexResetCreditAction(
+                () => initiallyAvailable,
+                async () => {
+                    allowedCalls += 1
+                }
+            )
+        ).toBe('available')
         expect(allowedCalls).toBe(1)
 
         let current = initiallyAvailable
         expect(codexResetCreditAvailability(current)).toBe('available')
-        current                   =
-            resolveCodexResetCredits({ available_count: 0, applicable_available_count: 1 }, null)
-                .availableCount
+        current = resolveCodexResetCredits({ available_count: 0, applicable_available_count: 1 }, null).availableCount
         let changedAfterOpenCalls = 0
-        expect(await runCodexResetCreditAction(
-            () => current,
-            async () => {
-                changedAfterOpenCalls += 1
-            },
-        )).toBe('none')
+        expect(
+            await runCodexResetCreditAction(
+                () => current,
+                async () => {
+                    changedAfterOpenCalls += 1
+                }
+            )
+        ).toBe('none')
         expect(changedAfterOpenCalls).toBe(0)
 
-        const blocked   = [
+        const blocked = [
             ['none', resolveCodexResetCredits({ available_count: 0 }, null).availableCount],
             ['missing', resolveCodexResetCredits({ applicable_available_count: 1 }, null).availableCount],
             ['invalid', resolveCodexResetCredits({ available_count: 'invalid' }, null).availableCount],
@@ -278,7 +305,7 @@ describe('Codex reset credits', () => {
                 () => current,
                 async () => {
                     actionCalls += 1
-                },
+                }
             )
             expect(availability).toBe(expected)
         }
@@ -290,17 +317,18 @@ describe('Codex reset credits', () => {
 describe('Codex account credits', () => {
     test('shows only a returned finite balance or an explicit unlimited flag', () => {
         expect(normalizeCodexAccountCredits({ balance: 0, unlimited: false })).toEqual({
-                                                                                           balance: '0',
-                                                                                           unlimited: false,
-                                                                                       })
+            balance: '0',
+            unlimited: false,
+        })
         expect(normalizeCodexAccountCredits({ balance: ' 12.50 ', unlimited: true })).toEqual({
-                                                                                                  balance: '12.50',
-                                                                                                  unlimited: true,
-                                                                                              })
+            balance: '12.50',
+            unlimited: true,
+        })
         for (const value of [-1, '-2', 'unknown', Infinity]) {
             expect(normalizeCodexAccountCredits({ balance: value })).toEqual({
-                                                                                 balance: null, unlimited: false,
-                                                                             })
+                balance: null,
+                unlimited: false,
+            })
         }
         expect(normalizeCodexAccountCredits(null)).toEqual({ balance: null, unlimited: false })
         expect(normalizeCodexAccountCredits({ unlimited: 'true' })).toEqual({ balance: null, unlimited: false })

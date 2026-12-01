@@ -1,11 +1,10 @@
-import {apiCallApi} from '@/services/api/apiCall'
-import {apiClient} from '@/services/api/client'
-import {modelsApi} from '@/services/api/models'
-import {buildHeaderObject} from '@/utils/headers'
-import type {ModelInfo} from '@/utils/models'
-import {findMissingProviderModelNames} from '@/utils/providerModels'
-import {describe, expect, mock, spyOn, test} from 'bun:test'
-import {sourceCallback, sourceInitializer} from './sourceCallbacks'
+import { apiCallApi } from '@/services/api/apiCall'
+import { apiClient } from '@/services/api/client'
+import { modelsApi } from '@/services/api/models'
+import { buildHeaderObject } from '@/utils/headers'
+import type { ModelInfo } from '@/utils/models'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
+import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
 const file = 'hooks/useModelDiscovery.ts'
 
@@ -13,21 +12,23 @@ function deferred<T>() {
     let resolve!: (value: T) => void
     let reject!: (reason: unknown) => void
     const promise = new Promise<T>((accept, decline) => {
-        resolve = accept;
-        reject  = decline
+        resolve = accept
+        reject = decline
     })
     return { promise, resolve, reject }
 }
 
 function discovery() {
-    const generation                        = spyOn(apiClient, 'getAuthGeneration').mockReturnValue(1)
-    const response                          = deferred<ModelInfo[]>()
-    const fetchModels                       = mock(() => response.promise)
+    const generation = spyOn(apiClient, 'getAuthGeneration').mockReturnValue(1)
+    const response = deferred<ModelInfo[]>()
+    const fetchModels = mock(() => response.promise)
     const updates: Array<[string, unknown]> = []
-    const requestControllerRef              = { current: null as AbortController | null }
-    const requestIdRef                      = { current: 0 }
-    const scope                             = {
-        apiClient, authGeneration: 1, open: true,
+    const requestControllerRef = { current: null as AbortController | null }
+    const requestIdRef = { current: 0 }
+    const scope = {
+        apiClient,
+        authGeneration: 1,
+        open: true,
         formState: {
             apiKey: 'synthetic',
             baseUrl: 'https://fixture.invalid',
@@ -35,34 +36,33 @@ function discovery() {
             headers: [],
             modelEntries: [],
         },
-        requestIdRef, requestControllerRef, autoFetchSignatureRef: { current: '' },
+        requestIdRef,
+        requestControllerRef,
+        autoFetchSignatureRef: { current: '' },
         discoveryConfigRef: {
             current: {
                 fetchModels,
                 buildEndpoint: () => 'https://fixture.invalid/v1/models',
                 canAutoFetch: () => true,
                 // noinspection JSUnusedGlobalSymbols
-                'buildErrorMessage': () => 'synthetic discovery failure',
+                buildErrorMessage: () => 'synthetic discovery failure',
             },
         },
         // noinspection JSUnusedGlobalSymbols
-        'setFetching': (value: boolean) => updates.push(['fetching', value]),
+        setFetching: (value: boolean) => updates.push(['fetching', value]),
         setError: (value: string) => updates.push(['error', value]),
         // noinspection JSUnusedGlobalSymbols
-        'setDiscoveredModels': (value: ModelInfo[]) => updates.push(['models', value]),
+        setDiscoveredModels: (value: ModelInfo[]) => updates.push(['models', value]),
         setSelected: (value: Set<string>) => updates.push(['selected', value]),
         // noinspection JSUnusedGlobalSymbols
-        'setEndpoint': (value: string) => updates.push(['endpoint', value]),
+        setEndpoint: (value: string) => updates.push(['endpoint', value]),
         // noinspection JSUnusedGlobalSymbols
-        'setSearch': (value: string) => updates.push(['search', value]),
+        setSearch: (value: string) => updates.push(['search', value]),
         // noinspection JSUnusedGlobalSymbols
-        'setDiscoveryGeneration': (value: number) => updates.push(['generation', value]),
-        // noinspection JSUnusedGlobalSymbols
-        'normalizeName': (name: string) => name.trim(), buildHeaderObject,
-        // noinspection JSUnusedGlobalSymbols
-        'findMissingProviderModelNames': findMissingProviderModelNames,
+        setDiscoveryGeneration: (value: number) => updates.push(['generation', value]),
+        buildHeaderObject,
     }
-    const fetch                             = sourceCallback<() => Promise<void>>(file, 'fetchDiscovery', scope)
+    const fetch = sourceCallback<() => Promise<void>>(file, 'fetchDiscovery', scope)
     return {
         scope: { ...scope, fetchDiscovery: fetch },
         fetch,
@@ -81,7 +81,7 @@ describe('provider model discovery lifecycle', () => {
             const current = discovery()
             try {
                 const pending = current.fetch()
-                const before  = [...current.updates]
+                const before = [...current.updates]
                 current.generation.mockReturnValue(3)
                 if (outcome === 'success') {
                     current.response.resolve([{ name: 'old-model' }])
@@ -117,7 +117,7 @@ describe('provider model discovery lifecycle', () => {
                 file,
                 'useEffect',
                 current.scope,
-                'requestControllerRef.current?.abort()',
+                'requestControllerRef.current?.abort()'
             )()
             cleanup()
             const before = [...current.updates]
@@ -139,7 +139,7 @@ describe('provider model discovery lifecycle', () => {
                 file,
                 'useEffect',
                 current.scope,
-                'requestControllerRef.current?.abort()',
+                'requestControllerRef.current?.abort()'
             )()
             unmount()
             current.response.resolve([])
@@ -153,21 +153,20 @@ describe('provider model discovery lifecycle', () => {
     })
 
     test('equivalent input rerenders preserve the active discovery and displayed data', async () => {
-        const current        = discovery()
-        const fetchDiscovery = mock(async () => {
-        })
+        const current = discovery()
+        const fetchDiscovery = mock(async () => {})
         try {
             const scope = { ...current.scope, fetchDiscovery }
             sourceCallback<() => (() => void) | void>(file, 'useEffect', scope, 1)()
             await Promise.resolve()
-            const controller                     = new AbortController()
+            const controller = new AbortController()
             current.requestControllerRef.current = controller
-            const before                         = [...current.updates]
+            const before = [...current.updates]
             sourceCallback<() => (() => void) | void>(
                 file,
                 'useEffect',
                 { ...scope, formState: { ...scope.formState, modelEntries: [] } },
-                1,
+                1
             )()
             await Promise.resolve()
             expect(controller.signal.aborted).toBe(false)
@@ -179,9 +178,8 @@ describe('provider model discovery lifecycle', () => {
     })
 
     test('stored identities and header entries independently invalidate discovery', async () => {
-        const current        = discovery()
-        const fetchDiscovery = mock(async () => {
-        })
+        const current = discovery()
+        const fetchDiscovery = mock(async () => {})
         try {
             const scope = {
                 ...current.scope,
@@ -204,7 +202,7 @@ describe('provider model discovery lifecycle', () => {
                         ],
                     },
                 },
-                1,
+                1
             )()
             await Promise.resolve()
             const second = scope.autoFetchSignatureRef.current
@@ -216,7 +214,7 @@ describe('provider model discovery lifecycle', () => {
                     ...scope,
                     formState: { ...scope.formState, authIndex: 'second' },
                 },
-                1,
+                1
             )()
             await Promise.resolve()
             expect(scope.autoFetchSignatureRef.current).not.toBe(first)
@@ -227,9 +225,8 @@ describe('provider model discovery lifecycle', () => {
     })
 
     test('discovery reruns when only the management connection changes', async () => {
-        const current        = discovery()
-        const fetchDiscovery = mock(async () => {
-        })
+        const current = discovery()
+        const fetchDiscovery = mock(async () => {})
         try {
             const scope = { ...current.scope, fetchDiscovery }
             sourceCallback<() => (() => void) | void>(file, 'useEffect', scope, 1)()
@@ -246,24 +243,18 @@ describe('provider model discovery lifecycle', () => {
     })
 
     test('an old apply callback cannot merge models or close the current editor', () => {
-        const current               = discovery()
-        const mergeDiscoveredModels = mock(() => {
-        })
-        const setOpen               = mock(() => {
-        })
+        const current = discovery()
+        const mergeDiscoveredModels = mock(() => {})
+        const setOpen = mock(() => {})
         try {
-            const apply = sourceInitializer<() => void>(
-                file,
-                'applySelected',
-                {
-                    ...current.scope,
-                    sourceLoaded: true,
-                    discoveredModels: [{ name: 'synthetic' }],
-                    selected: new Set(['synthetic']),
-                    mergeDiscoveredModels,
-                    setOpen,
-                },
-            )
+            const apply = sourceInitializer<() => void>(file, 'applySelected', {
+                ...current.scope,
+                sourceLoaded: true,
+                discoveredModels: [{ name: 'synthetic' }],
+                selected: new Set(['synthetic']),
+                mergeDiscoveredModels,
+                setOpen,
+            })
             apply()
             expect(mergeDiscoveredModels).toHaveBeenCalledTimes(1)
             expect(setOpen).toHaveBeenCalledWith(false)
@@ -297,35 +288,34 @@ for (const provider of ['Claude', 'Gemini'] as const) {
     test(`${provider} discovery does not share an in-flight request across management connections`, async () => {
         const generation = spyOn(apiClient, 'getAuthGeneration').mockReturnValue(1)
         type Result = Awaited<ReturnType<typeof apiCallApi.request>>
-        const firstResponse  = deferred<Result>()
+        const firstResponse = deferred<Result>()
         const secondResponse = deferred<Result>()
-        const request        = spyOn(apiCallApi, 'request')
+        const request = spyOn(apiCallApi, 'request')
             .mockImplementationOnce(() => firstResponse.promise)
             .mockImplementationOnce(() => secondResponse.promise)
         let first: Promise<ModelInfo[]> | undefined
         let second: Promise<ModelInfo[]> | undefined
         try {
-            const fetch = provider === 'Claude' ?
-                          modelsApi.fetchClaudeModelsViaApiCall :
-                          modelsApi.fetchGeminiModelsViaApiCall
-            first       = fetch('https://fixture.invalid', undefined, {}, undefined, 'synthetic-index')
+            const fetch =
+                provider === 'Claude' ? modelsApi.fetchClaudeModelsViaApiCall : modelsApi.fetchGeminiModelsViaApiCall
+            first = fetch('https://fixture.invalid', undefined, {}, undefined, 'synthetic-index')
             generation.mockReturnValue(3)
             second = fetch('https://fixture.invalid', undefined, {}, undefined, 'synthetic-index')
             expect(request).toHaveBeenCalledTimes(2)
             firstResponse.resolve({
-                                      statusCode: 200,
-                                      header: {},
-                                      bodyText: '',
-                                      body: { data: [{ id: 'first-model' }] },
-                                  })
+                statusCode: 200,
+                header: {},
+                bodyText: '',
+                body: { data: [{ id: 'first-model' }] },
+            })
             secondResponse.resolve({
-                                       statusCode: 200,
-                                       header: {},
-                                       bodyText: '',
-                                       body: { data: [{ id: 'second-model' }] },
-                                   })
-            expect((await first).map((model) => model.name)).toEqual(['first-model'])
-            expect((await second).map((model) => model.name)).toEqual(['second-model'])
+                statusCode: 200,
+                header: {},
+                bodyText: '',
+                body: { data: [{ id: 'second-model' }] },
+            })
+            expect((await first).map(model => model.name)).toEqual(['first-model'])
+            expect((await second).map(model => model.name)).toEqual(['second-model'])
         } finally {
             firstResponse.resolve({ statusCode: 200, header: {}, bodyText: '', body: { data: [] } })
             secondResponse.resolve({ statusCode: 200, header: {}, bodyText: '', body: { data: [] } })

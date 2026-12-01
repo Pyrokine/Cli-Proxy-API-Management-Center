@@ -1,10 +1,10 @@
-import {SecondaryScreenShell} from '@/components/common/SecondaryScreenShell'
-import {Button} from '@/components/ui/Button'
-import {Card} from '@/components/ui/Card'
-import {Modal} from '@/components/ui/Modal'
-import {useProviderEditPresentation} from '@/hooks/useProviderEditPresentation'
-import type {ReactNode, RefObject} from 'react'
-import {useTranslation} from 'react-i18next'
+import { SecondaryScreenShell } from '@/components/common/SecondaryScreenShell'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { Modal } from '@/components/ui/Modal'
+import { useProviderEditPresentation } from '@/hooks/useProviderEditPresentation'
+import type { ReactNode, RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
 import layoutStyles from './ProviderEditLayout.module.scss'
 
 interface ProviderPresentationShellProps {
@@ -21,17 +21,17 @@ interface ProviderPresentationShellProps {
 }
 
 export function ProviderPresentationShell({
-                                              title,
-                                              loading,
-                                              closeDisabled,
-                                              onBack,
-                                              swipeRef,
-                                              presentation,
-                                              initialFocusId,
-                                              returnFocusId,
-                                              renderPrimaryAction,
-                                              children,
-                                          }: ProviderPresentationShellProps) {
+    title,
+    loading,
+    closeDisabled,
+    onBack,
+    swipeRef,
+    presentation,
+    initialFocusId,
+    returnFocusId,
+    renderPrimaryAction,
+    children,
+}: ProviderPresentationShellProps) {
     const { t } = useTranslation()
 
     if (presentation) {
@@ -40,17 +40,17 @@ export function ProviderPresentationShell({
                 open
                 title={title}
                 onClose={onBack}
-                width='min(1040px, 94vw)'
+                width="min(1040px, 94vw)"
                 className={layoutStyles.providerModal}
                 overlayClassName={layoutStyles.providerModalOverlay}
                 closeDisabled={closeDisabled}
-                closeBehavior='immediate'
+                closeBehavior="immediate"
                 closeLabel={t('common.close')}
                 initialFocusId={initialFocusId}
                 returnFocusId={returnFocusId ?? presentation.returnFocusId}
                 footer={
                     <>
-                        <Button variant='secondary' onClick={onBack} disabled={closeDisabled}>
+                        <Button variant="secondary" onClick={onBack} disabled={closeDisabled}>
                             {t('common.cancel')}
                         </Button>
                         {renderPrimaryAction('modal')}
@@ -60,10 +60,12 @@ export function ProviderPresentationShell({
                 <div ref={swipeRef} className={layoutStyles.providerModalContent}>
                     {loading ? (
                         <div className={layoutStyles.providerModalLoading}>
-                            <span className='loading-spinner' aria-hidden='true' />
+                            <span className="loading-spinner" aria-hidden="true" />
                             <span>{t('common.loading')}</span>
                         </div>
-                    ) : children}
+                    ) : (
+                        children
+                    )}
                 </div>
             </Modal>
         )
@@ -105,28 +107,28 @@ interface ProviderEditShellProps {
  * direct links and refreshed routes keep the full-page presentation.
  */
 export function ProviderEditShell({
-                                      title,
-                                      loading,
-                                      saving,
-                                      canSave,
-                                      error,
-                                      invalidIndexParam,
-                                      invalidIndex,
-                                      onBack,
-                                      onSave,
-                                      swipeRef,
-                                      children,
-                                  }: ProviderEditShellProps) {
-    const { t }        = useTranslation()
+    title,
+    loading,
+    saving,
+    canSave,
+    error,
+    invalidIndexParam,
+    invalidIndex,
+    onBack,
+    onSave,
+    swipeRef,
+    children,
+}: ProviderEditShellProps) {
+    const { t } = useTranslation()
     const presentation = useProviderEditPresentation()
-    const content      = (
+    const content = (
         <Card>
-            {error && <div className='error-box'>{error}</div>}
+            {error && <div className="error-box">{error}</div>}
             {invalidIndexParam || invalidIndex ? (
-                <div className='hint'>{t('common.invalid_provider_index')}</div>
+                <div className="hint">{t('common.invalid_provider_index')}</div>
             ) : (
-                 children
-             )}
+                children
+            )}
         </Card>
     )
 
@@ -139,7 +141,7 @@ export function ProviderEditShell({
             swipeRef={swipeRef}
             presentation={presentation}
             initialFocusId={presentation?.childReturnFocusId}
-            renderPrimaryAction={(mode) => (
+            renderPrimaryAction={mode => (
                 <Button
                     size={mode === 'screen' ? 'sm' : undefined}
                     onClick={onSave}

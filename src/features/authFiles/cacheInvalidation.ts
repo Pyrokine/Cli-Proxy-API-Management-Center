@@ -1,8 +1,6 @@
-import {invalidateAuthFileModelsCache} from '@/features/authFiles/authFileModelsCache'
-import {useQuotaStore} from '@/stores/useQuotaStore'
-
-const normalizeAuthFileMutationNames = (names: string[]): string[] =>
-    Array.from(new Set(names.map((name) => name.trim()).filter(Boolean)))
+import { invalidateAuthFileModelsCache } from '@/features/authFiles/authFileModelsCache'
+import { normalizeAuthFileNames } from '@/features/authFiles/identity'
+import { useQuotaStore } from '@/stores/useQuotaStore'
 
 export function invalidateAuthFileDerivedCaches(names?: string[], quotaKeys?: string[]): void {
     if (names === undefined) {
@@ -11,7 +9,7 @@ export function invalidateAuthFileDerivedCaches(names?: string[], quotaKeys?: st
         return
     }
 
-    const normalized = normalizeAuthFileMutationNames(names)
+    const normalized = normalizeAuthFileNames(names)
     if (normalized.length > 0) {
         invalidateAuthFileModelsCache(normalized)
     }

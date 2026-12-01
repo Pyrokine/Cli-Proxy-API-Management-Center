@@ -8,10 +8,10 @@
  * - This store makes the Claude edit draft shared across route layers keyed by provider index/new.
  */
 
-import type {ProviderFormState} from '@/components/providers/types'
-import type {SetStateAction} from 'react'
-import {create} from 'zustand'
-import {createDraftSlice, type DraftSliceState} from './createDraftSlice'
+import type { ProviderFormState } from '@/components/providers/types'
+import type { SetStateAction } from 'react'
+import { create } from 'zustand'
+import { createDraftSlice, type DraftSliceState } from './createDraftSlice'
 
 type ClaudeTestStatus = 'idle' | 'loading' | 'success' | 'error'
 
@@ -66,11 +66,11 @@ const buildEmptyDraft = (): ClaudeEditDraft => ({
 
 export const useClaudeEditDraftStore = create<ClaudeEditDraftState>((set, get) => ({
     ...createDraftSlice<ClaudeEditDraft, ClaudeEditDraftState>(buildEmptyDraft, { set, get }),
-    markDraftApiKeyEdited: (key) => {
+    markDraftApiKeyEdited: key => {
         if (!key) {
             return
         }
-        set((state) => {
+        set(state => {
             const existing = state.drafts[key] ?? buildEmptyDraft()
             return {
                 drafts: {
@@ -84,10 +84,13 @@ export const useClaudeEditDraftStore = create<ClaudeEditDraftState>((set, get) =
         if (!key || names.length === 0) {
             return
         }
-        set((state) => {
+        set(state => {
             const existing = state.drafts[key] ?? buildEmptyDraft()
-            const edited   = new Set(existing.editedCredentialHeaderNames)
-            names.map((name) => name.trim().toLowerCase()).filter(Boolean).forEach((name) => edited.add(name))
+            const edited = new Set(existing.editedCredentialHeaderNames)
+            names
+                .map(name => name.trim().toLowerCase())
+                .filter(Boolean)
+                .forEach(name => edited.add(name))
             return {
                 drafts: {
                     ...state.drafts,

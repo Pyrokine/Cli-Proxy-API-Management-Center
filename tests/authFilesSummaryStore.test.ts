@@ -1,11 +1,11 @@
-import {authFilesApi} from '@/services/api/authFiles'
-import {apiClient} from '@/services/api/client'
-import {useAuthFilesSummaryStore} from '@/stores/useAuthFilesSummaryStore'
-import {beforeEach, describe, expect, test} from 'bun:test'
+import { authFilesApi } from '@/services/api/authFiles'
+import { apiClient } from '@/services/api/client'
+import { useAuthFilesSummaryStore } from '@/stores/useAuthFilesSummaryStore'
+import { beforeEach, describe, expect, test } from 'bun:test'
 
 const deferred = <T>() => {
     let resolve!: (value: T) => void
-    const promise = new Promise<T>((res) => {
+    const promise = new Promise<T>(res => {
         resolve = res
     })
     return { promise, resolve }
@@ -15,7 +15,7 @@ describe('auth-files summary store', () => {
     beforeEach(() => useAuthFilesSummaryStore.getState().clear())
 
     test('loads the count and clamps direct updates', async () => {
-        const original    = authFilesApi.list
+        const original = authFilesApi.list
         authFilesApi.list = async () => ({ files: [{ name: 'a' }, { name: 'b' }] })
         try {
             await useAuthFilesSummaryStore.getState().refresh()
@@ -28,8 +28,8 @@ describe('auth-files summary store', () => {
     })
 
     test('a mutation count update prevents an older refresh from overwriting it', async () => {
-        const original    = authFilesApi.list
-        const pending     = deferred<{ files: Array<{ name: string }> }>()
+        const original = authFilesApi.list
+        const pending = deferred<{ files: Array<{ name: string }> }>()
         authFilesApi.list = () => pending.promise
         try {
             const request = useAuthFilesSummaryStore.getState().refresh()
@@ -43,8 +43,8 @@ describe('auth-files summary store', () => {
     })
 
     test('clear and connection changes block stale publication', async () => {
-        const original    = authFilesApi.list
-        const pending     = deferred<{ files: Array<{ name: string }> }>()
+        const original = authFilesApi.list
+        const pending = deferred<{ files: Array<{ name: string }> }>()
         authFilesApi.list = () => pending.promise
         try {
             const request = useAuthFilesSummaryStore.getState().refresh()

@@ -6,11 +6,8 @@ interface ProjectedQuotaProgress {
 export const projectQuotaProgress = (
     percent: number | null,
     resetAtMs: number | null | undefined,
-    nowMs: number,
+    nowMs: number
 ): ProjectedQuotaProgress => ({
-    percent:
-        typeof resetAtMs === 'number' && Number.isFinite(resetAtMs) && resetAtMs <= nowMs
-        ? null
-        : percent,
+    percent: typeof resetAtMs === 'number' && Number.isFinite(resetAtMs) && resetAtMs <= nowMs ? null : percent,
     resetAtMs,
 })

@@ -2,14 +2,14 @@
  * 模型列表状态管理（带缓存）
  */
 
-import {modelsApi} from '@/services/api/models'
-import {getCacheExpiryMs} from '@/utils/constants'
-import type {ModelInfo} from '@/utils/models'
-import {create} from 'zustand'
+import { modelsApi } from '@/services/api/models'
+import { getCacheExpiryMs } from '@/utils/constants'
+import type { ModelInfo } from '@/utils/models'
+import { create } from 'zustand'
 
 type ModelsCacheScope = 'runtime' | 'public'
 
-let publicRequestGeneration  = 0
+let publicRequestGeneration = 0
 let runtimeRequestGeneration = 0
 
 interface ModelsRequest {
@@ -19,7 +19,7 @@ interface ModelsRequest {
     promise: Promise<ModelInfo[]>
 }
 
-let publicRequest: ModelsRequest | null  = null
+let publicRequest: ModelsRequest | null = null
 let runtimeRequest: ModelsRequest | null = null
 
 const getPublicRequestKey = (apiBase: string, apiKey?: string): string => JSON.stringify([apiBase, apiKey ?? ''])
@@ -58,9 +58,9 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
     runtimeCache: null,
 
     fetchModels: async (apiBase, apiKey, forceRefresh = false) => {
-        const requestKey              = getPublicRequestKey(apiBase, apiKey)
+        const requestKey = getPublicRequestKey(apiBase, apiKey)
         const { cache, isCacheValid } = get()
-        const canUseCache             = !apiKey
+        const canUseCache = !apiKey
 
         if (!forceRefresh && publicRequest?.key === requestKey) {
             return publicRequest.promise
@@ -77,10 +77,11 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
         }
 
         publicRequest?.controller.abort()
-        const requestGeneration = ++publicRequestGeneration
-        const controller        = new AbortController()
-        const requestPromise    = modelsApi.fetchModels(apiBase, apiKey, {}, { signal: controller.signal })
-        publicRequest           = {
+        publicRequestGeneration += 1
+        const requestGeneration = publicRequestGeneration
+        const controller = new AbortController()
+        const requestPromise = modelsApi.fetchModels(apiBase, apiKey, {}, { signal: controller.signal })
+        publicRequest = {
             key: requestKey,
             generation: requestGeneration,
             controller,
@@ -90,29 +91,27 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
 
         try {
             const list = await requestPromise
-            const now  = Date.now()
+            const now = Date.now()
 
             if (requestGeneration === publicRequestGeneration) {
                 set({
-                        models: list,
-                        loading: false,
-                        error: null,
-                        cache: canUseCache ? { data: list, timestamp: now, apiBase, scope: 'public' } : null,
-                    })
+                    models: list,
+                    loading: false,
+                    error: null,
+                    cache: canUseCache ? { data: list, timestamp: now, apiBase, scope: 'public' } : null,
+                })
             }
 
             return list
         } catch (error: unknown) {
             const message =
-                      error instanceof Error ?
-                      error.message :
-                      typeof error === 'string' ? error : 'Failed to fetch models'
+                error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to fetch models'
             if (requestGeneration === publicRequestGeneration) {
                 set({
-                        error: message,
-                        loading: false,
-                        models: [],
-                    })
+                    error: message,
+                    loading: false,
+                    models: [],
+                })
             }
             throw error
         } finally {
@@ -139,35 +138,34 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
         }
 
         runtimeRequest?.controller.abort()
-        const requestGeneration = ++runtimeRequestGeneration
-        const controller        = new AbortController()
-        const requestPromise    = modelsApi.fetchRuntimeModels({ signal: controller.signal })
-        runtimeRequest          = { key: apiBase, generation: requestGeneration, controller, promise: requestPromise }
+        runtimeRequestGeneration += 1
+        const requestGeneration = runtimeRequestGeneration
+        const controller = new AbortController()
+        const requestPromise = modelsApi.fetchRuntimeModels({ signal: controller.signal })
+        runtimeRequest = { key: apiBase, generation: requestGeneration, controller, promise: requestPromise }
         set({ runtimeLoading: true, runtimeError: null })
 
         try {
             const list = await requestPromise
-            const now  = Date.now()
+            const now = Date.now()
             if (requestGeneration === runtimeRequestGeneration) {
                 set({
-                        runtimeModels: list,
-                        runtimeLoading: false,
-                        runtimeError: null,
-                        runtimeCache: { data: list, timestamp: now, apiBase, scope: 'runtime' },
-                    })
+                    runtimeModels: list,
+                    runtimeLoading: false,
+                    runtimeError: null,
+                    runtimeCache: { data: list, timestamp: now, apiBase, scope: 'runtime' },
+                })
             }
             return list
         } catch (error: unknown) {
             const message =
-                      error instanceof Error ?
-                      error.message :
-                      typeof error === 'string' ? error : 'Failed to fetch models'
+                error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to fetch models'
             if (requestGeneration === runtimeRequestGeneration) {
                 set({
-                        runtimeError: message,
-                        runtimeLoading: false,
-                        runtimeModels: [],
-                    })
+                    runtimeError: message,
+                    runtimeLoading: false,
+                    runtimeModels: [],
+                })
             }
             throw error
         } finally {
@@ -182,23 +180,23 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
         ++runtimeRequestGeneration
         publicRequest?.controller.abort()
         runtimeRequest?.controller.abort()
-        publicRequest  = null
+        publicRequest = null
         runtimeRequest = null
         set({
-                cache: null,
-                runtimeCache: null,
-                models: [],
-                runtimeModels: [],
-                loading: false,
-                error: null,
-                runtimeLoading: false,
-                runtimeError: null,
-            })
+            cache: null,
+            runtimeCache: null,
+            models: [],
+            runtimeModels: [],
+            loading: false,
+            error: null,
+            runtimeLoading: false,
+            runtimeError: null,
+        })
     },
 
     isCacheValid: (apiBase, scope = 'public') => {
         const { cache, runtimeCache } = get()
-        const targetCache             = scope === 'runtime' ? runtimeCache : cache
+        const targetCache = scope === 'runtime' ? runtimeCache : cache
         if (!targetCache) {
             return false
         }

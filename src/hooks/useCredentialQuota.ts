@@ -3,9 +3,9 @@
  * for a given auth file and converts it to QuotaItem[] for display.
  */
 
-import type {QuotaItem} from '@/components/credentials/CredentialCard'
+import type { QuotaItem } from '@/components/credentials/CredentialCard'
 import i18n from '@/i18n'
-import {useQuotaStore} from '@/stores/useQuotaStore'
+import { useQuotaStore } from '@/stores/useQuotaStore'
 import type {
     AntigravityQuotaState,
     AntigravityVerification,
@@ -24,18 +24,18 @@ import type {
     XaiAmountUnit,
     XaiQuotaState,
 } from '@/types'
-import {quotaCredentialKey} from '@/utils/quota/credentialKey'
-import {formatQuotaResetTime} from '@/utils/quota/formatters'
-import {resolveResetMs} from '@/utils/quota/resetInstants'
-import {useMemo} from 'react'
+import { quotaCredentialKey } from '@/utils/quota/credentialKey'
+import { formatQuotaResetTime } from '@/utils/quota/formatters'
+import { resolveResetMs } from '@/utils/quota/resetInstants'
+import { useMemo } from 'react'
 
 function fromAntigravity(state: AntigravityQuotaState): QuotaItem[] {
     if (state.status !== 'success') {
         return []
     }
-    return state.groups.map((g) => {
+    return state.groups.map(g => {
         const labels = g.windowLabel
-        let prefix   = labels?.prefix
+        let prefix = labels?.prefix
         switch (prefix?.toLowerCase().replace(/\s+/g, ' ')) {
             case 'gemini models':
                 prefix = i18n.t('antigravity_quota.group_gemini_models')
@@ -44,14 +44,17 @@ function fromAntigravity(state: AntigravityQuotaState): QuotaItem[] {
                 prefix = i18n.t('antigravity_quota.group_claude_gpt_models')
                 break
         }
+        let model = g.label
+        if (labels) {
+            const windowLabel = labels.period ? i18n.t(`credentials.quota_window_${labels.period}`) : labels.window
+            model = [prefix, windowLabel].filter(Boolean).join(' · ')
+        }
         return {
             id: g.id,
-            model: labels ?
-                   [prefix, labels.period ? i18n.t(`credentials.quota_window_${labels.period}`) : labels.window]
-                       .filter(Boolean).join(' · ') :
-                   g.label,
-            detail: g.weeklyRestricted ? [g.description, i18n.t('antigravity_quota.weekly_group_exhausted')]
-                .filter(Boolean).join(' · ') : g.description,
+            model,
+            detail: g.weeklyRestricted
+                ? [g.description, i18n.t('antigravity_quota.weekly_group_exhausted')].filter(Boolean).join(' · ')
+                : g.description,
             percent: Math.round(g.remainingFraction * 100),
             resetLabel: g.resetTime ? formatQuotaResetTime(g.resetTime) : undefined,
             resetAtMs: g.resetAtMs,
@@ -62,85 +65,93 @@ function fromAntigravity(state: AntigravityQuotaState): QuotaItem[] {
     })
 }
 
+function formatSpentLimit(format: Intl.NumberFormat, used: number | null, maximum: number | null, divisor = 1): string {
+    if (used === null && maximum === null) {
+        return ''
+    }
+    const spent = used === null ? '–' : format.format(used / divisor)
+    const limit = maximum === null ? '–' : format.format(maximum / divisor)
+    return i18n.t('claude_quota.usage_spent_limit', { spent, limit })
+}
+
 function fromUsedQuotaWindows(
-    state: Pick<ClaudeQuotaState, 'status' | 'windows' | 'extraUsage'> | Pick<CodexQuotaState, 'status' | 'windows'>,
+    state: Pick<ClaudeQuotaState, 'status' | 'windows' | 'extraUsage'> | Pick<CodexQuotaState, 'status' | 'windows'>
 ): QuotaItem[] {
     if (state.status !== 'success') {
         return []
     }
+    const remainingPercent = (usedPercent: number | null): number | null =>
+        usedPercent === null || !Number.isFinite(usedPercent) || usedPercent < 0 ? null : Math.max(0, 100 - usedPercent)
     const items: QuotaItem[] = state.windows
-                                    .filter((window) => window.usedPercent !== null || 'dollarAmounts' in window)
-                                    .map((window) => {
-                                        const amounts = 'dollarAmounts' in window ? window.dollarAmounts : undefined
-                                        const money   = new Intl.NumberFormat(
-                                            i18n.language,
-                                            { style: 'currency', currency: 'USD' },
-                                        )
-                                        const detail  = amounts ? [
-                                            amounts.remaining !== null ?
-                                            i18n.t(
-                                                'claude_quota.dollar_balance_remaining',
-                                                { amount: money.format(amounts.remaining) },
-                                            ) : '',
-                                            amounts.used !== null || amounts.limit !== null ?
-                                            i18n.t('claude_quota.usage_spent_limit', {
-                                                spent: amounts.used === null ? '–' : money.format(amounts.used),
-                                                limit: amounts.limit === null ? '–' : money.format(amounts.limit),
-                                            }) :
-                                            '',
-                                        ].filter(Boolean).join(' · ') : undefined
-                                        return {
-                                            id: window.id,
-                                            model: 'labelKey' in window && window.labelKey ?
-                                                   i18n.t(window.labelKey) :
-                                                   window.label,
-                                            percent: amounts || window.usedPercent === null ?
-                                                     null :
-                                                     Math.max(0, 100 - window.usedPercent),
-                                            detail,
-                                            resetLabel: window.resetLabel || undefined,
-                                            resetAtMs: window.resetAtMs,
-                                            periodHours: window.periodHours,
-                                        }
-                                    })
+        .filter(window => window.usedPercent !== null || 'dollarAmounts' in window)
+        .map(window => {
+            const amounts = 'dollarAmounts' in window ? window.dollarAmounts : undefined
+            let detail: string | undefined
+            if (amounts) {
+                const money = new Intl.NumberFormat(i18n.language, { style: 'currency', currency: 'USD' })
+                const balance =
+                    amounts.remaining === null
+                        ? ''
+                        : i18n.t('claude_quota.dollar_balance_remaining', {
+                              amount: money.format(amounts.remaining),
+                          })
+                detail = [balance, formatSpentLimit(money, amounts.used, amounts.limit)].filter(Boolean).join(' · ')
+            }
+            return {
+                id: window.id,
+                model: 'labelKey' in window && window.labelKey ? i18n.t(window.labelKey) : window.label,
+                percent: amounts ? null : remainingPercent(window.usedPercent),
+                detail,
+                resetLabel: window.resetLabel || undefined,
+                resetAtMs: window.resetAtMs,
+                periodHours: window.periodHours,
+            }
+        })
     if ('extraUsage' in state && state.extraUsage) {
-        const extra   = state.extraUsage
-        const money   = new Intl.NumberFormat(i18n.language, { style: 'currency', currency: extra.currency ?? 'USD' })
+        const extra = state.extraUsage
+        const money = new Intl.NumberFormat(i18n.language, { style: 'currency', currency: extra.currency ?? 'USD' })
         const divisor = 10 ** (money.resolvedOptions().maximumFractionDigits ?? 2)
-        const detail  = [
-            i18n.t(extra.is_enabled === true ? 'common.enabled' : extra.is_enabled === false ? 'common.disabled' :
-                                                                  'claude_quota.plan_unknown'),
-            extra.used_credits !== null || extra.monthly_limit !== null ? i18n.t('claude_quota.usage_spent_limit', {
-                spent: extra.used_credits === null ? '–' : money.format(extra.used_credits / divisor),
-                limit: extra.monthly_limit === null ? '–' : money.format(extra.monthly_limit / divisor),
-            }) : '',
+        let status = 'claude_quota.plan_unknown'
+        if (typeof extra.is_enabled === 'boolean') {
+            status = extra.is_enabled ? 'common.enabled' : 'common.disabled'
+        }
+        const detail = [
+            i18n.t(status),
+            formatSpentLimit(money, extra.used_credits, extra.monthly_limit, divisor),
             extra.spendLimitReached ? i18n.t('claude_quota.extra_usage_spend_limit_reached') : '',
-        ].filter(Boolean).join(' · ')
+        ]
+            .filter(Boolean)
+            .join(' · ')
         items.push({
-                       id: 'extra-usage',
-                       model: i18n.t('claude_quota.extra_usage_label'),
-                       percent: extra.is_enabled && extra.utilization !== null ?
-                                Math.max(0, Math.min(100, 100 - extra.utilization)) : null,
-                       detail,
-                       showReset: false,
-                   })
+            id: 'extra-usage',
+            model: i18n.t('claude_quota.extra_usage_label'),
+            percent: extra.is_enabled ? remainingPercent(extra.utilization) : null,
+            detail,
+            showReset: false,
+        })
     }
     return items
 }
 
 function fromCopilot(state: CopilotQuotaState, language: string): QuotaItem[] {
-    const format  = new Intl.NumberFormat(language)
+    const format = new Intl.NumberFormat(language)
     const unknown = i18n.t('copilot_quota.unknown')
+    let detail: string | undefined
+    if (state.unlimited === true) {
+        detail = i18n.t('copilot_quota.unlimited')
+    } else if (state.remaining === null && state.entitlement === null) {
+        detail = state.percentRemaining === null ? unknown : undefined
+    } else {
+        const remaining = state.remaining === null ? unknown : format.format(state.remaining)
+        const entitlement = state.entitlement === null ? unknown : format.format(state.entitlement)
+        detail = `${remaining} / ${entitlement}`
+    }
     return [
         {
             id: 'copilot-premium',
             model: i18n.t('copilot_quota.premium'),
             percent: state.unlimited === true ? null : state.percentRemaining,
-            detail: state.unlimited === true ? i18n.t('copilot_quota.unlimited') :
-                    state.remaining === null && state.entitlement === null ?
-                    state.percentRemaining === null ? unknown : undefined :
-                    `${state.remaining === null ? unknown : format.format(state.remaining)} / ${
-                        state.entitlement === null ? unknown : format.format(state.entitlement)}`,
+            detail,
             showReset: false,
         },
     ]
@@ -150,7 +161,7 @@ export function buildDevinQuotaItems(state: DevinQuotaState): QuotaItem[] {
     if (state.status !== 'success') {
         return []
     }
-    return state.windows.flatMap((window) => {
+    return state.windows.flatMap(window => {
         if (window.remainingPercent === null) {
             return []
         }
@@ -173,14 +184,14 @@ function fromGeminiCli(state: GeminiCliQuotaState): QuotaItem[] {
         return []
     }
     return state.buckets
-                .filter((b) => b.remainingFraction !== null)
-                .map((b) => ({
-                    id: b.id,
-                    model: b.label,
-                    percent: Math.round((b.remainingFraction ?? 0) * 100),
-                    resetLabel: b.resetTime ? formatQuotaResetTime(b.resetTime) : undefined,
-                    resetAtMs: b.resetAtMs,
-                }))
+        .filter(b => b.remainingFraction !== null)
+        .map(b => ({
+            id: b.id,
+            model: b.label,
+            percent: Math.round((b.remainingFraction ?? 0) * 100),
+            resetLabel: b.resetTime ? formatQuotaResetTime(b.resetTime) : undefined,
+            resetAtMs: b.resetAtMs,
+        }))
 }
 
 function fromKimi(state: KimiQuotaState): QuotaItem[] {
@@ -188,15 +199,15 @@ function fromKimi(state: KimiQuotaState): QuotaItem[] {
         return []
     }
     return state.rows
-                .filter((r) => r.limit > 0)
-                .map((r) => ({
-                    id: r.id,
-                    model: r.labelKey ? i18n.t(r.labelKey, r.labelParams ?? {}) : (r.label ?? r.id),
-                    percent: Math.round(Math.max(0, ((r.limit - r.used) / r.limit) * 100)),
-                    resetLabel: r.resetAtMs == null ? r.resetHint || undefined : undefined,
-                    resetAtMs: r.resetAtMs,
-                    periodHours: r.periodHours,
-                }))
+        .filter(r => r.limit > 0)
+        .map(r => ({
+            id: r.id,
+            model: r.labelKey ? i18n.t(r.labelKey, r.labelParams ?? {}) : (r.label ?? r.id),
+            percent: Math.round(Math.max(0, ((r.limit - r.used) / r.limit) * 100)),
+            resetLabel: r.resetAtMs == null ? r.resetHint || undefined : undefined,
+            resetAtMs: r.resetAtMs,
+            periodHours: r.periodHours,
+        }))
 }
 
 function formatXaiAmount(
@@ -335,7 +346,7 @@ export function quotaErrorForDisplay(metadata: QuotaCacheMetadata | undefined): 
 
 export function antigravityVerificationForDisplay(
     metadata: QuotaCacheMetadata | undefined,
-    authIndex: string | number | null | undefined,
+    authIndex: string | number | null | undefined
 ): AntigravityVerification | undefined {
     const verification = metadata?.antigravityVerification
     return verification?.authIndex === String(authIndex ?? '').trim() ? verification : undefined
@@ -372,24 +383,24 @@ interface CredentialQuotaResult {
 export function useCredentialQuota(
     provider: string | undefined,
     fileName: string,
-    authIndex?: string | number | null,
+    authIndex?: string | number | null
 ): CredentialQuotaResult {
-    const key         = quotaCredentialKey(provider, fileName, authIndex)
-    const metadata    = useQuotaStore((s) => s.quotaMetadata[key])
-    const antigravity = useQuotaStore((s) => s.antigravityQuota[key])
-    const claude      = useQuotaStore((s) => s.claudeQuota[key])
-    const codex       = useQuotaStore((s) => s.codexQuota[key])
-    const copilot     = useQuotaStore((s) => s.copilotQuota[key])
-    const devin       = useQuotaStore((s) => s.devinQuota[key])
-    const geminiCli   = useQuotaStore((s) => s.geminiCliQuota[key])
-    const kimi        = useQuotaStore((s) => s.kimiQuota[key])
-    const meta        = useQuotaStore((s) => s.metaQuota[key])
-    const xai         = useQuotaStore((s) => s.xaiQuota[key])
+    const key = quotaCredentialKey(provider, fileName, authIndex)
+    const metadata = useQuotaStore(s => s.quotaMetadata[key])
+    const antigravity = useQuotaStore(s => s.antigravityQuota[key])
+    const claude = useQuotaStore(s => s.claudeQuota[key])
+    const codex = useQuotaStore(s => s.codexQuota[key])
+    const copilot = useQuotaStore(s => s.copilotQuota[key])
+    const devin = useQuotaStore(s => s.devinQuota[key])
+    const geminiCli = useQuotaStore(s => s.geminiCliQuota[key])
+    const kimi = useQuotaStore(s => s.kimiQuota[key])
+    const meta = useQuotaStore(s => s.metaQuota[key])
+    const xai = useQuotaStore(s => s.xaiQuota[key])
 
     const language = i18n.language
     return useMemo(() => {
-        const states                        = [antigravity, claude, codex, copilot, devin, geminiCli, kimi, meta, xai]
-        const active                        = states.find((state) => state != null)
+        const states = [antigravity, claude, codex, copilot, devin, geminiCli, kimi, meta, xai]
+        const active = states.find(state => state != null)
         const result: CredentialQuotaResult = {
             lastError: quotaErrorForDisplay(metadata),
             antigravityVerification: antigravityVerificationForDisplay(metadata, authIndex),
@@ -464,9 +475,10 @@ export function useCredentialQuota(
                 ...result,
                 items: buildXaiQuotaItems(xai),
                 planType: xai.planType,
-                prepaidBalance: billing && billing.prepaidBalance !== null && billing.prepaidBalance > 0 ?
-                                formatXaiAmount(billing.prepaidBalance, billing.amountUnit, billing.currency) :
-                                null,
+                prepaidBalance:
+                    billing && billing.prepaidBalance !== null && billing.prepaidBalance > 0
+                        ? formatXaiAmount(billing.prepaidBalance, billing.amountUnit, billing.currency)
+                        : null,
             }
         }
 

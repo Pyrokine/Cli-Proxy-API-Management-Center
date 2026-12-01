@@ -1,6 +1,6 @@
-import {buildResetDisplay, relativeTimeParts} from '@/utils/quota/relativeTime'
-import {DAY_MS, HOUR_MS} from '@/utils/time/durations'
-import {describe, expect, test} from 'bun:test'
+import { buildResetDisplay, relativeTimeParts } from '@/utils/quota/relativeTime'
+import { DAY_MS, HOUR_MS } from '@/utils/time/durations'
+import { describe, expect, test } from 'bun:test'
 
 const NOW = Date.parse('2026-08-02T12:00:00Z')
 

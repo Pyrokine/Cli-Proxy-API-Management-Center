@@ -1,4 +1,4 @@
-import {sanitizeAuthFileName} from '@/features/authFiles/identity'
+import { normalizeAuthFileNames, sanitizeAuthFileName } from '@/features/authFiles/identity'
 
 interface AuthFileBatchDownloadResult {
     downloaded: string[]
@@ -21,8 +21,7 @@ const splitExtension = (name: string): { stem: string; extension: string } => {
     return { stem: name.slice(0, dot), extension: name.slice(dot) }
 }
 
-export const stableAuthFileDownloadName = (name: string, index = 0): string =>
-    normalizeDownloadBaseName(name, index)
+export const stableAuthFileDownloadName = (name: string, index = 0): string => normalizeDownloadBaseName(name, index)
 
 const uniqueDownloadName = (name: string, used: Set<string>): string => {
     const key = name.toLowerCase()
@@ -31,7 +30,7 @@ const uniqueDownloadName = (name: string, used: Set<string>): string => {
         return name
     }
     const { stem, extension } = splitExtension(name)
-    let suffix                = 2
+    let suffix = 2
     while (used.has(`${stem} (${suffix})${extension}`.toLowerCase())) {
         suffix += 1
     }
@@ -41,9 +40,9 @@ const uniqueDownloadName = (name: string, used: Set<string>): string => {
 }
 
 const saveAuthFileBlob = (name: string, blob: Blob): void => {
-    const url       = URL.createObjectURL(blob)
-    const anchor    = document.createElement('a')
-    anchor.href     = url
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
     anchor.download = name
     anchor.click()
     queueMicrotask(() => URL.revokeObjectURL(url))
@@ -52,13 +51,13 @@ const saveAuthFileBlob = (name: string, blob: Blob): void => {
 export async function downloadAuthFilesBatch(
     names: string[],
     download: AuthFileDownloader,
-    save: BlobSaver          = saveAuthFileBlob,
-    isCurrent: () => boolean = () => true,
+    save: BlobSaver = saveAuthFileBlob,
+    isCurrent: () => boolean = () => true
 ): Promise<AuthFileBatchDownloadResult> {
-    const uniqueNames          = Array.from(new Set(names.map((name) => name.trim()).filter(Boolean)))
+    const uniqueNames = normalizeAuthFileNames(names)
     const downloaded: string[] = []
-    const failed: string[]     = []
-    const usedDownloadNames    = new Set<string>()
+    const failed: string[] = []
+    const usedDownloadNames = new Set<string>()
 
     for (const [index, name] of uniqueNames.entries()) {
         if (!isCurrent()) {

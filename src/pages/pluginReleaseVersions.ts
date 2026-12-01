@@ -1,5 +1,5 @@
-import {pluginStoreApi} from '@/services/api'
-import type {AxiosRequestConfig} from 'axios'
+import { pluginStoreApi } from '@/services/api'
+import type { AxiosRequestConfig } from 'axios'
 
 export interface PluginReleaseVersion {
     tagName: string
@@ -10,7 +10,7 @@ export interface PluginReleaseVersion {
     assetNames: string[]
 }
 
-const GITHUB_HOSTS               = new Set(['github.com', 'www.github.com'])
+const GITHUB_HOSTS = new Set(['github.com', 'www.github.com'])
 const MANUAL_RELEASE_TAG_PATTERN = /^[vV]?[0-9][0-9A-Za-z.+-]*$/
 
 export const supportsPluginVersionSelection = (installType: string): boolean =>
@@ -28,13 +28,9 @@ export const getGitHubRepositorySlug = (repository?: string | null): string => {
     }
 
     try {
-        const repositoryURL = /^https?:\/\//i.test(trimmed) ?
-                              new URL(trimmed) :
-                              new URL(
-                                  `https://github.com/${trimmed
-                                      .replace(/^github\.com\//i, '')
-                                      .replace(/^\/+/, '')}`,
-                              )
+        const repositoryURL = /^https?:\/\//i.test(trimmed)
+            ? new URL(trimmed)
+            : new URL(`https://github.com/${trimmed.replace(/^github\.com\//i, '').replace(/^\/+/, '')}`)
         if (!GITHUB_HOSTS.has(repositoryURL.hostname.toLowerCase())) {
             return ''
         }
@@ -43,7 +39,7 @@ export const getGitHubRepositorySlug = (repository?: string | null): string => {
             return ''
         }
         const [owner = '', rawRepo = ''] = segments
-        const repo   = stripGitSuffix(rawRepo)
+        const repo = stripGitSuffix(rawRepo)
         if (!owner || !repo || !/^[A-Za-z0-9-]+$/.test(owner) || !/^[A-Za-z0-9._-]+$/.test(repo)) {
             return ''
         }
@@ -67,7 +63,7 @@ const normalizeAssetNames = (value: unknown): string[] => {
     if (!Array.isArray(value)) {
         return []
     }
-    return value.map((asset) => String(asset ?? '').trim()).filter(Boolean)
+    return value.map(asset => String(asset ?? '').trim()).filter(Boolean)
 }
 
 const normalizeRelease = (value: unknown): PluginReleaseVersion | null => {
@@ -96,12 +92,12 @@ export const normalizePluginReleaseVersions = (value: unknown): PluginReleaseVer
     return value
         .map(normalizeRelease)
         .filter((release): release is PluginReleaseVersion => Boolean(release))
-        .filter((release) => isValidManualReleaseTag(release.tagName))
+        .filter(release => isValidManualReleaseTag(release.tagName))
 }
 
 export const fetchPluginReleaseVersions = async (
     pluginId: string,
     sourceId: string,
-    config?: AxiosRequestConfig,
+    config?: AxiosRequestConfig
 ): Promise<PluginReleaseVersion[]> =>
     normalizePluginReleaseVersions(await pluginStoreApi.listReleases(pluginId, sourceId, config))

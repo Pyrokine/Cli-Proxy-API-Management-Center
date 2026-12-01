@@ -1,8 +1,8 @@
-import type {AnimationPlaybackControlsWithThen} from 'motion-dom'
-import {animate} from 'motion/mini'
-import {type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef, useState} from 'react'
-import {type Location, useLocation} from 'react-router'
-import {type LayerStatus, PageTransitionLayerContext} from './PageTransitionLayer'
+import type { AnimationPlaybackControlsWithThen } from 'motion-dom'
+import { animate } from 'motion/mini'
+import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { type Location, useLocation } from 'react-router'
+import { type LayerStatus, PageTransitionLayerContext } from './PageTransitionLayer'
 import './PageTransition.scss'
 
 interface PageTransitionProps {
@@ -13,21 +13,21 @@ interface PageTransitionProps {
     scrollContainerRef?: RefObject<HTMLElement | null>
 }
 
-const VERTICAL_TRANSITION_DURATION      = 0.35
-const VERTICAL_TRAVEL_DISTANCE          = 60
-const IOS_TRANSITION_DURATION           = 0.42
-const IOS_ENTER_FROM_X_PERCENT          = 100
-const IOS_EXIT_TO_X_PERCENT_FORWARD     = -30
-const IOS_EXIT_TO_X_PERCENT_BACKWARD    = 100
+const VERTICAL_TRANSITION_DURATION = 0.35
+const VERTICAL_TRAVEL_DISTANCE = 60
+const IOS_TRANSITION_DURATION = 0.42
+const IOS_ENTER_FROM_X_PERCENT = 100
+const IOS_EXIT_TO_X_PERCENT_FORWARD = -30
+const IOS_EXIT_TO_X_PERCENT_BACKWARD = 100
 const IOS_ENTER_FROM_X_PERCENT_BACKWARD = -30
-const IOS_EXIT_DIM_OPACITY              = 0.72
-const IOS_SHADOW_VALUE                  = '-14px 0 24px rgba(0, 0, 0, 0.16)'
+const IOS_EXIT_DIM_OPACITY = 0.72
+const IOS_SHADOW_VALUE = '-14px 0 24px rgba(0, 0, 0, 0.16)'
 
 const easePower2Out = (progress: number) => 1 - (1 - progress) ** 3
-const easeCircOut   = (progress: number) => Math.sqrt(1 - (progress - 1) ** 2)
+const easeCircOut = (progress: number) => Math.sqrt(1 - (progress - 1) ** 2)
 
 const buildVerticalTransform = (y: number) => `translate3d(0px, ${y}px, 0px)`
-const buildIosTransform      = (xPercent: number, y: number) => `translate3d(${xPercent}%, ${y}px, 0px)`
+const buildIosTransform = (xPercent: number, y: number) => `translate3d(${xPercent}%, ${y}px, 0px)`
 
 const clearLayerStyles = (element: HTMLElement | null) => {
     if (!element) {
@@ -41,51 +41,46 @@ const clearLayerStyles = (element: HTMLElement | null) => {
 type Layer = {
     key: string
     location: Location
-    status: LayerStatus
+    status: Exclude<LayerStatus, 'stacked'>
 }
 
 type TransitionDirection = 'forward' | 'backward'
 
 type TransitionVariant = 'vertical' | 'ios'
 
-const getLayerKey = (location: Location) =>
-    `${location.key}:${location.pathname}${location.search}${location.hash}`
+const getLayerKey = (location: Location) => `${location.key}:${location.pathname}${location.search}${location.hash}`
 
 export function PageTransition({
-                                   location: controlledLocation,
-                                   render,
-                                   getRouteOrder,
-                                   getTransitionVariant,
-                                   scrollContainerRef,
-                               }: PageTransitionProps) {
-    const routerLocation         = useLocation()
-    const location               = controlledLocation ?? routerLocation
-    const currentLayerRef        = useRef<HTMLDivElement>(null)
-    const exitingLayerRef        = useRef<HTMLDivElement>(null)
+    location: controlledLocation,
+    render,
+    getRouteOrder,
+    getTransitionVariant,
+    scrollContainerRef,
+}: PageTransitionProps) {
+    const routerLocation = useLocation()
+    const location = controlledLocation ?? routerLocation
+    const currentLayerRef = useRef<HTMLDivElement>(null)
+    const exitingLayerRef = useRef<HTMLDivElement>(null)
     const transitionDirectionRef = useRef<TransitionDirection>('forward')
-    const transitionVariantRef   = useRef<TransitionVariant>('vertical')
-    const exitScrollOffsetRef    = useRef(0)
-    const enterScrollOffsetRef   = useRef(0)
-    const scrollPositionsRef     = useRef(new Map<string, number>())
-    const nextLayersRef          = useRef<Layer[] | null>(null)
+    const transitionVariantRef = useRef<TransitionVariant>('vertical')
+    const exitScrollOffsetRef = useRef(0)
+    const enterScrollOffsetRef = useRef(0)
+    const scrollPositionsRef = useRef(new Map<string, number>())
+    const nextLayersRef = useRef<Layer[] | null>(null)
 
     const [isAnimating, setIsAnimating] = useState(false)
-    const [layers, setLayers]           = useState<Layer[]>(() => [
+    const [layers, setLayers] = useState<Layer[]>(() => [
         {
             key: getLayerKey(location),
             location,
             status: 'current',
         },
     ])
-    const currentLayer                  = layers.find((layer) => layer.status === 'current') ??
-                                          layers[layers.length - 1]
-    const currentLayerKey               = currentLayer?.key ?? getLayerKey(location)
-    const currentLayerPathname          = currentLayer?.location.pathname
-    const currentLayerHash              = currentLayer?.location.hash ?? ''
-    const locationMatchesCurrentLayer   = currentLayerPathname ===
-                                          location.pathname &&
-                                          currentLayerHash ===
-                                          location.hash
+    const currentLayer = layers.find(layer => layer.status === 'current') ?? layers[layers.length - 1]
+    const currentLayerKey = currentLayer?.key ?? getLayerKey(location)
+    const currentLayerPathname = currentLayer?.location.pathname
+    const currentLayerHash = currentLayer?.location.hash ?? ''
+    const locationMatchesCurrentLayer = currentLayerPathname === location.pathname && currentLayerHash === location.hash
 
     const resolveScrollContainer = useCallback(() => {
         if (scrollContainerRef?.current) {
@@ -106,104 +101,80 @@ export function PageTransition({
         if (isAnimating || locationMatchesCurrentLayer) {
             return
         }
-        const scrollContainer       = resolveScrollContainer()
-        const exitScrollOffset      = scrollContainer?.scrollTop ?? 0
+        const scrollContainer = resolveScrollContainer()
+        const exitScrollOffset = scrollContainer?.scrollTop ?? 0
         exitScrollOffsetRef.current = exitScrollOffset
         scrollPositionsRef.current.set(currentLayerKey, exitScrollOffset)
 
-        enterScrollOffsetRef.current         = scrollPositionsRef.current.get(getLayerKey(location)) ?? 0
-        const resolveOrderIndex              = (pathname?: string) => {
+        enterScrollOffsetRef.current = scrollPositionsRef.current.get(getLayerKey(location)) ?? 0
+        const resolveOrderIndex = (pathname?: string) => {
             if (!getRouteOrder || !pathname) {
                 return null
             }
             const index = getRouteOrder(pathname)
             return typeof index === 'number' && index >= 0 ? index : null
         }
-        const fromIndex                      = resolveOrderIndex(currentLayerPathname)
-        const toIndex                        = resolveOrderIndex(location.pathname)
+        const fromIndex = resolveOrderIndex(currentLayerPathname)
+        const toIndex = resolveOrderIndex(location.pathname)
         const nextVariant: TransitionVariant = getTransitionVariant
-                                               ? getTransitionVariant(currentLayerPathname ?? '', location.pathname)
-                                               : 'vertical'
+            ? getTransitionVariant(currentLayerPathname ?? '', location.pathname)
+            : 'vertical'
 
         let nextDirection: TransitionDirection =
-                fromIndex === null || toIndex === null || fromIndex === toIndex
-                ? 'forward'
-                : toIndex > fromIndex
-                  ? 'forward'
-                  : 'backward'
+            fromIndex !== null && toIndex !== null && toIndex < fromIndex ? 'backward' : 'forward'
 
         // When using iOS-style stacking, history POP within the same "section" can have equal route order.
         // In that case, prefer treating navigation to an existing layer as a backward (pop) transition.
-        if (nextVariant === 'ios' && layers.some((layer) => layer.key === getLayerKey(location))) {
+        if (nextVariant === 'ios' && layers.some(layer => layer.key === getLayerKey(location))) {
             nextDirection = 'backward'
         }
 
         transitionDirectionRef.current = nextDirection
-        transitionVariantRef.current   = nextVariant
+        transitionVariantRef.current = nextVariant
 
         const shouldSkipExitLayer = (() => {
             if (nextVariant !== 'ios' || nextDirection !== 'backward') {
                 return false
             }
-            const normalizeSegments = (pathname: string) =>
-                pathname
-                    .split('/')
-                    .filter(Boolean)
-                    .filter((segment) => segment.length > 0)
-            const fromSegments      = normalizeSegments(currentLayerPathname ?? '')
-            const toSegments        = normalizeSegments(location.pathname)
+            const normalizeSegments = (pathname: string) => pathname.split('/').filter(Boolean)
+            const fromSegments = normalizeSegments(currentLayerPathname ?? '')
+            const toSegments = normalizeSegments(location.pathname)
             if (!fromSegments.length || !toSegments.length) {
                 return false
             }
             return fromSegments[0] === toSegments[0] && toSegments.length === 1
         })()
 
-        setLayers((prev) => {
-            const variant              = transitionVariantRef.current
-            const direction            = transitionDirectionRef.current
-            const previousCurrentIndex = prev.findIndex((layer) => layer.status === 'current')
+        setLayers(prev => {
+            const variant = transitionVariantRef.current
+            const direction = transitionDirectionRef.current
+            const previousCurrentIndex = prev.findIndex(layer => layer.status === 'current')
             const resolvedCurrentIndex = previousCurrentIndex >= 0 ? previousCurrentIndex : prev.length - 1
-            const previousCurrent      = prev[resolvedCurrentIndex]
-            const nextCurrent: Layer   = { key: getLayerKey(location), location, status: 'current' }
+            const previousCurrent = prev[resolvedCurrentIndex]
+            const nextCurrent: Layer = { key: getLayerKey(location), location, status: 'current' }
 
-            if (!previousCurrent) {
-                nextLayersRef.current = [nextCurrent]
-                return [nextCurrent]
-            }
-
-            if (variant === 'ios') {
-                if (shouldSkipExitLayer) {
-                    nextLayersRef.current = [nextCurrent]
-                    return [nextCurrent]
-                }
-
-                const exitingLayer: Layer = { ...previousCurrent, status: 'exiting' }
-                nextLayersRef.current     = [nextCurrent]
-                return direction === 'forward' ? [exitingLayer, nextCurrent] : [nextCurrent, exitingLayer]
-            }
-
-            if (shouldSkipExitLayer) {
+            if (!previousCurrent || shouldSkipExitLayer) {
                 nextLayersRef.current = [nextCurrent]
                 return [nextCurrent]
             }
 
             const exitingLayer: Layer = { ...previousCurrent, status: 'exiting' }
-
             nextLayersRef.current = [nextCurrent]
-            return [exitingLayer, nextCurrent]
+            const isIosBackward = variant === 'ios' && direction === 'backward'
+            return isIosBackward ? [nextCurrent, exitingLayer] : [exitingLayer, nextCurrent]
         })
         setIsAnimating(true)
     }, [
-                        isAnimating,
-                        location,
-                        currentLayerKey,
-                        currentLayerPathname,
-                        locationMatchesCurrentLayer,
-                        getRouteOrder,
-                        getTransitionVariant,
-                        resolveScrollContainer,
-                        layers,
-                    ])
+        isAnimating,
+        location,
+        currentLayerKey,
+        currentLayerPathname,
+        locationMatchesCurrentLayer,
+        getRouteOrder,
+        getTransitionVariant,
+        resolveScrollContainer,
+        layers,
+    ])
 
     // Run Motion animation when animating starts
     useLayoutEffect(() => {
@@ -213,48 +184,44 @@ export function PageTransition({
 
         if (!currentLayerRef.current) {
             // Element not available — complete immediately to prevent isAnimating from staying stuck
-            const nextLayers      = nextLayersRef.current
+            const nextLayers = nextLayersRef.current
             nextLayersRef.current = null
-            setLayers((prev) => nextLayers ?? prev.filter((l) => l.status !== 'exiting'))
+            setLayers(prev => nextLayers ?? prev.filter(l => l.status !== 'exiting'))
             setIsAnimating(false)
             return
         }
 
-        const currentLayerEl    = currentLayerRef.current
-        const exitingLayerEl    = exitingLayerRef.current
+        const currentLayerEl = currentLayerRef.current
+        const exitingLayerEl = exitingLayerRef.current
         const transitionVariant = transitionVariantRef.current
 
         clearLayerStyles(currentLayerEl)
         clearLayerStyles(exitingLayerEl)
 
-        const scrollContainer   = resolveScrollContainer()
-        const exitScrollOffset  = exitScrollOffsetRef.current
+        const scrollContainer = resolveScrollContainer()
+        const exitScrollOffset = exitScrollOffsetRef.current
         const enterScrollOffset = enterScrollOffsetRef.current
         if (scrollContainer && exitScrollOffset !== enterScrollOffset) {
             scrollContainer.scrollTo({ top: enterScrollOffset, left: 0, behavior: 'auto' })
         }
 
-        const transitionDirection                                   = transitionDirectionRef.current
-        const isForward                                             = transitionDirection === 'forward'
-        const enterFromY                                            = isForward ?
-                                                                      VERTICAL_TRAVEL_DISTANCE :
-                                                                      -VERTICAL_TRAVEL_DISTANCE
-        const exitToY                                               = isForward ?
-                                                                      -VERTICAL_TRAVEL_DISTANCE :
-                                                                      VERTICAL_TRAVEL_DISTANCE
-        const exitBaseY                                             = enterScrollOffset - exitScrollOffset
+        const transitionDirection = transitionDirectionRef.current
+        const isForward = transitionDirection === 'forward'
+        const enterFromY = isForward ? VERTICAL_TRAVEL_DISTANCE : -VERTICAL_TRAVEL_DISTANCE
+        const exitToY = isForward ? -VERTICAL_TRAVEL_DISTANCE : VERTICAL_TRAVEL_DISTANCE
+        const exitBaseY = enterScrollOffset - exitScrollOffset
         const activeAnimations: AnimationPlaybackControlsWithThen[] = []
-        let cancelled                                               = false
-        let completed                                               = false
-        const completeTransition                                    = () => {
+        let cancelled = false
+        let completed = false
+        const completeTransition = () => {
             if (completed) {
                 return
             }
             completed = true
 
-            const nextLayers      = nextLayersRef.current
+            const nextLayers = nextLayersRef.current
             nextLayersRef.current = null
-            setLayers((prev) => nextLayers ?? prev.filter((layer) => layer.status !== 'exiting'))
+            setLayers(prev => nextLayers ?? prev.filter(layer => layer.status !== 'exiting'))
             setIsAnimating(false)
 
             clearLayerStyles(currentLayerEl)
@@ -267,16 +234,16 @@ export function PageTransition({
         }
 
         if (transitionVariant === 'ios') {
-            const exitToXPercent    = isForward ? IOS_EXIT_TO_X_PERCENT_FORWARD : IOS_EXIT_TO_X_PERCENT_BACKWARD
+            const exitToXPercent = isForward ? IOS_EXIT_TO_X_PERCENT_FORWARD : IOS_EXIT_TO_X_PERCENT_BACKWARD
             const enterFromXPercent = isForward ? IOS_ENTER_FROM_X_PERCENT : IOS_ENTER_FROM_X_PERCENT_BACKWARD
 
             if (exitingLayerEl) {
                 exitingLayerEl.style.transform = buildIosTransform(0, exitBaseY)
-                exitingLayerEl.style.opacity   = '1'
+                exitingLayerEl.style.opacity = '1'
             }
 
             currentLayerEl.style.transform = buildIosTransform(enterFromXPercent, 0)
-            currentLayerEl.style.opacity   = '1'
+            currentLayerEl.style.opacity = '1'
 
             const topLayerEl = isForward ? currentLayerEl : exitingLayerEl
             if (topLayerEl) {
@@ -294,8 +261,8 @@ export function PageTransition({
                         {
                             duration: IOS_TRANSITION_DURATION,
                             ease: easePower2Out,
-                        },
-                    ),
+                        }
+                    )
                 )
             }
 
@@ -309,8 +276,8 @@ export function PageTransition({
                     {
                         duration: IOS_TRANSITION_DURATION,
                         ease: easePower2Out,
-                    },
-                ),
+                    }
+                )
             )
         } else {
             // Exit animation: fade out with slight movement (runs simultaneously)
@@ -326,14 +293,14 @@ export function PageTransition({
                         {
                             duration: VERTICAL_TRANSITION_DURATION,
                             ease: easeCircOut,
-                        },
-                    ),
+                        }
+                    )
                 )
             }
 
             // Enter animation: fade in with slight movement (runs simultaneously)
             currentLayerEl.style.transform = buildVerticalTransform(enterFromY)
-            currentLayerEl.style.opacity   = '0'
+            currentLayerEl.style.opacity = '0'
             activeAnimations.push(
                 animate(
                     currentLayerEl,
@@ -344,101 +311,70 @@ export function PageTransition({
                     {
                         duration: VERTICAL_TRANSITION_DURATION,
                         ease: easeCircOut,
-                    },
-                ),
+                    }
+                )
             )
         }
 
         // 浏览器在后台 tab 中会节流 WAAPI 动画，导致 .finished 永远不 resolve
         // 增加超时保底，确保转场在预期时间内一定完成
-        let safetyTimeout: number | undefined
+        const duration = transitionVariant === 'ios' ? IOS_TRANSITION_DURATION : VERTICAL_TRANSITION_DURATION
+        const safetyTimeout = window.setTimeout(
+            () => {
+                if (cancelled) {
+                    return
+                }
+                activeAnimations.forEach(animation => animation.stop())
+                completeTransition()
+            },
+            (duration + 0.15) * 1000
+        )
 
         const handleVisibilityChange = () => {
             if (document.visibilityState === 'visible' && !cancelled) {
                 clearTimeout(safetyTimeout)
-                activeAnimations.forEach((a) => a.stop())
+                activeAnimations.forEach(a => a.stop())
                 completeTransition()
             }
         }
         document.addEventListener('visibilitychange', handleVisibilityChange)
 
-        if (!activeAnimations.length) {
+        void Promise.all(activeAnimations.map(animation => animation.finished.catch(() => undefined))).then(() => {
+            clearTimeout(safetyTimeout)
+            if (cancelled) {
+                return
+            }
             completeTransition()
-        } else {
-            const duration = transitionVariant === 'ios' ? IOS_TRANSITION_DURATION : VERTICAL_TRANSITION_DURATION
-            safetyTimeout  = window.setTimeout(
-                () => {
-                    if (cancelled) {
-                        return
-                    }
-                    activeAnimations.forEach((animation) => animation.stop())
-                    completeTransition()
-                },
-                (duration + 0.15) * 1000,
-            )
-
-            void Promise.all(activeAnimations.map((animation) => animation.finished.catch(() => undefined))).then(
-                () => {
-                    clearTimeout(safetyTimeout)
-                    if (cancelled) {
-                        return
-                    }
-                    completeTransition()
-                },
-            )
-        }
+        })
 
         return () => {
             cancelled = true
             clearTimeout(safetyTimeout)
             document.removeEventListener('visibilitychange', handleVisibilityChange)
-            activeAnimations.forEach((animation) => animation.stop())
+            activeAnimations.forEach(animation => animation.stop())
         }
     }, [isAnimating, resolveScrollContainer])
 
     return (
         <div className={`page-transition${isAnimating ? ' page-transition--animating' : ''}`}>
-            {(() => {
-                const currentIndex         = layers.findIndex((layer) => layer.status === 'current')
-                const resolvedCurrentIndex = currentIndex === -1 ? layers.length - 1 : currentIndex
-                const keepStackedIndex     = layers
-                    .slice(0, resolvedCurrentIndex)
-                    .map((layer, index) => ({ layer, index }))
-                    .reverse()
-                    .find(({ layer }) => layer.status === 'stacked')?.index
-
-                return layers.map((layer, index) => {
-                    const shouldKeepStacked = layer.status === 'stacked' && index === keepStackedIndex
-                    const renderLocation    = layer.status === 'current' && locationMatchesCurrentLayer ?
-                                              location : layer.location
-                    return (
-                        <div
-                            key={layer.key}
-                            className={[
-                                'page-transition__layer',
-                                layer.status === 'exiting' ? 'page-transition__layer--exit' : '',
-                                layer.status === 'stacked' ? 'page-transition__layer--stacked' : '',
-                                shouldKeepStacked ? 'page-transition__layer--stacked-keep' : '',
-                            ]
-                                .filter(Boolean)
-                                .join(' ')}
-                            aria-hidden={layer.status !== 'current'}
-                            inert={layer.status !== 'current'}
-                            ref={
-                                layer.status === 'exiting'
-                                ? exitingLayerRef
-                                : layer.status === 'current'
-                                  ? currentLayerRef
-                                  : undefined
-                            }
-                        >
-                            <PageTransitionLayerContext.Provider value={{ status: layer.status }}>
-                                {render(renderLocation)}
-                            </PageTransitionLayerContext.Provider>
-                        </div>
-                    )
-                })
-            })()}
+            {layers.map(layer => {
+                const isExiting = layer.status === 'exiting'
+                const renderLocation =
+                    layer.status === 'current' && locationMatchesCurrentLayer ? location : layer.location
+                return (
+                    <div
+                        key={layer.key}
+                        className={`page-transition__layer${isExiting ? ' page-transition__layer--exit' : ''}`}
+                        aria-hidden={isExiting}
+                        inert={isExiting}
+                        ref={isExiting ? exitingLayerRef : currentLayerRef}
+                    >
+                        <PageTransitionLayerContext.Provider value={{ status: layer.status }}>
+                            {render(renderLocation)}
+                        </PageTransitionLayerContext.Provider>
+                    </div>
+                )
+            })}
         </div>
     )
 }

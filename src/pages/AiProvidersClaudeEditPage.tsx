@@ -1,75 +1,75 @@
-import {ModelConfigSection} from '@/components/common/ModelConfigSection'
-import {ModelTestPanel} from '@/components/common/ModelTestPanel'
-import {ClaudeCodeConfigPanel} from '@/components/providers/ClaudeCodeConfigPanel'
-import {buildClaudeMessagesEndpoint, parseTextList} from '@/components/providers/utils'
-import {getModelEntriesValidationKey} from '@/components/ui/modelInputListUtils'
-import {Select} from '@/components/ui/Select'
-import {ToggleSwitch} from '@/components/ui/ToggleSwitch'
-import {useEdgeSwipeBack} from '@/hooks/useEdgeSwipeBack'
-import {useEscapeKey} from '@/hooks/useEscapeKey'
-import {useModelSelectOptions} from '@/hooks/useModelSelectOptions'
-import {resolveProviderEditModalState, withProviderEditReturnFocus} from '@/hooks/useProviderEditPresentation'
-import {apiCallApi, getApiCallErrorMessage, prepareApiCallAuth} from '@/services/api'
-import {apiClient} from '@/services/api/client'
-import {resolveProviderProbeProxy} from '@/services/api/providers'
-import {normalizeClaudeFingerprintProfile} from '@/services/api/transformers'
-import {useAuthStore, useNotificationStore} from '@/stores'
-import {getCredentialRetryValidationKey} from '@/utils/credentialOverrides'
-import {buildHeaderObject, hasHeader} from '@/utils/headers'
-import {getErrorMessage} from '@/utils/helpers'
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {useLocation, useNavigate, useOutletContext} from 'react-router'
-import type {ClaudeEditOutletContext} from './AiProvidersClaudeEditLayout'
+import { ModelConfigSection } from '@/components/common/ModelConfigSection'
+import { ModelTestPanel } from '@/components/common/ModelTestPanel'
+import { ClaudeCodeConfigPanel } from '@/components/providers/ClaudeCodeConfigPanel'
+import { buildClaudeMessagesEndpoint, parseTextList } from '@/components/providers/utils'
+import { getModelEntriesValidationKey } from '@/components/ui/modelInputListUtils'
+import { Select } from '@/components/ui/Select'
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
+import { useEdgeSwipeBack } from '@/hooks/useEdgeSwipeBack'
+import { useEscapeKey } from '@/hooks/useEscapeKey'
+import { useModelSelectOptions } from '@/hooks/useModelSelectOptions'
+import { resolveProviderEditModalState, withProviderEditReturnFocus } from '@/hooks/useProviderEditPresentation'
+import { apiCallApi, getApiCallErrorMessage, prepareApiCallAuth } from '@/services/api'
+import { apiClient } from '@/services/api/client'
+import { resolveProviderProbeProxy } from '@/services/api/providers'
+import { normalizeClaudeFingerprintProfile } from '@/services/api/transformers'
+import { useAuthStore, useNotificationStore } from '@/stores'
+import { getCredentialRetryValidationKey } from '@/utils/credentialOverrides'
+import { buildHeaderObject, hasHeader } from '@/utils/headers'
+import { getErrorMessage } from '@/utils/helpers'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate, useOutletContext } from 'react-router'
+import type { ClaudeEditOutletContext } from './AiProvidersClaudeEditLayout'
 import styles from './ProviderEditForm.module.scss'
-import {ProviderEditShell} from './ProviderEditShell'
-import {ExcludedModelsField, ProviderConnectionFields, QuickFillField} from './ProviderFormFields'
-import {CLAUDE_QUICK_FILL_PRESETS, resolveClaudeModelDiscovery} from './providerQuickFill'
+import { ProviderEditShell } from './ProviderEditShell'
+import { ExcludedModelsField, ProviderConnectionFields, QuickFillField } from './ProviderFormFields'
+import { CLAUDE_QUICK_FILL_PRESETS, resolveClaudeModelDiscovery } from './providerQuickFill'
 
-const CLAUDE_TEST_TIMEOUT_MS           = 30_000
-const DEFAULT_ANTHROPIC_VERSION        = '2023-06-01'
+const CLAUDE_TEST_TIMEOUT_MS = 30_000
+const DEFAULT_ANTHROPIC_VERSION = '2023-06-01'
 const CLAUDE_MODEL_DISCOVERY_BUTTON_ID = 'provider-model-discovery-claude'
 
 export function AiProvidersClaudeEditPage() {
-    const { t }                = useTranslation()
-    const navigate             = useNavigate()
-    const location             = useLocation()
-    const modalPresentation    = resolveProviderEditModalState(location.state, location.pathname)
+    const { t } = useTranslation()
+    const navigate = useNavigate()
+    const location = useLocation()
+    const modalPresentation = resolveProviderEditModalState(location.state, location.pathname)
     const { showNotification } = useNotificationStore()
-    const authGeneration       = useAuthStore(() => apiClient.getAuthGeneration())
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const {
-              hasIndexParam,
-              invalidIndexParam,
-              invalidIndex,
-              disableControls,
-              loading,
-              saving,
-              apiKeyIsMasked,
-              maskedCredentialHeaderNames,
-              credentialIdentityAvailable,
-              nativeToolSearchAvailable,
-              form,
-              setForm,
-              updateApiKey,
-              updateHeaders,
-              testModel,
-              setTestModel,
-              testStatus,
-              setTestStatus,
-              testMessage,
-              setTestMessage,
-              availableModels,
-              handleBack,
-              handleSave,
-          }                    = useOutletContext<ClaudeEditOutletContext>()
+        hasIndexParam,
+        invalidIndexParam,
+        invalidIndex,
+        disableControls,
+        loading,
+        saving,
+        apiKeyIsMasked,
+        maskedCredentialHeaderNames,
+        credentialIdentityAvailable,
+        nativeToolSearchAvailable,
+        form,
+        setForm,
+        updateApiKey,
+        updateHeaders,
+        testModel,
+        setTestModel,
+        testStatus,
+        setTestStatus,
+        testMessage,
+        setTestMessage,
+        availableModels,
+        handleBack,
+        handleSave,
+    } = useOutletContext<ClaudeEditOutletContext>()
 
     const title = hasIndexParam ? t('ai_providers.claude_edit_modal_title') : t('ai_providers.claude_add_modal_title')
 
-    const swipeRef                  = useEdgeSwipeBack({ onBack: handleBack })
+    const swipeRef = useEdgeSwipeBack({ onBack: handleBack })
     const [isTesting, setIsTesting] = useState(false)
-    const activeTestAbortRef        = useRef<AbortController | null>(null)
-    const activeTestRequestIdRef    = useRef(0)
-    const lastCloakConfigRef        = useRef<typeof form.cloak>(null)
+    const activeTestAbortRef = useRef<AbortController | null>(null)
+    const activeTestRequestIdRef = useRef(0)
+    const lastCloakConfigRef = useRef<typeof form.cloak>(null)
 
     useEscapeKey(handleBack, !modalPresentation)
 
@@ -80,23 +80,30 @@ export function AiProvidersClaudeEditPage() {
         lastCloakConfigRef.current = form.cloak
     }, [form.cloak])
 
-    const fingerprintProfile        = normalizeClaudeFingerprintProfile(form.fingerprintProfile)
+    const fingerprintProfile = normalizeClaudeFingerprintProfile(form.fingerprintProfile)
     const invalidFingerprintProfile = fingerprintProfile !== '' && fingerprintProfile !== 'claude-code-cli'
     const fingerprintProfileOptions = [
         { value: '', label: t('ai_providers.claude_fingerprint_profile_default') },
         { value: 'claude-code-cli', label: t('ai_providers.claude_fingerprint_profile_cli') },
         ...(invalidFingerprintProfile ? [{ value: fingerprintProfile, label: fingerprintProfile }] : []),
     ]
-    const canSave                   = !disableControls && !loading && !saving && !invalidIndexParam &&
-                                      !invalidIndex && !isTesting && !invalidFingerprintProfile &&
-                                      !getCredentialRetryValidationKey(form.requestRetry) &&
-                                      !getModelEntriesValidationKey(form.modelEntries)
+    const canSave =
+        !disableControls &&
+        !loading &&
+        !saving &&
+        !invalidIndexParam &&
+        !invalidIndex &&
+        !isTesting &&
+        !invalidFingerprintProfile &&
+        !getCredentialRetryValidationKey(form.requestRetry) &&
+        !getModelEntriesValidationKey(form.modelEntries)
 
     const modelSelectOptions = useModelSelectOptions(form.modelEntries)
-    const controlsDisabled   = saving || disableControls || isTesting
-    const modelDiscovery     = useMemo(() => resolveClaudeModelDiscovery(form.baseUrl ?? ''), [form.baseUrl])
-    const modelFetchLabel    = modelDiscovery ? t('ai_providers.provider_models_fetch_button') :
-                               t('ai_providers.claude_models_fetch_button')
+    const controlsDisabled = saving || disableControls || isTesting
+    const modelDiscovery = useMemo(() => resolveClaudeModelDiscovery(form.baseUrl ?? ''), [form.baseUrl])
+    const modelFetchLabel = modelDiscovery
+        ? t('ai_providers.provider_models_fetch_button')
+        : t('ai_providers.claude_models_fetch_button')
 
     const cloakModeOptions = useMemo(
         () => [
@@ -104,40 +111,26 @@ export function AiProvidersClaudeEditPage() {
             { value: 'always', label: t('ai_providers.claude_cloak_mode_always') },
             { value: 'never', label: t('ai_providers.claude_cloak_mode_never') },
         ],
-        [t],
+        [t]
     )
 
     const resolvedCloakMode = useMemo(() => {
         const mode = (form.cloak?.mode ?? '').trim().toLowerCase()
-        if (!mode) {
-            return 'auto'
-        }
-        if (mode === 'provider') {
-            return 'auto'
-        }
-        if (mode === 'auto' || mode === 'always' || mode === 'never') {
-            return mode
-        }
-        return 'auto'
+        return mode === 'always' || mode === 'never' ? mode : 'auto'
     }, [form.cloak?.mode])
 
     const connectivityConfigSignature = useMemo(
-        () => JSON.stringify({
-                                 authGeneration,
-                                 apiKey: form.apiKey.trim(),
-                                 authIndex: form.authIndex?.trim() ?? '',
-                                 baseUrl: form.baseUrl?.trim() ?? '',
-                                 proxyUrl: form.proxyUrl?.trim() ?? '',
-                                 testModel: testModel.trim(),
-                                 headers: form.headers.map((entry) => [
-                                     entry.key.trim(),
-                                     entry.value.trim(),
-                                 ]),
-                                 models: form.modelEntries.map((entry) => [
-                                     entry.name.trim(),
-                                     entry.alias.trim(),
-                                 ]),
-                             }),
+        () =>
+            JSON.stringify({
+                authGeneration,
+                apiKey: form.apiKey.trim(),
+                authIndex: form.authIndex?.trim() ?? '',
+                baseUrl: form.baseUrl?.trim() ?? '',
+                proxyUrl: form.proxyUrl?.trim() ?? '',
+                testModel: testModel.trim(),
+                headers: form.headers.map(entry => [entry.key.trim(), entry.value.trim()]),
+                models: form.modelEntries.map(entry => [entry.name.trim(), entry.alias.trim()]),
+            }),
         [
             authGeneration,
             form.apiKey,
@@ -147,11 +140,11 @@ export function AiProvidersClaudeEditPage() {
             form.modelEntries,
             form.proxyUrl,
             testModel,
-        ],
+        ]
     )
 
     const previousConnectivityConfigRef = useRef(connectivityConfigSignature)
-    const cancelActiveTest              = useCallback(() => {
+    const cancelActiveTest = useCallback(() => {
         ++activeTestRequestIdRef.current
         activeTestAbortRef.current?.abort()
         activeTestAbortRef.current = null
@@ -197,9 +190,9 @@ export function AiProvidersClaudeEditPage() {
             return
         }
 
-        const customHeaders    = buildHeaderObject(form.headers)
-        const apiKey           = form.apiKey.trim()
-        const hasApiKeyHeader  = hasHeader(customHeaders, 'x-api-key')
+        const customHeaders = buildHeaderObject(form.headers)
+        const apiKey = form.apiKey.trim()
+        const hasApiKeyHeader = hasHeader(customHeaders, 'x-api-key')
         const hasAuthorization = hasHeader(customHeaders, 'authorization')
 
         if (!apiKey && !hasApiKeyHeader && !hasAuthorization && !form.authIndex?.trim()) {
@@ -222,14 +215,14 @@ export function AiProvidersClaudeEditPage() {
         let preparedAuth: ReturnType<typeof prepareApiCallAuth>
         try {
             preparedAuth = prepareApiCallAuth({
-                                                  headers: customHeaders,
-                                                  apiKey,
-                                                  authIndex: form.authIndex,
-                                                  preferredHeader: 'x-api-key',
-                                                  headerNames: ['Authorization'],
-                                                  apiKeyIsMasked,
-                                                  maskedHeaderNames: maskedCredentialHeaderNames,
-                                              })
+                headers: customHeaders,
+                apiKey,
+                authIndex: form.authIndex,
+                preferredHeader: 'x-api-key',
+                headerNames: ['Authorization'],
+                apiKeyIsMasked,
+                maskedHeaderNames: maskedCredentialHeaderNames,
+            })
         } catch (err: unknown) {
             const message = `${t('ai_providers.claude_test_failed')}: ${getErrorMessage(err)}`
             setTestStatus('error')
@@ -246,8 +239,8 @@ export function AiProvidersClaudeEditPage() {
             headers['anthropic-version'] = DEFAULT_ANTHROPIC_VERSION
         }
 
-        const requestId            = ++activeTestRequestIdRef.current
-        const controller           = new AbortController()
+        const requestId = ++activeTestRequestIdRef.current
+        const controller = new AbortController()
         activeTestAbortRef.current = controller
         setIsTesting(true)
         setTestStatus('loading')
@@ -260,25 +253,28 @@ export function AiProvidersClaudeEditPage() {
                     url: endpoint,
                     header: headers,
                     data: JSON.stringify({
-                                             model: modelName,
-                                             max_tokens: 8,
-                                             messages: [{ role: 'user', content: 'Hi' }],
-                                         }),
-                    proxyUrl: form.originalProxyUrl ? await resolveProviderProbeProxy(
-                        form.proxyUrl, form.originalProxyUrl, controller.signal,
-                    ) : form.proxyUrl?.trim() || undefined,
+                        model: modelName,
+                        max_tokens: 8,
+                        messages: [{ role: 'user', content: 'Hi' }],
+                    }),
+                    proxyUrl: form.originalProxyUrl
+                        ? await resolveProviderProbeProxy(form.proxyUrl, form.originalProxyUrl, controller.signal)
+                        : form.proxyUrl?.trim() || undefined,
                     authIndex: form.authIndex?.trim() || undefined,
                     draftToken: preparedAuth.draftToken,
                 },
-                { timeout: CLAUDE_TEST_TIMEOUT_MS, signal: controller.signal },
+                { timeout: CLAUDE_TEST_TIMEOUT_MS, signal: controller.signal }
             )
 
-            if (authGeneration !== apiClient.getAuthGeneration() || requestId !== activeTestRequestIdRef.current ||
-                controller.signal.aborted) {
+            if (
+                authGeneration !== apiClient.getAuthGeneration() ||
+                requestId !== activeTestRequestIdRef.current ||
+                controller.signal.aborted
+            ) {
                 return
             }
             if (result.statusCode < 200 || result.statusCode >= 300) {
-                const detail   = getApiCallErrorMessage(result) || t('common.unknown_error')
+                const detail = getApiCallErrorMessage(result) || t('common.unknown_error')
                 const errorMsg = `${t('ai_providers.claude_test_failed')}: ${detail}`
                 setTestStatus('error')
                 setTestMessage(errorMsg)
@@ -290,19 +286,21 @@ export function AiProvidersClaudeEditPage() {
                 showNotification(message, 'success')
             }
         } catch (err: unknown) {
-            const message   = getErrorMessage(err)
+            const message = getErrorMessage(err)
             const errorCode =
-                      typeof err === 'object' && err !== null && 'code' in err ?
-                      String((err as { code?: string }).code) :
-                      ''
-            if (authGeneration !== apiClient.getAuthGeneration() || requestId !== activeTestRequestIdRef.current ||
-                controller.signal.aborted || errorCode === 'ERR_CANCELED') {
+                typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: string }).code) : ''
+            if (
+                authGeneration !== apiClient.getAuthGeneration() ||
+                requestId !== activeTestRequestIdRef.current ||
+                controller.signal.aborted ||
+                errorCode === 'ERR_CANCELED'
+            ) {
                 return
             }
-            const isTimeout       = errorCode === 'ECONNABORTED' || message.toLowerCase().includes('timeout')
+            const isTimeout = errorCode === 'ECONNABORTED' || message.toLowerCase().includes('timeout')
             const resolvedMessage = isTimeout
-                                    ? t('ai_providers.claude_test_timeout', { seconds: CLAUDE_TEST_TIMEOUT_MS / 1000 })
-                                    : `${t('ai_providers.claude_test_failed')}: ${message || t('common.unknown_error')}`
+                ? t('ai_providers.claude_test_timeout', { seconds: CLAUDE_TEST_TIMEOUT_MS / 1000 })
+                : `${t('ai_providers.claude_test_failed')}: ${message || t('common.unknown_error')}`
             setTestStatus('error')
             setTestMessage(resolvedMessage)
             showNotification(resolvedMessage, 'error')
@@ -315,24 +313,24 @@ export function AiProvidersClaudeEditPage() {
             }
         }
     }, [
-                                                      authGeneration,
-                                                      apiKeyIsMasked,
-                                                      availableModels,
-                                                      credentialIdentityAvailable,
-                                                      form.apiKey,
-                                                      form.authIndex,
-                                                      form.baseUrl,
-                                                      form.headers,
-                                                      form.originalProxyUrl,
-                                                      form.proxyUrl,
-                                                      isTesting,
-                                                      maskedCredentialHeaderNames,
-                                                      setTestMessage,
-                                                      setTestStatus,
-                                                      showNotification,
-                                                      t,
-                                                      testModel,
-                                                  ])
+        authGeneration,
+        apiKeyIsMasked,
+        availableModels,
+        credentialIdentityAvailable,
+        form.apiKey,
+        form.authIndex,
+        form.baseUrl,
+        form.headers,
+        form.originalProxyUrl,
+        form.proxyUrl,
+        isTesting,
+        maskedCredentialHeaderNames,
+        setTestMessage,
+        setTestStatus,
+        showNotification,
+        t,
+        testModel,
+    ])
 
     return (
         <ProviderEditShell
@@ -350,7 +348,7 @@ export function AiProvidersClaudeEditPage() {
                 <QuickFillField
                     presets={CLAUDE_QUICK_FILL_PRESETS}
                     disabled={controlsDisabled}
-                    onApply={(preset) => setForm((prev) => ({ ...prev, baseUrl: preset.baseUrl }))}
+                    onApply={preset => setForm(prev => ({ ...prev, baseUrl: preset.baseUrl }))}
                 />
                 <ProviderConnectionFields
                     form={form}
@@ -363,25 +361,25 @@ export function AiProvidersClaudeEditPage() {
                     onHeadersChange={updateHeaders}
                 />
 
-                <div className='form-group'>
+                <div className="form-group">
                     <ToggleSwitch
                         label={t('ai_providers.claude_rebuild_system_messages_label')}
                         checked={Boolean(form.rebuildMidSystemMessage)}
-                        onChange={(value) => setForm((prev) => ({ ...prev, rebuildMidSystemMessage: value }))}
+                        onChange={value => setForm(prev => ({ ...prev, rebuildMidSystemMessage: value }))}
                         disabled={controlsDisabled}
                     />
-                    <div className='hint'>{t('ai_providers.claude_rebuild_system_messages_hint')}</div>
+                    <div className="hint">{t('ai_providers.claude_rebuild_system_messages_hint')}</div>
                 </div>
 
                 {nativeToolSearchAvailable && (
-                    <div className='form-group'>
-                        <label htmlFor='claude-native-tool-search'>
+                    <div className="form-group">
+                        <label htmlFor="claude-native-tool-search">
                             {t('config_management.yaml_fields.claude_native_tool_search_label')}
                         </label>
                         <Select
-                            id='claude-native-tool-search'
+                            id="claude-native-tool-search"
                             ariaLabel={t('config_management.yaml_fields.claude_native_tool_search_label')}
-                            ariaDescribedBy='claude-native-tool-search-hint'
+                            ariaDescribedBy="claude-native-tool-search-hint"
                             value={form.nativeToolSearch == null ? 'inherit' : String(form.nativeToolSearch)}
                             options={[
                                 {
@@ -391,19 +389,22 @@ export function AiProvidersClaudeEditPage() {
                                 { value: 'true', label: t('common.enabled') },
                                 { value: 'false', label: t('common.disabled') },
                             ]}
-                            onChange={(value) => setForm((prev) => ({
-                                ...prev, nativeToolSearch: value === 'inherit' ? null : value === 'true',
-                            }))}
+                            onChange={value =>
+                                setForm(prev => ({
+                                    ...prev,
+                                    nativeToolSearch: value === 'inherit' ? null : value === 'true',
+                                }))
+                            }
                             disabled={controlsDisabled}
                         />
-                        <div id='claude-native-tool-search-hint' className='hint'>
+                        <div id="claude-native-tool-search-hint" className="hint">
                             {t('config_management.yaml_fields.claude_native_tool_search_hint')}
                         </div>
                     </div>
                 )}
 
                 <ModelConfigSection
-                    provider='claude'
+                    provider="claude"
                     title={t('ai_providers.claude_models_label')}
                     hint={t('ai_providers.claude_models_hint')}
                     addLabel={t('ai_providers.claude_models_add_btn')}
@@ -425,32 +426,34 @@ export function AiProvidersClaudeEditPage() {
                         availableModels={availableModels}
                         isTesting={isTesting}
                         disabled={controlsDisabled}
-                        i18nPrefix='ai_providers.claude'
+                        i18nPrefix="ai_providers.claude"
                         onTest={() => void runClaudeConnectivityTest()}
                     />
                 </ModelConfigSection>
 
-                <div className='form-group'>
-                    <label
-                        htmlFor='claude-fingerprint-profile'>{t(
-                        'ai_providers.claude_fingerprint_profile_label')}</label>
+                <div className="form-group">
+                    <label htmlFor="claude-fingerprint-profile">
+                        {t('ai_providers.claude_fingerprint_profile_label')}
+                    </label>
                     <Select
-                        id='claude-fingerprint-profile'
+                        id="claude-fingerprint-profile"
                         value={fingerprintProfile}
                         options={fingerprintProfileOptions}
-                        onChange={(value) => setForm((prev) => ({ ...prev, fingerprintProfile: value }))}
+                        onChange={value => setForm(prev => ({ ...prev, fingerprintProfile: value }))}
                         ariaLabel={t('ai_providers.claude_fingerprint_profile_label')}
                         ariaInvalid={invalidFingerprintProfile}
-                        ariaDescribedBy={invalidFingerprintProfile
-                                         ? 'claude-fingerprint-profile-hint claude-fingerprint-profile-error'
-                                         : 'claude-fingerprint-profile-hint'}
+                        ariaDescribedBy={
+                            invalidFingerprintProfile
+                                ? 'claude-fingerprint-profile-hint claude-fingerprint-profile-error'
+                                : 'claude-fingerprint-profile-hint'
+                        }
                         disabled={controlsDisabled}
                     />
-                    <div id='claude-fingerprint-profile-hint' className='hint'>
+                    <div id="claude-fingerprint-profile-hint" className="hint">
                         {t('ai_providers.claude_fingerprint_profile_hint')}
                     </div>
                     {invalidFingerprintProfile && (
-                        <div id='claude-fingerprint-profile-error' role='alert'>
+                        <div id="claude-fingerprint-profile-error" role="alert">
                             {t('ai_providers.claude_fingerprint_profile_unknown', { value: fingerprintProfile })}
                         </div>
                     )}
@@ -460,7 +463,7 @@ export function AiProvidersClaudeEditPage() {
 
                 <ExcludedModelsField
                     value={form.excludedText}
-                    onChange={(value) => setForm((prev) => ({ ...prev, excludedText: value }))}
+                    onChange={value => setForm(prev => ({ ...prev, excludedText: value }))}
                     disabled={controlsDisabled}
                 />
 
@@ -470,8 +473,8 @@ export function AiProvidersClaudeEditPage() {
                         <div className={styles.modelConfigToolbar}>
                             <ToggleSwitch
                                 checked={Boolean(form.cloak)}
-                                onChange={(enabled) =>
-                                    setForm((prev) => {
+                                onChange={enabled =>
+                                    setForm(prev => {
                                         if (!enabled) {
                                             if (prev.cloak) {
                                                 lastCloakConfigRef.current = prev.cloak
@@ -480,20 +483,20 @@ export function AiProvidersClaudeEditPage() {
                                         }
 
                                         const restored = prev.cloak ??
-                                                         lastCloakConfigRef.current ?? {
+                                            lastCloakConfigRef.current ?? {
                                                 mode: 'auto',
                                                 strictMode: false,
                                                 sensitiveWords: [],
                                             }
-                                        const mode     = String(restored.mode ?? 'auto').trim() || 'auto'
+                                        const mode = String(restored.mode ?? 'auto').trim() || 'auto'
                                         return {
                                             ...prev,
                                             cloak: {
                                                 mode,
                                                 strictMode: restored.strictMode ?? false,
-                                                ...(restored.cacheUserId !== undefined ?
-                                                    { cacheUserId: restored.cacheUserId } :
-                                                    {}),
+                                                ...(restored.cacheUserId !== undefined
+                                                    ? { cacheUserId: restored.cacheUserId }
+                                                    : {}),
                                                 sensitiveWords: restored.sensitiveWords ?? [],
                                             },
                                         }
@@ -509,13 +512,13 @@ export function AiProvidersClaudeEditPage() {
 
                     {form.cloak ? (
                         <>
-                            <div className='form-group'>
+                            <div className="form-group">
                                 <label>{t('ai_providers.claude_cloak_mode_label')}</label>
                                 <Select
                                     value={resolvedCloakMode}
                                     options={cloakModeOptions}
-                                    onChange={(value) =>
-                                        setForm((prev) => ({
+                                    onChange={value =>
+                                        setForm(prev => ({
                                             ...prev,
                                             cloak: {
                                                 ...(prev.cloak ?? {}),
@@ -526,15 +529,15 @@ export function AiProvidersClaudeEditPage() {
                                     ariaLabel={t('ai_providers.claude_cloak_mode_label')}
                                     disabled={controlsDisabled}
                                 />
-                                <div className='hint'>{t('ai_providers.claude_cloak_mode_hint')}</div>
+                                <div className="hint">{t('ai_providers.claude_cloak_mode_hint')}</div>
                             </div>
 
-                            <div className='form-group'>
+                            <div className="form-group">
                                 <label>{t('ai_providers.claude_cloak_strict_label')}</label>
                                 <ToggleSwitch
                                     checked={Boolean(form.cloak.strictMode)}
-                                    onChange={(value) =>
-                                        setForm((prev) => ({
+                                    onChange={value =>
+                                        setForm(prev => ({
                                             ...prev,
                                             cloak: {
                                                 ...(prev.cloak ?? {}),
@@ -545,15 +548,17 @@ export function AiProvidersClaudeEditPage() {
                                     disabled={controlsDisabled}
                                     ariaLabel={t('ai_providers.claude_cloak_strict_label')}
                                 />
-                                <div className='hint'>{t('ai_providers.claude_cloak_strict_hint')}</div>
+                                <div className="hint">{t('ai_providers.claude_cloak_strict_hint')}</div>
                             </div>
 
-                            <div className='form-group'>
+                            <div className="form-group">
                                 <label>{t('ai_providers.claude_cloak_cache_user_id_label')}</label>
                                 <Select
-                                    value={form.cloak.cacheUserId === undefined || form.cloak.cacheUserId === null ?
-                                           'inherit' :
-                                           String(form.cloak.cacheUserId)}
+                                    value={
+                                        form.cloak.cacheUserId === undefined || form.cloak.cacheUserId === null
+                                            ? 'inherit'
+                                            : String(form.cloak.cacheUserId)
+                                    }
                                     options={[
                                         {
                                             value: 'inherit',
@@ -562,28 +567,30 @@ export function AiProvidersClaudeEditPage() {
                                         { value: 'true', label: t('common.enabled') },
                                         { value: 'false', label: t('common.disabled') },
                                     ]}
-                                    onChange={(value) => setForm((previous) => ({
-                                        ...previous,
-                                        cloak: {
-                                            ...previous.cloak,
-                                            cacheUserId: value === 'inherit' ? null : value === 'true',
-                                        },
-                                    }))}
+                                    onChange={value =>
+                                        setForm(previous => ({
+                                            ...previous,
+                                            cloak: {
+                                                ...previous.cloak,
+                                                cacheUserId: value === 'inherit' ? null : value === 'true',
+                                            },
+                                        }))
+                                    }
                                     disabled={controlsDisabled}
                                     ariaLabel={t('ai_providers.claude_cloak_cache_user_id_label')}
                                 />
-                                <div className='hint'>{t('ai_providers.claude_cloak_cache_user_id_hint')}</div>
+                                <div className="hint">{t('ai_providers.claude_cloak_cache_user_id_hint')}</div>
                             </div>
 
-                            <div className='form-group'>
+                            <div className="form-group">
                                 <label>{t('ai_providers.claude_cloak_sensitive_words_label')}</label>
                                 <textarea
-                                    className='input'
+                                    className="input"
                                     placeholder={t('ai_providers.claude_cloak_sensitive_words_placeholder')}
                                     value={(form.cloak.sensitiveWords ?? []).join('\n')}
-                                    onChange={(e) => {
+                                    onChange={e => {
                                         const nextWords = parseTextList(e.target.value)
-                                        setForm((prev) => ({
+                                        setForm(prev => ({
                                             ...prev,
                                             cloak: {
                                                 ...(prev.cloak ?? {}),
@@ -594,7 +601,7 @@ export function AiProvidersClaudeEditPage() {
                                     rows={3}
                                     disabled={controlsDisabled}
                                 />
-                                <div className='hint'>{t('ai_providers.claude_cloak_sensitive_words_hint')}</div>
+                                <div className="hint">{t('ai_providers.claude_cloak_sensitive_words_hint')}</div>
                             </div>
                         </>
                     ) : null}

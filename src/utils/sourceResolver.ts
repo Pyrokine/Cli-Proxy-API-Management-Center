@@ -1,6 +1,6 @@
-import type {GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig} from '@/types'
-import type {CredentialInfo, SourceInfo} from '@/types/sourceInfo'
-import {buildCandidateUsageSourceIds, normalizeAuthIndex} from '@/utils/usage'
+import type { GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types'
+import type { CredentialInfo, SourceInfo } from '@/types/sourceInfo'
+import { buildCandidateUsageSourceIds, normalizeAuthIndex } from '@/utils/usage'
 
 interface SourceInfoMapInput {
     geminiApiKeys?: GeminiKeyConfig[]
@@ -28,7 +28,7 @@ export function buildSourceInfoMap(input: SourceInfoMapInput): Map<string, Sourc
     }
 
     const registerCandidates = (displayName: string, type: string, candidates: string[]) => {
-        candidates.forEach((sourceId) => registerSource(sourceId, displayName, type))
+        candidates.forEach(sourceId => registerSource(sourceId, displayName, type))
     }
 
     const providers: Array<{
@@ -48,7 +48,7 @@ export function buildSourceInfoMap(input: SourceInfoMapInput): Map<string, Sourc
             registerCandidates(
                 displayName,
                 type,
-                buildCandidateUsageSourceIds({ apiKey: item.apiKey, prefix: item.prefix }),
+                buildCandidateUsageSourceIds({ apiKey: item.apiKey, prefix: item.prefix })
             )
         })
     })
@@ -56,10 +56,10 @@ export function buildSourceInfoMap(input: SourceInfoMapInput): Map<string, Sourc
     // OpenAI 特殊处理：多 apiKeyEntries
     ;(input.openaiCompatibility || []).forEach((provider, providerIndex) => {
         const displayName = provider.prefix?.trim() || provider.name || `OpenAI #${providerIndex + 1}`
-        const candidates  = new Set<string>()
-        buildCandidateUsageSourceIds({ prefix: provider.prefix }).forEach((id) => candidates.add(id))
-        ;(provider.apiKeyEntries || []).forEach((entry) => {
-            buildCandidateUsageSourceIds({ apiKey: entry.apiKey }).forEach((id) => candidates.add(id))
+        const candidates = new Set<string>()
+        buildCandidateUsageSourceIds({ prefix: provider.prefix }).forEach(id => candidates.add(id))
+        ;(provider.apiKeyEntries || []).forEach(entry => {
+            buildCandidateUsageSourceIds({ apiKey: entry.apiKey }).forEach(id => candidates.add(id))
         })
         const sourceIds = Array.from(candidates)
         registerCandidates(displayName, 'openai', sourceIds)
@@ -77,11 +77,11 @@ export function resolveSourceDisplay(
     authIndex: unknown,
     sourceInfoMap: Map<string, SourceInfo>,
     authFileMap: Map<string, CredentialInfo>,
-    providerRaw = '',
+    providerRaw = ''
 ): SourceInfo {
-    const source   = sourceRaw.trim()
+    const source = sourceRaw.trim()
     const provider = providerRaw.trim().toLowerCase()
-    const matched  = (provider ? sourceInfoMap.get(`${provider}:${source}`) : undefined) ?? sourceInfoMap.get(source)
+    const matched = (provider ? sourceInfoMap.get(`${provider}:${source}`) : undefined) ?? sourceInfoMap.get(source)
     if (matched && (!provider || matched.type.trim().toLowerCase() === provider)) {
         return matched
     }

@@ -1,10 +1,10 @@
-import {inferProviderFromAuthFileName} from '@/features/authFiles/constants'
-import {authFileSelectionKey} from '@/features/authFiles/identity'
-import type {AuthFileFieldsPatch} from '@/services/api/authFiles'
-import type {AuthFileItem} from '@/types/authFile'
-import {getCredentialRetryValidationKey} from '@/utils/credentialOverrides'
-import {quotaCredentialKey} from '@/utils/quota/credentialKey'
-import {isPluginQuotaFile} from './pluginQuota'
+import { inferProviderFromAuthFileName } from '@/features/authFiles/constants'
+import { authFileSelectionKey, normalizeAuthFileNames } from '@/features/authFiles/identity'
+import type { AuthFileFieldsPatch } from '@/services/api/authFiles'
+import type { AuthFileItem } from '@/types/authFile'
+import { getCredentialRetryValidationKey } from '@/utils/credentialOverrides'
+import { quotaCredentialKey } from '@/utils/quota/credentialKey'
+import { isPluginQuotaFile } from './pluginQuota'
 
 export type AuthFileMutation =
     | { kind: 'upload'; names: string[] }
@@ -27,39 +27,29 @@ interface LatestCredentialsRequestTracker {
 export const createLatestCredentialsRequestTracker = (): LatestCredentialsRequestTracker => {
     let requestId = 0
     return {
-        begin: (authGeneration) => ({ id: ++requestId, authGeneration }),
+        begin: authGeneration => ({ id: ++requestId, authGeneration }),
         invalidate: () => {
             requestId += 1
         },
-        isCurrent: (token, authGeneration) =>
-            token.id === requestId && token.authGeneration === authGeneration,
+        isCurrent: (token, authGeneration) => token.id === requestId && token.authGeneration === authGeneration,
     }
 }
 
-const normalizedNames = (names: string[]): string[] =>
-    Array.from(new Set(names.map((name) => name.trim()).filter(Boolean)))
+const normalizeAuthIndex = (value: string | number | null | undefined): string => String(value ?? '').trim()
 
-const normalizeAuthIndex = (value: string | number | null | undefined): string =>
-    String(value ?? '').trim()
-
-export {authFileSelectionKey}
+export { authFileSelectionKey }
 
 export const selectedPhysicalFileNames = (
     files: AuthFileItem[],
-    selectedKeys: ReadonlySet<string>,
+    selectedKeys: ReadonlySet<string>
 ): string[] | null => {
-    const names = new Set(files.filter((file) => selectedKeys.has(authFileSelectionKey(file)))
-                               .map((file) => file.name))
-    return files.some((file) => names.has(file.name) && !selectedKeys.has(authFileSelectionKey(file)))
-           ? null
-           : Array.from(names)
+    const names = new Set(files.filter(file => selectedKeys.has(authFileSelectionKey(file))).map(file => file.name))
+    return files.some(file => names.has(file.name) && !selectedKeys.has(authFileSelectionKey(file)))
+        ? null
+        : Array.from(names)
 }
 
-const matchesAuthFileIdentity = (
-    file: AuthFileItem,
-    name: string,
-    authIndex?: string | number | null,
-): boolean => {
+const matchesAuthFileIdentity = (file: AuthFileItem, name: string, authIndex?: string | number | null): boolean => {
     if (file.name !== name) {
         return false
     }
@@ -109,7 +99,7 @@ const applyFieldsPatch = (file: AuthFileItem, fields: AuthFileFieldsPatch): Auth
         delete next.disable_cooling
         delete next['disable-cooling']
         if (fields.disable_cooling !== null) {
-            next.disableCooling  = fields.disable_cooling
+            next.disableCooling = fields.disable_cooling
             next.disable_cooling = fields.disable_cooling
         }
     }
@@ -122,7 +112,7 @@ const applyFieldsPatch = (file: AuthFileItem, fields: AuthFileFieldsPatch): Auth
         delete next.request_retry
         delete next['request-retry']
         if (fields.request_retry !== null && fields.request_retry >= 0) {
-            next.requestRetry  = fields.request_retry
+            next.requestRetry = fields.request_retry
             next.request_retry = fields.request_retry
         }
     }
@@ -130,11 +120,11 @@ const applyFieldsPatch = (file: AuthFileItem, fields: AuthFileFieldsPatch): Auth
         next.websockets = fields.websockets
     }
     if (fields.using_api !== undefined) {
-        next.usingApi  = fields.using_api
+        next.usingApi = fields.using_api
         next.using_api = fields.using_api
     }
     if (fields.excluded_models !== undefined) {
-        next.excludedModels  = [...fields.excluded_models]
+        next.excludedModels = [...fields.excluded_models]
         next.excluded_models = [...fields.excluded_models]
         delete next['excluded-models']
     }
@@ -143,7 +133,7 @@ const applyFieldsPatch = (file: AuthFileItem, fields: AuthFileFieldsPatch): Auth
         if (fields.model_aliases.length === 0) {
             delete next.model_aliases
         } else {
-            next.model_aliases = fields.model_aliases.map((row) => ({ ...row }))
+            next.model_aliases = fields.model_aliases.map(row => ({ ...row }))
         }
     }
     if (fields.request_scoped_errors !== undefined) {
@@ -151,73 +141,63 @@ const applyFieldsPatch = (file: AuthFileItem, fields: AuthFileFieldsPatch): Auth
         if (fields.request_scoped_errors.length === 0) {
             delete next.request_scoped_errors
         } else {
-            next.request_scoped_errors = fields.request_scoped_errors.map((row) => ({ ...row }))
+            next.request_scoped_errors = fields.request_scoped_errors.map(row => ({ ...row }))
         }
     }
     return next
 }
 
-export function applyAuthFileMutation(
-    files: AuthFileItem[],
-    mutation: AuthFileMutation,
-): AuthFileItem[] {
+export function applyAuthFileMutation(files: AuthFileItem[], mutation: AuthFileMutation): AuthFileItem[] {
     if (mutation.kind === 'reload') {
         return files
     }
     if (mutation.kind === 'upload') {
-        const existing = new Set(files.map((file) => file.name))
-        const appended = normalizedNames(mutation.names)
-            .filter((name) => !existing.has(name))
-            .map((name) => ({ name }) satisfies AuthFileItem)
+        const existing = new Set(files.map(file => file.name))
+        const appended = normalizeAuthFileNames(mutation.names)
+            .filter(name => !existing.has(name))
+            .map(name => ({ name }) satisfies AuthFileItem)
         return appended.length > 0 ? [...files, ...appended] : files
     }
     if (mutation.kind === 'delete') {
-        const deleted = new Set(normalizedNames(mutation.names))
-        return deleted.size > 0 ? files.filter((file) => !deleted.has(file.name)) : files
+        const deleted = new Set(normalizeAuthFileNames(mutation.names))
+        return deleted.size > 0 ? files.filter(file => !deleted.has(file.name)) : files
     }
     if (mutation.kind === 'status') {
-        const updated   = new Set(normalizedNames(mutation.names))
+        const updated = new Set(normalizeAuthFileNames(mutation.names))
         const authIndex = normalizeAuthIndex(mutation.authIndex)
-        return files.map((file) =>
-                             updated.has(file.name) &&
-                             normalizeAuthIndex(file.authIndex) === authIndex
-                             ? { ...file, disabled: mutation.disabled }
-                             : file,
+        return files.map(file =>
+            updated.has(file.name) && normalizeAuthIndex(file.authIndex) === authIndex
+                ? { ...file, disabled: mutation.disabled }
+                : file
         )
     }
-    return files.map((file) =>
-                         matchesAuthFileIdentity(file, mutation.name, mutation.authIndex)
-                         ? applyFieldsPatch(file, mutation.fields)
-                         : file,
+    return files.map(file =>
+        matchesAuthFileIdentity(file, mutation.name, mutation.authIndex)
+            ? applyFieldsPatch(file, mutation.fields)
+            : file
     )
 }
 
 export const authFileMutationNames = (mutation: AuthFileMutation): string[] | undefined =>
-    mutation.kind === 'fields'
-    ? [mutation.name]
-    : mutation.kind === 'reload'
-      ? mutation.names
-      : mutation.names
+    mutation.kind === 'fields' ? [mutation.name] : mutation.names
 
 const quotaProviderForAuthFile = (file: AuthFileItem): string =>
     String(file.type || file.provider || inferProviderFromAuthFileName(file.name) || '').trim()
 
 export function authFileRefreshIdentifiers(
     files: AuthFileItem[],
-    selectedKeys: ReadonlySet<string>,
+    selectedKeys: ReadonlySet<string>
 ): { identifiers: string[]; skippedDisabled: number; skippedUnsupported: number; skippedAmbiguous: number } {
     const usesSelectedPlugin = (file: AuthFileItem) => Boolean(file.quotaPluginId) && isPluginQuotaFile(file)
-    const outsideBatch       = files.filter(
-        (file) => !selectedKeys.has(authFileSelectionKey(file)) || usesSelectedPlugin(file),
+    const outsideBatch = files.filter(file => !selectedKeys.has(authFileSelectionKey(file)) || usesSelectedPlugin(file))
+    const identifiers = new Set<string>()
+    const excludedQuotaKeys = new Set(
+        outsideBatch.map(file => quotaCredentialKey(quotaProviderForAuthFile(file), file.name, file.authIndex))
     )
-    const identifiers        = new Set<string>()
-    const excludedQuotaKeys  = new Set(outsideBatch.map((file) => quotaCredentialKey(
-        quotaProviderForAuthFile(file), file.name, file.authIndex,
-    )))
-    const excludedFileNames  = new Set(outsideBatch.map((file) => file.name))
-    let skippedDisabled      = 0
-    let skippedUnsupported   = 0
-    let skippedAmbiguous     = 0
+    const excludedFileNames = new Set(outsideBatch.map(file => file.name))
+    let skippedDisabled = 0
+    let skippedUnsupported = 0
+    let skippedAmbiguous = 0
     for (const file of files) {
         if (!selectedKeys.has(authFileSelectionKey(file))) {
             continue
@@ -243,19 +223,20 @@ export function authFileRefreshIdentifiers(
 
 export const authFileStatusQuotaKeys = (
     files: AuthFileItem[],
-    mutation: Extract<AuthFileMutation, { kind: 'status' }>,
+    mutation: Extract<AuthFileMutation, { kind: 'status' }>
 ): string[] => {
-    const names     = new Set(normalizedNames(mutation.names))
+    const names = new Set(normalizeAuthFileNames(mutation.names))
     const authIndex = normalizeAuthIndex(mutation.authIndex)
-    return Array.from(new Set(files.filter((file) =>
-                                               names.has(file.name) && normalizeAuthIndex(file.authIndex) === authIndex,
-    ).map((file) => quotaCredentialKey(quotaProviderForAuthFile(file), file.name, file.authIndex))))
+    return Array.from(
+        new Set(
+            files
+                .filter(file => names.has(file.name) && normalizeAuthIndex(file.authIndex) === authIndex)
+                .map(file => quotaCredentialKey(quotaProviderForAuthFile(file), file.name, file.authIndex))
+        )
+    )
 }
 
-export const authFileMutationQuotaKeys = (
-    files: AuthFileItem[],
-    mutation: AuthFileMutation,
-): string[] | undefined => {
+export const authFileMutationQuotaKeys = (files: AuthFileItem[], mutation: AuthFileMutation): string[] | undefined => {
     if (mutation.kind === 'status' || mutation.kind === 'fields') {
         return []
     }
@@ -264,8 +245,8 @@ export const authFileMutationQuotaKeys = (
         return undefined
     }
     const keys = new Set<string>()
-    for (const name of normalizedNames(names)) {
-        const matched = files.filter((file) => file.name === name)
+    for (const name of normalizeAuthFileNames(names)) {
+        const matched = files.filter(file => file.name === name)
         if (matched.length > 0) {
             for (const file of matched) {
                 const provider = quotaProviderForAuthFile(file)

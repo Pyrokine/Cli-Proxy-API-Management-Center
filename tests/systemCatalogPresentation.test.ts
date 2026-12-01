@@ -1,8 +1,5 @@
 import { Button } from '@/components/ui/Button'
-import en from '@/i18n/locales/en.json'
-import ru from '@/i18n/locales/ru.json'
-import zhCN from '@/i18n/locales/zh-CN.json'
-import zhTW from '@/i18n/locales/zh-TW.json'
+import { translations } from '@/i18n/locales'
 import {
     type ModelCatalogRefreshMeta,
     type ModelCatalogRefreshResult,
@@ -20,8 +17,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { compile } from 'sass'
 import ts from 'typescript'
 import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
-
-const translations = { en, ru, 'zh-CN': zhCN, 'zh-TW': zhTW }
 
 const file = 'pages/SystemPage.tsx'
 const noop = () => {}

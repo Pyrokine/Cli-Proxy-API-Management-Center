@@ -1,10 +1,10 @@
-import {IconX} from '@/components/ui/icons'
-import {useNotificationStore} from '@/stores'
-import type {Notification} from '@/types'
-import {NOTIFICATION_DURATION_MS} from '@/utils/constants'
-import {type RefObject, useCallback, useEffect, useRef, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {createNotificationTimer} from './notificationTimer'
+import { IconX } from '@/components/ui/icons'
+import { useNotificationStore } from '@/stores'
+import type { Notification } from '@/types'
+import { NOTIFICATION_DURATION_MS } from '@/utils/constants'
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { createNotificationTimer } from './notificationTimer'
 
 interface AnimatedNotification extends Notification {
     isExiting?: boolean
@@ -12,23 +12,24 @@ interface AnimatedNotification extends Notification {
 
 const ANIMATION_DURATION = 300 // ms
 
-function NotificationCard({ notification, onExited, returnFocusRef }: {
+function NotificationCard({
+    notification,
+    onExited,
+    returnFocusRef,
+}: {
     notification: AnimatedNotification
     onExited: (id: string) => void
     returnFocusRef: RefObject<HTMLElement | null>
 }) {
     const { t } = useTranslation()
 
-    const removeNotification = useNotificationStore((state) => state.removeNotification)
+    const removeNotification = useNotificationStore(state => state.removeNotification)
 
     const { id, type, message, duration = NOTIFICATION_DURATION_MS, isExiting } = notification
 
     const cardRef = useRef<HTMLDivElement>(null)
 
-    const [readableTimer] = useState(() => createNotificationTimer(
-        duration,
-        () => removeNotification(id),
-    ))
+    const [readableTimer] = useState(() => createNotificationTimer(duration, () => removeNotification(id)))
 
     useEffect(() => {
         if (isExiting) {
@@ -51,11 +52,13 @@ function NotificationCard({ notification, onExited, returnFocusRef }: {
     const dismiss = (immediate: boolean) => {
         const card = cardRef.current
         if (card?.contains(document.activeElement)) {
-            const buttons = Array.from(card.parentElement?.querySelectorAll<HTMLButtonElement>(
-                '.notification:not(.exiting) .close-btn:not(:disabled)',
-            ) ?? [])
-            const index   = buttons.indexOf(card.querySelector<HTMLButtonElement>('.close-btn')!)
-            const target  = buttons[index + 1] ?? buttons[index - 1] ?? returnFocusRef.current
+            const buttons = Array.from(
+                card.parentElement?.querySelectorAll<HTMLButtonElement>(
+                    '.notification:not(.exiting) .close-btn:not(:disabled)'
+                ) ?? []
+            )
+            const index = buttons.indexOf(card.querySelector<HTMLButtonElement>('.close-btn')!)
+            const target = buttons[index + 1] ?? buttons[index - 1] ?? returnFocusRef.current
             if (target?.isConnected && !target.closest('[inert]') && !target.matches(':disabled')) {
                 target.focus({ preventScroll: true })
             }
@@ -73,19 +76,19 @@ function NotificationCard({ notification, onExited, returnFocusRef }: {
             className={`notification ${type} ${isExiting ? 'exiting' : 'entering'}`}
             aria-hidden={isExiting || undefined}
             inert={isExiting || undefined}
-            onPointerEnter={(event) => {
+            onPointerEnter={event => {
                 if (event.pointerType !== 'touch') {
                     readableTimer.setPaused('hover', true)
                 }
             }}
             onPointerLeave={() => readableTimer.setPaused('hover', false)}
             onFocusCapture={() => readableTimer.setPaused('focus', true)}
-            onBlurCapture={(event) => {
+            onBlurCapture={event => {
                 if (!event.currentTarget.contains(event.relatedTarget)) {
                     readableTimer.setPaused('focus', false)
                 }
             }}
-            onKeyDown={(event) => {
+            onKeyDown={event => {
                 if (event.key === 'Escape') {
                     event.preventDefault()
                     event.stopPropagation()
@@ -93,11 +96,13 @@ function NotificationCard({ notification, onExited, returnFocusRef }: {
                 }
             }}
         >
-            <div className='message' role={type === 'error' ? 'alert' : 'status'} aria-atomic='true'>{message}</div>
+            <div className="message" role={type === 'error' ? 'alert' : 'status'} aria-atomic="true">
+                {message}
+            </div>
             <button
-                type='button'
-                className='close-btn'
-                onClick={(event) => dismiss(event.detail === 0)}
+                type="button"
+                className="close-btn"
+                onClick={event => dismiss(event.detail === 0)}
                 disabled={isExiting}
                 aria-label={t('common.close')}
             >
@@ -108,50 +113,54 @@ function NotificationCard({ notification, onExited, returnFocusRef }: {
 }
 
 export function NotificationContainer() {
-    const { t }                   = useTranslation()
-    const notifications           = useNotificationStore((state) => state.notifications)
-    const [rendered, setRendered] = useState<{ source: Notification[]; items: AnimatedNotification[] }>(
-        {
-            source: notifications,
-            items: notifications,
-        })
-    const returnFocusRef          = useRef<HTMLElement | null>(null)
+    const { t } = useTranslation()
+    const notifications = useNotificationStore(state => state.notifications)
+    const [rendered, setRendered] = useState<{ source: Notification[]; items: AnimatedNotification[] }>({
+        source: notifications,
+        items: notifications,
+    })
+    const returnFocusRef = useRef<HTMLElement | null>(null)
 
     if (rendered.source !== notifications) {
-        const current     = new Map(notifications.map((notification) => [notification.id, notification]))
-        const previousIds = new Set(rendered.items.map((notification) => notification.id))
+        const current = new Map(notifications.map(notification => [notification.id, notification]))
+        const previousIds = new Set(rendered.items.map(notification => notification.id))
         setRendered({
-                        source: notifications,
-                        items: [
-                            ...rendered.items.map((notification) => current.get(notification.id) ??
-                                { ...notification, isExiting: true }),
-                            ...notifications.filter((notification) => !previousIds.has(notification.id)),
-                        ],
-                    })
+            source: notifications,
+            items: [
+                ...rendered.items.map(
+                    notification => current.get(notification.id) ?? { ...notification, isExiting: true }
+                ),
+                ...notifications.filter(notification => !previousIds.has(notification.id)),
+            ],
+        })
     }
 
     const handleExited = useCallback((id: string) => {
-        if (!useNotificationStore.getState().notifications.some((notification) => notification.id === id)) {
-            setRendered((previous) => ({
+        if (!useNotificationStore.getState().notifications.some(notification => notification.id === id)) {
+            setRendered(previous => ({
                 ...previous,
-                items: previous.items.filter((notification) => notification.id !== id),
+                items: previous.items.filter(notification => notification.id !== id),
             }))
         }
     }, [])
 
     return (
         <section
-            className='notification-container'
+            className="notification-container"
             aria-label={t('notifications.title')}
-            onFocusCapture={(event) => {
+            onFocusCapture={event => {
                 if (!event.currentTarget.contains(event.relatedTarget)) {
                     returnFocusRef.current = event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null
                 }
             }}
         >
-            {rendered.items.map((notification) => (
-                <NotificationCard key={notification.id} notification={notification} onExited={handleExited}
-                                  returnFocusRef={returnFocusRef} />
+            {rendered.items.map(notification => (
+                <NotificationCard
+                    key={notification.id}
+                    notification={notification}
+                    onExited={handleExited}
+                    returnFocusRef={returnFocusRef}
+                />
             ))}
         </section>
     )

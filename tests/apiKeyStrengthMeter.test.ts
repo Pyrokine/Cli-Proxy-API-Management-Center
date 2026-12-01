@@ -1,9 +1,9 @@
-import {ApiKeyStrengthMeter} from '@/components/config/ApiKeyStrengthMeter'
+import { ApiKeyStrengthMeter } from '@/components/config/ApiKeyStrengthMeter'
 import i18n from '@/i18n'
-import {describe, expect, test} from 'bun:test'
-import {readFileSync} from 'node:fs'
-import {createElement} from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
+import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 const LOCALES = ['en', 'zh-CN', 'zh-TW', 'ru'] as const
 
@@ -23,25 +23,21 @@ describe('ApiKeyStrengthMeter', () => {
 
     test('shows masked and weak guidance without echoing input values', () => {
         const maskedMarkup = renderToStaticMarkup(createElement(ApiKeyStrengthMeter, { value: 'ab****yz' }))
-        expect(maskedMarkup).toContain(
-            i18n.t('config_management.visual.api_keys.strength.levels.masked'),
-        )
+        expect(maskedMarkup).toContain(i18n.t('config_management.visual.api_keys.strength.levels.masked'))
         expect(maskedMarkup).not.toContain('ab****yz')
 
         const weakSecret = 'password123'
         const weakMarkup = renderToStaticMarkup(createElement(ApiKeyStrengthMeter, { value: weakSecret }))
+        expect(weakMarkup).toContain(i18n.t('config_management.visual.api_keys.strength.patterns.common_term'))
         expect(weakMarkup).toContain(
-            i18n.t('config_management.visual.api_keys.strength.patterns.common_term'),
-        )
-        expect(weakMarkup).toContain(
-            i18n.t('config_management.visual.api_keys.strength.suggestions.avoid_common_terms'),
+            i18n.t('config_management.visual.api_keys.strength.suggestions.avoid_common_terms')
         )
         expect(weakMarkup).not.toContain(weakSecret)
     })
 
     test('keeps all strength locale key sets aligned', async () => {
         const originalLanguage = i18n.language
-        const requiredKeys     = [
+        const requiredKeys = [
             'label',
             'patterns_title',
             'suggestions_title',
@@ -82,12 +78,12 @@ describe('ApiKeyStrengthMeter', () => {
     })
 
     test('integrates as display-only guidance and does not block save', () => {
-        const source     = readFileSync(
+        const source = readFileSync(
             new URL('../src/components/config/VisualConfigEditorBlocks.tsx', import.meta.url),
-            'utf8',
+            'utf8'
         )
-        const saveStart  = source.indexOf('const handleSave = async () => {')
-        const saveEnd    = source.indexOf('const handleCopy = async', saveStart)
+        const saveStart = source.indexOf('const handleSave = async () => {')
+        const saveEnd = source.indexOf('const handleCopy = async', saveStart)
         const saveSource = source.slice(saveStart, saveEnd)
 
         expect(source).toContain('<ApiKeyStrengthMeter')

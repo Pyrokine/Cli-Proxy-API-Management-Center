@@ -1,7 +1,7 @@
-import {getCachedAuthFileModels, loadAuthFileModels} from '@/features/authFiles/authFileModelsCache'
-import {invalidateAuthFileDerivedCaches} from '@/features/authFiles/cacheInvalidation'
-import {useQuotaStore} from '@/stores/useQuotaStore'
-import {beforeEach, describe, expect, test} from 'bun:test'
+import { getCachedAuthFileModels, loadAuthFileModels } from '@/features/authFiles/authFileModelsCache'
+import { invalidateAuthFileDerivedCaches } from '@/features/authFiles/cacheInvalidation'
+import { useQuotaStore } from '@/stores/useQuotaStore'
+import { beforeEach, describe, expect, test } from 'bun:test'
 
 describe('credential mutation cache invalidation', () => {
     beforeEach(() => {
@@ -12,14 +12,14 @@ describe('credential mutation cache invalidation', () => {
         await loadAuthFileModels('shared.json', async () => [{ id: 'shared-model' }])
         await loadAuthFileModels('other.json', async () => [{ id: 'other-model' }])
         useQuotaStore.setState({
-                                   codexQuota: {
-                                       'codex::shared.json': { status: 'success', windows: [] },
-                                       'codex::other.json': { status: 'success', windows: [] },
-                                   },
-                                   xaiQuota: {
-                                       'xai::shared.json': { status: 'success', billing: null },
-                                   },
-                               })
+            codexQuota: {
+                'codex::shared.json': { status: 'success', windows: [] },
+                'codex::other.json': { status: 'success', windows: [] },
+            },
+            xaiQuota: {
+                'xai::shared.json': { status: 'success', billing: null },
+            },
+        })
         const generation = useQuotaStore.getState().cacheGeneration
 
         invalidateAuthFileDerivedCaches(['shared.json'], ['codex::shared.json'])

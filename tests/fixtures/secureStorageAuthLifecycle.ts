@@ -1,53 +1,35 @@
-import type {Config} from '@/types'
+import type { Config } from '@/types'
 import assert from 'node:assert/strict'
-import {createHash} from 'node:crypto'
-import {installTestLockManager} from './browserLockManager'
-import {installMemoryStorageEnvironment} from './memoryStorage'
-
-const tokenFor = (key: string) => createHash('sha256').update(key).digest('hex')
+import { installTestLockManager } from './browserLockManager'
+import { installMemoryStorageEnvironment } from './memoryStorage'
+import { installAuthFetch, tokenFor } from './secureStorage'
 
 installTestLockManager()
-globalThis.fetch = Object.assign(async (input: string | URL | Request, options: RequestInit = {}) => {
-    if (new URL(String(input)).pathname === '/v0/management/session' && options.method === 'POST') {
-        const key = new Headers(options.headers).get('Authorization')?.replace(/^Bearer /, '')
-        assert.ok(key)
-        return Response.json({ session_token: tokenFor(key) }, { status: 201 })
-    }
-    return new Response(null, { status: 204 })
-}, {
-                                     preconnect: () => {
-                                     },
-                                 })
+installAuthFetch()
 
 const browserWindow = installMemoryStorageEnvironment(false)
 
-const [{ secureStorage }, { useAuthStore }, { useConfigStore }] =
-          await Promise.all(
-              [
-                  import(
-                      '../../src/services/storage/secureStorage'),
-                  import(
-                      '../../src/stores/useAuthStore'),
-                  import(
-                      '../../src/stores/useConfigStore'),
-              ])
+const [{ secureStorage }, { useAuthStore }, { useConfigStore }] = await Promise.all([
+    import('../../src/services/storage/secureStorage'),
+    import('../../src/stores/useAuthStore'),
+    import('../../src/stores/useConfigStore'),
+])
 await useAuthStore.persist.rehydrate()
-const originalFetchConfig          = useConfigStore.getState().fetchConfig
+const originalFetchConfig = useConfigStore.getState().fetchConfig
 const originalRefreshServerVersion = useAuthStore.getState().refreshServerVersion
 useConfigStore.setState({
-                            fetchConfig: async (): Promise<Config> => ({}),
-                        })
+    fetchConfig: async (): Promise<Config> => ({}),
+})
 useAuthStore.setState({
-                          refreshServerVersion: async () => {
-                          },
-                      })
+    refreshServerVersion: async () => {},
+})
 
 try {
     await useAuthStore.getState().login({
-                                            apiBase: 'https://example.test',
-                                            managementKey: 'memory-key',
-                                            rememberPassword: true,
-                                        })
+        apiBase: 'https://example.test',
+        managementKey: 'memory-key',
+        rememberPassword: true,
+    })
 
     let state = useAuthStore.getState()
     assert.equal(state.isAuthenticated, true)
@@ -59,16 +41,16 @@ try {
 
     browserWindow.isSecureContext = true
     await state.login({
-                          apiBase: 'https://example.test',
-                          managementKey: 'stored-key',
-                          rememberPassword: true,
-                      })
+        apiBase: 'https://example.test',
+        managementKey: 'stored-key',
+        rememberPassword: true,
+    })
     assert.equal(localStorage.getItem('cli-proxy-auth:credentials')?.startsWith('enc::v3::'), true)
     assert.equal(localStorage.getItem('managementKey'), null)
     assert.equal(localStorage.getItem('isLoggedIn'), 'true')
 
     browserWindow.dispatchEvent(new Event('unauthorized'))
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await new Promise(resolve => setTimeout(resolve, 10))
 
     for (const key of [
         'cli-proxy-auth',
@@ -88,24 +70,21 @@ try {
     assert.equal(state.sessionRestoreStatus, 'failed')
     assert.equal(await state.restoreSession(), false)
 
-    assert.equal(
-        await secureStorage.setItem('managementKey', 'expired-key', { persistent: true }),
-        'stored',
-    )
+    assert.equal(await secureStorage.setItem('managementKey', 'expired-key', { persistent: true }), 'stored')
     localStorage.setItem('isLoggedIn', 'true')
     const unauthorized = Object.assign(new Error('unauthorized'), { status: 401 })
     useConfigStore.setState({
-                                fetchConfig: async () => {
-                                    throw unauthorized
-                                },
-                            })
+        fetchConfig: async () => {
+            throw unauthorized
+        },
+    })
     await assert.rejects(
         state.login({
-                        apiBase: 'https://example.test',
-                        managementKey: 'expired-key',
-                        rememberPassword: true,
-                    }),
-        (error: unknown) => error === unauthorized,
+            apiBase: 'https://example.test',
+            managementKey: 'expired-key',
+            rememberPassword: true,
+        }),
+        (error: unknown) => error === unauthorized
     )
     assert.equal(localStorage.getItem('managementKey'), null)
     assert.equal(localStorage.getItem('isLoggedIn'), null)

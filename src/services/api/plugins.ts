@@ -1,14 +1,20 @@
 import i18n from '@/i18n'
-import type {ManagementMutationReceipt} from '@/types/api'
-import {normalizeOAuthProviderKey} from '@/utils/providerKeys'
-import type {AxiosRequestConfig} from 'axios'
-import {apiClient} from './client'
-import type {OAuthProvider} from './oauth'
-import {parsePluginConfigJSON, type PluginConfigJSON} from './pluginConfigJSON'
+import type { ManagementMutationReceipt } from '@/types/api'
+import { normalizeOAuthProviderKey } from '@/utils/providerKeys'
+import type { AxiosRequestConfig } from 'axios'
+import { apiClient } from './client'
+import type { OAuthProvider } from './oauth'
+import { parsePluginConfigJSON, type PluginConfigJSON } from './pluginConfigJSON'
 
-export type PluginConfigValue = string | number | boolean | null | PluginConfigValue[] | {
-    [key: string]: PluginConfigValue
-}
+export type PluginConfigValue =
+    | string
+    | number
+    | boolean
+    | null
+    | PluginConfigValue[]
+    | {
+          [key: string]: PluginConfigValue
+      }
 export type PluginConfigObject = Record<string, PluginConfigValue>
 
 export interface PluginConfigField {
@@ -178,17 +184,17 @@ export const buildPluginStoreReleasesPath = (id: string, sourceId?: string): str
 }
 
 const OAUTH_PROVIDER_ALIASES = new Map<string, OAuthProvider>([
-                                                                  ['anthropic', 'anthropic'],
-                                                                  ['antigravity', 'antigravity'],
-                                                                  ['claude', 'anthropic'],
-                                                                  ['codex', 'codex'],
-                                                                  ['gemini', 'gemini-cli'],
-                                                                  ['gemini-cli', 'gemini-cli'],
-                                                                  ['kimi', 'kimi'],
-                                                                  ['meta', 'meta'],
-                                                                  ['qwen', 'qwen'],
-                                                                  ['xai', 'xai'],
-                                                              ])
+    ['anthropic', 'anthropic'],
+    ['antigravity', 'antigravity'],
+    ['claude', 'anthropic'],
+    ['codex', 'codex'],
+    ['gemini', 'gemini-cli'],
+    ['gemini-cli', 'gemini-cli'],
+    ['kimi', 'kimi'],
+    ['meta', 'meta'],
+    ['qwen', 'qwen'],
+    ['xai', 'xai'],
+])
 
 const normalizePluginOAuthProvider = (value: unknown): OAuthProvider | undefined => {
     if (typeof value !== 'string') {
@@ -223,29 +229,45 @@ const normalizePluginOAuthDetails = (entries?: PluginOAuthEntry[]): Map<OAuthPro
 }
 
 const normalizePluginOAuthEntries = (plugin: PluginWireEntry, single?: OAuthProvider): PluginOAuthEntry[] => {
-    const entries   = plugin.oauth_provider_entries
-    const details   = normalizePluginOAuthDetails(entries)
+    const entries = plugin.oauth_provider_entries
+    const details = normalizePluginOAuthDetails(entries)
     // When present, the ID list defines availability and order; entry details supply display metadata.
-    const providers = plugin.oauth_providers !== undefined ?
-                      (Array.isArray(plugin.oauth_providers) ? plugin.oauth_providers : []) :
-                      entries !== undefined ? details.keys() : single ? [single] : []
-    const ids       = new Set<OAuthProvider>()
+    const wireProviders = plugin.oauth_providers
+    let providers: Iterable<unknown> = []
+    if (wireProviders !== undefined) {
+        providers = Array.isArray(wireProviders) ? wireProviders : []
+    } else if (entries !== undefined) {
+        providers = details.keys()
+    } else if (single) {
+        providers = [single]
+    }
+    const ids = new Set<OAuthProvider>()
     for (const value of providers) {
         const identifier = normalizePluginLoginPortal(value)
         if (identifier) {
             ids.add(identifier)
         }
     }
-    return Array.from(ids, (identifier) => details.get(identifier) ?? { identifier })
+    return Array.from(ids, identifier => details.get(identifier) ?? { identifier })
 }
 
 const normalizePluginEntry = (plugin: PluginWireEntry, exact: boolean): PluginEntry => {
-    const oauthProvider = !plugin.supports_oauth ? undefined :
-                          exact ? normalizePluginLoginPortal(plugin.oauth_provider) :
-                          plugin.oauth_provider !== undefined ? normalizePluginOAuthProvider(plugin.oauth_provider) :
-                          OAUTH_PROVIDER_ALIASES.get(normalizeOAuthProviderKey(String(plugin.id)))
-    const entries       = plugin.supports_oauth && exact ? normalizePluginOAuthEntries(plugin, oauthProvider) :
-                          oauthProvider ? [{ identifier: oauthProvider }] : []
+    let oauthProvider: OAuthProvider | undefined
+    let entries: PluginOAuthEntry[] = []
+    if (plugin.supports_oauth) {
+        if (exact) {
+            oauthProvider = normalizePluginLoginPortal(plugin.oauth_provider)
+            entries = normalizePluginOAuthEntries(plugin, oauthProvider)
+        } else {
+            oauthProvider =
+                plugin.oauth_provider === undefined
+                    ? OAUTH_PROVIDER_ALIASES.get(normalizeOAuthProviderKey(String(plugin.id)))
+                    : normalizePluginOAuthProvider(plugin.oauth_provider)
+            if (oauthProvider) {
+                entries = [{ identifier: oauthProvider }]
+            }
+        }
+    }
     return { ...plugin, oauth_provider: oauthProvider, oauth_provider_entries: entries }
 }
 
@@ -253,7 +275,7 @@ const normalizePluginListResponse = (response: PluginWireListResponse): PluginLi
     const exact = response.oauth_plugin_selection === true
     return {
         ...response,
-        plugins: (response.plugins ?? []).map((plugin) => normalizePluginEntry(plugin, exact)),
+        plugins: (response.plugins ?? []).map(plugin => normalizePluginEntry(plugin, exact)),
     }
 }
 
@@ -267,9 +289,8 @@ const readPluginList = (onReadback?: PluginReadback) => async (_data: unknown, r
 }
 
 export const pluginsApi = {
-    list: async (config?: AxiosRequestConfig): Promise<PluginListResponse> => normalizePluginListResponse(
-        await apiClient.get<PluginWireListResponse>('/plugins', config),
-    ),
+    list: async (config?: AxiosRequestConfig): Promise<PluginListResponse> =>
+        normalizePluginListResponse(await apiClient.get<PluginWireListResponse>('/plugins', config)),
     getConfig: async (id: string): Promise<PluginConfigJSON> => {
         const value = await apiClient.get<string>(`/plugins/${encodeURIComponent(id)}/config`, {
             responseType: 'text',
@@ -296,18 +317,16 @@ export const pluginsApi = {
         apiClient.patch<void>(
             `/plugins/${encodeURIComponent(id)}/enabled`,
             { enabled },
-            { mutationReadback: readPluginList(onReadback) },
+            { mutationReadback: readPluginList(onReadback) }
         ),
-    deletePlugin: (id: string, onReadback?: PluginReadback) => apiClient.delete<PluginDeleteResult>(
-        `/plugins/${encodeURIComponent(id)}`,
-        { mutationReadback: readPluginList(onReadback) },
-    ),
+    deletePlugin: (id: string, onReadback?: PluginReadback) =>
+        apiClient.delete<PluginDeleteResult>(`/plugins/${encodeURIComponent(id)}`, {
+            mutationReadback: readPluginList(onReadback),
+        }),
     patchConfig: (id: string, config: PluginConfigObject | string, onReadback?: PluginReadback) =>
-        apiClient.patch<void>(
-            `/plugins/${encodeURIComponent(id)}/config`,
-            config,
-            { mutationReadback: readPluginList(onReadback) },
-        ),
+        apiClient.patch<void>(`/plugins/${encodeURIComponent(id)}/config`, config, {
+            mutationReadback: readPluginList(onReadback),
+        }),
 }
 
 function normalizeStoreLocales(raw: unknown): PluginStoreEntry['locales'] {
@@ -317,11 +336,16 @@ function normalizeStoreLocales(raw: unknown): PluginStoreEntry['locales'] {
     }
     for (const [locale, value] of Object.entries(raw)) {
         const key = locale.trim().toLowerCase().replace(/_/g, '-')
-        if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(key) || Object.prototype.hasOwnProperty.call(locales, key) ||
-            !value || typeof value !== 'object' || Array.isArray(value)) {
+        if (
+            !/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(key) ||
+            Object.prototype.hasOwnProperty.call(locales, key) ||
+            !value ||
+            typeof value !== 'object' ||
+            Array.isArray(value)
+        ) {
             continue
         }
-        const fields                   = value as Record<string, unknown>
+        const fields = value as Record<string, unknown>
         const entry: PluginStoreLocale = {}
         for (const name of ['name', 'description', 'author', 'homepage', 'license'] as const) {
             const text = fields[name]
@@ -330,9 +354,9 @@ function normalizeStoreLocales(raw: unknown): PluginStoreEntry['locales'] {
             }
         }
         if (Array.isArray(fields.tags)) {
-            const tags = fields.tags.flatMap((tag: unknown) => typeof tag === 'string' && tag.trim() ?
-                [tag.trim()] :
-                [])
+            const tags = fields.tags.flatMap((tag: unknown) =>
+                typeof tag === 'string' && tag.trim() ? [tag.trim()] : []
+            )
             if (tags.length) {
                 entry.tags = [...new Set(tags)]
             }
@@ -347,18 +371,21 @@ function normalizeStoreLocales(raw: unknown): PluginStoreEntry['locales'] {
 export const pluginStoreApi = {
     list: async (config?: AxiosRequestConfig) => {
         const response = await apiClient.get<PluginStoreResponse>('/plugin-store', config)
-        return Array.isArray(response?.plugins) ? {
-            ...response,
-            plugins: response.plugins.map((entry) => entry?.locales ?
-                { ...entry, locales: normalizeStoreLocales(entry.locales) } : entry),
-        } : response
+        return Array.isArray(response?.plugins)
+            ? {
+                  ...response,
+                  plugins: response.plugins.map(entry =>
+                      entry?.locales ? { ...entry, locales: normalizeStoreLocales(entry.locales) } : entry
+                  ),
+              }
+            : response
     },
     listReleases: (id: string, sourceId?: string, config?: AxiosRequestConfig) =>
         apiClient.get<PluginStoreRelease[]>(buildPluginStoreReleasesPath(id, sourceId), config),
     install: (id: string, options: PluginStoreInstallOptions = {}, config?: AxiosRequestConfig) => {
-        const params   = new URLSearchParams()
+        const params = new URLSearchParams()
         const sourceId = options.sourceId?.trim()
-        const version  = options.version?.trim()
+        const version = options.version?.trim()
         if (sourceId) {
             params.set('source', sourceId)
         }
@@ -369,8 +396,7 @@ export const pluginStoreApi = {
         return apiClient.post<PluginStoreInstallResult>(
             `/plugin-store/${encodeURIComponent(id)}/install${query}`,
             version ? { version } : undefined,
-            { ...(config), mutationReadback: () => pluginsApi.list() },
+            { ...config, mutationReadback: () => pluginsApi.list() }
         )
     },
 }
-

@@ -1,11 +1,11 @@
-import type {ModelEntry} from '@/components/ui/modelInputListUtils'
-import {useModelSelectOptions} from '@/hooks/useModelSelectOptions'
-import {getApiCallErrorMessage} from '@/services/api'
-import {apiClient} from '@/services/api/client'
-import {useAuthStore, useNotificationStore} from '@/stores'
-import type {HeaderEntry} from '@/utils/headers'
-import {getErrorMessage} from '@/utils/helpers'
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import type { ModelEntry } from '@/components/ui/modelInputListUtils'
+import { useModelSelectOptions } from '@/hooks/useModelSelectOptions'
+import { getApiCallErrorMessage } from '@/services/api'
+import { apiClient } from '@/services/api/client'
+import { useAuthStore, useNotificationStore } from '@/stores'
+import type { HeaderEntry } from '@/utils/headers'
+import { getErrorMessage } from '@/utils/helpers'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 type ProviderConnectivityTestStatus = 'idle' | 'loading' | 'success' | 'error'
 
@@ -29,38 +29,36 @@ interface ProviderConnectivityTestMessages {
     unknownError: string
 }
 
-export function buildProviderConnectivityTestSignature(
-    input: ProviderConnectivityTestSignatureInput,
-): string {
+export function buildProviderConnectivityTestSignature(input: ProviderConnectivityTestSignatureInput): string {
     return JSON.stringify({
-                              authIndex: input.authIndex?.trim() ?? '',
-                              apiKey: input.apiKey.trim(),
-                              baseUrl: input.baseUrl?.trim() ?? '',
-                              proxyUrl: input.proxyUrl?.trim() ?? '',
-                              testModel: input.testModel.trim(),
-                              headers: input.headers.map((entry) => [entry.key.trim(), entry.value.trim()]),
-                              models: input.modelEntries.map((entry) => [entry.name.trim(), entry.alias.trim()]),
-                          })
+        authIndex: input.authIndex?.trim() ?? '',
+        apiKey: input.apiKey.trim(),
+        baseUrl: input.baseUrl?.trim() ?? '',
+        proxyUrl: input.proxyUrl?.trim() ?? '',
+        testModel: input.testModel.trim(),
+        headers: input.headers.map(entry => [entry.key.trim(), entry.value.trim()]),
+        models: input.modelEntries.map(entry => [entry.name.trim(), entry.alias.trim()]),
+    })
 }
 
 const normalizeTestModel = (value: string) => value.trim()
 
 export function useProviderConnectivityTestModel(
     modelEntries: ModelEntry[],
-    normalizeModel: (value: string) => string = normalizeTestModel,
+    normalizeModel: (value: string) => string = normalizeTestModel
 ) {
     const [testModel, setTestModel] = useState('')
-    const modelSelectOptions        = useModelSelectOptions(modelEntries)
-    const availableModels           = useMemo(
-        () => modelSelectOptions.map((option) => normalizeModel(option.value)).filter(Boolean),
-        [modelSelectOptions, normalizeModel],
+    const modelSelectOptions = useModelSelectOptions(modelEntries)
+    const availableModels = useMemo(
+        () => modelSelectOptions.map(option => normalizeModel(option.value)).filter(Boolean),
+        [modelSelectOptions, normalizeModel]
     )
-    const resolvedTestModel         = useMemo(() => {
+    const resolvedTestModel = useMemo(() => {
         const selectedModel = normalizeModel(testModel)
         if (!selectedModel) {
             return ''
         }
-        const stillAvailable = availableModels.some((model) => model.toLowerCase() === selectedModel.toLowerCase())
+        const stillAvailable = availableModels.some(model => model.toLowerCase() === selectedModel.toLowerCase())
         return stillAvailable ? selectedModel : ''
     }, [availableModels, normalizeModel, testModel])
 
@@ -74,35 +72,35 @@ export function useProviderConnectivityTestModel(
 }
 
 export function useProviderConnectivityTestState(input: ProviderConnectivityTestSignatureInput) {
-    const authGeneration                = useAuthStore(() => apiClient.getAuthGeneration())
-    const configSignature               = JSON.stringify([
-                                                             authGeneration,
-                                                             buildProviderConnectivityTestSignature(input),
-                                                         ])
-    const { showNotification }          = useNotificationStore()
-    const [testStatus, setTestStatus]   = useState<ProviderConnectivityTestStatus>('idle')
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
+    const configSignature = JSON.stringify([authGeneration, buildProviderConnectivityTestSignature(input)])
+    const { showNotification } = useNotificationStore()
+    const [testStatus, setTestStatus] = useState<ProviderConnectivityTestStatus>('idle')
     const [testMessage, setTestMessage] = useState('')
-    const [isTesting, setIsTesting]     = useState(false)
-    const previousConfigRef             = useRef<string | null>(configSignature)
-    const testRequestRef                = useRef<{ authGeneration: number; configSignature: string } | null>(null)
-    const isCurrentConfig               = previousConfigRef.current === configSignature &&
-                                          authGeneration === apiClient.getAuthGeneration()
+    const [isTesting, setIsTesting] = useState(false)
+    const previousConfigRef = useRef<string | null>(configSignature)
+    const testRequestRef = useRef<{ authGeneration: number; configSignature: string } | null>(null)
+    const isCurrentConfig =
+        previousConfigRef.current === configSignature && authGeneration === apiClient.getAuthGeneration()
 
     useEffect(() => {
         if (previousConfigRef.current === configSignature) {
             return
         }
         previousConfigRef.current = configSignature
-        testRequestRef.current    = null
+        testRequestRef.current = null
         setIsTesting(false)
         setTestStatus('idle')
         setTestMessage('')
     }, [configSignature])
 
-    useEffect(() => () => {
-        previousConfigRef.current = null
-        testRequestRef.current    = null
-    }, [])
+    useEffect(
+        () => () => {
+            previousConfigRef.current = null
+            testRequestRef.current = null
+        },
+        []
+    )
 
     const showTestError = useCallback(
         (message: string) => {
@@ -113,24 +111,25 @@ export function useProviderConnectivityTestState(input: ProviderConnectivityTest
             setTestMessage(message)
             showNotification(message, 'error')
         },
-        [authGeneration, configSignature, showNotification],
+        [authGeneration, configSignature, showNotification]
     )
 
     const runConnectivityTest = useCallback(
-        async (
-            request: () => Promise<ProviderConnectivityTestResult>,
-            messages: ProviderConnectivityTestMessages,
-        ) => {
-            if (previousConfigRef.current !== configSignature || authGeneration !== apiClient.getAuthGeneration() ||
-                testRequestRef.current) {
+        async (request: () => Promise<ProviderConnectivityTestResult>, messages: ProviderConnectivityTestMessages) => {
+            if (
+                previousConfigRef.current !== configSignature ||
+                authGeneration !== apiClient.getAuthGeneration() ||
+                testRequestRef.current
+            ) {
                 return
             }
 
-            const testRequest      = { authGeneration, configSignature }
+            const testRequest = { authGeneration, configSignature }
             testRequestRef.current = testRequest
-            const isCurrentTest    = () => testRequestRef.current === testRequest &&
-                                           previousConfigRef.current === testRequest.configSignature &&
-                                           testRequest.authGeneration === apiClient.getAuthGeneration()
+            const isCurrentTest = () =>
+                testRequestRef.current === testRequest &&
+                previousConfigRef.current === testRequest.configSignature &&
+                testRequest.authGeneration === apiClient.getAuthGeneration()
             setIsTesting(true)
             setTestStatus('loading')
             setTestMessage(messages.running)
@@ -140,8 +139,11 @@ export function useProviderConnectivityTestState(input: ProviderConnectivityTest
                 if (!isCurrentTest()) {
                     return
                 }
-                const bodyError = result.body !== null && typeof result.body === 'object' &&
-                                  'error' in result.body && result.body.error
+                const bodyError =
+                    result.body !== null &&
+                    typeof result.body === 'object' &&
+                    'error' in result.body &&
+                    result.body.error
                 if (result.statusCode < 200 || result.statusCode >= 300 || bodyError) {
                     const detail = getApiCallErrorMessage(result) || messages.unknownError
                     showTestError(`${messages.failed}: ${detail}`)
@@ -155,11 +157,11 @@ export function useProviderConnectivityTestState(input: ProviderConnectivityTest
                 if (!isCurrentTest()) {
                     return
                 }
-                const message   = getErrorMessage(err)
+                const message = getErrorMessage(err)
                 const errorCode =
-                          typeof err === 'object' && err !== null && 'code' in err
-                          ? String((err as { code?: string }).code)
-                          : ''
+                    typeof err === 'object' && err !== null && 'code' in err
+                        ? String((err as { code?: string }).code)
+                        : ''
                 const isTimeout = errorCode === 'ECONNABORTED' || message.toLowerCase().includes('timeout')
                 showTestError(isTimeout ? messages.timeout : `${messages.failed}: ${message || messages.unknownError}`)
             } finally {
@@ -169,7 +171,7 @@ export function useProviderConnectivityTestState(input: ProviderConnectivityTest
                 }
             }
         },
-        [authGeneration, configSignature, showNotification, showTestError],
+        [authGeneration, configSignature, showNotification, showTestError]
     )
 
     return {

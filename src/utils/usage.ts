@@ -3,8 +3,8 @@
  * 迁移自基线 modules/usage.js 的纯逻辑部分
  */
 import i18n from '@/i18n'
-import type {PutModelPricesResponse} from '@/services/api/modelPrices'
-import type {ModelCatalogPrice} from '@/services/api/models'
+import type { PutModelPricesResponse } from '@/services/api/modelPrices'
+import type { ModelCatalogPrice } from '@/services/api/models'
 import type {
     EventTokens,
     SummaryTimePoint,
@@ -12,10 +12,10 @@ import type {
     UsageSummary as ApiUsageSummary,
     UsageThinking,
 } from '@/services/api/usage'
-import {getEffectiveTimezone} from '@/stores/useTimezoneStore'
-import type {RecentRequestBucket} from '@/types/authFile'
-import type {ScriptableContext} from 'chart.js'
-import {formatKeyDisplay} from './format'
+import { getEffectiveTimezone } from '@/stores/useTimezoneStore'
+import type { RecentRequestBucket } from '@/types/authFile'
+import type { ScriptableContext } from 'chart.js'
+import { formatKeyDisplay } from './format'
 
 export type ModelPrice = ModelCatalogPrice & {
     prompt: number
@@ -89,21 +89,21 @@ interface UsageTokenMetrics {
 type UsageTokenMetricInput = Partial<Record<keyof EventTokens, number | string | null>>
 
 export function resolveUsageTokenMetrics(tokens?: UsageTokenMetricInput | null): UsageTokenMetrics {
-    const inputTokens       = nonNegativeToken(tokens?.input_tokens)
-    const outputTokens      = nonNegativeToken(tokens?.output_tokens)
-    const reasoningTokens   = nonNegativeToken(tokens?.reasoning_tokens)
-    const cacheReadTokens   = nonNegativeToken(tokens?.cache_read_tokens)
-    const cacheWriteTokens  = nonNegativeToken(tokens?.cache_write_tokens)
-    const legacyCached      = [tokens?.cached_tokens, tokens?.cache_tokens]
+    const inputTokens = nonNegativeToken(tokens?.input_tokens)
+    const outputTokens = nonNegativeToken(tokens?.output_tokens)
+    const reasoningTokens = nonNegativeToken(tokens?.reasoning_tokens)
+    const cacheReadTokens = nonNegativeToken(tokens?.cache_read_tokens)
+    const cacheWriteTokens = nonNegativeToken(tokens?.cache_write_tokens)
+    const legacyCached = [tokens?.cached_tokens, tokens?.cache_tokens]
         .map(nonNegativeToken)
         .filter((value): value is number => value !== null)
-        .reduce<number | null>((highest, value) => highest === null ? value : Math.max(highest, value), null)
+        .reduce<number | null>((highest, value) => (highest === null ? value : Math.max(highest, value)), null)
     const hasCanonicalCache = cacheReadTokens !== null || cacheWriteTokens !== null
-    const cachedTokens      = hasCanonicalCache ? (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0) : legacyCached
-    const explicitTotal     = nonNegativeToken(tokens?.total_tokens)
-    const totalTokens       = explicitTotal ?? (
-        inputTokens !== null || outputTokens !== null ? (inputTokens ?? 0) + (outputTokens ?? 0) : null
-    )
+    const cachedTokens = hasCanonicalCache ? (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0) : legacyCached
+    const explicitTotal = nonNegativeToken(tokens?.total_tokens)
+    const totalTokens =
+        explicitTotal ??
+        (inputTokens !== null || outputTokens !== null ? (inputTokens ?? 0) + (outputTokens ?? 0) : null)
 
     return {
         inputTokens,
@@ -134,7 +134,7 @@ const parseTimestamp = (input: unknown): number => {
     }
     const normalized = trimmed.replace(
         /(?<time>T\d{2}:\d{2}:\d{2})\.(?<ms>\d{3})\d+(?<tz>[Zz]|[+-]\d{2}:?\d{2})$/,
-        '$<time>.$<ms>$<tz>',
+        '$<time>.$<ms>$<tz>'
     )
     return Date.parse(normalized)
 }
@@ -148,7 +148,7 @@ const timestampText = (input: unknown): string => {
 
 const getApisRecord = (usageData: unknown): Record<string, unknown> | null => {
     const usageRecord = isRecord(usageData) ? usageData : null
-    const apisRaw     = usageRecord ? usageRecord.apis : null
+    const apisRaw = usageRecord ? usageRecord.apis : null
     return isRecord(apisRaw) ? apisRaw : null
 }
 
@@ -175,13 +175,13 @@ const toUsageSummaryFields = (summary: UsageSummary) => ({
 
 function filterUsageByTimestampRange<T>(usageData: T, windowStartMs: number, windowEndMs: number): T {
     const usageRecord = isRecord(usageData) ? usageData : null
-    const apis        = getApisRecord(usageData)
+    const apis = getApisRecord(usageData)
     if (!usageRecord || !apis) {
         return usageData
     }
 
     const filteredApis: Record<string, unknown> = {}
-    const totalSummary                          = createUsageSummary()
+    const totalSummary = createUsageSummary()
 
     Object.entries(apis).forEach(([apiName, apiEntry]) => {
         if (!isRecord(apiEntry)) {
@@ -194,19 +194,19 @@ function filterUsageByTimestampRange<T>(usageData: T, windowStartMs: number, win
         }
 
         const filteredModels: Record<string, unknown> = {}
-        const apiSummary                              = createUsageSummary()
-        let hasModelData                              = false
+        const apiSummary = createUsageSummary()
+        let hasModelData = false
 
         Object.entries(models).forEach(([modelName, modelEntry]) => {
             if (!isRecord(modelEntry)) {
                 return
             }
 
-            const detailsRaw                 = Array.isArray(modelEntry.details) ? modelEntry.details : []
-            const modelSummary               = createUsageSummary()
+            const detailsRaw = Array.isArray(modelEntry.details) ? modelEntry.details : []
+            const modelSummary = createUsageSummary()
             const filteredDetails: unknown[] = []
 
-            detailsRaw.forEach((detail) => {
+            detailsRaw.forEach(detail => {
                 const detailRecord = isRecord(detail) ? detail : null
                 if (!detailRecord || detailRecord.timestamp === undefined || detailRecord.timestamp === null) {
                     return
@@ -235,7 +235,7 @@ function filterUsageByTimestampRange<T>(usageData: T, windowStartMs: number, win
                 ...toUsageSummaryFields(modelSummary),
                 details: filteredDetails,
             }
-            hasModelData              = true
+            hasModelData = true
 
             apiSummary.totalRequests += modelSummary.totalRequests
             apiSummary.successCount += modelSummary.successCount
@@ -272,7 +272,7 @@ export function filterUsageByDateRange<T>(usageData: T, from: string, to: string
         return usageData
     }
     const fromMs = from ? parseTimestamp(from) : 0
-    const toMs   = to ? parseTimestamp(to) : Date.now()
+    const toMs = to ? parseTimestamp(to) : Date.now()
     if (Number.isNaN(fromMs) || Number.isNaN(toMs)) {
         return usageData
     }
@@ -290,12 +290,12 @@ export const normalizeAuthIndex = (value: unknown) => {
     return null
 }
 
-const USAGE_SOURCE_PREFIX_KEY    = 'k:'
+const USAGE_SOURCE_PREFIX_KEY = 'k:'
 const USAGE_SOURCE_PREFIX_MASKED = 'm:'
-const USAGE_SOURCE_PREFIX_TEXT   = 't:'
+const USAGE_SOURCE_PREFIX_TEXT = 't:'
 
 // noinspection SpellCheckingInspection
-const KEY_LIKE_TOKEN_REGEX    = new RegExp(
+const KEY_LIKE_TOKEN_REGEX = new RegExp(
     [
         'sk-[A-Za-z0-9-_]{6,}',
         'sk-ant-[A-Za-z0-9-_]{6,}',
@@ -304,7 +304,7 @@ const KEY_LIKE_TOKEN_REGEX    = new RegExp(
         'hf_[A-Za-z0-9]{6,}',
         'pk_[A-Za-z0-9]{6,}',
         'rk_[A-Za-z0-9]{6,}',
-    ].join('|'),
+    ].join('|')
 )
 const MASKED_TOKEN_HINT_REGEX = /^\S{1,24}(?:\*{2,}|\.{3}|…)\S{1,24}$/
 
@@ -317,7 +317,7 @@ const fnv1a64Hex = (value: string): string => {
     }
 
     const FNV_OFFSET_BASIS = 0xcbf29ce484222325n
-    const FNV_PRIME        = 0x100000001b3n
+    const FNV_PRIME = 0x100000001b3n
 
     let hash = FNV_OFFSET_BASIS
     for (let i = 0; i < value.length; i++) {
@@ -382,7 +382,7 @@ const extractRawSecretFromText = (text: string): string | null => {
     }
 
     const headerMatch = text.match(
-        /(?<name>api[-_]?key|key|token|access[-_]?token|authorization)\s*[:=]\s*(?<value>[A-Za-z0-9._=-]+)/i,
+        /(?<name>api[-_]?key|key|token|access[-_]?token|authorization)\s*[:=]\s*(?<value>[A-Za-z0-9._=-]+)/i
     )
     const headerValue = headerMatch?.groups?.value
     if (headerValue && looksLikeRawSecret(headerValue)) {
@@ -399,7 +399,7 @@ const extractRawSecretFromText = (text: string): string | null => {
 }
 
 export function normalizeUsageSourceId(value: unknown, masker: (val: string) => string = formatKeyDisplay): string {
-    const raw     = typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value)
+    const raw = typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value)
     const trimmed = raw.trim()
     if (!trimmed) {
         return ''
@@ -444,7 +444,7 @@ function normalizeCredentialFilterValue(value: string): string {
     }
 
     const separator = trimmed.indexOf(':')
-    const source    = separator > 0 && separator < trimmed.length - 1 ? trimmed.slice(separator + 1) : trimmed
+    const source = separator > 0 && separator < trimmed.length - 1 ? trimmed.slice(separator + 1) : trimmed
     return normalizeUsageSourceId(source)
 }
 
@@ -492,7 +492,7 @@ interface DurationFormatOptions {
 }
 
 export function extractLatencyMs(detail: unknown): number | null {
-    const record   = isRecord(detail) ? detail : null
+    const record = isRecord(detail) ? detail : null
     const rawValue = record?.[LATENCY_SOURCE_FIELD]
     if (rawValue === null || rawValue === undefined || (typeof rawValue === 'string' && rawValue.trim() === '')) {
         return null
@@ -553,12 +553,12 @@ export function formatDurationMs(value: number | null | undefined, options: Dura
         { unit: 'h', value: Math.floor((seconds % 86400) / 3600) },
         { unit: 'm', value: Math.floor((seconds % 3600) / 60) },
         { unit: 's', value: Math.floor(seconds % 60) },
-    ].filter((part) => part.value > 0)
+    ].filter(part => part.value > 0)
 
     const maxUnits = Math.max(1, options.maxUnits ?? 2)
     return units
         .slice(0, maxUnits)
-        .map((part) => formatDurationPart(part.value, part.unit, locale))
+        .map(part => formatDurationPart(part.value, part.unit, locale))
         .join(' ')
 }
 
@@ -577,8 +577,8 @@ export function normalizeUsageThinking(value: unknown): UsageThinking | null {
         return null
     }
     const intensity = normalizeThinkingText(value.intensity)
-    const mode      = normalizeThinkingText(value.mode)
-    const level     = normalizeThinkingText(value.level)
+    const mode = normalizeThinkingText(value.mode)
+    const level = normalizeThinkingText(value.level)
     const rawBudget = Number(value.budget)
     const hasBudget = value.budget !== undefined && value.budget !== null && Number.isFinite(rawBudget)
     if (!intensity && !mode && !level && !hasBudget) {
@@ -597,10 +597,10 @@ export function isNoThinkingUsage(thinking: UsageThinking | null | undefined): b
         return false
     }
     const intensity = normalizeThinkingText(thinking.intensity).toLowerCase()
-    const level     = normalizeThinkingText(thinking.level).toLowerCase()
-    const mode      = normalizeThinkingText(thinking.mode).toLowerCase()
-    const budget    = typeof thinking.budget === 'number' && Number.isFinite(thinking.budget) ? thinking.budget : null
-    return [intensity, level, mode].some((value) => NO_THINKING_VALUES.has(value)) || budget === 0
+    const level = normalizeThinkingText(thinking.level).toLowerCase()
+    const mode = normalizeThinkingText(thinking.mode).toLowerCase()
+    const budget = typeof thinking.budget === 'number' && Number.isFinite(thinking.budget) ? thinking.budget : null
+    return [intensity, level, mode].some(value => NO_THINKING_VALUES.has(value)) || budget === 0
 }
 
 export function formatThinkingLabel(thinking: UsageThinking | null | undefined, locale?: string): string {
@@ -608,11 +608,11 @@ export function formatThinkingLabel(thinking: UsageThinking | null | undefined, 
         return '-'
     }
 
-    const intensity   = normalizeThinkingText(thinking.intensity)
-    const level       = normalizeThinkingText(thinking.level)
-    const mode        = normalizeThinkingText(thinking.mode)
-    const budget      = typeof thinking.budget === 'number' && Number.isFinite(thinking.budget) ? thinking.budget : null
-    const label       = intensity || level || (budget !== null ? String(budget) : mode)
+    const intensity = normalizeThinkingText(thinking.intensity)
+    const level = normalizeThinkingText(thinking.level)
+    const mode = normalizeThinkingText(thinking.mode)
+    const budget = typeof thinking.budget === 'number' && Number.isFinite(thinking.budget) ? thinking.budget : null
+    const label = intensity || level || (budget !== null ? String(budget) : mode)
     const budgetLabel = budget !== null ? budget.toLocaleString(locale) : null
 
     if (!label) {
@@ -653,10 +653,10 @@ export function collectUsageDetails(usageData: unknown): UsageDetail[] {
     }
     const details: UsageDetail[] = []
     // noinspection DuplicatedCode
-    const sourceCache            = new Map<string, string>()
+    const sourceCache = new Map<string, string>()
 
     const normalizeSource = (value: unknown): string => {
-        const raw     = typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value)
+        const raw = typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value)
         const trimmed = raw.trim()
         if (!trimmed) {
             return ''
@@ -675,7 +675,7 @@ export function collectUsageDetails(usageData: unknown): UsageDetail[] {
             return
         }
         const modelsRaw = apiEntry.models
-        const models    = isRecord(modelsRaw) ? modelsRaw : null
+        const models = isRecord(modelsRaw) ? modelsRaw : null
         if (!models) {
             return
         }
@@ -685,47 +685,43 @@ export function collectUsageDetails(usageData: unknown): UsageDetail[] {
                 return
             }
             const modelDetailsRaw = modelEntry.details
-            const modelDetails    = Array.isArray(modelDetailsRaw) ? modelDetailsRaw : []
+            const modelDetails = Array.isArray(modelDetailsRaw) ? modelDetailsRaw : []
 
-            modelDetails.forEach((detailRaw) => {
+            modelDetails.forEach(detailRaw => {
                 if (!isRecord(detailRaw) || detailRaw.timestamp === undefined || detailRaw.timestamp === null) {
                     return
                 }
-                const timestamp   = timestampText(detailRaw.timestamp)
+                const timestamp = timestampText(detailRaw.timestamp)
                 const timestampMs = parseTimestamp(detailRaw.timestamp)
-                const tokensRaw   = isRecord(detailRaw.tokens) ? detailRaw.tokens : {}
+                const tokensRaw = isRecord(detailRaw.tokens) ? detailRaw.tokens : {}
                 details.push({
-                                 timestamp,
-                                 source: normalizeSource(detailRaw.source),
-                                 auth_index: detailRaw.auth_index as unknown as number,
-                                 request_id: typeof detailRaw.request_id === 'string' ? detailRaw.request_id : null,
-                                 latency_ms: detailRaw.latency_ms as UsageDetail['latency_ms'],
-                                 time_to_first_byte_ms:
-                                     detailRaw.time_to_first_byte_ms as UsageDetail['time_to_first_byte_ms'],
-                                 total_duration_ms: detailRaw.total_duration_ms as UsageDetail['total_duration_ms'],
-                                 completed: typeof detailRaw.completed === 'boolean' ? detailRaw.completed : null,
-                                 metadata_recorded:
-                                     typeof detailRaw.metadata_recorded === 'boolean' ?
-                                     detailRaw.metadata_recorded :
-                                     null,
-                                 reasoning_effort:
-                                     typeof detailRaw.reasoning_effort === 'string' ? detailRaw.reasoning_effort : null,
-                                 thinking: normalizeUsageThinking(detailRaw.thinking),
-                                 tokens: tokensRaw as unknown as UsageDetail['tokens'],
-                                 cost: typeof detailRaw.cost === 'number' ? detailRaw.cost : undefined,
-                                 cost_status:
-                                     detailRaw.cost_status === 'complete' ||
-                                     detailRaw.cost_status === 'partial' ||
-                                     detailRaw.cost_status === 'unpriced'
-                                     ? detailRaw.cost_status
-                                     : undefined,
-                                 cost_reason:
-                                     typeof detailRaw.cost_reason === 'string' ? detailRaw.cost_reason : undefined,
-                                 failed: detailRaw.failed === true,
-                                 __modelName: modelName,
-                                 __timestampMs: Number.isNaN(timestampMs) ? 0 : timestampMs,
-                                 __apiKey: apiKey,
-                             })
+                    timestamp,
+                    source: normalizeSource(detailRaw.source),
+                    auth_index: detailRaw.auth_index as unknown as number,
+                    request_id: typeof detailRaw.request_id === 'string' ? detailRaw.request_id : null,
+                    latency_ms: detailRaw.latency_ms as UsageDetail['latency_ms'],
+                    time_to_first_byte_ms: detailRaw.time_to_first_byte_ms as UsageDetail['time_to_first_byte_ms'],
+                    total_duration_ms: detailRaw.total_duration_ms as UsageDetail['total_duration_ms'],
+                    completed: typeof detailRaw.completed === 'boolean' ? detailRaw.completed : null,
+                    metadata_recorded:
+                        typeof detailRaw.metadata_recorded === 'boolean' ? detailRaw.metadata_recorded : null,
+                    reasoning_effort:
+                        typeof detailRaw.reasoning_effort === 'string' ? detailRaw.reasoning_effort : null,
+                    thinking: normalizeUsageThinking(detailRaw.thinking),
+                    tokens: tokensRaw as unknown as UsageDetail['tokens'],
+                    cost: typeof detailRaw.cost === 'number' ? detailRaw.cost : undefined,
+                    cost_status:
+                        detailRaw.cost_status === 'complete' ||
+                        detailRaw.cost_status === 'partial' ||
+                        detailRaw.cost_status === 'unpriced'
+                            ? detailRaw.cost_status
+                            : undefined,
+                    cost_reason: typeof detailRaw.cost_reason === 'string' ? detailRaw.cost_reason : undefined,
+                    failed: detailRaw.failed === true,
+                    __modelName: modelName,
+                    __timestampMs: Number.isNaN(timestampMs) ? 0 : timestampMs,
+                    __apiKey: apiKey,
+                })
             })
         })
     })
@@ -740,9 +736,9 @@ export function collectUsageDetails(usageData: unknown): UsageDetail[] {
  * 从单条明细提取总 tokens
  */
 function extractTotalTokens(detail: unknown): number {
-    const record    = isRecord(detail) ? detail : null
+    const record = isRecord(detail) ? detail : null
     const tokensRaw = record?.tokens
-    const tokens    = isRecord(tokensRaw) ? tokensRaw as Partial<EventTokens> : null
+    const tokens = isRecord(tokensRaw) ? (tokensRaw as Partial<EventTokens>) : null
     return resolveUsageTokenMetrics(tokens).totalTokens ?? 0
 }
 
@@ -755,16 +751,16 @@ export function getModelNamesFromUsage(usageData: unknown): string[] {
         return []
     }
     const names = new Set<string>()
-    Object.values(apis).forEach((apiEntry) => {
+    Object.values(apis).forEach(apiEntry => {
         if (!isRecord(apiEntry)) {
             return
         }
         const modelsRaw = apiEntry.models
-        const models    = isRecord(modelsRaw) ? modelsRaw : null
+        const models = isRecord(modelsRaw) ? modelsRaw : null
         if (!models) {
             return
         }
-        Object.keys(models).forEach((modelName) => {
+        Object.keys(models).forEach(modelName => {
             if (modelName) {
                 names.add(modelName)
             }
@@ -793,27 +789,26 @@ export async function saveModelPrices(prices: Record<string, ModelPrice>): Promi
  * 格式化小时标签
  */
 function formatHourLabel(date: Date, timeZone = getEffectiveTimezone()): string {
-    const parts = new Intl.DateTimeFormat(
-        'en-GB',
-        {
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-            hourCycle: 'h23',
-            timeZone,
-        },
-    ).formatToParts(date)
-    const value = (type: string) => parts.find((part) => part.type === type)?.value ?? ''
+    const parts = new Intl.DateTimeFormat('en-GB', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZone,
+    }).formatToParts(date)
+    const value = (type: string) => parts.find(part => part.type === type)?.value ?? ''
     return `${value('month')}-${value('day')} ${value('hour')}:00`
 }
 
 function formatDayLabel(date: Date, timeZone = getEffectiveTimezone()): string {
-    const parts = new Intl.DateTimeFormat(
-        'en-GB',
-        { year: 'numeric', month: '2-digit', day: '2-digit', timeZone },
-    ).formatToParts(date)
-    const value = (type: string) => parts.find((part) => part.type === type)?.value ?? ''
+    const parts = new Intl.DateTimeFormat('en-GB', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        timeZone,
+    }).formatToParts(date)
+    const value = (type: string) => parts.find(part => part.type === type)?.value ?? ''
     return `${value('year')}-${value('month')}-${value('day')}`
 }
 
@@ -875,7 +870,7 @@ const hexToRgb = (hex: string): { r: number; g: number; b: number } | null => {
     const r = Number.parseInt(normalized.slice(0, 2), 16)
     const g = Number.parseInt(normalized.slice(2, 4), 16)
     const b = Number.parseInt(normalized.slice(4, 6), 16)
-    if (![r, g, b].every((channel) => Number.isFinite(channel))) {
+    if (![r, g, b].every(channel => Number.isFinite(channel))) {
         return null
     }
     return { r, g, b }
@@ -892,8 +887,8 @@ const withAlpha = (hex: string, alpha: number) => {
 
 const buildAreaGradient = (context: ScriptableContext<'line'>, baseHex: string, fallback: string) => {
     const chart = context.chart
-    const ctx   = chart.ctx
-    const area  = chart.chartArea
+    const ctx = chart.ctx
+    const area = chart.chartArea
 
     if (!area) {
         return fallback
@@ -915,7 +910,7 @@ const buildAreaGradient = (context: ScriptableContext<'line'>, baseHex: string, 
 function buildMultiGroupChartData(
     groups: Record<string, SummaryTimePoint[]>,
     extractValue: (pt: SummaryTimePoint) => number | null,
-    formatLabel: (iso: string) => string,
+    formatLabel: (iso: string) => string
 ): ChartData {
     if (Object.keys(groups).length === 0) {
         return { labels: [], datasets: [] }
@@ -928,16 +923,16 @@ function buildMultiGroupChartData(
         }
     }
     const sortedTimes = Array.from(labelSet).sort()
-    const labels      = sortedTimes.map(formatLabel)
-    const timeIndex   = new Map(sortedTimes.map((t, i) => [t, i]))
+    const labels = sortedTimes.map(formatLabel)
+    const timeIndex = new Map(sortedTimes.map((t, i) => [t, i]))
 
     const entries = Object.entries(groups)
-                          .map(([name, points]) => ({
-                              name,
-                              total: points.reduce((s, pt) => s + (extractValue(pt) ?? 0), 0),
-                              points,
-                          }))
-                          .sort((a, b) => b.total - a.total)
+        .map(([name, points]) => ({
+            name,
+            total: points.reduce((s, pt) => s + (extractValue(pt) ?? 0), 0),
+            points,
+        }))
+        .sort((a, b) => b.total - a.total)
 
     const datasets: ChartDataset[] = entries.map(({ name, points }, index) => {
         const data = new Array(sortedTimes.length).fill(0)
@@ -948,7 +943,7 @@ function buildMultiGroupChartData(
             }
         }
         const colorIndex = index % CHART_COLORS.length
-        const style      = CHART_COLORS[colorIndex]
+        const style = CHART_COLORS[colorIndex]
         return {
             label: name,
             data,
@@ -968,7 +963,7 @@ function buildMultiGroupChartData(
 export function buildTokenBreakdownChartData(
     summary: ApiUsageSummary,
     categoryLabels: Record<TokenCategory, string>,
-    timeZone = getEffectiveTimezone(),
+    timeZone = getEffectiveTimezone()
 ): ChartData {
     const points = summary.time_series
     if (!points || points.length === 0) {
@@ -980,18 +975,18 @@ export function buildTokenBreakdownChartData(
         if (!Number.isFinite(parsed)) {
             return iso
         }
-        const d       = new Date(parsed)
+        const d = new Date(parsed)
         const hasHour = iso.includes('T') && !iso.endsWith('T00:00:00Z')
         return hasHour ? formatHourLabel(d, timeZone) : formatDayLabel(d, timeZone)
     }
 
     return {
-        labels: points.map((pt) => formatLabel(pt.time)),
-        datasets: TOKEN_BREAKDOWN_CATEGORIES.map((category) => {
+        labels: points.map(pt => formatLabel(pt.time)),
+        datasets: TOKEN_BREAKDOWN_CATEGORIES.map(category => {
             const style = TOKEN_BREAKDOWN_COLORS[category]
             return {
                 label: categoryLabels[category],
-                data: points.map((pt) => {
+                data: points.map(pt => {
                     const tokens = typeof pt.tokens === 'object' && pt.tokens ? pt.tokens : undefined
                     return tokens?.[category] ?? 0
                 }),
@@ -1014,7 +1009,7 @@ export function getSummaryDataStart(summary?: ApiUsageSummary | null): Date | un
     }
 
     let earliestActive = Infinity
-    let earliestAny    = Infinity
+    let earliestAny = Infinity
     for (const pt of points) {
         const ms = parseTimestamp(pt.time)
         if (!Number.isFinite(ms)) {
@@ -1037,7 +1032,7 @@ export function buildChartDataFromSummary(
     metric: 'requests' | 'tokens' | 'cost',
     dimension: ChartDimension = 'total',
     aliases?: Record<string, string>,
-    timeZone                  = getEffectiveTimezone(),
+    timeZone = getEffectiveTimezone()
 ): ChartData {
     const extractValue = (pt: SummaryTimePoint): number | null => {
         if (metric === 'requests') {
@@ -1054,7 +1049,7 @@ export function buildChartDataFromSummary(
         if (!Number.isFinite(parsed)) {
             return iso
         }
-        const d       = new Date(parsed)
+        const d = new Date(parsed)
         // 根据时间点间隔自动选择标签格式
         const hasHour = iso.includes('T') && !iso.endsWith('T00:00:00Z')
         return hasHour ? formatHourLabel(d, timeZone) : formatDayLabel(d, timeZone)
@@ -1068,16 +1063,16 @@ export function buildChartDataFromSummary(
         const data = buildMultiGroupChartData(summary.time_series_by_credential ?? {}, extractValue, formatLabel)
         return {
             ...data,
-            datasets: data.datasets.map((dataset) => {
-                const credential  = summary.by_credential?.[dataset.label]
+            datasets: data.datasets.map(dataset => {
+                const credential = summary.by_credential?.[dataset.label]
                 const sourceAlias = credential?.source ? aliases?.[credential.source]?.trim() : ''
-                const label       = aliases?.[dataset.label]?.trim() || (sourceAlias
-                                                                         ?
-                                                                         (credential?.provider ?
-                                                                          `${credential.provider}: ${sourceAlias}` :
-                                                                          sourceAlias)
-                                                                         :
-                                                                         dataset.label)
+                const label =
+                    aliases?.[dataset.label]?.trim() ||
+                    (sourceAlias
+                        ? credential?.provider
+                            ? `${credential.provider}: ${sourceAlias}`
+                            : sourceAlias
+                        : dataset.label)
                 return { ...dataset, id: dataset.label, label }
             }),
         }
@@ -1087,8 +1082,10 @@ export function buildChartDataFromSummary(
         const data = buildMultiGroupChartData(summary.time_series_by_api_key ?? {}, extractValue, formatLabel)
         return {
             ...data,
-            datasets: data.datasets.map((dataset) => ({
-                ...dataset, id: dataset.label, label: formatKeyDisplay(dataset.label, aliases),
+            datasets: data.datasets.map(dataset => ({
+                ...dataset,
+                id: dataset.label,
+                label: formatKeyDisplay(dataset.label, aliases),
             })),
         }
     }
@@ -1099,9 +1096,9 @@ export function buildChartDataFromSummary(
         return { labels: [], datasets: [] }
     }
 
-    const labels                  = points.map((pt) => formatLabel(pt.time))
+    const labels = points.map(pt => formatLabel(pt.time))
     const data: (number | null)[] = points.map(extractValue)
-    const style                   = METRIC_COLORS[metric]
+    const style = METRIC_COLORS[metric]
 
     return {
         labels,
@@ -1110,7 +1107,7 @@ export function buildChartDataFromSummary(
                 label: 'All Models',
                 data,
                 borderColor: style.border,
-                backgroundColor: (ctx) => buildAreaGradient(ctx, style.border, style.soft),
+                backgroundColor: ctx => buildAreaGradient(ctx, style.border, style.soft),
                 pointBackgroundColor: style.border,
                 pointBorderColor: style.border,
                 pointRadius: 0,
@@ -1150,14 +1147,14 @@ const RATE_COLOR_STOPS = [
 
 /** Interpolate between red → yellow → green based on success rate (0–1). */
 export function rateToColor(rate: number): string {
-    const t       = Math.max(0, Math.min(1, rate))
+    const t = Math.max(0, Math.min(1, rate))
     const segment = t < 0.5 ? 0 : 1
-    const localT  = segment === 0 ? t * 2 : (t - 0.5) * 2
-    const from    = RATE_COLOR_STOPS[segment]
-    const to      = RATE_COLOR_STOPS[segment + 1]
-    const r       = Math.round(from.r + (to.r - from.r) * localT)
-    const g       = Math.round(from.g + (to.g - from.g) * localT)
-    const b       = Math.round(from.b + (to.b - from.b) * localT)
+    const localT = segment === 0 ? t * 2 : (t - 0.5) * 2
+    const from = RATE_COLOR_STOPS[segment]
+    const to = RATE_COLOR_STOPS[segment + 1]
+    const r = Math.round(from.r + (to.r - from.r) * localT)
+    const g = Math.round(from.g + (to.g - from.g) * localT)
+    const b = Math.round(from.b + (to.b - from.b) * localT)
     return `rgb(${r}, ${g}, ${b})`
 }
 
@@ -1173,7 +1170,7 @@ export interface StatusBarData {
 }
 
 function buildStatusBarData(blockDetails: StatusBlockDetail[]): StatusBarData {
-    const blocks       = blockDetails.map((detail) => {
+    const blocks = blockDetails.map(detail => {
         if (detail.success === 0 && detail.failure === 0) {
             return 'idle' as const
         }
@@ -1187,7 +1184,7 @@ function buildStatusBarData(blockDetails: StatusBlockDetail[]): StatusBarData {
     })
     const totalSuccess = blockDetails.reduce((sum, detail) => sum + detail.success, 0)
     const totalFailure = blockDetails.reduce((sum, detail) => sum + detail.failure, 0)
-    const total        = totalSuccess + totalFailure
+    const total = totalSuccess + totalFailure
     return {
         blocks,
         blockDetails,
@@ -1199,14 +1196,14 @@ function buildStatusBarData(blockDetails: StatusBlockDetail[]): StatusBarData {
 
 export function calculateStatusBarDataFromRecentRequests(recentRequests: RecentRequestBucket[]): StatusBarData {
     const blockDetails: StatusBlockDetail[] = recentRequests.map((bucket, index) => {
-        const success           = Number(bucket.success ?? 0)
-        const failure           = Number(bucket.failed ?? 0)
-        const total             = success + failure
-        const now               = Date.now()
-        const fallbackEndTime   = now - (recentRequests.length - 1 - index) * 10 * 60 * 1000
+        const success = Number(bucket.success ?? 0)
+        const failure = Number(bucket.failed ?? 0)
+        const total = success + failure
+        const now = Date.now()
+        const fallbackEndTime = now - (recentRequests.length - 1 - index) * 10 * 60 * 1000
         const fallbackStartTime = fallbackEndTime - 10 * 60 * 1000
-        const startTime         = typeof bucket.startTimeMs === 'number' ? bucket.startTimeMs : fallbackStartTime
-        const endTime           = typeof bucket.endTimeMs === 'number' ? bucket.endTimeMs : fallbackEndTime
+        const startTime = typeof bucket.startTimeMs === 'number' ? bucket.startTimeMs : fallbackStartTime
+        const endTime = typeof bucket.endTimeMs === 'number' ? bucket.endTimeMs : fallbackEndTime
         return {
             success,
             failure,
@@ -1223,10 +1220,10 @@ export function calculateStatusBarDataFromSummaryPoints(
     points: SummaryTimePoint[],
     windowStartMs: number,
     bucketDurationMs: number,
-    bucketCount: number,
+    bucketCount: number
 ): StatusBarData {
-    const count                             = Math.max(1, Math.trunc(bucketCount))
-    const duration                          = Math.max(1, Math.trunc(bucketDurationMs))
+    const count = Math.max(1, Math.trunc(bucketCount))
+    const duration = Math.max(1, Math.trunc(bucketDurationMs))
     const blockDetails: StatusBlockDetail[] = Array.from({ length: count }, (_, index) => {
         const startTime = windowStartMs + index * duration
         return {
@@ -1239,12 +1236,12 @@ export function calculateStatusBarDataFromSummaryPoints(
         }
     })
 
-    points.forEach((point) => {
+    points.forEach(point => {
         const timestamp = parseTimestamp(point.time)
         if (!Number.isFinite(timestamp)) {
             return
         }
-        const index  = Math.floor((timestamp - windowStartMs) / duration)
+        const index = Math.floor((timestamp - windowStartMs) / duration)
         const detail = blockDetails[index]
         if (!detail) {
             return
@@ -1282,7 +1279,7 @@ export interface ServiceHealthData {
 export function getCredentialSourcesFromUsage(usageData: unknown): string[] {
     const details = collectUsageDetails(usageData)
     const sources = new Set<string>()
-    details.forEach((d) => {
+    details.forEach(d => {
         if (d.source) {
             // Strip common prefixes (e.g., "t:" from token-based auth)
             const clean = d.source.replace(/^[a-z]:/, '')
@@ -1300,7 +1297,7 @@ export function filterUsageBySelections(
     usageData: unknown,
     selectedModels: string[],
     selectedCredentials: string[],
-    selectedApiKeys: string[] = [],
+    selectedApiKeys: string[] = []
 ): unknown {
     if (selectedModels.length === 0 && selectedCredentials.length === 0 && selectedApiKeys.length === 0) {
         return usageData
@@ -1314,18 +1311,18 @@ export function filterUsageBySelections(
         return usageData
     }
 
-    const modelSet  = selectedModels.length > 0 ? new Set(selectedModels) : null
-    const credSet   =
-              selectedCredentials.length > 0
-              ? new Set(selectedCredentials.map(normalizeCredentialFilterValue).filter(Boolean))
-              : null
+    const modelSet = selectedModels.length > 0 ? new Set(selectedModels) : null
+    const credSet =
+        selectedCredentials.length > 0
+            ? new Set(selectedCredentials.map(normalizeCredentialFilterValue).filter(Boolean))
+            : null
     const apiKeySet = selectedApiKeys.length > 0 ? new Set(selectedApiKeys) : null
 
     const filteredApis: Record<string, unknown> = {}
-    let totalRequests                           = 0
-    let totalTokens                             = 0
-    let successCount                            = 0
-    let failureCount                            = 0
+    let totalRequests = 0
+    let totalTokens = 0
+    let successCount = 0
+    let failureCount = 0
 
     Object.entries(apis).forEach(([apiName, apiEntry]) => {
         if (!isRecord(apiEntry)) {
@@ -1337,8 +1334,8 @@ export function filterUsageBySelections(
         }
 
         const filteredModels: Record<string, unknown> = {}
-        let apiRequests                               = 0
-        let apiTokens                                 = 0
+        let apiRequests = 0
+        let apiTokens = 0
 
         Object.entries(models).forEach(([modelName, modelEntry]) => {
             if (modelSet && !modelSet.has(modelName)) {
@@ -1355,7 +1352,7 @@ export function filterUsageBySelections(
                 return
             }
 
-            const details         = Array.isArray(modelEntry.details) ? modelEntry.details : []
+            const details = Array.isArray(modelEntry.details) ? modelEntry.details : []
             const filteredDetails = details.filter((d: unknown) => {
                 if (!isRecord(d)) {
                     return false
@@ -1379,7 +1376,7 @@ export function filterUsageBySelections(
                 return
             }
 
-            let mTokens  = 0
+            let mTokens = 0
             let mSuccess = 0
             let mFailure = 0
             filteredDetails.forEach((d: Record<string, unknown>) => {

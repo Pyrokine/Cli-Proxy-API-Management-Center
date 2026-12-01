@@ -1,24 +1,16 @@
-import type {AuthFileItem} from '@/types'
-import {normalizeBooleanValue} from '@/utils/boolean'
-import {formatDateTime} from '@/utils/format'
-import {normalizeOAuthProviderKey} from '@/utils/providerKeys'
+import type { AuthFileItem } from '@/types'
+import { normalizeBooleanValue } from '@/utils/boolean'
+import { formatDateTime } from '@/utils/format'
+import { normalizeOAuthProviderKey } from '@/utils/providerKeys'
 
 const AUTH_FILE_PREFIX_REGEX = new RegExp(
     '^(?<vendor>gemini[-_]cli|claude|anthropic|antigravity|anti[-_]gravity|codex|' +
-    'gemini|aistudio|kimi[-_]ai|kimi|meta|muse|qwen|x[-_.]?ai|grok|devin|cognition|vertex|iflow|copilot)' +
-    '-(?<rest>.+)$',
-    'i',
+        'gemini|aistudio|kimi[-_]ai|kimi|meta|muse|qwen|x[-_.]?ai|grok|devin|cognition|vertex|iflow|copilot)' +
+        '-(?<rest>.+)$',
+    'i'
 )
 const AUTH_FILE_SUFFIX_HINTS = new Set(['plus', 'pro', 'free', 'team', 'max', 'ultra', 'sonnet', 'opus', 'haiku'])
 const INTEGER_STRING_PATTERN = /^[+-]?\d+$/
-
-const appendUnique = (items: string[], value: string) => {
-    const trimmed = value.trim()
-    if (!trimmed || items.includes(trimmed)) {
-        return
-    }
-    items.push(trimmed)
-}
 
 export function inferProviderFromAuthFileName(name: string): string {
     const trimmed = String(name ?? '').trim()
@@ -27,8 +19,8 @@ export function inferProviderFromAuthFileName(name: string): string {
     }
 
     const nameWithoutExt = trimmed.replace(/\.[^/.]+$/, '')
-    const base           = nameWithoutExt || trimmed
-    const prefixMatch    = base.match(AUTH_FILE_PREFIX_REGEX)
+    const base = nameWithoutExt || trimmed
+    const prefixMatch = base.match(AUTH_FILE_PREFIX_REGEX)
     return normalizeAuthFileProvider(prefixMatch?.groups?.vendor)
 }
 
@@ -39,46 +31,24 @@ export function formatAuthFileDisplayName(name: string): string {
     }
 
     const nameWithoutExt = trimmed.replace(/\.[^/.]+$/, '')
-    const base           = nameWithoutExt || trimmed
-    const prefixMatch    = base.match(AUTH_FILE_PREFIX_REGEX)
-    if (prefixMatch?.groups?.rest) {
-        const candidates: string[] = []
-        appendRemainderCandidates(candidates, prefixMatch.groups.rest)
-        return candidates[candidates.length - 1] || prefixMatch.groups.rest
+    const base = nameWithoutExt || trimmed
+    const rest = base.match(AUTH_FILE_PREFIX_REGEX)?.groups?.rest
+    if (!rest) {
+        return base
     }
 
-    return base
-}
-
-const appendRemainderCandidates = (items: string[], value: string) => {
-    appendUnique(items, value)
-
-    let current   = value.trim()
+    let current = rest.trim()
     const atIndex = current.indexOf('@')
-    if (atIndex >= 0) {
-        while (true) {
-            const lastDash = current.lastIndexOf('-')
-            if (lastDash <= 0 || lastDash < atIndex) {
-                break
+    for (let dash = current.lastIndexOf('-'); dash > 0 && dash >= atIndex; dash = current.lastIndexOf('-')) {
+        if (atIndex < 0) {
+            const suffix = current.slice(dash + 1).toLowerCase()
+            if (!AUTH_FILE_SUFFIX_HINTS.has(suffix) && !/^\d+$/.test(suffix)) {
+                return current.trim()
             }
-            current = current.slice(0, lastDash)
-            appendUnique(items, current)
         }
-        return
+        current = current.slice(0, dash)
     }
-
-    while (true) {
-        const lastDash = current.lastIndexOf('-')
-        if (lastDash <= 0) {
-            break
-        }
-        const suffix = current.slice(lastDash + 1).toLowerCase()
-        if (!AUTH_FILE_SUFFIX_HINTS.has(suffix) && !/^\d+$/.test(suffix)) {
-            break
-        }
-        current = current.slice(0, lastDash)
-        appendUnique(items, current)
-    }
+    return current.trim() || rest
 }
 
 export const normalizeAuthFileProvider = (provider: unknown): string => {
@@ -86,8 +56,7 @@ export const normalizeAuthFileProvider = (provider: unknown): string => {
     return normalized === 'cognition' ? 'devin' : normalized
 }
 
-export const supportsAuthFileUsingApi = (provider: unknown): boolean =>
-    normalizeAuthFileProvider(provider) === 'xai'
+export const supportsAuthFileUsingApi = (provider: unknown): boolean => normalizeAuthFileProvider(provider) === 'xai'
 
 export const supportsAuthFileWebsockets = (provider: unknown): boolean =>
     ['codex', 'xai'].includes(normalizeAuthFileProvider(provider))
@@ -98,13 +67,13 @@ export const readAuthFileWebsockets = (file: Record<string, unknown>): boolean |
 export const readAuthFileUsingApi = (file: Record<string, unknown>): boolean =>
     normalizeBooleanValue(file.usingApi ?? file.using_api) ?? false
 
-export const applyAuthFileUsingApi = (
-    file: Record<string, unknown>,
-    usingApi: boolean,
-): Record<string, unknown> => ({ ...file, using_api: usingApi })
+export const applyAuthFileUsingApi = (file: Record<string, unknown>, usingApi: boolean): Record<string, unknown> => ({
+    ...file,
+    using_api: usingApi,
+})
 
 const readOverrideValue = (file: Record<string, unknown>, keys: string[]): unknown => {
-    const key = keys.find((name) => Object.prototype.hasOwnProperty.call(file, name))
+    const key = keys.find(name => Object.prototype.hasOwnProperty.call(file, name))
     return key === undefined ? undefined : file[key]
 }
 
@@ -137,9 +106,8 @@ export const formatModified = (item: AuthFileItem): string => {
         return '-'
     }
     const asNumber = Number(raw)
-    const date     =
-              Number.isFinite(asNumber) && !Number.isNaN(asNumber)
-              ? new Date(asNumber < 1e12 ? asNumber * 1000 : asNumber)
-              : new Date(String(raw))
+    const date = Number.isFinite(asNumber)
+        ? new Date(asNumber < 1_000_000_000_000 ? asNumber * 1000 : asNumber)
+        : new Date(String(raw))
     return Number.isNaN(date.getTime()) ? '-' : formatDateTime(date)
 }

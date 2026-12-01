@@ -4,20 +4,18 @@ import {
     QuotaRefreshTaskWaitTimeoutError,
     waitForQuotaRefreshTask,
 } from '@/components/credentials/hooks/quotaRefreshTask'
-import {apiClient} from '@/services/api/client'
+import { normalizeAuthFileNames } from '@/features/authFiles/identity'
+import { apiClient } from '@/services/api/client'
 import {
     quotaApi,
     type QuotaRefreshTargetStatus,
     type QuotaRefreshTask,
     type QuotaRefreshTaskStatus,
 } from '@/services/api/quota'
-import {describe, expect, mock, test} from 'bun:test'
-import {sourceCallback} from './sourceCallbacks'
+import { describe, expect, mock, test } from 'bun:test'
+import { sourceCallback } from './sourceCallbacks'
 
-const createTask = (
-    status: QuotaRefreshTaskStatus,
-    targetStatus: QuotaRefreshTargetStatus,
-): QuotaRefreshTask => ({
+const createTask = (status: QuotaRefreshTaskStatus, targetStatus: QuotaRefreshTargetStatus): QuotaRefreshTask => ({
     id: 'task-1',
     status,
     created_at: '2026-09-07T00:00:00Z',
@@ -45,11 +43,8 @@ const createTask = (
 
 describe('quota refresh task polling', () => {
     test('waits for both task and target terminal states', async () => {
-        const responses    = [
-            createTask('running', 'running'),
-            createTask('succeeded', 'succeeded'),
-        ]
-        let requestCount   = 0
+        const responses = [createTask('running', 'running'), createTask('succeeded', 'succeeded')]
+        let requestCount = 0
         const terminalTask = await waitForQuotaRefreshTask(createTask('queued', 'queued'), {
             fetchTask: async () => responses[requestCount++]!,
             wait: async () => undefined,
@@ -62,8 +57,8 @@ describe('quota refresh task polling', () => {
 
     test('awaits progress reads before the next poll and skips them after completion', async () => {
         const events: string[] = []
-        let requests           = 0
-        const terminalTask     = await waitForQuotaRefreshTask(createTask('queued', 'queued'), {
+        let requests = 0
+        const terminalTask = await waitForQuotaRefreshTask(createTask('queued', 'queued'), {
             fetchTask: async () => {
                 requests += 1
                 const status = requests === 1 ? 'running' : 'succeeded'
@@ -86,11 +81,9 @@ describe('quota refresh task polling', () => {
 
     test('does not read progress for an already completed task', async () => {
         const initialTask = createTask('succeeded', 'succeeded')
-        const fetchTask   = mock(async () => initialTask)
-        const onProgress  = mock(async () => {
-        })
-        const wait        = mock(async () => {
-        })
+        const fetchTask = mock(async () => initialTask)
+        const onProgress = mock(async () => {})
+        const wait = mock(async () => {})
         expect(await waitForQuotaRefreshTask(initialTask, { fetchTask, onProgress, wait })).toBe(initialTask)
         expect(fetchTask).not.toHaveBeenCalled()
         expect(onProgress).not.toHaveBeenCalled()
@@ -99,33 +92,35 @@ describe('quota refresh task polling', () => {
 
     test('stops before the next wait when progress aborts its request signal', async () => {
         const controller = new AbortController()
-        const fetchTask  = mock(async () => createTask('running', 'running'))
-        const wait       = mock(async () => {
-        })
-        expect(waitForQuotaRefreshTask(createTask('queued', 'queued'), {
-            signal: controller.signal,
-            fetchTask,
-            onProgress: async () => {
-                controller.abort()
-            },
-            wait,
-        })).rejects.toBeInstanceOf(QuotaRefreshTaskWaitCancelledError)
+        const fetchTask = mock(async () => createTask('running', 'running'))
+        const wait = mock(async () => {})
+        expect(
+            waitForQuotaRefreshTask(createTask('queued', 'queued'), {
+                signal: controller.signal,
+                fetchTask,
+                onProgress: async () => {
+                    controller.abort()
+                },
+                wait,
+            })
+        ).rejects.toBeInstanceOf(QuotaRefreshTaskWaitCancelledError)
         expect(fetchTask).toHaveBeenCalledTimes(1)
         expect(wait).not.toHaveBeenCalled()
     })
 
     test('preserves a rejected progress read without reporting task completion', async () => {
-        const error     = new Error('cached quota read failed')
+        const error = new Error('cached quota read failed')
         const fetchTask = mock(async () => createTask('running', 'running'))
-        const wait      = mock(async () => {
-        })
-        expect(waitForQuotaRefreshTask(createTask('queued', 'queued'), {
-            fetchTask,
-            onProgress: async () => {
-                throw error
-            },
-            wait,
-        })).rejects.toBe(error)
+        const wait = mock(async () => {})
+        expect(
+            waitForQuotaRefreshTask(createTask('queued', 'queued'), {
+                fetchTask,
+                onProgress: async () => {
+                    throw error
+                },
+                wait,
+            })
+        ).rejects.toBe(error)
         expect(fetchTask).toHaveBeenCalledTimes(1)
         expect(wait).not.toHaveBeenCalled()
     })
@@ -134,7 +129,7 @@ describe('quota refresh task polling', () => {
         const inconsistent = createTask('succeeded', 'running')
         expect(isQuotaRefreshTaskTerminal(inconsistent)).toBe(false)
 
-        let requestCount   = 0
+        let requestCount = 0
         const terminalTask = await waitForQuotaRefreshTask(inconsistent, {
             fetchTask: async () => {
                 requestCount += 1
@@ -149,14 +144,12 @@ describe('quota refresh task polling', () => {
 
     test('continues polling after the initiating UI claim becomes stale', async () => {
         let uiClaimCurrent = true
-        let requestCount   = 0
+        let requestCount = 0
         const terminalTask = await waitForQuotaRefreshTask(createTask('queued', 'queued'), {
             fetchTask: async () => {
                 requestCount += 1
                 uiClaimCurrent = false
-                return requestCount === 1
-                       ? createTask('running', 'running')
-                       : createTask('succeeded', 'succeeded')
+                return requestCount === 1 ? createTask('running', 'running') : createTask('succeeded', 'succeeded')
             },
             wait: async () => undefined,
         })
@@ -166,80 +159,126 @@ describe('quota refresh task polling', () => {
         expect(requestCount).toBe(2)
     })
 
+    test('stops before reading an old task on a new connection', async () => {
+        let generation = 1
+        const initialGeneration = generation
+        const getTask = mock(async () => createTask('succeeded', 'succeeded'))
+        getTask.mockResolvedValueOnce(createTask('running', 'running'))
+        const wait = mock(async () => {
+            generation = 2
+        })
+
+        expect(
+            waitForQuotaRefreshTask(createTask('queued', 'queued'), {
+                fetchTask: getTask,
+                isCurrent: () => generation === initialGeneration,
+                wait,
+            })
+        ).rejects.toBeInstanceOf(QuotaRefreshTaskWaitCancelledError)
+        expect(wait).toHaveBeenCalledTimes(1)
+        expect(getTask).toHaveBeenCalledTimes(1)
+    })
+
     test('stops polling when its request signal is aborted', async () => {
         const controller = new AbortController()
         // noinspection ES6RedundantAwait
-        await expect(waitForQuotaRefreshTask(createTask('queued', 'queued'), {
-            signal: controller.signal,
-            fetchTask: async () => {
-                controller.abort()
-                return createTask('running', 'running')
-            },
-            wait: async () => undefined,
-        })).rejects.toBeInstanceOf(QuotaRefreshTaskWaitCancelledError)
+        await expect(
+            waitForQuotaRefreshTask(createTask('queued', 'queued'), {
+                signal: controller.signal,
+                fetchTask: async () => {
+                    controller.abort()
+                    return createTask('running', 'running')
+                },
+                wait: async () => undefined,
+            })
+        ).rejects.toBeInstanceOf(QuotaRefreshTaskWaitCancelledError)
     })
 
     test('reports timeout without inferring completion from quota timestamps', async () => {
         let now = 0
         // noinspection ES6RedundantAwait
-        await expect(waitForQuotaRefreshTask(createTask('running', 'running'), {
-            timeoutMs: 50,
-            now: () => now,
-            fetchTask: async () => createTask('running', 'running'),
-            wait: async () => {
-                now = 50
-            },
-        })).rejects.toBeInstanceOf(QuotaRefreshTaskWaitTimeoutError)
+        await expect(
+            waitForQuotaRefreshTask(createTask('running', 'running'), {
+                timeoutMs: 50,
+                now: () => now,
+                fetchTask: async () => createTask('running', 'running'),
+                wait: async () => {
+                    now = 50
+                },
+            })
+        ).rejects.toBeInstanceOf(QuotaRefreshTaskWaitTimeoutError)
     })
 })
 
-for (const change of ['current', 'stale', 'unmounted'] as const) {
-    test(`reads cached quota during a pending task only for the ${change} UI claim`, async () => {
-        const mounted               = { current: true }
-        let claimCurrent            = true
-        let taskFinished            = false
-        let readBeforeCompletion    = false
-        let requests                = 0
-        const pollLatest            = mock(async () => {
+for (const change of ['current', 'stale', 'unmounted', 'new connection'] as const) {
+    test(`polls quota only within the original connection (${change} claim)`, async () => {
+        let generation = 1
+        const mounted = { current: true }
+        let claimCurrent = true
+        let taskFinished = false
+        let readBeforeCompletion = false
+        const requests: Array<[string, number]> = []
+        const pollLatest = mock(async () => {
             if (!taskFinished) {
                 readBeforeCompletion = true
             }
         })
         const refreshControllersRef = { current: new Set<AbortController>() }
-        const waitForTask           = (initial: QuotaRefreshTask, options?: { onProgress?: () => Promise<void> }) =>
+        const waitForTask = (initial: QuotaRefreshTask, options: Parameters<typeof waitForQuotaRefreshTask>[1]) =>
             waitForQuotaRefreshTask(initial, {
                 ...options,
-                fetchTask: async () => {
-                    requests += 1
+                fetchTask: async taskId => {
+                    requests.push([taskId, generation])
                     mounted.current = change !== 'unmounted'
-                    claimCurrent    = change !== 'stale'
-                    taskFinished    = requests > 1
+                    claimCurrent = change !== 'stale'
+                    taskFinished = requests.length > 1
                     return taskFinished ? createTask('succeeded', 'succeeded') : createTask('running', 'running')
                 },
                 wait: async () => {
+                    if (change === 'new connection') {
+                        generation = 2
+                    }
                 },
             })
-        const refreshMany           = sourceCallback<(names: string[]) => Promise<void>>(
-            'components/credentials/hooks/useBackendQuotaRegistration.ts', 'refreshMany', {
-                apiClient: { getAuthGeneration: () => 1 },
-                captureQuotaRequestClaim: () => ({}), areQuotaSubjectsCurrent: () => claimCurrent,
-                mounted, quotaEnabled: false, refreshControllersRef,
+        const refreshMany = sourceCallback<(names: string[]) => Promise<void>>(
+            'components/credentials/hooks/useBackendQuotaRegistration.ts',
+            'refreshMany',
+            {
+                apiClient: { getAuthGeneration: () => generation },
+                normalizeAuthFileNames,
+                captureQuotaRequestClaim: (connectionGeneration: number) => ({ connectionGeneration }),
+                areQuotaSubjectsCurrent: (claim: { connectionGeneration: number }) =>
+                    claimCurrent && claim.connectionGeneration === generation,
+                mounted,
+                quotaEnabled: false,
+                refreshControllersRef,
                 quotaApi: { refresh: async () => createTask('queued', 'queued') },
-                metaRef: { current: {} }, setMeta: mock(),
+                metaRef: { current: {} },
+                setMeta: mock(),
                 refreshMetaKeysForIdentifiers: () => ['claude::credential.json'],
                 refreshMetaKeysForTask: () => ['claude::credential.json'],
                 markQuotaMetaLoading: (value: unknown) => value,
                 applyQuotaRefreshTaskToMeta: (value: unknown) => value,
-                waitForQuotaRefreshTask: waitForTask, pollLatest,
+                waitForQuotaRefreshTask: waitForTask,
+                QuotaRefreshTaskWaitCancelledError,
+                pollLatest,
                 i18n: { t: (key: string) => key },
                 useNotificationStore: { getState: () => ({ addPersistentNotification: mock() }) },
-            },
+            }
         )
         await refreshMany(['claude::credential.json'])
-        expect(taskFinished).toBe(true)
-        expect(requests).toBe(2)
-        expect(readBeforeCompletion).toBe(change === 'current')
-        expect(pollLatest).toHaveBeenCalledTimes(change === 'current' ? 2 : change === 'stale' ? 1 : 0)
+        const sameConnection = change !== 'new connection'
+        expect(requests).toEqual(
+            sameConnection
+                ? [
+                      ['task-1', 1],
+                      ['task-1', 1],
+                  ]
+                : [['task-1', 1]]
+        )
+        expect(taskFinished).toBe(sameConnection)
+        expect(readBeforeCompletion).toBe(change === 'current' || !sameConnection)
+        expect(pollLatest).toHaveBeenCalledTimes(change === 'current' ? 2 : change === 'unmounted' ? 0 : 1)
         expect(refreshControllersRef.current.size).toBe(0)
     })
 }
@@ -247,13 +286,13 @@ for (const change of ['current', 'stale', 'unmounted'] as const) {
 describe('quota refresh task API', () => {
     test('creates a task and preserves the caller abort signal', async () => {
         const originalPost = apiClient.post
-        const controller   = new AbortController()
-        let capturedUrl    = ''
+        const controller = new AbortController()
+        let capturedUrl = ''
         let capturedData: unknown
         let capturedSignal: AbortSignal | undefined
-        apiClient.post     = (async (url: string, data?: unknown, config?: { signal?: AbortSignal }) => {
-            capturedUrl    = url
-            capturedData   = data
+        apiClient.post = (async (url: string, data?: unknown, config?: { signal?: AbortSignal }) => {
+            capturedUrl = url
+            capturedData = data
             capturedSignal = config?.signal
             return createTask('queued', 'queued')
         }) as typeof apiClient.post
@@ -269,14 +308,14 @@ describe('quota refresh task API', () => {
     })
 
     test('uses the persistent task identity for reads and controls', async () => {
-        const originalGet    = apiClient.get
-        const originalPost   = apiClient.post
+        const originalGet = apiClient.get
+        const originalPost = apiClient.post
         const urls: string[] = []
-        apiClient.get        = (async (url: string) => {
+        apiClient.get = (async (url: string) => {
             urls.push(`GET ${url}`)
             return createTask('running', 'running')
         }) as typeof apiClient.get
-        apiClient.post       = (async (url: string) => {
+        apiClient.post = (async (url: string) => {
             urls.push(`POST ${url}`)
             return createTask('running', 'running')
         }) as typeof apiClient.post
@@ -286,15 +325,15 @@ describe('quota refresh task API', () => {
             await quotaApi.resumeTask('task/id')
             await quotaApi.cancelTask('task/id')
         } finally {
-            apiClient.get  = originalGet
+            apiClient.get = originalGet
             apiClient.post = originalPost
         }
 
         expect(urls).toEqual([
-                                 'GET /quota/refresh-tasks/task%2Fid',
-                                 'POST /quota/refresh-tasks/task%2Fid/pause',
-                                 'POST /quota/refresh-tasks/task%2Fid/resume',
-                                 'POST /quota/refresh-tasks/task%2Fid/cancel',
-                             ])
+            'GET /quota/refresh-tasks/task%2Fid',
+            'POST /quota/refresh-tasks/task%2Fid/pause',
+            'POST /quota/refresh-tasks/task%2Fid/resume',
+            'POST /quota/refresh-tasks/task%2Fid/cancel',
+        ])
     })
 })

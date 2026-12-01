@@ -1,4 +1,4 @@
-import type {ChangeEvent, ReactNode} from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import styles from './ToggleSwitch.module.scss'
 
 interface ToggleSwitchProps {
@@ -13,15 +13,15 @@ interface ToggleSwitchProps {
 }
 
 export function ToggleSwitch({
-                                 checked,
-                                 onChange,
-                                 id,
-                                 label,
-                                 ariaLabel,
-                                 ariaDescribedBy,
-                                 disabled = false,
-                                 labelPosition = 'right',
-                             }: ToggleSwitchProps) {
+    checked,
+    onChange,
+    id,
+    label,
+    ariaLabel,
+    ariaDescribedBy,
+    disabled = false,
+    labelPosition = 'right',
+}: ToggleSwitchProps) {
     const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
         onChange(event.target.checked)
     }
@@ -34,7 +34,7 @@ export function ToggleSwitch({
         <label className={className}>
             <input
                 id={id}
-                type='checkbox'
+                type="checkbox"
                 checked={checked}
                 onChange={handleChange}
                 disabled={disabled}

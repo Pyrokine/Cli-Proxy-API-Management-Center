@@ -1,9 +1,9 @@
-import {Input} from '@/components/ui/Input'
-import {Pagination} from '@/components/ui/Pagination'
-import {Fragment, type ReactNode, useMemo, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {BusyOverlay} from './BusyOverlay'
-import {DataStatusCard, type DataStatusValue} from './DataStatusCard'
+import { Input } from '@/components/ui/Input'
+import { Pagination } from '@/components/ui/Pagination'
+import { Fragment, type ReactNode, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { BusyOverlay } from './BusyOverlay'
+import { DataStatusCard, type DataStatusValue } from './DataStatusCard'
 import styles from './Sheet.module.scss'
 
 export interface SheetColumn<T> {
@@ -65,46 +65,46 @@ function mergeClassNames(...classNames: Array<string | undefined | false>): stri
 }
 
 export function Sheet<T>({
-                             rows,
-                             columns,
-                             rowKey,
-                             status,
-                             errorMessage,
-                             onRetry,
-                             retrying,
-                             emptyText,
-                             emptyHint,
-                             loadingText,
-                             loadingFallback,
-                             skeletonVariant = 'rows',
-                             skeletonRowCount = 3,
-                             searchable = false,
-                             searchPlaceholder,
-                             searchPredicate,
-                             defaultSortKey,
-                             defaultSortDir = 'desc',
-                             pagination = false,
-                             defaultPageSize = 25,
-                             pageSizeOptions = [10, 25, 50, 100],
-                             toolbarContent,
-                             summaryContent,
-                             footerContent,
-                             className,
-                             scrollClassName,
-                             tableWrapClassName,
-                             tableClassName,
-                             rowClassName,
-                             renderRow,
-                             colGroup,
-                             refreshing = false,
-                             refreshingText,
-                         }: SheetProps<T>) {
-    const { t }                         = useTranslation()
+    rows,
+    columns,
+    rowKey,
+    status,
+    errorMessage,
+    onRetry,
+    retrying,
+    emptyText,
+    emptyHint,
+    loadingText,
+    loadingFallback,
+    skeletonVariant = 'rows',
+    skeletonRowCount = 3,
+    searchable = false,
+    searchPlaceholder,
+    searchPredicate,
+    defaultSortKey,
+    defaultSortDir = 'desc',
+    pagination = false,
+    defaultPageSize = 25,
+    pageSizeOptions = [10, 25, 50, 100],
+    toolbarContent,
+    summaryContent,
+    footerContent,
+    className,
+    scrollClassName,
+    tableWrapClassName,
+    tableClassName,
+    rowClassName,
+    renderRow,
+    colGroup,
+    refreshing = false,
+    refreshingText,
+}: SheetProps<T>) {
+    const { t } = useTranslation()
     const [searchValue, setSearchValue] = useState('')
-    const [sortKey, setSortKey]         = useState<string | null>(defaultSortKey ?? null)
-    const [sortDir, setSortDir]         = useState<'asc' | 'desc'>(defaultSortDir)
-    const [page, setPage]               = useState(1)
-    const [pageSize, setPageSize]       = useState(defaultPageSize)
+    const [sortKey, setSortKey] = useState<string | null>(defaultSortKey ?? null)
+    const [sortDir, setSortDir] = useState<'asc' | 'desc'>(defaultSortDir)
+    const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(defaultPageSize)
 
     const filteredRows = useMemo(() => {
         if (!searchable || !searchValue.trim()) {
@@ -112,15 +112,15 @@ export function Sheet<T>({
         }
         const keyword = searchValue.trim().toLowerCase()
         if (searchPredicate) {
-            return rows.filter((row) => searchPredicate(row, keyword))
+            return rows.filter(row => searchPredicate(row, keyword))
         }
-        return rows.filter((row) =>
-                               columns.some((column) => {
-                                   const value = column.sortValue ? column.sortValue(row) : ''
-                                   return String(value ?? '')
-                                       .toLowerCase()
-                                       .includes(keyword)
-                               }),
+        return rows.filter(row =>
+            columns.some(column => {
+                const value = column.sortValue ? column.sortValue(row) : ''
+                return String(value ?? '')
+                    .toLowerCase()
+                    .includes(keyword)
+            })
         )
     }, [columns, rows, searchPredicate, searchValue, searchable])
 
@@ -128,17 +128,17 @@ export function Sheet<T>({
         if (!sortKey) {
             return filteredRows
         }
-        const column = columns.find((item) => item.key === sortKey)
+        const column = columns.find(item => item.key === sortKey)
         if (!column?.sortValue) {
             return filteredRows
         }
         const direction = sortDir === 'asc' ? 1 : -1
         return [...filteredRows].sort(
-            (left, right) => direction * compareSortValue(column.sortValue!(left), column.sortValue!(right)),
+            (left, right) => direction * compareSortValue(column.sortValue!(left), column.sortValue!(right))
         )
     }, [columns, filteredRows, sortDir, sortKey])
 
-    const totalPages  = pagination ? Math.max(1, Math.ceil(sortedRows.length / pageSize)) : 1
+    const totalPages = pagination ? Math.max(1, Math.ceil(sortedRows.length / pageSize)) : 1
     const currentPage = pagination ? Math.min(page, totalPages) : page
 
     const pagedRows = useMemo(() => {
@@ -151,10 +151,10 @@ export function Sheet<T>({
 
     const handleSort = (key: string) => {
         if (sortKey === key) {
-            setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+            setSortDir(prev => (prev === 'asc' ? 'desc' : 'asc'))
             return
         }
-        const column = columns.find((item) => item.key === key)
+        const column = columns.find(item => item.key === key)
         if (!column?.sortable) {
             return
         }
@@ -164,11 +164,11 @@ export function Sheet<T>({
     }
 
     const renderHeader = (column: SheetColumn<T>) => {
-        const headerClassName                               = column.headerClassName
-                                                              ? `${styles.sortableHeader} ${column.headerClassName}`
-                                                              : styles.sortableHeader
+        const headerClassName = column.headerClassName
+            ? `${styles.sortableHeader} ${column.headerClassName}`
+            : styles.sortableHeader
         const ariaSort: 'none' | 'ascending' | 'descending' =
-                  sortKey === column.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+            sortKey === column.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
 
         if (!column.sortable) {
             return (
@@ -180,7 +180,7 @@ export function Sheet<T>({
 
         return (
             <th key={column.key} className={headerClassName} aria-sort={ariaSort}>
-                <button type='button' className={styles.sortHeaderButton} onClick={() => handleSort(column.key)}>
+                <button type="button" className={styles.sortHeaderButton} onClick={() => handleSort(column.key)}>
                     {column.header}
                     {sortKey === column.key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
                 </button>
@@ -188,13 +188,13 @@ export function Sheet<T>({
         )
     }
 
-    const rootClassName      = mergeClassNames(styles.sheetRoot, className)
-    const scrollClasses      = mergeClassNames(styles.sheetScroll, scrollClassName)
-    const tableWrapClasses   = mergeClassNames(styles.sheetTableWrap, tableWrapClassName)
-    const tableClasses       = mergeClassNames(styles.sheetTable, tableClassName)
-    const renderDefaultRow   = (row: T, index: number) => (
+    const rootClassName = mergeClassNames(styles.sheetRoot, className)
+    const scrollClasses = mergeClassNames(styles.sheetScroll, scrollClassName)
+    const tableWrapClasses = mergeClassNames(styles.sheetTableWrap, tableWrapClassName)
+    const tableClasses = mergeClassNames(styles.sheetTable, tableClassName)
+    const renderDefaultRow = (row: T, index: number) => (
         <tr key={rowKey(row, index)} className={rowClassName?.(row, index)}>
-            {columns.map((column) => (
+            {columns.map(column => (
                 <td key={column.key} className={column.className}>
                     {column.cell(row)}
                 </td>
@@ -218,7 +218,7 @@ export function Sheet<T>({
                         {searchable && (
                             <Input
                                 value={searchValue}
-                                onChange={(event) => {
+                                onChange={event => {
                                     setSearchValue(event.target.value)
                                     setPage(1)
                                 }}
@@ -254,7 +254,7 @@ export function Sheet<T>({
                             <table className={tableClasses}>
                                 {colGroup}
                                 <thead>
-                                <tr>{columns.map((column) => renderHeader(column))}</tr>
+                                    <tr>{columns.map(renderHeader)}</tr>
                                 </thead>
                                 <tbody>{pagedRows.map((row, index) => renderSheetBodyRow(row, index))}</tbody>
                             </table>
@@ -268,7 +268,7 @@ export function Sheet<T>({
                                 pageSize={pageSize}
                                 pageSizeOptions={pageSizeOptions}
                                 onPageChange={setPage}
-                                onPageSizeChange={(size) => {
+                                onPageSizeChange={size => {
                                     setPageSize(size)
                                     setPage(1)
                                 }}

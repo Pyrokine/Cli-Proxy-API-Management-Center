@@ -1,17 +1,17 @@
-import type {UsageSummary} from '@/services/api/usage'
-import type {GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig} from '@/types'
-import type {CredentialInfo} from '@/types/sourceInfo'
-import type {ChartDimension, ModelPrice} from '@/utils/usage'
-import {summaryToApiKeyStats, summaryToModelStats} from '@/utils/usage/summaryHelpers'
-import {useMemo} from 'react'
-import {useTranslation} from 'react-i18next'
-import {CredentialStatsCard} from './CredentialStatsCard'
-import type {UsagePayload} from './hooks/useUsageData'
-import {ModelStatsCard} from './ModelStatsCard'
+import type { UsageSummary } from '@/services/api/usage'
+import type { GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types'
+import type { CredentialInfo } from '@/types/sourceInfo'
+import type { ChartDimension, ModelPrice } from '@/utils/usage'
+import { summaryToApiKeyStats, summaryToModelStats } from '@/utils/usage/summaryHelpers'
+import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { CredentialStatsCard } from './CredentialStatsCard'
+import type { UsagePayload } from './hooks/useUsageData'
+import { ModelStatsCard } from './ModelStatsCard'
 import styles from './OverviewTab.module.scss'
-import {ServiceHealthCard} from './ServiceHealthCard'
-import {TokenBreakdownChart} from './TokenBreakdownChart'
-import {UnifiedTrendChart} from './UnifiedTrendChart'
+import { ServiceHealthCard } from './ServiceHealthCard'
+import { TokenBreakdownChart } from './TokenBreakdownChart'
+import { UnifiedTrendChart } from './UnifiedTrendChart'
 
 interface CredentialContext {
     loading: boolean
@@ -48,26 +48,26 @@ interface OverviewTabProps {
 }
 
 export function OverviewTab({
-                                usage,
-                                loading,
-                                usageLoading,
-                                summaryError,
-                                heatmapLoading,
-                                heatmapError,
-                                isMobile,
-                                chartDimension,
-                                summary,
-                                liveSummary,
-                                heatmapSummary,
-                                heatmapGranularity,
-                                fromMs,
-                                toMs,
-                                modelPrices,
-                                credentials,
-                                aliases,
-                                onRefresh,
-                                refreshing,
-                            }: OverviewTabProps) {
+    usage,
+    loading,
+    usageLoading,
+    summaryError,
+    heatmapLoading,
+    heatmapError,
+    isMobile,
+    chartDimension,
+    summary,
+    liveSummary,
+    heatmapSummary,
+    heatmapGranularity,
+    fromMs,
+    toMs,
+    modelPrices,
+    credentials,
+    aliases,
+    onRefresh,
+    refreshing,
+}: OverviewTabProps) {
     const { t } = useTranslation()
 
     const modelStats = useMemo(() => {
@@ -84,14 +84,14 @@ export function OverviewTab({
         return []
     }, [summary, aliases])
 
-    const hasPrices         = modelPrices ? Object.keys(modelPrices).length > 0 : false
+    const hasPrices = modelPrices ? Object.keys(modelPrices).length > 0 : false
     const hasCredentialData = !!summary?.by_credential && Object.keys(summary.by_credential).length > 0
 
     return (
         <>
             {/* Three metrics side by side */}
             <div className={styles.metricsGrid}>
-                {(['requests', 'tokens', 'cost'] as const).map((metric) => (
+                {(['requests', 'tokens', 'cost'] as const).map(metric => (
                     <UnifiedTrendChart
                         key={metric}
                         summary={summary ?? null}
@@ -146,8 +146,13 @@ export function OverviewTab({
                 />
             )}
 
-            <TokenBreakdownChart summary={summary ?? null} liveSummary={liveSummary} error={summaryError}
-                                 loading={loading} isMobile={isMobile} />
+            <TokenBreakdownChart
+                summary={summary ?? null}
+                liveSummary={liveSummary}
+                error={summaryError}
+                loading={loading}
+                isMobile={isMobile}
+            />
         </>
     )
 }

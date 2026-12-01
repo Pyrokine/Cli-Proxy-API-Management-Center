@@ -1,8 +1,8 @@
-import type {DataStatusValue} from '@/components/common/DataStatusCard'
-import {usePageTransitionLayer} from '@/components/common/PageTransitionLayer'
-import {Sheet, type SheetColumn} from '@/components/common/Sheet'
-import {Button} from '@/components/ui/Button'
-import {Card} from '@/components/ui/Card'
+import type { DataStatusValue } from '@/components/common/DataStatusCard'
+import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer'
+import { Sheet, type SheetColumn } from '@/components/common/Sheet'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
 import {
     IconChevronDown,
     IconChevronUp,
@@ -19,34 +19,40 @@ import {
     IconTrash2,
     IconX,
 } from '@/components/ui/icons'
-import {Input} from '@/components/ui/Input'
-import {Modal} from '@/components/ui/Modal'
-import {Pagination} from '@/components/ui/Pagination'
-import {lockScroll, unlockScroll} from '@/components/ui/scrollLock'
-import {Select} from '@/components/ui/Select'
-import {Tabs} from '@/components/ui/Tabs'
-import {ToggleSwitch} from '@/components/ui/ToggleSwitch'
-import {useHeaderRefresh} from '@/hooks/useHeaderRefresh'
-import {useLocalStorage} from '@/hooks/useLocalStorage'
-import {apiClient} from '@/services/api/client'
-import {configApi} from '@/services/api/config'
-import {type ErrorLogFile, logsApi, type LogsQuery, PendingRequestLogError} from '@/services/api/logs'
-import {useAuthStore, useConfigStore, useNotificationStore} from '@/stores'
-import {AUTO_REFRESH_INTERVALS, resolveAutoRefreshMs} from '@/utils/autoRefresh'
-import {copyToClipboard} from '@/utils/clipboard'
-import {MANAGEMENT_API_PREFIX} from '@/utils/constants'
-import {downloadBlob} from '@/utils/download'
-import {formatFileSize, formatLogTimestamp, formatNumber, formatUnixTimestamp, parseLogTimestamp} from '@/utils/format'
-import {redactSensitiveText} from '@/utils/redaction'
-import {formatDurationMs, formatThinkingLabel, resolveUsageTokenMetrics} from '@/utils/usage'
-import type {PointerEvent as ReactPointerEvent} from 'react'
-import {useCallback, useDeferredValue, useEffect, useId, useMemo, useReducer, useRef, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {errorLogViewerReducer} from './hooks/errorLogViewer'
-import {appendLogBuffer, emptyLogBuffer, replaceLogBuffer, shouldCatchUpLogPage} from './hooks/logBuffer'
-import {shouldExitLogFullscreen} from './hooks/logFullscreen'
-import {createLogParserCache} from './hooks/logParsing'
-import {createLogRequestGuard, createLogRequestQueue} from './hooks/logRequests'
+import { Input } from '@/components/ui/Input'
+import { Modal } from '@/components/ui/Modal'
+import { Pagination } from '@/components/ui/Pagination'
+import { lockScroll, unlockScroll } from '@/components/ui/scrollLock'
+import { Select } from '@/components/ui/Select'
+import { Tabs } from '@/components/ui/Tabs'
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
+import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
+import { useLocalStorage } from '@/hooks/useLocalStorage'
+import { apiClient } from '@/services/api/client'
+import { configApi } from '@/services/api/config'
+import { type ErrorLogFile, logsApi, type LogsQuery, PendingRequestLogError } from '@/services/api/logs'
+import { useAuthStore, useConfigStore, useNotificationStore } from '@/stores'
+import { AUTO_REFRESH_INTERVALS, resolveAutoRefreshMs } from '@/utils/autoRefresh'
+import { copyToClipboard } from '@/utils/clipboard'
+import { MANAGEMENT_API_PREFIX } from '@/utils/constants'
+import { downloadBlob } from '@/utils/download'
+import {
+    formatFileSize,
+    formatLogTimestamp,
+    formatNumber,
+    formatUnixTimestamp,
+    parseLogTimestamp,
+} from '@/utils/format'
+import { redactSensitiveText } from '@/utils/redaction'
+import { formatDurationMs, formatThinkingLabel, resolveUsageTokenMetrics } from '@/utils/usage'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { errorLogViewerReducer } from './hooks/errorLogViewer'
+import { appendLogBuffer, emptyLogBuffer, replaceLogBuffer, shouldCatchUpLogPage } from './hooks/logBuffer'
+import { shouldExitLogFullscreen } from './hooks/logFullscreen'
+import { createLogParserCache } from './hooks/logParsing'
+import { createLogRequestGuard, createLogRequestQueue } from './hooks/logRequests'
 import {
     HTTP_METHODS,
     type LogState,
@@ -54,26 +60,26 @@ import {
     type PersistedLogFilters,
     STATUS_GROUPS,
 } from './hooks/logTypes'
-import type {RouteDecisionCooldown, RouteDecisionQuotaStatus} from './hooks/routeDecisionTrace'
-import {matchesLogFilters, useLogFilters} from './hooks/useLogFilters'
-import {isTraceableRequestPath, useTraceResolver} from './hooks/useTraceResolver'
+import type { RouteDecisionCooldown, RouteDecisionQuotaStatus } from './hooks/routeDecisionTrace'
+import { matchesLogFilters, useLogFilters } from './hooks/useLogFilters'
+import { isTraceableRequestPath, useTraceResolver } from './hooks/useTraceResolver'
 import styles from './LogsPage.module.scss'
 
 // 每页只渲染当前页的日志，缓存最多保留 10000 行
-const MAX_BUFFER_LINES          = 10000
-const MAX_LOG_PAGES_PER_READ    = 3
-const FAST_CATCH_UP_MS          = 1000
-const INITIAL_RETRY_MS          = 8000
-const MAX_RETRY_MS              = 60000
-const DEFAULT_LOG_PAGE_SIZE     = 50
-const ERROR_LOG_PREVIEW_LINES   = 500
-const LONG_PRESS_MS             = 650
+const MAX_BUFFER_LINES = 10000
+const MAX_LOG_PAGES_PER_READ = 3
+const FAST_CATCH_UP_MS = 1000
+const INITIAL_RETRY_MS = 8000
+const MAX_RETRY_MS = 60000
+const DEFAULT_LOG_PAGE_SIZE = 50
+const ERROR_LOG_PREVIEW_LINES = 500
+const LONG_PRESS_MS = 650
 const LONG_PRESS_MOVE_THRESHOLD = 10
-const LOG_LINE_TIMESTAMP_REGEX  =
-          /^\[?(?<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:[Zz]|[+-]\d{2}:?\d{2})?)/
+const LOG_LINE_TIMESTAMP_REGEX =
+    /^\[?(?<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:[Zz]|[+-]\d{2}:?\d{2})?)/
 
 const REFRESH_INTERVAL_OPTIONS: ReadonlyArray<{ value: string; label: string }> = AUTO_REFRESH_INTERVALS
-const DEFAULT_PERSISTED_LOG_FILTERS: PersistedLogFilters                        = {
+const DEFAULT_PERSISTED_LOG_FILTERS: PersistedLogFilters = {
     methodFilters: [],
     statusFilters: [],
     pathFilters: [],
@@ -165,7 +171,7 @@ const overlapLineLimit = (buffer: string[], requestAfter: number | string | unde
     if (after === null) {
         return 0
     }
-    let count                = 0
+    let count = 0
     let pendingContinuations = 0
     for (let index = buffer.length - 1; index >= 0; --index) {
         const lineSeconds = lineTimestampSeconds(buffer[index])
@@ -207,7 +213,7 @@ const formatTracePercent = (
     cachedTokens: number | null,
     inputTokens: number | null,
     locale: string,
-    missingText: string,
+    missingText: string
 ): string => {
     if (cachedTokens === null || inputTokens === null || inputTokens <= 0) {
         return missingText
@@ -223,7 +229,7 @@ const maxTraceTokenValue = (...values: Array<number | string | null | undefined>
     const parsed = values
         .map(numberFromValue)
         .filter((value): value is number => value !== null)
-        .map((value) => Math.max(value, 0))
+        .map(value => Math.max(value, 0))
     return parsed.length > 0 ? Math.max(...parsed) : null
 }
 
@@ -235,51 +241,44 @@ type LogPosition = {
 }
 
 export function LogsPage() {
-    const { t, i18n }                            = useTranslation()
-    const rawLogsDescription                     = t('logs.show_raw_logs_hint')
-    const rawLogsDescriptionId                   = useId()
-    const transitionLayer                        = usePageTransitionLayer()
-    const pageLayerStatus                        = transitionLayer?.status ?? 'current'
+    const { t, i18n } = useTranslation()
+    const rawLogsDescription = t('logs.show_raw_logs_hint')
+    const rawLogsDescriptionId = useId()
+    const transitionLayer = usePageTransitionLayer()
+    const pageLayerStatus = transitionLayer?.status ?? 'current'
     const { showNotification, showConfirmation } = useNotificationStore()
-    const connectionStatus                       = useAuthStore((state) => state.connectionStatus)
-    const authGeneration                         = useAuthStore(() => apiClient.getAuthGeneration())
-    const mountedRef                             = useRef(true)
-    const isCurrentConnection                    = () => mountedRef.current &&
-                                                         authGeneration ===
-                                                         apiClient.getAuthGeneration()
-    const apiBase                                = useAuthStore((state) => state.apiBase)
-    const traceScopeKey                          = `${apiBase}::${authGeneration}`
-    const config                                 = useConfigStore((state) => state.config)
-    const requestLogEnabled                      = config?.requestLog ?? false
+    const connectionStatus = useAuthStore(state => state.connectionStatus)
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
+    const mountedRef = useRef(true)
+    const isCurrentConnection = () => mountedRef.current && authGeneration === apiClient.getAuthGeneration()
+    const apiBase = useAuthStore(state => state.apiBase)
+    const traceScopeKey = `${apiBase}::${authGeneration}`
+    const config = useConfigStore(state => state.config)
+    const requestLogEnabled = config?.requestLog ?? false
 
-    const [activeTab, setActiveTab]                                 = useState<TabType>('logs')
-    const [logState, setLogState]                                   = useState<LogState>(emptyLogBuffer)
-    const parseCachedLogs                                           = useMemo(createLogParserCache, [])
-    const [loading, setLoading]                                     = useState(true)
-    const [clearingLogs, setClearingLogs]                           = useState(false)
-    const [error, setError]                                         = useState('')
-    const [catchingUp, setCatchingUp]                               = useState(false)
-    const [lastUpdated, setLastUpdated]                             = useState<number | null>(null)
-    const [historyEvicted, setHistoryEvicted]                       = useState(false)
-    const configRefreshMs                                           = useMemo(
+    const [activeTab, setActiveTab] = useState<TabType>('logs')
+    const [logState, setLogState] = useState<LogState>(emptyLogBuffer)
+    const parseCachedLogs = useMemo(createLogParserCache, [])
+    const [loading, setLoading] = useState(true)
+    const [clearingLogs, setClearingLogs] = useState(false)
+    const [error, setError] = useState('')
+    const [catchingUp, setCatchingUp] = useState(false)
+    const [lastUpdated, setLastUpdated] = useState<number | null>(null)
+    const [historyEvicted, setHistoryEvicted] = useState(false)
+    const configRefreshMs = useMemo(
         () => resolveAutoRefreshMs(config?.autoRefreshInterval),
-        [config?.autoRefreshInterval],
+        [config?.autoRefreshInterval]
     )
-    const [autoRefreshOverride, setAutoRefreshOverride]             = useLocalStorage<boolean | null>(
-        'logsPage.autoRefresh',
-        null,
-    )
-    const [refreshIntervalOverride, setRefreshIntervalOverride]     = useLocalStorage<number | null>(
+    const [autoRefreshOverride, setAutoRefreshOverride] = useLocalStorage<boolean | null>('logsPage.autoRefresh', null)
+    const [refreshIntervalOverride, setRefreshIntervalOverride] = useLocalStorage<number | null>(
         'logsPage.refreshInterval',
-        null,
+        null
     )
-    const autoRefresh                                               = (autoRefreshOverride ?? configRefreshMs > 0) &&
-                                                                      (refreshIntervalOverride ?? configRefreshMs) >
-                                                                      0
-    const refreshInterval                                           = refreshIntervalOverride ?? configRefreshMs
-    const refreshIntervalOptions                                    = useMemo(() => {
+    const autoRefresh = (autoRefreshOverride ?? configRefreshMs > 0) && (refreshIntervalOverride ?? configRefreshMs) > 0
+    const refreshInterval = refreshIntervalOverride ?? configRefreshMs
+    const refreshIntervalOptions = useMemo(() => {
         const refreshValue = String(refreshInterval)
-        if (REFRESH_INTERVAL_OPTIONS.some((option) => option.value === refreshValue)) {
+        if (REFRESH_INTERVAL_OPTIONS.some(option => option.value === refreshValue)) {
             return REFRESH_INTERVAL_OPTIONS
         }
         return [
@@ -287,60 +286,56 @@ export function LogsPage() {
             { value: refreshValue, label: formatRefreshIntervalLabel(refreshInterval) },
         ]
     }, [refreshInterval])
-    const [searchQuery, setSearchQuery]                             = useState('')
-    const [levelFilter, setLevelFilter]                             = useState('')
-    const deferredSearchQuery                                       = useDeferredValue(searchQuery)
-    const [hideManagementLogs, setHideManagementLogs]               = useLocalStorage(
-        'logsPage.hideManagementLogs',
-        true,
-    )
-    const [showRawLogs, setShowRawLogs]                             = useLocalStorage('logsPage.showRawLogs', false)
-    const [wrapLogs, setWrapLogs]                                   = useLocalStorage('logsPage.wrapLogs', false)
+    const [searchQuery, setSearchQuery] = useState('')
+    const [levelFilter, setLevelFilter] = useState('')
+    const deferredSearchQuery = useDeferredValue(searchQuery)
+    const [hideManagementLogs, setHideManagementLogs] = useLocalStorage('logsPage.hideManagementLogs', true)
+    const [showRawLogs, setShowRawLogs] = useLocalStorage('logsPage.showRawLogs', false)
+    const [wrapLogs, setWrapLogs] = useLocalStorage('logsPage.wrapLogs', false)
     const [structuredFiltersExpanded, setStructuredFiltersExpanded] = useLocalStorage(
         'logsPage.structuredFiltersExpanded',
-        true,
+        true
     )
-    const [storedFilters, setStoredFilters]                         = useLocalStorage<PersistedLogFilters>(
+    const [storedFilters, setStoredFilters] = useLocalStorage<PersistedLogFilters>(
         'logsPage.structuredFilters',
-        DEFAULT_PERSISTED_LOG_FILTERS,
+        DEFAULT_PERSISTED_LOG_FILTERS
     )
-    const [errorLogs, setErrorLogs]                                 = useState<ErrorLogFile[]>([])
-    const [loadingErrors, setLoadingErrors]                         = useState(false)
-    const [errorLogsError, setErrorLogsError]                       = useState('')
-    const [errorLogViewer, dispatchErrorLogViewer]                  = useReducer(errorLogViewerReducer, {
+    const [errorLogs, setErrorLogs] = useState<ErrorLogFile[]>([])
+    const [loadingErrors, setLoadingErrors] = useState(false)
+    const [errorLogsError, setErrorLogsError] = useState('')
+    const [errorLogViewer, dispatchErrorLogViewer] = useReducer(errorLogViewerReducer, {
         status: 'closed',
     })
-    const selectedErrorLog                                          = errorLogViewer.status === 'closed' ?
-                                                                      null : errorLogViewer.item
-    const [errorLogDownloading, setErrorLogDownloading]             = useState<string | null>(null)
-    const [requestLogId, setRequestLogId]                           = useState<string | null>(null)
-    const [requestLogUpdating, setRequestLogUpdating]               = useState(false)
-    const [logDiskSize, setLogDiskSize]                             = useState<{
-                                                                                   totalBytes: number;
-                                                                                   fileCount: number
-                                                                               } | null>(null)
-    const [logDiskSizeError, setLogDiskSizeError]                   = useState('')
-    const [totalLogLines, setTotalLogLines]                         = useState<number | null>(null)
-    const notRecordedLabel                                          = t('usage_stats.request_events_not_recorded', {
+    const selectedErrorLog = errorLogViewer.status === 'closed' ? null : errorLogViewer.item
+    const [errorLogDownloading, setErrorLogDownloading] = useState<string | null>(null)
+    const [requestLogId, setRequestLogId] = useState<string | null>(null)
+    const [requestLogUpdating, setRequestLogUpdating] = useState(false)
+    const [logDiskSize, setLogDiskSize] = useState<{
+        totalBytes: number
+        fileCount: number
+    } | null>(null)
+    const [logDiskSizeError, setLogDiskSizeError] = useState('')
+    const [totalLogLines, setTotalLogLines] = useState<number | null>(null)
+    const notRecordedLabel = t('usage_stats.request_events_not_recorded', {
         defaultValue: 'Not recorded',
     })
 
     const [requestLogDownloading, setRequestLogDownloading] = useState(false)
-    const [logPanelFullscreen, setLogPanelFullscreen]       = useState(false)
+    const [logPanelFullscreen, setLogPanelFullscreen] = useState(false)
     if (pageLayerStatus !== 'current' && logPanelFullscreen) {
         setLogPanelFullscreen(false)
     }
 
-    const trace                        = useTraceResolver({
-                                                              traceScopeKey,
-                                                              connectionStatus,
-                                                              config,
-                                                              requestLogDownloading,
-                                                          })
-    const routeDecisionTrace           = trace.routeDecisionTrace
-    const routeDecision                = routeDecisionTrace.decision
+    const trace = useTraceResolver({
+        traceScopeKey,
+        connectionStatus,
+        config,
+        requestLogDownloading,
+    })
+    const routeDecisionTrace = trace.routeDecisionTrace
+    const routeDecision = routeDecisionTrace.decision
     const routeBackendNotProvidedLabel = t('logs.trace_route_backend_not_provided')
-    const routeRequestLogStateLabel    = useMemo(() => {
+    const routeRequestLogStateLabel = useMemo(() => {
         switch (routeDecisionTrace.requestLogState) {
             case 'pending':
                 return t('usage_stats.request_events_log_state_pending')
@@ -360,7 +355,7 @@ export function LogsPage() {
                 return ''
         }
     }, [routeDecisionTrace.requestLogState, t])
-    const routeDecisionStatusLabel     = useMemo(() => {
+    const routeDecisionStatusLabel = useMemo(() => {
         switch (routeDecisionTrace.status) {
             case 'loading':
                 return t('logs.trace_route_loading')
@@ -384,22 +379,23 @@ export function LogsPage() {
                 return ''
         }
     }, [routeDecisionTrace.status, routeRequestLogStateLabel, t])
-    const routeCandidateScopeLabel     = routeDecision?.candidateScope === 'complete'
-                                         ? t('logs.trace_route_scope_complete')
-                                         : routeDecision?.candidateScope === 'selected_only'
-                                           ? t('logs.trace_route_scope_selected_only')
-                                           : routeDecision
-                                             ? t('logs.trace_route_scope_unknown')
-                                             : ''
-    const formatRouteBoolean           = (value: boolean | null): string => {
+    const routeCandidateScopeLabel =
+        routeDecision?.candidateScope === 'complete'
+            ? t('logs.trace_route_scope_complete')
+            : routeDecision?.candidateScope === 'selected_only'
+              ? t('logs.trace_route_scope_selected_only')
+              : routeDecision
+                ? t('logs.trace_route_scope_unknown')
+                : ''
+    const formatRouteBoolean = (value: boolean | null): string => {
         if (value === null) {
             return routeBackendNotProvidedLabel
         }
         return value ? t('common.yes') : t('common.no')
     }
-    const formatRouteNullableNumber    = (value: number | null): string =>
+    const formatRouteNullableNumber = (value: number | null): string =>
         value === null ? routeBackendNotProvidedLabel : new Intl.NumberFormat(i18n.language).format(value)
-    const formatRouteQuotaStatus       = (status: RouteDecisionQuotaStatus): string => {
+    const formatRouteQuotaStatus = (status: RouteDecisionQuotaStatus): string => {
         switch (status) {
             case 'fresh':
                 return t('logs.trace_route_quota_status_fresh')
@@ -411,22 +407,24 @@ export function LogsPage() {
                 return routeBackendNotProvidedLabel
         }
     }
-    const formatRouteCooldown          = (cooldown: RouteDecisionCooldown): string => {
+    const formatRouteCooldown = (cooldown: RouteDecisionCooldown): string => {
         if (!cooldown.known) {
             return routeBackendNotProvidedLabel
         }
-        const parts = [
-            t(
-                cooldown.active ? 'logs.trace_route_cooldown_active' : 'logs.trace_route_cooldown_inactive',
-            ),
-        ]
+        const parts = [t(cooldown.active ? 'logs.trace_route_cooldown_active' : 'logs.trace_route_cooldown_inactive')]
         if (cooldown.active) {
             if (cooldown.indefinite) {
                 parts.push(t('logs.trace_route_cooldown_indefinite'))
             } else if (cooldown.retryAfterMs !== null) {
-                parts.push(t('logs.trace_route_cooldown_retry_after', {
-                    duration: formatTraceDuration(cooldown.retryAfterMs, i18n.language, routeBackendNotProvidedLabel),
-                }))
+                parts.push(
+                    t('logs.trace_route_cooldown_retry_after', {
+                        duration: formatTraceDuration(
+                            cooldown.retryAfterMs,
+                            i18n.language,
+                            routeBackendNotProvidedLabel
+                        ),
+                    })
+                )
             }
             if (cooldown.reason) {
                 parts.push(t('logs.trace_route_cooldown_reason', { reason: cooldown.reason }))
@@ -444,27 +442,27 @@ export function LogsPage() {
         return parts.join(' · ')
     }
 
-    const logScrollerRef            = useRef<HTMLDivElement | null>(null)
-    const logViewportRef            = useRef({
-                                                 page: 1,
-                                                 pageStart: 0,
-                                                 scrollTop: 0,
-                                                 anchorId: null as number | null,
-                                                 anchorOffset: null as number | null,
-                                             })
+    const logScrollerRef = useRef<HTMLDivElement | null>(null)
+    const logViewportRef = useRef({
+        page: 1,
+        pageStart: 0,
+        scrollTop: 0,
+        anchorId: null as number | null,
+        anchorOffset: null as number | null,
+    })
     const pendingViewportRestoreRef = useRef<{
-                                                 anchorId: number
-                                                 scrollTop: number
-                                                 anchorOffset?: number
-                                                 targetPage?: number
-                                             } | null>(null)
-    const longPressRef              = useRef<{
-                                                 timer: number | null
-                                                 startX: number
-                                                 startY: number
-                                                 fired: boolean
-                                             } | null>(null)
-    const [requests]                = useState(() => ({
+        anchorId: number
+        scrollTop: number
+        anchorOffset?: number
+        targetPage?: number
+    } | null>(null)
+    const longPressRef = useRef<{
+        timer: number | null
+        startX: number
+        startY: number
+        fired: boolean
+    } | null>(null)
+    const [requests] = useState(() => ({
         session: createLogRequestGuard(),
         logs: createLogRequestQueue(),
         diskSize: createLogRequestGuard(),
@@ -475,18 +473,18 @@ export function LogsPage() {
     }))
 
     // 保存最新读取位置用于增量获取
-    const logPositionRef          = useRef<LogPosition>({})
-    const retryDelayRef           = useRef(INITIAL_RETRY_MS)
-    const nextReadAtRef           = useRef(0)
+    const logPositionRef = useRef<LogPosition>({})
+    const retryDelayRef = useRef(INITIAL_RETRY_MS)
+    const nextReadAtRef = useRef(0)
     const requestLogHomeIpByIdRef = useRef<Record<string, string>>({})
 
     const disableControls = connectionStatus !== 'connected'
     const refreshDisabled = disableControls || loading || clearingLogs
-    const clearDisabled   = disableControls || clearingLogs
+    const clearDisabled = disableControls || clearingLogs
 
     // 分页状态
-    const [logPage, setLogPage]             = useState(1)
-    const [logPageSize, setLogPageSize]     = useLocalStorage('logsPage.pageSize', DEFAULT_LOG_PAGE_SIZE)
+    const [logPage, setLogPage] = useState(1)
+    const [logPageSize, setLogPageSize] = useLocalStorage('logsPage.pageSize', DEFAULT_LOG_PAGE_SIZE)
     const [expandedLogId, setExpandedLogId] = useState<number | null>(null)
 
     const loadLogDiskSize = async () => {
@@ -528,17 +526,19 @@ export function LogsPage() {
 
         try {
             for (let page = 0; page < MAX_LOG_PAGES_PER_READ; ++page) {
-                const position          = logPositionRef.current
-                const overlapAfter      = incremental && !position.cursor && position.after !== undefined
-                const requestAfter      = overlapAfter ? overlapAfterValue(position.after) : position.after
-                const params: LogsQuery = incremental
-                                          ? {
-                        limit: MAX_BUFFER_LINES,
-                        ...(requestAfter !== undefined ? { after: requestAfter } : {}),
-                        ...(position.cursor ? { cursor: position.cursor } : {}),
+                const position = logPositionRef.current
+                const overlapAfter = incremental && !position.cursor && position.after !== undefined
+                const requestAfter = overlapAfter ? overlapAfterValue(position.after) : position.after
+                const params: LogsQuery = { limit: MAX_BUFFER_LINES }
+                if (incremental) {
+                    if (requestAfter !== undefined) {
+                        params.after = requestAfter
                     }
-                                          : { limit: MAX_BUFFER_LINES }
-                const data              = await logsApi.fetchLogs(params, { signal: request.controller.signal })
+                    if (position.cursor) {
+                        params.cursor = position.cursor
+                    }
+                }
+                const data = await logsApi.fetchLogs(params, { signal: request.controller.signal })
                 if (!requestIsCurrent()) {
                     return
                 }
@@ -561,41 +561,36 @@ export function LogsPage() {
                 const newLines = Array.isArray(data.lines) ? data.lines : []
                 if (data.requestLogHomeIpById && newLines.length > 0) {
                     requestLogHomeIpByIdRef.current = incremental
-                                                      ? {
-                            ...requestLogHomeIpByIdRef.current,
-                            ...data.requestLogHomeIpById,
-                        }
-                                                      : data.requestLogHomeIpById
+                        ? {
+                              ...requestLogHomeIpByIdRef.current,
+                              ...data.requestLogHomeIpById,
+                          }
+                        : data.requestLogHomeIpById
                 } else if (!incremental) {
                     requestLogHomeIpByIdRef.current = {}
                 }
-                setTotalLogLines(data.logBackendKind === 'home-db' ? data.total ?? null : null)
+                setTotalLogLines(data.logBackendKind === 'home-db' ? (data.total ?? null) : null)
 
                 const cursorReset = data.cursorReset === true
 
-                if (incremental && cursorReset) {
-                    setLogState((previous) => replaceLogBuffer(previous, newLines, MAX_BUFFER_LINES))
+                if (!incremental || cursorReset) {
+                    setLogState(previous => replaceLogBuffer(previous, newLines, MAX_BUFFER_LINES))
                     pendingViewportRestoreRef.current = null
-                    setHistoryEvicted(true)
+                    setHistoryEvicted(incremental)
                     setLogPage(1)
-                } else if (incremental && newLines.length > 0) {
+                } else if (newLines.length > 0) {
                     preserveLogViewport()
 
-                    setLogState((prev) => {
+                    setLogState(prev => {
                         const linesToAppend = overlapAfter
-                                              ? dropOverlappingLogLines(
-                                prev.buffer,
-                                newLines,
-                                overlapLineLimit(prev.buffer, requestAfter),
-                            )
-                                              : newLines
+                            ? dropOverlappingLogLines(
+                                  prev.buffer,
+                                  newLines,
+                                  overlapLineLimit(prev.buffer, requestAfter)
+                              )
+                            : newLines
                         return appendLogBuffer(prev, linesToAppend, MAX_BUFFER_LINES)
                     })
-                } else if (!incremental) {
-                    setLogState((previous) => replaceLogBuffer(previous, newLines, MAX_BUFFER_LINES))
-                    pendingViewportRestoreRef.current = null
-                    setHistoryEvicted(false)
-                    setLogPage(1)
                 }
 
                 const more = incremental && shouldCatchUpLogPage(data, position.cursor, MAX_BUFFER_LINES)
@@ -628,9 +623,9 @@ export function LogsPage() {
         }
     }
 
-    useHeaderRefresh(pageLayerStatus === 'current' ?
-                     () => activeTab === 'errors' ? loadErrorLogs() : loadLogs(false) :
-                     null)
+    useHeaderRefresh(
+        pageLayerStatus === 'current' ? () => (activeTab === 'errors' ? loadErrorLogs() : loadLogs(false)) : null
+    )
 
     const clearLogs = async () => {
         if (!isCurrentConnection()) {
@@ -638,74 +633,73 @@ export function LogsPage() {
         }
         const session = requests.session.capture(authGeneration)
         showConfirmation({
-                             title: t('logs.clear_confirm_title', { defaultValue: 'Clear application logs' }),
-                             message: t('logs.clear_confirm', {
-                                 defaultValue: 'Clear the application log and its rotated files? ' +
-                'Request logs and error request logs will be kept. This action cannot be undone.',
-                             }),
-                             variant: 'danger',
-                             confirmText: t('common.confirm'),
-                             onConfirm: async () => {
-                                 const currentAuthGeneration = apiClient.getAuthGeneration()
-                                 if (!isCurrentConnection() ||
-                                     !requests.session.isCurrent(session, currentAuthGeneration) ||
-                                     useAuthStore.getState().connectionStatus !==
-                                     'connected') {
-                                     return
-                                 }
-                                 const request = requests.logs.startClear(currentAuthGeneration)
-                                 if (request === null) {
-                                     return
-                                 }
-                                 requests.diskSize.invalidate()
-                                 setClearingLogs(true)
-                                 setLoading(false)
-                                 setError('')
-                                 let clearFailed = false
-                                 try {
-                                     await logsApi.clearLogs({ signal: request.controller.signal })
-                                     if (!requests.logs.isCurrent(request, apiClient.getAuthGeneration())) {
-                                         return
-                                     }
-                                     setLogState((previous) => replaceLogBuffer(previous, [], MAX_BUFFER_LINES))
-                                     pendingViewportRestoreRef.current = null
-                                     logPositionRef.current            = {}
-                                     requestLogHomeIpByIdRef.current   = {}
-                                     nextReadAtRef.current             = 0
-                                     retryDelayRef.current             = INITIAL_RETRY_MS
-                                     setCatchingUp(false)
-                                     setHistoryEvicted(false)
-                                     setLastUpdated(null)
-                                     setTotalLogLines(null)
-                                     setLogPage(1)
-                                     showNotification(t('logs.clear_success', {
-                                         defaultValue: 'Application logs cleared',
-                                     }), 'success')
-                                     void loadLogDiskSize()
-                                 } catch (err: unknown) {
-                                     if (!requests.logs.isCurrent(request, apiClient.getAuthGeneration())) {
-                                         return
-                                     }
-                                     clearFailed   = true
-                                     const message = getErrorMessage(err)
-                                     showNotification(`${t('notification.delete_failed')}${message ?
-                                                                                           `: ${message}` :
-                                                                                           ''}`, 'error')
-                                 } finally {
-                                     const result = requests.logs.finish(
-                                         request,
-                                         apiClient.getAuthGeneration(),
-                                         clearFailed,
-                                     )
-                                     if (result.finished) {
-                                         setClearingLogs(false)
-                                         if (result.reload) {
-                                             void loadLogs(false)
-                                         }
-                                     }
-                                 }
-                             },
-                         })
+            title: t('logs.clear_confirm_title', { defaultValue: 'Clear application logs' }),
+            message: t('logs.clear_confirm', {
+                defaultValue:
+                    'Clear the application log and its rotated files? ' +
+                    'Request logs and error request logs will be kept. This action cannot be undone.',
+            }),
+            variant: 'danger',
+            confirmText: t('common.confirm'),
+            onConfirm: async () => {
+                const currentAuthGeneration = apiClient.getAuthGeneration()
+                if (
+                    !isCurrentConnection() ||
+                    !requests.session.isCurrent(session, currentAuthGeneration) ||
+                    useAuthStore.getState().connectionStatus !== 'connected'
+                ) {
+                    return
+                }
+                const request = requests.logs.startClear(currentAuthGeneration)
+                if (request === null) {
+                    return
+                }
+                requests.diskSize.invalidate()
+                setClearingLogs(true)
+                setLoading(false)
+                setError('')
+                let clearFailed = false
+                try {
+                    await logsApi.clearLogs({ signal: request.controller.signal })
+                    if (!requests.logs.isCurrent(request, apiClient.getAuthGeneration())) {
+                        return
+                    }
+                    setLogState(previous => replaceLogBuffer(previous, [], MAX_BUFFER_LINES))
+                    pendingViewportRestoreRef.current = null
+                    logPositionRef.current = {}
+                    requestLogHomeIpByIdRef.current = {}
+                    nextReadAtRef.current = 0
+                    retryDelayRef.current = INITIAL_RETRY_MS
+                    setCatchingUp(false)
+                    setHistoryEvicted(false)
+                    setLastUpdated(null)
+                    setTotalLogLines(null)
+                    setLogPage(1)
+                    showNotification(
+                        t('logs.clear_success', {
+                            defaultValue: 'Application logs cleared',
+                        }),
+                        'success'
+                    )
+                    void loadLogDiskSize()
+                } catch (err: unknown) {
+                    if (!requests.logs.isCurrent(request, apiClient.getAuthGeneration())) {
+                        return
+                    }
+                    clearFailed = true
+                    const message = getErrorMessage(err)
+                    showNotification(`${t('notification.delete_failed')}${message ? `: ${message}` : ''}`, 'error')
+                } finally {
+                    const result = requests.logs.finish(request, apiClient.getAuthGeneration(), clearFailed)
+                    if (result.finished) {
+                        setClearingLogs(false)
+                        if (result.reload) {
+                            void loadLogs(false)
+                        }
+                    }
+                }
+            },
+        })
     }
 
     const downloadLogs = () => {
@@ -741,7 +735,7 @@ export function LogsPage() {
             }
             const message = getErrorMessage(err)
             setErrorLogsError(
-                message ? `${t('logs.error_logs_load_error')}: ${message}` : t('logs.error_logs_load_error'),
+                message ? `${t('logs.error_logs_load_error')}: ${message}` : t('logs.error_logs_load_error')
             )
         } finally {
             if (requests.errors.isCurrent(request, apiClient.getAuthGeneration())) {
@@ -796,21 +790,19 @@ export function LogsPage() {
                 return
             }
             dispatchErrorLogViewer({
-                                       type: 'ready',
-                                       text: redactSensitiveText(result.content),
-                                       metadata: { totalLines: result.total_lines, truncated: result.truncated },
-                                   })
+                type: 'ready',
+                text: redactSensitiveText(result.content),
+                metadata: { totalLines: result.total_lines, truncated: result.truncated },
+            })
         } catch (err: unknown) {
             if (!requests.preview.isCurrent(request, apiClient.getAuthGeneration())) {
                 return
             }
             const message = getErrorMessage(err)
             dispatchErrorLogViewer({
-                                       type: 'error',
-                                       message: message ?
-                                                `${t('logs.error_log_open_failed')}: ${message}` :
-                                                t('logs.error_log_open_failed'),
-                                   })
+                type: 'error',
+                message: message ? `${t('logs.error_log_open_failed')}: ${message}` : t('logs.error_log_open_failed'),
+            })
         } finally {
             if (requests.preview.isCurrent(request, apiClient.getAuthGeneration())) {
                 requests.preview.finish(request)
@@ -831,37 +823,32 @@ export function LogsPage() {
             key: 'name',
             header: t('logs.error_logs_filename'),
             className: styles.errorLogName,
-            cell: (item) => item.name,
+            cell: item => item.name,
         },
         {
             key: 'modified',
             header: t('logs.error_logs_modified'),
             headerClassName: styles.errorLogModifiedColumn,
-            cell: (item) => item.modified ? formatUnixTimestamp(item.modified) : '—',
+            cell: item => (item.modified ? formatUnixTimestamp(item.modified) : '—'),
         },
         {
             key: 'size',
             header: t('logs.error_logs_size'),
             headerClassName: styles.errorLogSizeColumn,
-            cell: (item) => typeof item.size === 'number' ? formatFileSize(item.size) : '—',
+            cell: item => (typeof item.size === 'number' ? formatFileSize(item.size) : '—'),
         },
         {
             key: 'actions',
             header: t('common.action'),
             headerClassName: styles.errorLogActionsColumn,
-            cell: (item) => (
+            cell: item => (
                 <div className={styles.rowActions}>
-                    <Button
-                        variant='ghost'
-                        size='xs'
-                        onClick={() => previewErrorLog(item)}
-                        disabled={disableControls}
-                    >
+                    <Button variant="ghost" size="xs" onClick={() => previewErrorLog(item)} disabled={disableControls}>
                         {t('logs.error_logs_preview')}
                     </Button>
                     <Button
-                        variant='secondary'
-                        size='xs'
+                        variant="secondary"
+                        size="xs"
                         onClick={() => downloadErrorLog(item.name)}
                         disabled={disableControls || errorLogDownloading !== null}
                         loading={errorLogDownloading === item.name}
@@ -874,9 +861,9 @@ export function LogsPage() {
     ]
 
     useEffect(() => {
-        mountedRef.current         = true
+        mountedRef.current = true
         let observedAuthGeneration = apiClient.getAuthGeneration()
-        const invalidateRequests   = () => {
+        const invalidateRequests = () => {
             requests.session.invalidate()
             requests.logs.invalidate()
             requests.diskSize.invalidate()
@@ -889,15 +876,15 @@ export function LogsPage() {
             }
             longPressRef.current = null
         }
-        const resetLogs            = () => {
-            logPositionRef.current          = {}
+        const resetLogs = () => {
+            logPositionRef.current = {}
             requestLogHomeIpByIdRef.current = {}
-            nextReadAtRef.current           = 0
-            retryDelayRef.current           = INITIAL_RETRY_MS
+            nextReadAtRef.current = 0
+            retryDelayRef.current = INITIAL_RETRY_MS
             setCatchingUp(false)
             setHistoryEvicted(false)
             setLastUpdated(null)
-            setLogState((previous) => replaceLogBuffer(previous, [], MAX_BUFFER_LINES))
+            setLogState(previous => replaceLogBuffer(previous, [], MAX_BUFFER_LINES))
             pendingViewportRestoreRef.current = null
             setLoading(false)
             setClearingLogs(false)
@@ -908,7 +895,7 @@ export function LogsPage() {
             setLogPage(1)
             setExpandedLogId(null)
         }
-        const resetErrors          = () => {
+        const resetErrors = () => {
             setErrorLogs([])
             setLoadingErrors(false)
             setErrorLogsError('')
@@ -919,12 +906,14 @@ export function LogsPage() {
             setRequestLogUpdating(false)
         }
 
-        const unsubscribeAuth   = useAuthStore.subscribe((next, previous) => {
+        const unsubscribeAuth = useAuthStore.subscribe((next, previous) => {
             const nextAuthGeneration = apiClient.getAuthGeneration()
-            if (nextAuthGeneration === observedAuthGeneration &&
+            if (
+                nextAuthGeneration === observedAuthGeneration &&
                 next.apiBase === previous.apiBase &&
                 next.connectionStatus === previous.connectionStatus &&
-                next.isAuthenticated === previous.isAuthenticated) {
+                next.isAuthenticated === previous.isAuthenticated
+            ) {
                 return
             }
             observedAuthGeneration = nextAuthGeneration
@@ -969,8 +958,13 @@ export function LogsPage() {
     }, [activeTab, connectionStatus, apiBase, requestLogEnabled, authGeneration])
 
     useEffect(() => {
-        if (!autoRefresh || refreshInterval <= 0 || connectionStatus !== 'connected' || activeTab !== 'logs' ||
-            pageLayerStatus !== 'current') {
+        if (
+            !autoRefresh ||
+            refreshInterval <= 0 ||
+            connectionStatus !== 'connected' ||
+            activeTab !== 'logs' ||
+            pageLayerStatus !== 'current'
+        ) {
             return
         }
         const id = window.setInterval(() => {
@@ -984,7 +978,7 @@ export function LogsPage() {
     }, [activeTab, autoRefresh, connectionStatus, refreshInterval, authGeneration, pageLayerStatus])
 
     const trimmedSearchQuery = deferredSearchQuery.trim()
-    const isSearching        = trimmedSearchQuery.length > 0
+    const isSearching = trimmedSearchQuery.length > 0
 
     const parsedLines = useMemo(() => parseCachedLogs(logState), [logState, parseCachedLogs])
     useEffect(() => {
@@ -992,7 +986,7 @@ export function LogsPage() {
         if (Object.keys(byRequestId).length <= MAX_BUFFER_LINES) {
             return
         }
-        const retainedIds = new Set(parsedLines.map((line) => line.requestId))
+        const retainedIds = new Set(parsedLines.map(line => line.requestId))
         for (const requestId of Object.keys(byRequestId)) {
             if (!retainedIds.has(requestId)) {
                 delete byRequestId[requestId]
@@ -1004,7 +998,7 @@ export function LogsPage() {
         let working = parsedLines
 
         if (hideManagementLogs) {
-            working = working.filter((line) => {
+            working = working.filter(line => {
                 const path = line.path?.split('?')[0]
                 return path !== MANAGEMENT_API_PREFIX && !path?.startsWith(`${MANAGEMENT_API_PREFIX}/`)
             })
@@ -1012,45 +1006,45 @@ export function LogsPage() {
 
         if (trimmedSearchQuery) {
             const queryLowered = trimmedSearchQuery.toLowerCase()
-            working            = working.filter((line) => line.raw.toLowerCase().includes(queryLowered))
+            working = working.filter(line => line.raw.toLowerCase().includes(queryLowered))
         }
 
         return working
     }, [parsedLines, hideManagementLogs, trimmedSearchQuery])
 
-    const filters                  = useLogFilters({
-                                                       parsedLines: parsedSearchLines,
-                                                       initialFilters: storedFilters,
-                                                       onFiltersChange: setStoredFilters,
-                                                   })
+    const filters = useLogFilters({
+        parsedLines: parsedSearchLines,
+        initialFilters: storedFilters,
+        onFiltersChange: setStoredFilters,
+    })
     const structuredFiltersPanelId = 'logs-structured-filters'
-    const structuredFilterCount    =
-              filters.methodFilters.length + filters.statusFilters.length + filters.pathFilters.length
+    const structuredFilterCount =
+        filters.methodFilters.length + filters.statusFilters.length + filters.pathFilters.length
 
     const { filteredParsedLines, removedCount } = useMemo(() => {
-        const activeFilters  = {
+        const activeFilters = {
             methodFilterSet: filters.methodFilterSet,
             statusFilterSet: filters.statusFilterSet,
             pathFilterSet: filters.pathFilterSet,
         }
-        const filteredParsed = parsedSearchLines.filter((line) => matchesLogFilters(line, levelFilter, activeFilters))
+        const filteredParsed = parsedSearchLines.filter(line => matchesLogFilters(line, levelFilter, activeFilters))
 
         return {
             filteredParsedLines: filteredParsed,
             removedCount: Math.max(logState.buffer.length - filteredParsed.length, 0),
         }
     }, [
-                                                              logState.buffer.length,
-                                                              filters.methodFilterSet,
-                                                              filters.pathFilterSet,
-                                                              filters.statusFilterSet,
-                                                              levelFilter,
-                                                              parsedSearchLines,
-                                                          ])
+        logState.buffer.length,
+        filters.methodFilterSet,
+        filters.pathFilterSet,
+        filters.statusFilterSet,
+        levelFilter,
+        parsedSearchLines,
+    ])
 
     // 日志逆序（新→旧），分页切片
     const reversedParsedLines = useMemo(() => [...filteredParsedLines].reverse(), [filteredParsedLines])
-    const totalFilteredLines  = reversedParsedLines.length
+    const totalFilteredLines = reversedParsedLines.length
 
     // 过滤/搜索条件变化时重置到第 1 页
     useEffect(() => {
@@ -1060,57 +1054,45 @@ export function LogsPage() {
             setLogPage(1)
         })
     }, [
-                  isSearching,
-                  trimmedSearchQuery,
-                  levelFilter,
-                  filters.methodFilters,
-                  filters.statusFilters,
-                  filters.pathFilters,
-                  hideManagementLogs,
-              ])
+        isSearching,
+        trimmedSearchQuery,
+        levelFilter,
+        filters.methodFilters,
+        filters.statusFilters,
+        filters.pathFilters,
+        hideManagementLogs,
+    ])
 
-    const pageStart   = (logPage - 1) * logPageSize
-    const pageEnd     = pageStart + logPageSize
+    const pageStart = (logPage - 1) * logPageSize
+    const pageEnd = pageStart + logPageSize
     const pagedParsed = useMemo(
         () => reversedParsedLines.slice(pageStart, pageEnd),
-        [reversedParsedLines, pageStart, pageEnd],
+        [reversedParsedLines, pageStart, pageEnd]
     )
 
-    const captureLogViewport =
-              useCallback(
-                  () => {
-                      const node             = logScrollerRef.current
-                      const top              = node ? node.getBoundingClientRect().top + node.clientTop : null
-                      const anchor           =
-                                node && top !== null
-                                ?
-                                Array.from(node.querySelectorAll<HTMLElement>('[data-log-id]')).find(
-                                    (row) =>
-                                        Boolean(
-                                            row.dataset.logId?.trim()) &&
-                                        Number.isFinite(
-                                            Number(
-                                                row.dataset.logId)) &&
-                                        row.getBoundingClientRect().bottom >
-                                        top)
-                                :
-                                undefined
-                      const anchorOrigin     = anchor ?
-                node?.querySelector<HTMLElement>(`[data-log-id="${Number(anchor.dataset.logId)}"]`) ??
-                                               anchor :
-                                               undefined
-                      logViewportRef.current = {
-                          page: logPage,
-                          pageStart,
-                          scrollTop: node?.scrollTop ?? logViewportRef.current.scrollTop,
-                          anchorId: anchor ? Number(anchor.dataset.logId) : reversedParsedLines[pageStart]?.id ?? null,
-                          anchorOffset: anchorOrigin && top !== null ?
-                                        anchorOrigin.getBoundingClientRect().top - top :
-                                        null,
-                      }
-                  },
-                  [logPage, pageStart, reversedParsedLines],
-              )
+    const captureLogViewport = useCallback(() => {
+        const node = logScrollerRef.current
+        const top = node ? node.getBoundingClientRect().top + node.clientTop : null
+        const anchor =
+            node && top !== null
+                ? Array.from(node.querySelectorAll<HTMLElement>('[data-log-id]')).find(
+                      row =>
+                          Boolean(row.dataset.logId?.trim()) &&
+                          Number.isFinite(Number(row.dataset.logId)) &&
+                          row.getBoundingClientRect().bottom > top
+                  )
+                : undefined
+        const anchorOrigin = anchor
+            ? (node?.querySelector<HTMLElement>(`[data-log-id="${Number(anchor.dataset.logId)}"]`) ?? anchor)
+            : undefined
+        logViewportRef.current = {
+            page: logPage,
+            pageStart,
+            scrollTop: node?.scrollTop ?? logViewportRef.current.scrollTop,
+            anchorId: anchor ? Number(anchor.dataset.logId) : (reversedParsedLines[pageStart]?.id ?? null),
+            anchorOffset: anchorOrigin && top !== null ? anchorOrigin.getBoundingClientRect().top - top : null,
+        }
+    }, [logPage, pageStart, reversedParsedLines])
 
     const preserveLogViewport = () => {
         const viewport = logViewportRef.current
@@ -1132,7 +1114,7 @@ export function LogsPage() {
         if (!pending) {
             return
         }
-        const anchorIndex = reversedParsedLines.findIndex((line) => line.id === pending.anchorId)
+        const anchorIndex = reversedParsedLines.findIndex(line => line.id === pending.anchorId)
         if (anchorIndex < 0) {
             pendingViewportRestoreRef.current = null
             if (pending.anchorId < logState.bufferStart) {
@@ -1141,8 +1123,8 @@ export function LogsPage() {
             }
             return
         }
-        const targetPage                  = Math.floor(anchorIndex / logPageSize) + 1
-        const restore                     = { ...pending, targetPage }
+        const targetPage = Math.floor(anchorIndex / logPageSize) + 1
+        const restore = { ...pending, targetPage }
         pendingViewportRestoreRef.current = restore
         if (logPage !== targetPage) {
             setLogPage(targetPage)
@@ -1152,75 +1134,83 @@ export function LogsPage() {
             if (pendingViewportRestoreRef.current !== restore) {
                 return
             }
-            const node   = logScrollerRef.current
+            const node = logScrollerRef.current
             const anchor = node?.querySelector<HTMLElement>(`[data-log-id="${restore.anchorId}"]`)
-            const top    = node && anchor && typeof restore.anchorOffset === 'number'
-                           ? Math.max(0, node.scrollTop + anchor.getBoundingClientRect().top -
-                                         node.getBoundingClientRect().top - node.clientTop - restore.anchorOffset)
-                           : restore.scrollTop
+            const top =
+                node && anchor && typeof restore.anchorOffset === 'number'
+                    ? Math.max(
+                          0,
+                          node.scrollTop +
+                              anchor.getBoundingClientRect().top -
+                              node.getBoundingClientRect().top -
+                              node.clientTop -
+                              restore.anchorOffset
+                      )
+                    : restore.scrollTop
             node?.scrollTo({ top })
             pendingViewportRestoreRef.current = null
         })
     }, [logPage, logPageSize, logState.bufferStart, reversedParsedLines, showRawLogs, wrapLogs])
 
     const logSheetStatus: DataStatusValue = loading ? 'loading' : totalFilteredLines > 0 ? 'ready' : 'empty'
-    const logSheetEmptyText               = logState.buffer.length > 0 ?
-                                            t('logs.search_empty_title') :
-                                            t('logs.empty_title')
-    const logSheetEmptyHint               = logState.buffer.length > 0 ?
-                                            t('logs.search_empty_desc') :
-                                            t('logs.empty_desc')
-    const logColumns                      = useMemo<SheetColumn<ParsedLogLine & { id: number }>[]>(() => [
-        {
-            key: 'time',
-            header: `${t('logs.column_time')} / ${t('logs.column_level')}`,
-            cell: () => null,
-            headerClassName: styles.timeColumn,
-        },
-        {
-            key: 'message',
-            header: (
-                <details className={styles.fieldHelp}>
-                    <summary>{t('logs.column_summary')}</summary>
-                    <span>{t('logs.column_path_hint')}</span>
-                    <span>{t('logs.column_message_hint')}</span>
-                </details>
-            ),
-            cell: () => null,
-        },
-        {
-            key: 'status',
-            header: `${t('logs.column_status')} / ${t('logs.column_latency')}`,
-            cell: () => null,
-            headerClassName: styles.statusColumn,
-        },
-        {
-            key: 'request_id',
-            header: (
-                <details className={styles.fieldHelp}>
-                    <summary>{t('logs.column_request_id')} / {t('logs.column_ip')}</summary>
-                    <span>{t('logs.column_request_id_hint')}</span>
-                </details>
-            ),
-            cell: () => null,
-            headerClassName: styles.requestIdColumn,
-        },
-        {
-            key: 'copy',
-            header: (
-                <details className={styles.fieldHelp}>
-                    <summary>{t('common.action')}</summary>
-                    <span>{t('logs.column_trace_hint')}</span>
-                </details>
-            ),
-            cell: () => null,
-            headerClassName: styles.actionsColumn,
-        },
-    ], [t])
+    const logSheetEmptyText = logState.buffer.length > 0 ? t('logs.search_empty_title') : t('logs.empty_title')
+    const logSheetEmptyHint = logState.buffer.length > 0 ? t('logs.search_empty_desc') : t('logs.empty_desc')
+    const logColumns = useMemo<SheetColumn<ParsedLogLine & { id: number }>[]>(
+        () => [
+            {
+                key: 'time',
+                header: `${t('logs.column_time')} / ${t('logs.column_level')}`,
+                cell: () => null,
+                headerClassName: styles.timeColumn,
+            },
+            {
+                key: 'message',
+                header: (
+                    <details className={styles.fieldHelp}>
+                        <summary>{t('logs.column_summary')}</summary>
+                        <span>{t('logs.column_path_hint')}</span>
+                        <span>{t('logs.column_message_hint')}</span>
+                    </details>
+                ),
+                cell: () => null,
+            },
+            {
+                key: 'status',
+                header: `${t('logs.column_status')} / ${t('logs.column_latency')}`,
+                cell: () => null,
+                headerClassName: styles.statusColumn,
+            },
+            {
+                key: 'request_id',
+                header: (
+                    <details className={styles.fieldHelp}>
+                        <summary>
+                            {t('logs.column_request_id')} / {t('logs.column_ip')}
+                        </summary>
+                        <span>{t('logs.column_request_id_hint')}</span>
+                    </details>
+                ),
+                cell: () => null,
+                headerClassName: styles.requestIdColumn,
+            },
+            {
+                key: 'copy',
+                header: (
+                    <details className={styles.fieldHelp}>
+                        <summary>{t('common.action')}</summary>
+                        <span>{t('logs.column_trace_hint')}</span>
+                    </details>
+                ),
+                cell: () => null,
+                headerClassName: styles.actionsColumn,
+            },
+        ],
+        [t]
+    )
 
     const renderLogRow = (line: ParsedLogLine & { id: number }) => {
         const canTraceRequest = isTraceableRequestPath(line.path)
-        const rowClassNames   = [styles.logTableRow]
+        const rowClassNames = [styles.logTableRow]
         if (line.level === 'warn') {
             rowClassNames.push(styles.rowWarn)
         }
@@ -1228,31 +1218,35 @@ export function LogsPage() {
             rowClassNames.push(styles.rowError)
         }
 
-        const levelClassName  = [
+        const levelClassName = [
             styles.badge,
             line.level === 'info' ? styles.levelInfo : '',
             line.level === 'warn' ? styles.levelWarn : '',
             line.level === 'error' || line.level === 'fatal' ? styles.levelError : '',
             line.level === 'debug' ? styles.levelDebug : '',
             line.level === 'trace' ? styles.levelTrace : '',
-        ].filter(Boolean).join(' ')
-        const statusClassName = [
-            styles.badge,
-            styles.statusBadge,
-            typeof line.statusCode === 'number' && line.statusCode >= 200 && line.statusCode < 300
-            ? styles.statusSuccess
-            : typeof line.statusCode === 'number' && line.statusCode >= 300 && line.statusCode < 400
-              ? styles.statusInfo
-              : typeof line.statusCode === 'number' && line.statusCode >= 400 && line.statusCode < 500
-                ? styles.statusWarn
-                : styles.statusError,
-        ].join(' ')
-        const redactedPath    = line.path ? redactSensitiveText(line.path) : ''
+        ]
+            .filter(Boolean)
+            .join(' ')
+        let statusTone = styles.statusError
+        switch (Math.floor((line.statusCode ?? 0) / 100)) {
+            case 2:
+                statusTone = styles.statusSuccess
+                break
+            case 3:
+                statusTone = styles.statusInfo
+                break
+            case 4:
+                statusTone = styles.statusWarn
+                break
+        }
+        const statusClassName = [styles.badge, styles.statusBadge, statusTone].join(' ')
+        const redactedPath = line.path ? redactSensitiveText(line.path) : ''
         const redactedMessage = redactSensitiveText(line.message)
-        const redactedSource  = line.source ? redactSensitiveText(line.source) : ''
-        const expanded        = expandedLogId === line.id
-        const detailId        = `log-line-detail-${line.id}`
-        const emptyCell       = <span className={styles.emptyCell}>—</span>
+        const redactedSource = line.source ? redactSensitiveText(line.source) : ''
+        const expanded = expandedLogId === line.id
+        const detailId = `log-line-detail-${line.id}`
+        const emptyCell = <span className={styles.emptyCell}>—</span>
 
         return (
             <>
@@ -1260,7 +1254,7 @@ export function LogsPage() {
                     data-log-id={line.id}
                     className={rowClassNames.join(' ')}
                     onDoubleClick={() => void copyLogLine(line.raw)}
-                    onPointerDown={(event) => startLongPress(event, line.requestId)}
+                    onPointerDown={event => startLongPress(event, line.requestId)}
                     onPointerUp={cancelLongPress}
                     onPointerLeave={cancelLongPress}
                     onPointerCancel={cancelLongPress}
@@ -1275,7 +1269,9 @@ export function LogsPage() {
                         {redactedPath && (
                             <div className={styles.requestSummary}>
                                 {line.method && <span className={styles.methodBadge}>{line.method}</span>}
-                                <span className={styles.path} title={redactedPath}>{redactedPath}</span>
+                                <span className={styles.path} title={redactedPath}>
+                                    {redactedPath}
+                                </span>
                             </div>
                         )}
                         {redactedMessage && <span className={styles.messageText}>{redactedMessage}</span>}
@@ -1284,15 +1280,22 @@ export function LogsPage() {
                     </td>
                     <td className={styles.statusCell}>
                         <div className={styles.resultSummary}>
-                            {typeof line.statusCode === 'number' ?
-                             <span className={statusClassName}>{line.statusCode}</span> : emptyCell}
+                            {typeof line.statusCode === 'number' ? (
+                                <span className={statusClassName}>{line.statusCode}</span>
+                            ) : (
+                                emptyCell
+                            )}
                             {line.latency && <span className={styles.latencyText}>{line.latency}</span>}
                         </div>
                     </td>
                     <td className={styles.requestIdCell}>
                         {line.requestId ? (
-                            <span className={styles.requestIdText} title={line.requestId}>{line.requestId}</span>
-                        ) : emptyCell}
+                            <span className={styles.requestIdText} title={line.requestId}>
+                                {line.requestId}
+                            </span>
+                        ) : (
+                            emptyCell
+                        )}
                         {line.ip && (
                             <span className={styles.ipText} title={line.ip}>
                                 <span className={styles.inlineLabel}>{t('logs.column_ip')}</span> {line.ip}
@@ -1302,30 +1305,28 @@ export function LogsPage() {
                     <td>
                         <div
                             className={styles.rowActions}
-                            onPointerDown={(event) => event.stopPropagation()}
-                            onDoubleClick={(event) => event.stopPropagation()}
+                            onPointerDown={event => event.stopPropagation()}
+                            onDoubleClick={event => event.stopPropagation()}
                         >
                             <Button
-                                variant='ghost'
-                                size='xs'
+                                variant="ghost"
+                                size="xs"
                                 aria-expanded={expanded}
                                 aria-controls={expanded ? detailId : undefined}
-                                onClick={() => setExpandedLogId((current) => current === line.id ? null : line.id)}
+                                onClick={() => setExpandedLogId(current => (current === line.id ? null : line.id))}
                             >
                                 {expanded ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
                                 {t('logs.line_details')}
                             </Button>
                             {canTraceRequest && (
                                 <button
-                                    type='button'
+                                    type="button"
                                     className={styles.traceButton}
                                     onClick={() => {
                                         cancelLongPress()
                                         trace.openTraceModal(
                                             line,
-                                            line.requestId ?
-                                            requestLogHomeIpByIdRef.current[line.requestId] :
-                                            undefined,
+                                            line.requestId ? requestLogHomeIpByIdRef.current[line.requestId] : undefined
                                         )
                                     }}
                                     title={t('logs.trace_button')}
@@ -1334,8 +1335,8 @@ export function LogsPage() {
                                 </button>
                             )}
                             <Button
-                                variant='ghost'
-                                size='xs'
+                                variant="ghost"
+                                size="xs"
                                 className={styles.copyButton}
                                 aria-label={t('common.copy')}
                                 title={t('common.copy')}
@@ -1465,9 +1466,7 @@ export function LogsPage() {
         const request = requests.requestDownload.begin(authGeneration)
         setRequestLogDownloading(true)
         try {
-            const homeIp   = frozenHomeIp === undefined ?
-                             requestLogHomeIpByIdRef.current[id] :
-                             frozenHomeIp || undefined
+            const homeIp = frozenHomeIp === undefined ? requestLogHomeIpByIdRef.current[id] : frozenHomeIp || undefined
             const response = await logsApi.downloadRequestLogById(id, homeIp, {
                 signal: request.controller.signal,
             })
@@ -1479,9 +1478,9 @@ export function LogsPage() {
                 return
             }
             downloadBlob({
-                             filename: `request-${id}.log`,
-                             blob: new Blob([text], { type: 'text/plain' }),
-                         })
+                filename: `request-${id}.log`,
+                blob: new Blob([text], { type: 'text/plain' }),
+            })
             showNotification(t('logs.request_log_download_success'), 'success')
             setRequestLogId(null)
         } catch (err: unknown) {
@@ -1489,9 +1488,12 @@ export function LogsPage() {
                 return
             }
             if (err instanceof PendingRequestLogError) {
-                showNotification(t('logs.request_log_download_pending', {
-                    defaultValue: 'The request log is being generated. Retry the download in a moment',
-                }), 'warning')
+                showNotification(
+                    t('logs.request_log_download_pending', {
+                        defaultValue: 'The request log is being generated. Retry the download in a moment',
+                    }),
+                    'warning'
+                )
             } else {
                 const message = redactSensitiveText(getErrorMessage(err))
                 showNotification(`${t('notification.download_failed')}${message ? `: ${message}` : ''}`, 'error')
@@ -1573,15 +1575,19 @@ export function LogsPage() {
 
             <div className={styles.requestLogGuide}>
                 <details>
-                    <summary>{t(requestLogEnabled ?
-                                'logs.request_log_enabled_status' :
-                                'logs.request_log_disabled_status')}</summary>
-                    <p>{t(requestLogEnabled ?
-                          'logs.error_logs_request_log_enabled' :
-                          'logs.request_log_disabled_guide')}</p>
+                    <summary>
+                        {t(requestLogEnabled ? 'logs.request_log_enabled_status' : 'logs.request_log_disabled_status')}
+                    </summary>
+                    <p>
+                        {t(
+                            requestLogEnabled
+                                ? 'logs.error_logs_request_log_enabled'
+                                : 'logs.request_log_disabled_guide'
+                        )}
+                    </p>
                 </details>
                 {activeTab === 'logs' && (
-                    <Button variant='ghost' size='xs' onClick={() => handleTabChange('errors')}>
+                    <Button variant="ghost" size="xs" onClick={() => handleTabChange('errors')}>
                         {t('logs.error_logs_modal_title')}
                     </Button>
                 )}
@@ -1590,19 +1596,19 @@ export function LogsPage() {
             <div className={styles.content}>
                 {activeTab === 'logs' && (
                     <Card className={`${styles.logCard} ${logPanelFullscreen ? styles.logCardFullscreen : ''}`}>
-                        {error && <div className='error-box'>{error}</div>}
+                        {error && <div className="error-box">{error}</div>}
 
                         <div className={styles.filters}>
                             <div className={styles.searchWrapper}>
                                 <Input
                                     value={searchQuery}
-                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    onChange={e => setSearchQuery(e.target.value)}
                                     placeholder={t('logs.search_placeholder')}
                                     className={styles.searchInput}
                                     rightElement={
                                         searchQuery ? (
                                             <button
-                                                type='button'
+                                                type="button"
                                                 className={styles.searchClear}
                                                 onClick={() => setSearchQuery('')}
                                                 title={t('logs.search_clear', { defaultValue: 'Clear search' })}
@@ -1619,17 +1625,17 @@ export function LogsPage() {
 
                             <div className={styles.filterPanelHeader}>
                                 <Button
-                                    type='button'
-                                    variant='secondary'
-                                    size='sm'
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
                                     className={styles.filterPanelToggle}
                                     onClick={() => setStructuredFiltersExpanded((prev: boolean) => !prev)}
                                     aria-expanded={structuredFiltersExpanded}
                                     aria-controls={structuredFiltersPanelId}
                                     title={
                                         structuredFiltersExpanded
-                                        ? t('logs.filter_panel_collapse')
-                                        : t('logs.filter_panel_expand')
+                                            ? t('logs.filter_panel_collapse')
+                                            : t('logs.filter_panel_expand')
                                     }
                                 >
                                     <span className={styles.filterPanelButtonContent}>
@@ -1643,8 +1649,8 @@ export function LogsPage() {
                                         {structuredFiltersExpanded ? (
                                             <IconChevronUp size={16} />
                                         ) : (
-                                             <IconChevronDown size={16} />
-                                         )}
+                                            <IconChevronDown size={16} />
+                                        )}
                                     </span>
                                 </Button>
                                 <Select
@@ -1652,17 +1658,12 @@ export function LogsPage() {
                                     onChange={setLevelFilter}
                                     options={[
                                         { value: '', label: t('logs.all_levels') },
-                                        ...([
-                                            'trace',
-                                            'debug',
-                                            'info',
-                                            'warn',
-                                            'error',
-                                            'fatal',
-                                        ] as const).map((level) => ({
-                                            value: level,
-                                            label: level.toUpperCase(),
-                                        })),
+                                        ...(['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const).map(
+                                            level => ({
+                                                value: level,
+                                                label: level.toUpperCase(),
+                                            })
+                                        ),
                                     ]}
                                     ariaLabel={t('logs.level_filter')}
                                     fullWidth={false}
@@ -1676,13 +1677,13 @@ export function LogsPage() {
                                     <div className={styles.filterChipGroup}>
                                         <span className={styles.filterChipLabel}>{t('logs.filter_method')}</span>
                                         <div className={styles.filterChipList}>
-                                            {HTTP_METHODS.map((method) => {
+                                            {HTTP_METHODS.map(method => {
                                                 const active = filters.methodFilters.includes(method)
-                                                const count  = filters.methodCounts[method] ?? 0
+                                                const count = filters.methodCounts[method] ?? 0
                                                 return (
                                                     <button
                                                         key={method}
-                                                        type='button'
+                                                        type="button"
                                                         className={`${styles.filterChip} ${
                                                             active ? styles.filterChipActive : ''
                                                         }`}
@@ -1700,13 +1701,13 @@ export function LogsPage() {
                                     <div className={styles.filterChipGroup}>
                                         <span className={styles.filterChipLabel}>{t('logs.filter_status')}</span>
                                         <div className={styles.filterChipList}>
-                                            {STATUS_GROUPS.map((statusGroup) => {
+                                            {STATUS_GROUPS.map(statusGroup => {
                                                 const active = filters.statusFilters.includes(statusGroup)
-                                                const count  = filters.statusCounts[statusGroup] ?? 0
+                                                const count = filters.statusCounts[statusGroup] ?? 0
                                                 return (
                                                     <button
                                                         key={statusGroup}
-                                                        type='button'
+                                                        type="button"
                                                         className={`${styles.filterChip} ${
                                                             active ? styles.filterChipActive : ''
                                                         }`}
@@ -1729,31 +1730,31 @@ export function LogsPage() {
                                                     {t('logs.filter_path_empty')}
                                                 </span>
                                             ) : (
-                                                 filters.pathOptions.map(({ path, count }) => {
-                                                     const active       = filters.pathFilters.includes(path)
-                                                     const redactedPath = redactSensitiveText(path)
-                                                     return (
-                                                         <button
-                                                             key={path}
-                                                             type='button'
-                                                             className={`${styles.filterChip} ${
-                                                                 active ? styles.filterChipActive : ''
-                                                             }`}
-                                                             onClick={() => filters.togglePathFilter(path)}
-                                                             aria-pressed={active}
-                                                             title={redactedPath}
-                                                         >
-                                                             {redactedPath} ({count})
-                                                         </button>
-                                                     )
-                                                 })
-                                             )}
+                                                filters.pathOptions.map(({ path, count }) => {
+                                                    const active = filters.pathFilters.includes(path)
+                                                    const redactedPath = redactSensitiveText(path)
+                                                    return (
+                                                        <button
+                                                            key={path}
+                                                            type="button"
+                                                            className={`${styles.filterChip} ${
+                                                                active ? styles.filterChipActive : ''
+                                                            }`}
+                                                            onClick={() => filters.togglePathFilter(path)}
+                                                            aria-pressed={active}
+                                                            title={redactedPath}
+                                                        >
+                                                            {redactedPath} ({count})
+                                                        </button>
+                                                    )
+                                                })
+                                            )}
                                         </div>
                                     </div>
 
                                     <Button
-                                        variant='ghost'
-                                        size='sm'
+                                        variant="ghost"
+                                        size="sm"
                                         onClick={filters.clearStructuredFilters}
                                         disabled={!filters.hasStructuredFilters}
                                     >
@@ -1775,7 +1776,7 @@ export function LogsPage() {
 
                             <ToggleSwitch
                                 checked={wrapLogs}
-                                onChange={(value) => {
+                                onChange={value => {
                                     preserveLogViewport()
                                     setWrapLogs(value)
                                 }}
@@ -1784,28 +1785,27 @@ export function LogsPage() {
 
                             <ToggleSwitch
                                 checked={showRawLogs}
-                                onChange={(value) => {
+                                onChange={value => {
                                     preserveLogViewport()
                                     setShowRawLogs(value)
                                 }}
                                 ariaDescribedBy={rawLogsDescriptionId}
                                 label={
-                                    <span
-                                        className={styles.switchLabel}
-                                        title={rawLogsDescription}
-                                    >
+                                    <span className={styles.switchLabel} title={rawLogsDescription}>
                                         <IconCode size={16} />
                                         {t('logs.show_raw_logs', { defaultValue: 'Show raw logs' })}
                                     </span>
                                 }
                             />
-                            <span id={rawLogsDescriptionId} hidden>{rawLogsDescription}</span>
+                            <span id={rawLogsDescriptionId} hidden>
+                                {rawLogsDescription}
+                            </span>
 
                             <div className={styles.toolbar}>
                                 <div className={styles.toolbarPrimary}>
                                     <Button
-                                        variant='secondary'
-                                        size='sm'
+                                        variant="secondary"
+                                        size="sm"
                                         onClick={() => loadLogs(false)}
                                         disabled={refreshDisabled}
                                         loading={loading}
@@ -1831,7 +1831,7 @@ export function LogsPage() {
                                         <Select
                                             value={String(refreshInterval)}
                                             options={refreshIntervalOptions}
-                                            onChange={(v) => setRefreshIntervalOverride(Number(v))}
+                                            onChange={v => setRefreshIntervalOverride(Number(v))}
                                             fullWidth={false}
                                             className={styles.intervalSelect}
                                             ariaLabel={t('logs.refresh_interval')}
@@ -1841,7 +1841,7 @@ export function LogsPage() {
                                 <div className={styles.toolbarSecondary}>
                                     <Button
                                         variant={requestLogEnabled ? 'primary' : 'secondary'}
-                                        size='sm'
+                                        size="sm"
                                         onClick={() => {
                                             void toggleRequestLog(!requestLogEnabled)
                                         }}
@@ -1852,13 +1852,13 @@ export function LogsPage() {
                                         <span className={styles.buttonContent}>
                                             <IconCode size={16} />
                                             {requestLogEnabled
-                                             ? t('logs.request_log_disable_button', { defaultValue: '关闭请求日志' })
-                                             : t('logs.request_log_enable_button', { defaultValue: '开启请求日志' })}
+                                                ? t('logs.request_log_disable_button', { defaultValue: '关闭请求日志' })
+                                                : t('logs.request_log_enable_button', { defaultValue: '开启请求日志' })}
                                         </span>
                                     </Button>
                                     <Button
-                                        variant='secondary'
-                                        size='sm'
+                                        variant="secondary"
+                                        size="sm"
                                         onClick={downloadLogs}
                                         disabled={logState.buffer.length === 0}
                                         className={styles.actionButton}
@@ -1869,30 +1869,30 @@ export function LogsPage() {
                                         </span>
                                     </Button>
                                     <Button
-                                        type='button'
-                                        variant='secondary'
-                                        size='sm'
-                                        onClick={() => setLogPanelFullscreen((prev) => !prev)}
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() => setLogPanelFullscreen(prev => !prev)}
                                         className={styles.actionButton}
                                         aria-pressed={logPanelFullscreen}
                                         title={
-                                            logPanelFullscreen
-                                            ? t('logs.fullscreen_exit')
-                                            : t('logs.fullscreen_enter')
+                                            logPanelFullscreen ? t('logs.fullscreen_exit') : t('logs.fullscreen_enter')
                                         }
                                     >
                                         <span className={styles.buttonContent}>
-                                            {logPanelFullscreen ?
-                                             <IconMinimize2 size={16} /> :
-                                             <IconMaximize2 size={16} />}
-                                            {logPanelFullscreen ?
-                                             t('logs.fullscreen_exit') :
-                                             t('logs.fullscreen_enter')}
+                                            {logPanelFullscreen ? (
+                                                <IconMinimize2 size={16} />
+                                            ) : (
+                                                <IconMaximize2 size={16} />
+                                            )}
+                                            {logPanelFullscreen
+                                                ? t('logs.fullscreen_exit')
+                                                : t('logs.fullscreen_enter')}
                                         </span>
                                     </Button>
                                     <Button
-                                        variant='danger'
-                                        size='sm'
+                                        variant="danger"
+                                        size="sm"
                                         onClick={clearLogs}
                                         disabled={clearDisabled}
                                         loading={clearingLogs}
@@ -1906,33 +1906,40 @@ export function LogsPage() {
                                     {(logDiskSize !== null || logDiskSizeError) && (
                                         <span
                                             className={styles.diskUsageBadge}
-                                            role='status'
-                                            title={logDiskSizeError || (logDiskSize && t('logs.disk_usage_detail', {
-                                                size: formatFileSize(logDiskSize.totalBytes),
-                                                count: logDiskSize.fileCount,
-                                            })) || undefined}
+                                            role="status"
+                                            title={
+                                                logDiskSizeError ||
+                                                (logDiskSize &&
+                                                    t('logs.disk_usage_detail', {
+                                                        size: formatFileSize(logDiskSize.totalBytes),
+                                                        count: logDiskSize.fileCount,
+                                                    })) ||
+                                                undefined
+                                            }
                                         >
-                                            {logDiskSizeError ? (logDiskSize
-                                                                 ?
-                                                                 t('logs.disk_usage_stale', {
-                                                                     size: formatFileSize(logDiskSize.totalBytes),
-                                        defaultValue: 'Disk: {{size}} (last read; refresh failed)',
-                                                                 })
-                                                                 :
-                                                                 t(
-                                                                     'logs.disk_usage_unavailable',
-                                                                     { defaultValue: 'Disk usage unavailable' },
-                                                                 ))
-                                                              : logDiskSize && t('logs.disk_usage', {
-                                                size: formatFileSize(logDiskSize.totalBytes),
-                                            })}
+                                            {logDiskSizeError
+                                                ? logDiskSize
+                                                    ? t('logs.disk_usage_stale', {
+                                                          size: formatFileSize(logDiskSize.totalBytes),
+                                                          defaultValue: 'Disk: {{size}} (last read; refresh failed)',
+                                                      })
+                                                    : t('logs.disk_usage_unavailable', {
+                                                          defaultValue: 'Disk usage unavailable',
+                                                      })
+                                                : logDiskSize &&
+                                                  t('logs.disk_usage', {
+                                                      size: formatFileSize(logDiskSize.totalBytes),
+                                                  })}
                                         </span>
                                     )}
-                                    <span className={styles.logReadStatus} role='status'>
-                                        {error ? t('logs.read_failed') :
-                                         loading ? t('logs.loading') :
-                                         catchingUp ? t(autoRefresh ? 'logs.catching_up' : 'logs.more_logs') :
-                                         t(autoRefresh ? 'logs.reading_continuously' : 'logs.reading_paused')}
+                                    <span className={styles.logReadStatus} role="status">
+                                        {error
+                                            ? t('logs.read_failed')
+                                            : loading
+                                              ? t('logs.loading')
+                                              : catchingUp
+                                                ? t(autoRefresh ? 'logs.catching_up' : 'logs.more_logs')
+                                                : t(autoRefresh ? 'logs.reading_continuously' : 'logs.reading_paused')}
                                     </span>
                                     {lastUpdated !== null && (
                                         <span className={styles.logReadStatus}>
@@ -1943,8 +1950,8 @@ export function LogsPage() {
                                     )}
                                     {historyEvicted && (
                                         <Button
-                                            variant='secondary'
-                                            size='sm'
+                                            variant="secondary"
+                                            size="sm"
                                             onClick={() => {
                                                 setLogPage(1)
                                                 setHistoryEvicted(false)
@@ -1962,23 +1969,23 @@ export function LogsPage() {
                         <>
                             <div
                                 ref={logScrollerRef}
-                                className={`${styles.logPanel} ${logPanelFullscreen ?
-                                                                 styles.logPanelFullscreen :
-                                                                 ''} ${wrapLogs ? styles.logPanelWrapped : ''}`}
+                                className={`${styles.logPanel} ${
+                                    logPanelFullscreen ? styles.logPanelFullscreen : ''
+                                } ${wrapLogs ? styles.logPanelWrapped : ''}`}
                                 onScroll={() => {
                                     captureLogViewport()
                                 }}
                                 tabIndex={0}
-                                role='region'
+                                role="region"
                                 aria-label={t('logs.log_content')}
                                 aria-busy={loading}
                             >
                                 {logPanelFullscreen && (
                                     <div className={styles.fullscreenExitBar}>
                                         <Button
-                                            type='button'
-                                            variant='secondary'
-                                            size='sm'
+                                            type="button"
+                                            variant="secondary"
+                                            size="sm"
                                             onClick={() => setLogPanelFullscreen(false)}
                                         >
                                             <span className={styles.buttonContent}>
@@ -1991,9 +1998,7 @@ export function LogsPage() {
                                 {removedCount > 0 && (
                                     <div className={styles.loadMoreBanner}>
                                         <div className={styles.loadMoreStats}>
-                                            <span>
-                                                {t('logs.buffered_lines', { count: logState.buffer.length })}
-                                            </span>
+                                            <span>{t('logs.buffered_lines', { count: logState.buffer.length })}</span>
                                             {totalLogLines !== null && (
                                                 <span className={styles.loadMoreCount}>
                                                     {t('logs.total_lines', { count: totalLogLines })}
@@ -2012,42 +2017,42 @@ export function LogsPage() {
                                 )}
                                 {showRawLogs && logSheetStatus === 'ready' ? (
                                     <pre className={styles.rawLog} spellCheck={false}>
-                                        {pagedParsed.map((line) => (
+                                        {pagedParsed.map(line => (
                                             <span key={line.id} data-log-id={line.id} style={{ display: 'block' }}>
                                                 {redactSensitiveText(line.raw) || ' '}
                                             </span>
                                         ))}
                                     </pre>
                                 ) : (
-                                     <Sheet
-                                         rows={showRawLogs ? [] : pagedParsed}
-                                         columns={logColumns}
-                                         rowKey={(line) => String(line.id)}
-                                         status={logSheetStatus}
-                                         emptyText={logSheetEmptyText}
-                                         emptyHint={logSheetEmptyHint}
-                                         loadingText={t('logs.loading')}
-                                         skeletonRowCount={6}
-                                         className={styles.logSheet}
-                                         scrollClassName={styles.logSheetScroll}
-                                         tableWrapClassName={styles.logSheetTableWrap}
-                                         tableClassName={styles.logTable}
-                                         renderRow={renderLogRow}
-                                     />
-                                 )}
+                                    <Sheet
+                                        rows={showRawLogs ? [] : pagedParsed}
+                                        columns={logColumns}
+                                        rowKey={line => String(line.id)}
+                                        status={logSheetStatus}
+                                        emptyText={logSheetEmptyText}
+                                        emptyHint={logSheetEmptyHint}
+                                        loadingText={t('logs.loading')}
+                                        skeletonRowCount={6}
+                                        className={styles.logSheet}
+                                        scrollClassName={styles.logSheetScroll}
+                                        tableWrapClassName={styles.logSheetTableWrap}
+                                        tableClassName={styles.logTable}
+                                        renderRow={renderLogRow}
+                                    />
+                                )}
                             </div>
                             {!loading && totalFilteredLines > 0 && (
                                 <Pagination
                                     total={totalFilteredLines}
                                     page={logPage}
                                     pageSize={logPageSize}
-                                    onPageChange={(p) => {
+                                    onPageChange={p => {
                                         pendingViewportRestoreRef.current = null
                                         setLogPage(p)
                                         setExpandedLogId(null)
                                         logScrollerRef.current?.scrollTo({ top: 0 })
                                     }}
-                                    onPageSizeChange={(size) => {
+                                    onPageSizeChange={size => {
                                         pendingViewportRestoreRef.current = null
                                         setLogPageSize(size)
                                         setLogPage(1)
@@ -2064,8 +2069,8 @@ export function LogsPage() {
                     <Card
                         extra={
                             <Button
-                                variant='secondary'
-                                size='sm'
+                                variant="secondary"
+                                size="sm"
                                 onClick={loadErrorLogs}
                                 loading={loadingErrors}
                                 disabled={disableControls}
@@ -2074,24 +2079,34 @@ export function LogsPage() {
                             </Button>
                         }
                     >
-                        <div className='stack'>
+                        <div className="stack">
                             <p className={styles.errorLogsHint}>
                                 {t('logs.error_logs_description')}{' '}
                                 {t('logs.error_logs_retention', { count: config?.errorLogsMaxFiles ?? 10 })}
                             </p>
 
-                            {errorLogsError && errorLogs.length > 0 && <div className='error-box' role='alert'>
-                                {errorLogsError} · {t('usage_stats.previous_results_shown', {
-                                defaultValue: 'Showing the last loaded results',
-                            })}
-                            </div>}
+                            {errorLogsError && errorLogs.length > 0 && (
+                                <div className="error-box" role="alert">
+                                    {errorLogsError} ·{' '}
+                                    {t('usage_stats.previous_results_shown', {
+                                        defaultValue: 'Showing the last loaded results',
+                                    })}
+                                </div>
+                            )}
 
                             <Sheet
                                 rows={errorLogs}
                                 columns={errorLogColumns}
-                                rowKey={(item) => item.name}
-                                status={errorLogs.length > 0 ? 'ready' : loadingErrors ? 'loading' :
-                                                                         errorLogsError ? 'error' : 'empty'}
+                                rowKey={item => item.name}
+                                status={
+                                    errorLogs.length > 0
+                                        ? 'ready'
+                                        : loadingErrors
+                                          ? 'loading'
+                                          : errorLogsError
+                                            ? 'error'
+                                            : 'empty'
+                                }
                                 errorMessage={errorLogsError}
                                 emptyText={t('logs.error_logs_empty')}
                                 loadingText={t('common.loading')}
@@ -2116,13 +2131,10 @@ export function LogsPage() {
                     <>
                         {trace.traceLogLine?.requestId && (
                             <Button
-                                variant='secondary'
+                                variant="secondary"
                                 onClick={() => {
                                     if (trace.traceLogLine?.requestId) {
-                                        void downloadRequestLog(
-                                            trace.traceLogLine.requestId,
-                                            trace.requestLogHomeIp,
-                                        )
+                                        void downloadRequestLog(trace.traceLogLine.requestId, trace.requestLogHomeIp)
                                     }
                                 }}
                                 loading={requestLogDownloading}
@@ -2130,7 +2142,7 @@ export function LogsPage() {
                                 {t('logs.trace_download_request_log')}
                             </Button>
                         )}
-                        <Button variant='secondary' onClick={trace.closeTraceModal} disabled={requestLogDownloading}>
+                        <Button variant="secondary" onClick={trace.closeTraceModal} disabled={requestLogDownloading}>
                             {t('common.close')}
                         </Button>
                     </>
@@ -2145,36 +2157,41 @@ export function LogsPage() {
                         <div className={styles.traceInfoGrid}>
                             <div className={styles.traceInfoItem}>
                                 <span className={styles.traceInfoLabel}>{t('logs.trace_request_id')}</span>
-                                <span className={styles.traceInfoValue}>{trace.traceLogLine.requestId ||
-                                                                         notRecordedLabel}</span>
+                                <span className={styles.traceInfoValue}>
+                                    {trace.traceLogLine.requestId || notRecordedLabel}
+                                </span>
                             </div>
                             <div className={styles.traceInfoItem}>
                                 <span className={styles.traceInfoLabel}>{t('logs.trace_method')}</span>
-                                <span className={styles.traceInfoValue}>{trace.traceLogLine.method ||
-                                                                         notRecordedLabel}</span>
+                                <span className={styles.traceInfoValue}>
+                                    {trace.traceLogLine.method || notRecordedLabel}
+                                </span>
                             </div>
                             <div className={styles.traceInfoItem}>
                                 <span className={styles.traceInfoLabel}>{t('logs.trace_path')}</span>
-                                <span className={styles.traceInfoValue}>{trace.traceLogLine.path ||
-                                                                         notRecordedLabel}</span>
+                                <span className={styles.traceInfoValue}>
+                                    {trace.traceLogLine.path || notRecordedLabel}
+                                </span>
                             </div>
                             <div className={styles.traceInfoItem}>
                                 <span className={styles.traceInfoLabel}>{t('logs.trace_status_code')}</span>
                                 <span className={styles.traceInfoValue}>
                                     {typeof trace.traceLogLine.statusCode === 'number'
-                                     ? trace.traceLogLine.statusCode
-                                     : notRecordedLabel}
+                                        ? trace.traceLogLine.statusCode
+                                        : notRecordedLabel}
                                 </span>
                             </div>
                             <div className={styles.traceInfoItem}>
                                 <span className={styles.traceInfoLabel}>{t('logs.trace_proxy_latency')}</span>
-                                <span className={styles.traceInfoValue}>{trace.traceLogLine.latency ||
-                                                                         notRecordedLabel}</span>
+                                <span className={styles.traceInfoValue}>
+                                    {trace.traceLogLine.latency || notRecordedLabel}
+                                </span>
                             </div>
                             <div className={styles.traceInfoItem}>
                                 <span className={styles.traceInfoLabel}>{t('logs.trace_ip')}</span>
-                                <span className={styles.traceInfoValue}>{trace.traceLogLine.ip ||
-                                                                         notRecordedLabel}</span>
+                                <span className={styles.traceInfoValue}>
+                                    {trace.traceLogLine.ip || notRecordedLabel}
+                                </span>
                             </div>
                             <div className={styles.traceInfoItem}>
                                 <span className={styles.traceInfoLabel}>{t('logs.trace_timestamp')}</span>
@@ -2184,11 +2201,11 @@ export function LogsPage() {
                             </div>
                             <div className={`${styles.traceInfoItem} ${styles.traceInfoItemWide}`}>
                                 <span className={styles.traceInfoLabel}>{t('logs.trace_message')}</span>
-                                <span className={styles.traceInfoValue}>{trace.traceLogLine.message
-                                                                         ?
-                                                                         redactSensitiveText(trace.traceLogLine.message)
-                                                                         :
-                                                                         notRecordedLabel}</span>
+                                <span className={styles.traceInfoValue}>
+                                    {trace.traceLogLine.message
+                                        ? redactSensitiveText(trace.traceLogLine.message)
+                                        : notRecordedLabel}
+                                </span>
                             </div>
                         </div>
 
@@ -2256,9 +2273,9 @@ export function LogsPage() {
                                         </span>
                                     </div>
                                     <div className={styles.traceInfoItem}>
-                                        <span
-                                            className={styles.traceInfoLabel}>{t(
-                                            'logs.trace_route_routed_model')}</span>
+                                        <span className={styles.traceInfoLabel}>
+                                            {t('logs.trace_route_routed_model')}
+                                        </span>
                                         <span className={styles.traceInfoValue}>
                                             {routeDecision.routedModel || notRecordedLabel}
                                         </span>
@@ -2276,9 +2293,9 @@ export function LogsPage() {
                                         </span>
                                     </div>
                                     <div className={styles.traceInfoItem}>
-                                        <span
-                                            className={styles.traceInfoLabel}>{t(
-                                            'logs.trace_route_matched_rule')}</span>
+                                        <span className={styles.traceInfoLabel}>
+                                            {t('logs.trace_route_matched_rule')}
+                                        </span>
                                         <span className={styles.traceInfoValue}>
                                             {routeDecision.matchedRule || notRecordedLabel}
                                         </span>
@@ -2309,25 +2326,29 @@ export function LogsPage() {
                                         <span className={styles.traceInfoLabel}>{t('logs.trace_route_selected')}</span>
                                         <span className={styles.traceInfoValue}>
                                             {routeDecision.selected
-                                             ? [
-                                                 routeDecision.selected.provider,
-                                                 routeDecision.selected.targetModel || routeDecision.selected.model,
-                                                 routeDecision.selected.authIndex,
-                                                 routeDecision.selected.matchedRule,
-                                             ].filter(Boolean).join(' · ')
-                                             : t('logs.trace_route_no_selected')}
+                                                ? [
+                                                      routeDecision.selected.provider,
+                                                      routeDecision.selected.targetModel ||
+                                                          routeDecision.selected.model,
+                                                      routeDecision.selected.authIndex,
+                                                      routeDecision.selected.matchedRule,
+                                                  ]
+                                                      .filter(Boolean)
+                                                      .join(' · ')
+                                                : t('logs.trace_route_no_selected')}
                                         </span>
                                     </div>
                                 </div>
 
                                 <h4 className={styles.traceSectionTitle}>{t('logs.trace_route_candidates')}</h4>
                                 <div className={styles.traceCandidates}>
-                                    {routeDecision.candidates.map((candidate) => {
-                                        const sourceInfo     = trace.resolveTraceSourceInfo('', candidate.authIndex)
-                                        const credentialName = sourceInfo.displayName !== '-' &&
-                                                               sourceInfo.displayName !== candidate.authIndex
-                                                               ? sourceInfo.displayName
-                                                               : ''
+                                    {routeDecision.candidates.map(candidate => {
+                                        const sourceInfo = trace.resolveTraceSourceInfo('', candidate.authIndex)
+                                        const credentialName =
+                                            sourceInfo.displayName !== '-' &&
+                                            sourceInfo.displayName !== candidate.authIndex
+                                                ? sourceInfo.displayName
+                                                : ''
                                         return (
                                             <div key={candidate.authIndex} className={styles.traceCandidate}>
                                                 <div className={styles.traceCandidateHeader}>
@@ -2345,13 +2366,13 @@ export function LogsPage() {
                                                         ]
                                                             .filter(Boolean)
                                                             .join(' · ')}
-                                                </span>
+                                                    </span>
                                                 </div>
                                                 <div className={styles.traceCandidateGrid}>
                                                     <div className={styles.traceInfoItem}>
-                                                        <span
-                                                            className={styles.traceInfoLabel}>{t(
-                                                            'logs.trace_model')}</span>
+                                                        <span className={styles.traceInfoLabel}>
+                                                            {t('logs.trace_model')}
+                                                        </span>
                                                         <span className={styles.traceInfoValue}>
                                                             {candidate.model || notRecordedLabel}
                                                         </span>
@@ -2368,9 +2389,9 @@ export function LogsPage() {
                                                         <span className={styles.traceInfoLabel}>
                                                             {t('logs.trace_route_priority')}
                                                         </span>
-                                                        <span
-                                                            className={styles.traceInfoValue}>{
-                                                            candidate.priority}</span>
+                                                        <span className={styles.traceInfoValue}>
+                                                            {candidate.priority}
+                                                        </span>
                                                     </div>
                                                     <div className={styles.traceInfoItem}>
                                                         <span className={styles.traceInfoLabel}>
@@ -2381,8 +2402,9 @@ export function LogsPage() {
                                                         </span>
                                                     </div>
                                                     <div className={styles.traceInfoItem}>
-                                                        <span className={styles.traceInfoLabel}>{t(
-                                                            'logs.trace_route_native')}</span>
+                                                        <span className={styles.traceInfoLabel}>
+                                                            {t('logs.trace_route_native')}
+                                                        </span>
                                                         <span className={styles.traceInfoValue}>
                                                             {formatRouteBoolean(candidate.native)}
                                                         </span>
@@ -2417,10 +2439,10 @@ export function LogsPage() {
                                                         </span>
                                                         <span className={styles.traceInfoValue}>
                                                             {candidate.quotaHeadroom === null
-                                                             ? routeBackendNotProvidedLabel
-                                                             : `${new Intl.NumberFormat(i18n.language, {
-                                                                    maximumFractionDigits: 1,
-                                                                }).format(candidate.quotaHeadroom * 100)}%`}
+                                                                ? routeBackendNotProvidedLabel
+                                                                : `${new Intl.NumberFormat(i18n.language, {
+                                                                      maximumFractionDigits: 1,
+                                                                  }).format(candidate.quotaHeadroom * 100)}%`}
                                                         </span>
                                                     </div>
                                                     <div className={styles.traceInfoItem}>
@@ -2431,7 +2453,7 @@ export function LogsPage() {
                                                             {formatTraceDuration(
                                                                 candidate.quotaResetAfterMs,
                                                                 i18n.language,
-                                                                routeBackendNotProvidedLabel,
+                                                                routeBackendNotProvidedLabel
                                                             )}
                                                         </span>
                                                     </div>
@@ -2449,23 +2471,27 @@ export function LogsPage() {
                                                         </span>
                                                         <span className={styles.traceInfoValue}>
                                                             {candidate.matchedRules.join(', ') ||
-                                                             t('logs.trace_route_none')}
+                                                                t('logs.trace_route_none')}
                                                         </span>
                                                     </div>
                                                     <div
                                                         className={`${styles.traceInfoItem} ${
-                                                            styles.traceInfoItemWide}`}>
+                                                            styles.traceInfoItemWide
+                                                        }`}
+                                                    >
                                                         <span className={styles.traceInfoLabel}>
                                                             {t('logs.trace_route_excluded_reasons')}
                                                         </span>
                                                         <span className={styles.traceInfoValue}>
                                                             {candidate.excludedReasons.join(', ') ||
-                                                             t('logs.trace_route_none')}
+                                                                t('logs.trace_route_none')}
                                                         </span>
                                                     </div>
                                                     <div
                                                         className={`${styles.traceInfoItem} ${
-                                                            styles.traceInfoItemWide}`}>
+                                                            styles.traceInfoItemWide
+                                                        }`}
+                                                    >
                                                         <span className={styles.traceInfoLabel}>
                                                             {t('logs.trace_route_cooldown_exact_model')}
                                                         </span>
@@ -2475,7 +2501,9 @@ export function LogsPage() {
                                                     </div>
                                                     <div
                                                         className={`${styles.traceInfoItem} ${
-                                                            styles.traceInfoItemWide}`}>
+                                                            styles.traceInfoItemWide
+                                                        }`}
+                                                    >
                                                         <span className={styles.traceInfoLabel}>
                                                             {t('logs.trace_route_cooldown_quota_family')}
                                                         </span>
@@ -2485,7 +2513,9 @@ export function LogsPage() {
                                                     </div>
                                                     <div
                                                         className={`${styles.traceInfoItem} ${
-                                                            styles.traceInfoItemWide}`}>
+                                                            styles.traceInfoItemWide
+                                                        }`}
+                                                    >
                                                         <span className={styles.traceInfoLabel}>
                                                             {t('logs.trace_route_cooldown_credential')}
                                                         </span>
@@ -2495,7 +2525,9 @@ export function LogsPage() {
                                                     </div>
                                                     <div
                                                         className={`${styles.traceInfoItem} ${
-                                                            styles.traceInfoItemWide}`}>
+                                                            styles.traceInfoItemWide
+                                                        }`}
+                                                    >
                                                         <span className={styles.traceInfoLabel}>
                                                             {t('logs.trace_route_cooldown_provider')}
                                                         </span>
@@ -2513,11 +2545,9 @@ export function LogsPage() {
                             <div className={styles.traceNotice}>
                                 <span>{routeDecisionStatusLabel}</span>
                                 {routeRequestLogStateLabel &&
-                                 routeRequestLogStateLabel !==
-                                 routeDecisionStatusLabel &&
-                                 (
-                                     <span> · {routeRequestLogStateLabel}</span>
-                                 )}
+                                    routeRequestLogStateLabel !== routeDecisionStatusLabel && (
+                                        <span> · {routeRequestLogStateLabel}</span>
+                                    )}
                                 {routeDecisionTrace.message && (
                                     <span> · {redactSensitiveText(routeDecisionTrace.message)}</span>
                                 )}
@@ -2527,11 +2557,10 @@ export function LogsPage() {
                         <div className={styles.traceCandidatesHeader}>
                             <h3 className={styles.traceSectionTitle}>{t('logs.trace_candidates_title')}</h3>
                             <Button
-                                variant='secondary'
-                                size='sm'
+                                variant="secondary"
+                                size="sm"
                                 onClick={() => {
-                                    void trace.refreshTraceUsageDetails().catch(() => {
-                                    })
+                                    void trace.refreshTraceUsageDetails().catch(() => {})
                                 }}
                                 loading={trace.traceLoading}
                                 disabled={requestLogDownloading}
@@ -2539,31 +2568,42 @@ export function LogsPage() {
                                 {t('common.refresh')}
                             </Button>
                         </div>
-                        {trace.traceLoading && <div className='hint'>{t('logs.trace_loading')}</div>}
-                        {trace.traceError && <div className='error-box' role='alert'>
-                            {trace.traceError}
-                            {trace.traceCandidates.length > 0 && <> · {t('usage_stats.previous_results_shown', {
-                                defaultValue: 'Showing the last loaded results',
-                            })}</>}
-                        </div>}
+                        {trace.traceLoading && <div className="hint">{t('logs.trace_loading')}</div>}
+                        {trace.traceError && (
+                            <div className="error-box" role="alert">
+                                {trace.traceError}
+                                {trace.traceCandidates.length > 0 && (
+                                    <>
+                                        {' '}
+                                        ·{' '}
+                                        {t('usage_stats.previous_results_shown', {
+                                            defaultValue: 'Showing the last loaded results',
+                                        })}
+                                    </>
+                                )}
+                            </div>
+                        )}
                         {trace.traceExactLookupUnavailable &&
-                         !trace.traceCandidates.some((item) => item.requestIdMatched) && (
-                             <div className={styles.traceNotice}>{t('logs.trace_exact_lookup_unavailable', {
-                                 defaultValue: 'This server could not search by request ID; ' +
-                                               'only nearby events were checked',
-                             })}</div>
-                         )}
+                            !trace.traceCandidates.some(item => item.requestIdMatched) && (
+                                <div className={styles.traceNotice}>
+                                    {t('logs.trace_exact_lookup_unavailable', {
+                                        defaultValue:
+                                            'This server could not search by request ID; ' +
+                                            'only nearby events were checked',
+                                    })}
+                                </div>
+                            )}
                         {!trace.traceLoading && !trace.traceError && trace.traceCandidates.length === 0 && (
-                            <div className='hint'>{t('logs.trace_no_match')}</div>
+                            <div className="hint">{t('logs.trace_no_match')}</div>
                         )}
                         {trace.traceCandidates.length > 0 && (
                             <div className={styles.traceCandidates}>
-                                {trace.traceCandidates.map((candidate) => {
+                                {trace.traceCandidates.map(candidate => {
                                     const detail = candidate.detail
 
                                     const sourceInfo = trace.resolveTraceSourceInfo(
                                         String(detail.source ?? ''),
-                                        detail.auth_index,
+                                        detail.auth_index
                                     )
 
                                     const tokens = detail.tokens
@@ -2576,34 +2616,24 @@ export function LogsPage() {
 
                                     const { cachedTokens, cacheHitTokens } = resolveUsageTokenMetrics(tokens)
 
-                                    const thinking = detail.thinking ??
-                                                     (detail.reasoning_effort ?
-                                                         { intensity: detail.reasoning_effort } :
-                                                      null)
+                                    const thinking =
+                                        detail.thinking ??
+                                        (detail.reasoning_effort ? { intensity: detail.reasoning_effort } : null)
 
                                     const thinkingLabel = thinking
-                                                          ?
-                                                          formatThinkingLabel(
-                                                              thinking,
-                                                              i18n.language,
-                                                          )
-                                                          :
-                                                          notRecordedLabel
+                                        ? formatThinkingLabel(thinking, i18n.language)
+                                        : notRecordedLabel
 
                                     const completedLabel =
-                                              typeof detail.completed === 'boolean'
-                                              ? detail.completed
-                                                ?
-                                                t(
-                                                    'usage_stats.request_events_completed',
-                                                    { defaultValue: 'Completed' },
-                                                )
-                                                :
-                                                t(
-                                                    'usage_stats.request_events_incomplete',
-                                                    { defaultValue: 'Incomplete' },
-                                                )
-                                              : notRecordedLabel
+                                        typeof detail.completed === 'boolean'
+                                            ? detail.completed
+                                                ? t('usage_stats.request_events_completed', {
+                                                      defaultValue: 'Completed',
+                                                  })
+                                                : t('usage_stats.request_events_incomplete', {
+                                                      defaultValue: 'Incomplete',
+                                                  })
+                                            : notRecordedLabel
                                     return (
                                         <div
                                             key={[
@@ -2615,19 +2645,19 @@ export function LogsPage() {
                                             className={styles.traceCandidate}
                                         >
                                             <div className={styles.traceCandidateHeader}>
-                                                    <span className={styles.traceModelBadge}>
-                                                        {candidate.requestIdMatched
-                                                         ? t('logs.trace_request_id_matched', {
-                                                                defaultValue: 'Exact request ID',
+                                                <span className={styles.traceModelBadge}>
+                                                    {candidate.requestIdMatched
+                                                        ? t('logs.trace_request_id_matched', {
+                                                              defaultValue: 'Exact request ID',
+                                                          })
+                                                        : candidate.modelMatched
+                                                          ? t('logs.trace_nearby_model', {
+                                                                defaultValue: 'Candidate · model and time',
                                                             })
-                                                         : candidate.modelMatched
-                                                           ? t('logs.trace_nearby_model', {
-                                                                    defaultValue: 'Candidate · model and time',
-                                                                })
-                                                           : t('logs.trace_nearby_time', {
-                                                                    defaultValue: 'Candidate · time only',
-                                                                })}
-                                                    </span>
+                                                          : t('logs.trace_nearby_time', {
+                                                                defaultValue: 'Candidate · time only',
+                                                            })}
+                                                </span>
                                                 {candidate.timeDeltaMs !== null && (
                                                     <span className={styles.traceDelta}>
                                                         {t('logs.trace_delta_seconds', {
@@ -2641,9 +2671,7 @@ export function LogsPage() {
                                                     <span className={styles.traceInfoLabel}>
                                                         {t('logs.trace_endpoint')}
                                                     </span>
-                                                    <span className={styles.traceInfoValue}>
-                                                        {detail.__endpoint}
-                                                    </span>
+                                                    <span className={styles.traceInfoValue}>{detail.__endpoint}</span>
                                                 </div>
                                                 <div className={styles.traceInfoItem}>
                                                     <span className={styles.traceInfoLabel}>
@@ -2690,9 +2718,7 @@ export function LogsPage() {
                                                         {t('logs.trace_result')}
                                                     </span>
                                                     <span className={styles.traceInfoValue}>
-                                                        {detail.failed
-                                                         ? t('stats.failure')
-                                                         : t('stats.success')}
+                                                        {detail.failed ? t('stats.failure') : t('stats.success')}
                                                     </span>
                                                 </div>
                                                 <div className={styles.traceInfoItem}>
@@ -2711,7 +2737,7 @@ export function LogsPage() {
                                                         {formatTraceDuration(
                                                             detail.total_duration_ms,
                                                             i18n.language,
-                                                            notRecordedLabel,
+                                                            notRecordedLabel
                                                         )}
                                                     </span>
                                                 </div>
@@ -2723,7 +2749,7 @@ export function LogsPage() {
                                                         {formatTraceDuration(
                                                             detail.latency_ms,
                                                             i18n.language,
-                                                            notRecordedLabel,
+                                                            notRecordedLabel
                                                         )}
                                                     </span>
                                                 </div>
@@ -2735,7 +2761,7 @@ export function LogsPage() {
                                                         {formatTraceDuration(
                                                             detail.time_to_first_byte_ms,
                                                             i18n.language,
-                                                            notRecordedLabel,
+                                                            notRecordedLabel
                                                         )}
                                                     </span>
                                                 </div>
@@ -2755,7 +2781,7 @@ export function LogsPage() {
                                                         {formatTraceToken(
                                                             outputTokens,
                                                             i18n.language,
-                                                            notRecordedLabel,
+                                                            notRecordedLabel
                                                         )}
                                                     </span>
                                                 </div>
@@ -2767,7 +2793,7 @@ export function LogsPage() {
                                                         {formatTraceToken(
                                                             reasoningTokens,
                                                             i18n.language,
-                                                            notRecordedLabel,
+                                                            notRecordedLabel
                                                         )}
                                                     </span>
                                                 </div>
@@ -2779,7 +2805,7 @@ export function LogsPage() {
                                                         {formatTraceToken(
                                                             cachedTokens,
                                                             i18n.language,
-                                                            notRecordedLabel,
+                                                            notRecordedLabel
                                                         )}
                                                     </span>
                                                 </div>
@@ -2792,7 +2818,7 @@ export function LogsPage() {
                                                             cacheHitTokens,
                                                             inputTokens,
                                                             i18n.language,
-                                                            notRecordedLabel,
+                                                            notRecordedLabel
                                                         )}
                                                     </span>
                                                 </div>
@@ -2824,7 +2850,7 @@ export function LogsPage() {
                 title={t('logs.request_log_download_title')}
                 footer={
                     <>
-                        <Button variant='secondary' onClick={closeRequestLogModal} disabled={requestLogDownloading}>
+                        <Button variant="secondary" onClick={closeRequestLogModal} disabled={requestLogDownloading}>
                             {t('common.cancel')}
                         </Button>
                         <Button
@@ -2852,7 +2878,7 @@ export function LogsPage() {
                 footer={
                     <>
                         <Button
-                            variant='secondary'
+                            variant="secondary"
                             onClick={() => {
                                 if (errorLogViewer.status === 'ready') {
                                     void copyLogLine(errorLogViewer.text)
@@ -2863,7 +2889,7 @@ export function LogsPage() {
                             {t('common.copy')}
                         </Button>
                         <Button
-                            variant='secondary'
+                            variant="secondary"
                             onClick={() => {
                                 if (selectedErrorLog) {
                                     void downloadErrorLog(selectedErrorLog.name)
@@ -2877,13 +2903,11 @@ export function LogsPage() {
                     </>
                 }
             >
-                {errorLogViewer.status === 'loading' && (
-                    <div className='hint'>{t('common.loading')}</div>
-                )}
+                {errorLogViewer.status === 'loading' && <div className="hint">{t('common.loading')}</div>}
                 {errorLogViewer.status === 'error' && (
-                    <div className='error-box' role='alert'>
+                    <div className="error-box" role="alert">
                         {errorLogViewer.message}{' '}
-                        <Button variant='secondary' size='sm' onClick={() => void previewErrorLog(errorLogViewer.item)}>
+                        <Button variant="secondary" size="sm" onClick={() => void previewErrorLog(errorLogViewer.item)}>
                             {t('common.retry')}
                         </Button>
                     </div>
@@ -2892,20 +2916,23 @@ export function LogsPage() {
                     <>
                         {errorLogViewer.metadata && (
                             <p className={styles.errorLogsHint}>
-                                {t(
-                                    'usage_stats.request_events_log_lines',
-                                    { count: errorLogViewer.metadata.totalLines },
-                                )}
-                                {errorLogViewer.metadata.truncated && ` · ${t('logs.error_log_tail_preview', {
-                                    shown: ERROR_LOG_PREVIEW_LINES,
-                                    defaultValue: 'Showing the last {{shown}} lines; ' +
-                                                  'download the full log to see earlier lines',
-                                })}`}
+                                {t('usage_stats.request_events_log_lines', {
+                                    count: errorLogViewer.metadata.totalLines,
+                                })}
+                                {errorLogViewer.metadata.truncated &&
+                                    ` · ${t('logs.error_log_tail_preview', {
+                                        shown: ERROR_LOG_PREVIEW_LINES,
+                                        defaultValue:
+                                            'Showing the last {{shown}} lines; ' +
+                                            'download the full log to see earlier lines',
+                                    })}`}
                             </p>
                         )}
-                        {errorLogViewer.text
-                         ? <pre className={styles.previewContent}>{errorLogViewer.text}</pre>
-                         : <div className='hint'>{t('logs.error_log_empty_content')}</div>}
+                        {errorLogViewer.text ? (
+                            <pre className={styles.previewContent}>{errorLogViewer.text}</pre>
+                        ) : (
+                            <div className="hint">{t('logs.error_log_empty_content')}</div>
+                        )}
                     </>
                 )}
             </Modal>

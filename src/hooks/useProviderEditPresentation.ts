@@ -1,5 +1,5 @@
-import type {Location} from 'react-router'
-import {useLocation} from 'react-router'
+import type { Location } from 'react-router'
+import { useLocation } from 'react-router'
 
 type ProviderEditModalState = {
     fromAiProviders: true
@@ -11,11 +11,10 @@ type ProviderEditModalState = {
 }
 
 const activePresentationTokens = new Set<string>()
-let fallbackTokenSequence      = 0
+let fallbackTokenSequence = 0
 
 const PROVIDER_EDIT_PATH = new RegExp(
-    '^/credentials/(?:gemini|interactions|codex|claude|xai|vertex|meta|openai)/' +
-    '(?:new|\\d+)(?:/models)?/?$',
+    '^/credentials/(?:gemini|interactions|codex|claude|xai|vertex|meta|openai)/' + '(?:new|\\d+)(?:/models)?/?$'
 )
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -31,7 +30,7 @@ const createPresentationToken = (): string => {
 
 export function createProviderEditModalState(
     backgroundLocation: Location,
-    returnFocusId?: string,
+    returnFocusId?: string
 ): ProviderEditModalState {
     const presentationToken = createPresentationToken()
     activePresentationTokens.add(presentationToken)
@@ -44,10 +43,7 @@ export function createProviderEditModalState(
     }
 }
 
-export function resolveProviderEditModalState(
-    state: unknown,
-    pathname?: string,
-): ProviderEditModalState | null {
+export function resolveProviderEditModalState(state: unknown, pathname?: string): ProviderEditModalState | null {
     if (!isRecord(state) || state.presentation !== 'modal' || state.fromAiProviders !== true) {
         return null
     }
@@ -62,10 +58,8 @@ export function resolveProviderEditModalState(
     if (!isRecord(backgroundLocation) || backgroundLocation.pathname !== '/credentials') {
         return null
     }
-    const returnFocusId      = typeof state.returnFocusId === 'string' ? state.returnFocusId : undefined
-    const childReturnFocusId = typeof state.childReturnFocusId === 'string'
-                               ? state.childReturnFocusId
-                               : undefined
+    const returnFocusId = typeof state.returnFocusId === 'string' ? state.returnFocusId : undefined
+    const childReturnFocusId = typeof state.childReturnFocusId === 'string' ? state.childReturnFocusId : undefined
     return {
         fromAiProviders: true,
         presentation: 'modal',

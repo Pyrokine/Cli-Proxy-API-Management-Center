@@ -21,34 +21,22 @@ const SENSITIVE_FIELD_PATTERN = [
     'key',
 ].join('|')
 
-const FIELD_PREFIX                    = `(?<![\\w-])["']?(?<field>${SENSITIVE_FIELD_PATTERN})["']?\\s*[:=]\\s*`
-const DOUBLE_QUOTED_FIELD_VALUE_REGEX = new RegExp(
-    `(?<prefix>${FIELD_PREFIX}")(?<value>(?:\\\\.|[^"\\\\])*)"`,
-    'gi',
-)
-const SINGLE_QUOTED_FIELD_VALUE_REGEX = new RegExp(
-    `(?<prefix>${FIELD_PREFIX}')(?<value>(?:\\\\.|[^'\\\\])*)'`,
-    'gi',
-)
-const BARE_FIELD_VALUE_REGEX          = new RegExp(
-    `(?<prefix>${FIELD_PREFIX})(?!\\[REDACTED])[^\\s,;}\\x5D&#"']+`,
-    'gi',
-)
+const FIELD_PREFIX = `(?<![\\w-])["']?(?<field>${SENSITIVE_FIELD_PATTERN})["']?\\s*[:=]\\s*`
+const DOUBLE_QUOTED_FIELD_VALUE_REGEX = new RegExp(`(?<prefix>${FIELD_PREFIX}")(?<value>(?:\\\\.|[^"\\\\])*)"`, 'gi')
+const SINGLE_QUOTED_FIELD_VALUE_REGEX = new RegExp(`(?<prefix>${FIELD_PREFIX}')(?<value>(?:\\\\.|[^'\\\\])*)'`, 'gi')
+const BARE_FIELD_VALUE_REGEX = new RegExp(`(?<prefix>${FIELD_PREFIX})(?!\\[REDACTED])[^\\s,;}\\x5D&#"']+`, 'gi')
 // noinspection RegExpUnnecessaryNonCapturingGroup
-const URL_QUERY_VALUE_REGEX           = new RegExp(
-    `(?<prefix>[?&](?:${SENSITIVE_FIELD_PATTERN})=)[^&#\\s"']+`,
-    'gi',
-)
-const AUTHORIZATION_VALUE_REGEX       = new RegExp(
+const URL_QUERY_VALUE_REGEX = new RegExp(`(?<prefix>[?&](?:${SENSITIVE_FIELD_PATTERN})=)[^&#\\s"']+`, 'gi')
+const AUTHORIZATION_VALUE_REGEX = new RegExp(
     `(?<prefix>(?<![\\w-])["']?(?:proxy[-_ ]?)?authorization["']?\\s*[:=]\\s*)` +
-    `(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\],;}&#\\n\\r]+)`,
-    'gi',
+        `(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\],;}&#\\n\\r]+)`,
+    'gi'
 )
-const BEARER_VALUE_REGEX              = /(?<prefix>\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi
-const COOKIE_VALUE_REGEX              = new RegExp(
+const BEARER_VALUE_REGEX = /(?<prefix>\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi
+const COOKIE_VALUE_REGEX = new RegExp(
     `(?<prefix>(?<![\\w-])["']?(?:set[-_ ]?)?cookie["']?\\s*[:=]\\s*)` +
-    `(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\]}&#\\n\\r]+)`,
-    'gi',
+        `(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\]}&#\\n\\r]+)`,
+    'gi'
 )
 
 export function redactSensitiveText(text: string): string {

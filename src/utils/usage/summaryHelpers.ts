@@ -1,6 +1,6 @@
-import type {SummaryApiKeyStats, SummaryCredentialStats, SummaryModelStats} from '@/services/api/usage'
-import {maskApiKey} from '@/utils/format'
-import {normalizeUsageSourceId} from '@/utils/usage'
+import type { SummaryApiKeyStats, SummaryCredentialStats, SummaryModelStats } from '@/services/api/usage'
+import { maskApiKey } from '@/utils/format'
+import { normalizeUsageSourceId } from '@/utils/usage'
 
 export interface ModelStat {
     key?: string
@@ -63,22 +63,22 @@ function splitCredentialKey(key: string): { provider: string; source: string } {
  * credential stats table and credentials page all consume the same contract.
  */
 export function summaryToCredentialEntries(
-    byCredential: Record<string, SummaryCredentialStats>,
+    byCredential: Record<string, SummaryCredentialStats>
 ): SummaryCredentialEntry[] {
     const merged = new Map<string, SummaryCredentialEntry>()
 
     Object.entries(byCredential).forEach(([key, stats]) => {
-        const fallback           = splitCredentialKey(key)
-        const provider           = (stats.provider ?? fallback.provider).trim()
-        const source             = (stats.source ?? fallback.source).trim()
-        const sourceKind         = stats.source_kind ?? ''
+        const fallback = splitCredentialKey(key)
+        const provider = (stats.provider ?? fallback.provider).trim()
+        const source = (stats.source ?? fallback.source).trim()
+        const sourceKind = stats.source_kind ?? ''
         const normalizedSourceId = normalizeUsageSourceId(source)
         if (!source) {
             return
         }
 
         const filterKey = stats.filter_key?.trim() || (provider ? `${provider}:${source}` : source)
-        const existing  = merged.get(filterKey)
+        const existing = merged.get(filterKey)
         if (existing) {
             existing.success += stats.success
             existing.failure += stats.failure
@@ -118,19 +118,22 @@ export function summaryToModelStats(byModel: Record<string, SummaryModelStats>):
 /** Keep API key identity separate from the server-provided alias or safe display. */
 export function summaryToApiKeyStats(
     byApiKey: Record<string, SummaryApiKeyStats>,
-    aliases?: Record<string, string>,
+    aliases?: Record<string, string>
 ): ModelStat[] {
-    return Object.entries(byApiKey).map(([key, stats]) => ({
-        key,
-        model: stats.alias?.trim() || aliases?.[key]?.trim() || stats.display_name?.trim() ||
-               (key === '(none)' || key.includes('...') || key.includes('****') ? key : maskApiKey(key)),
-        requests: stats.requests,
-        successCount: stats.success,
-        failureCount: stats.failure,
-        tokens: stats.tokens.total,
-        cost: stats.cost,
-        averageLatencyMs: stats.average_latency_ms ?? null,
-        totalLatencyMs: stats.total_latency_ms ?? null,
-        latencySampleCount: stats.latency_sample_count ?? 0,
-    }))
+    return Object.entries(byApiKey).map(([key, stats]) => {
+        const alias = [stats.alias, aliases?.[key], stats.display_name].find(label => label?.trim())?.trim()
+        const isMasked = key === '(none)' || key.includes('...') || key.includes('****')
+        return {
+            key,
+            model: alias ?? (isMasked ? key : maskApiKey(key)),
+            requests: stats.requests,
+            successCount: stats.success,
+            failureCount: stats.failure,
+            tokens: stats.tokens.total,
+            cost: stats.cost,
+            averageLatencyMs: stats.average_latency_ms ?? null,
+            totalLatencyMs: stats.total_latency_ms ?? null,
+            latencySampleCount: stats.latency_sample_count ?? 0,
+        }
+    })
 }

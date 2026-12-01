@@ -10,13 +10,7 @@
  */
 
 export type NotificationSourceId =
-    'version'
-    | 'model-update'
-    | 'quota'
-    | 'import'
-    | 'connection'
-    | 'release'
-    | 'security'
+    'version' | 'model-update' | 'quota' | 'import' | 'connection' | 'release' | 'security'
 
 interface NotificationSourceDef {
     /** Stable id passed to addPersistentNotification(source) */

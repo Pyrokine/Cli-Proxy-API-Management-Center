@@ -14,8 +14,7 @@ import {
 } from '@/utils/encryption'
 
 type SecureStorageReadResult<T> =
-    | { status: 'value'; value: T }
-    | { status: 'absent' | 'unreadable' | 'invalid' | 'cancelled'; value: null }
+    { status: 'value'; value: T } | { status: 'absent' | 'unreadable' | 'invalid' | 'cancelled'; value: null }
 
 type SecureStorageWriteResult = 'stored' | 'removed' | 'memory-only' | 'cancelled'
 
@@ -90,15 +89,8 @@ class SecureStorageService {
         return result.value
     }
 
-    async getItemResult<T = unknown>(
-        key: string,
-        options: StorageOptions = {},
-    ): Promise<SecureStorageReadResult<T>> {
-        const {
-                  encrypt              = true,
-                  persistent           = false,
-                  fallbackToPersistent = true,
-              } = options
+    async getItemResult<T = unknown>(key: string, options: StorageOptions = {}): Promise<SecureStorageReadResult<T>> {
+        const { encrypt = true, persistent = false, fallbackToPersistent = true } = options
 
         let target: Storage
         let source: Storage
@@ -106,10 +98,10 @@ class SecureStorageService {
         try {
             target = this.storage(persistent)
             source = target
-            raw    = target.getItem(key)
+            raw = target.getItem(key)
             if (raw === null && !persistent && fallbackToPersistent) {
                 source = localStorage
-                raw    = source.getItem(key)
+                raw = source.getItem(key)
             }
         } catch {
             return { status: 'unreadable', value: null }
@@ -211,8 +203,8 @@ class SecureStorageService {
      */
     removeItem(key: string, options: StorageOptions = {}): boolean {
         const { persistent = false } = options
-        const clearAlternate         = options.clearAlternate ?? !persistent
-        let removed                  = this.clearStorageKey(persistent, key)
+        const clearAlternate = options.clearAlternate ?? !persistent
+        let removed = this.clearStorageKey(persistent, key)
         if (clearAlternate) {
             removed = this.clearStorageKey(!persistent, key) && removed
         }
@@ -264,7 +256,7 @@ class SecureStorageService {
         for (const persistent of [false, true]) {
             try {
                 const storage = this.storage(persistent)
-                const value   = storage.getItem(key)
+                const value = storage.getItem(key)
                 if (value !== null && !isProtectedStorageValue(value)) {
                     this.clearStorageValue(storage, key)
                 }
@@ -282,7 +274,9 @@ class SecureStorageService {
 export const secureStorage = new SecureStorageService()
 
 export function isSecureStorageProtected(): boolean {
-    return isSecureStorageEncryptionAvailable() &&
-           typeof navigator !== 'undefined' &&
-           typeof navigator.locks?.request === 'function'
+    return (
+        isSecureStorageEncryptionAvailable() &&
+        typeof navigator !== 'undefined' &&
+        typeof navigator.locks?.request === 'function'
+    )
 }

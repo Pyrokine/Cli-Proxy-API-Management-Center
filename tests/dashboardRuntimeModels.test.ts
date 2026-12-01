@@ -1,58 +1,61 @@
-import {describe, expect, test} from 'bun:test'
-import {readFileSync} from 'node:fs'
-import {sourceCallback} from './sourceCallbacks'
+import { describe, expect, mock, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { sourceCallback } from './sourceCallbacks'
 
 const source = readFileSync(new URL('../src/pages/DashboardPage.tsx', import.meta.url), 'utf8')
 
 function createHarness(connectionStatus = 'connected', pageLayerStatus = 'current') {
-    const calls: unknown[][]      = []
-    const loading: boolean[]      = []
-    let keyReads                  = 0
-    let authGeneration            = 1
+    const calls: unknown[][] = []
+    const loading: boolean[] = []
+    const resolveApiKeys = mock(async () => ['synthetic-client-key'])
+    let authGeneration = 1
     const modelsRequestGeneration = { current: 0 }
     let complete: (() => void) | undefined
     let reject: ((error: Error) => void) | undefined
-    const pending                 = new Promise<void>((resolve, fail) => {
-        complete = resolve;
-        reject   = fail
+    const pending = new Promise<void>((resolve, fail) => {
+        complete = resolve
+        reject = fail
     })
-    const context                 = {
+    const context = {
         apiClient: { getAuthGeneration: () => authGeneration },
         connectionStatus,
         pageLayerStatus,
         apiBase: 'https://management.example.invalid',
         modelsRequestGeneration,
-        useCallback: (callback: () => Promise<void>) => callback,
         // noinspection JSUnusedGlobalSymbols
-        'setModelsRequestLoading': (value: boolean) => loading.push(value),
+        setModelsRequestLoading: (value: boolean) => loading.push(value),
+        resolveApiKeys,
         // noinspection JSUnusedGlobalSymbols
-        'resolveApiKeys': async () => {
-            ++keyReads;
-            return ['synthetic-client-key']
-        },
-        // noinspection JSUnusedGlobalSymbols
-        'fetchModelsFromStore': (...args: unknown[]) => {
-            calls.push(args);
+        fetchModelsFromStore: (...args: unknown[]) => {
+            calls.push(args)
             return pending
         },
     }
-    const fetchModels             = sourceCallback<(force?: boolean) => Promise<void>>(
+    const fetchModels = sourceCallback<(force?: boolean) => Promise<void>>(
         'pages/DashboardPage.tsx',
         'fetchModels',
-        context,
+        context
     )
     return {
-        fetchModels, calls, loading, modelsRequestGeneration, complete: () => complete?.(), keyReads: () => keyReads,
+        fetchModels,
+        calls,
+        loading,
+        modelsRequestGeneration,
+        complete: () => complete?.(),
+        resolveApiKeys: context.resolveApiKeys,
         changeConnection: () => {
             ++authGeneration
-        }, fail: () => reject?.(new Error('synthetic model failure')),
+        },
+        fail: () => reject?.(new Error('synthetic model failure')),
     }
 }
 
 describe('dashboard runtime model inventory', () => {
     test('uses the management inventory and its loading and error state', () => {
         for (const selector of ['runtimeModels', 'runtimeLoading', 'runtimeError', 'fetchRuntimeModels']) {
-            expect(source).toMatch(new RegExp(`useModelsStore\\(\\(state\\) => state\\.${selector}\\)`))
+            expect(source).toMatch(
+                new RegExp(`useModelsStore\\(\\s*(?:\\(state\\)|state)\\s*=>\\s*state\\.${selector}\\s*\\)`)
+            )
         }
         expect(source).not.toContain('useApiKeysResolver')
         expect(source).toMatch(/sublabel:\s*modelsError\s*\|\|/)
@@ -62,7 +65,7 @@ describe('dashboard runtime model inventory', () => {
         const harness = createHarness()
         const request = harness.fetchModels()
         await Promise.resolve()
-        expect(harness.keyReads()).toBe(0)
+        expect(harness.resolveApiKeys).not.toHaveBeenCalled()
         expect(harness.calls).toEqual([['https://management.example.invalid', false]])
         harness.complete()
         await request
@@ -70,11 +73,14 @@ describe('dashboard runtime model inventory', () => {
     })
 
     test('does not fetch for a disconnected or outgoing page', async () => {
-        for (const [connection, page] of [['disconnected', 'current'], ['connected', 'outgoing']]) {
+        for (const [connection, page] of [
+            ['disconnected', 'current'],
+            ['connected', 'outgoing'],
+        ]) {
             const harness = createHarness(connection, page)
             await harness.fetchModels()
             expect(harness.calls).toEqual([])
-            expect(harness.keyReads()).toBe(0)
+            expect(harness.resolveApiKeys).not.toHaveBeenCalled()
         }
     })
 
@@ -85,7 +91,7 @@ describe('dashboard runtime model inventory', () => {
         harness.fail()
         expect(request).rejects.toThrow('synthetic model failure')
         expect(harness.loading).toEqual([true, false])
-        expect(harness.keyReads()).toBe(0)
+        expect(harness.resolveApiKeys).not.toHaveBeenCalled()
     })
 
     test('model completion from an older connection cannot change current loading', async () => {

@@ -24,12 +24,11 @@
       -.832 1.465 -2.613 4.585 a .056 .056 0 01 -.05 .029 .058 .058 0 01 -.05 -.029 L 8.498
       9.841 c -.02 -.034 -.01 -.052 .028 -.054 l .216 -.012 6.722 -.012 z"
             fill="url(#lobe-icons-qwen-fill)"
-            fill-rule="nonzero"
-    ></path>
+            fill-rule="nonzero"/>
     <defs>
         <linearGradient id="lobe-icons-qwen-fill" x1="0%" x2="100%" y1="0%" y2="0%">
-            <stop offset="0%" stop-color="#6336E7" stop-opacity=".84"></stop>
-            <stop offset="100%" stop-color="#6F69F7" stop-opacity=".84"></stop>
+            <stop offset="0%" stop-color="#6336E7" stop-opacity=".84"/>
+            <stop offset="100%" stop-color="#6F69F7" stop-opacity=".84"/>
         </linearGradient>
     </defs>
 </svg>

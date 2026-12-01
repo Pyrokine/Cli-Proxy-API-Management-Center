@@ -1,5 +1,5 @@
-import type {PrefixProxyEditorState} from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
-import {describe, expect, spyOn, test} from 'bun:test'
+import type { PrefixProxyEditorState } from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
+import { describe, expect, spyOn, test } from 'bun:test'
 
 const storage = {
     getItem: () => null,
@@ -12,11 +12,10 @@ const storage = {
 Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
 Object.defineProperty(globalThis, 'sessionStorage', { value: storage, configurable: true })
 
-const { buildAuthFileFieldsPatch, isRuntimeOnlyAuthFile } = await import(
-    '../src/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
-    )
-const { authFilesApi }                                    = await import('../src/services/api/authFiles')
-const { apiClient }                                       = await import('../src/services/api/client')
+const { buildAuthFileFieldsPatch, isRuntimeOnlyAuthFile } =
+    await import('../src/features/authFiles/hooks/useAuthFilesPrefixProxyEditor')
+const { authFilesApi } = await import('../src/services/api/authFiles')
+const { apiClient } = await import('../src/services/api/client')
 
 const makeEditor = (json: Record<string, unknown>, weight: string): PrefixProxyEditorState => ({
     fileName: 'credential.json',
@@ -59,29 +58,35 @@ const makeEditor = (json: Record<string, unknown>, weight: string): PrefixProxyE
 
 describe('auth-file credential weight patch', () => {
     test('preserves explicit zero instead of applying priority deletion semantics', () => {
-        expect(buildAuthFileFieldsPatch(makeEditor({ weight: 4 }, '0'), (key) => key)).toEqual({ weight: 0 })
+        expect(buildAuthFileFieldsPatch(makeEditor({ weight: 4 }, '0'), key => key)).toEqual({ weight: 0 })
     })
 
     test('uses null to restore the default weight', () => {
-        expect(buildAuthFileFieldsPatch(makeEditor({ weight: 4 }, ''), (key) => key)).toEqual({ weight: null })
+        expect(buildAuthFileFieldsPatch(makeEditor({ weight: 4 }, ''), key => key)).toEqual({ weight: null })
     })
 
     test('rejects fractional and oversized weights', () => {
-        expect(() => buildAuthFileFieldsPatch(makeEditor({}, '1.5'), (key) => key))
-            .toThrow('auth_files.weight_integer_error')
-        expect(() => buildAuthFileFieldsPatch(makeEditor({}, '1000001'), (key) => key))
-            .toThrow('auth_files.weight_max_error')
+        expect(() => buildAuthFileFieldsPatch(makeEditor({}, '1.5'), key => key)).toThrow(
+            'auth_files.weight_integer_error'
+        )
+        expect(() => buildAuthFileFieldsPatch(makeEditor({}, '1000001'), key => key)).toThrow(
+            'auth_files.weight_max_error'
+        )
     })
 
     test('saves priority and weight through the auth-file fields endpoint', async () => {
         const patch = spyOn(apiClient, 'patch').mockResolvedValue({ status: 'ok' })
         try {
             await authFilesApi.patchFields('credential.json', { priority: 20, weight: 3 })
-            expect(patch).toHaveBeenCalledWith('/auth-files/fields', {
-                name: 'credential.json',
-                priority: 20,
-                weight: 3,
-            }, { mutationReadback: expect.any(Function) })
+            expect(patch).toHaveBeenCalledWith(
+                '/auth-files/fields',
+                {
+                    name: 'credential.json',
+                    priority: 20,
+                    weight: 3,
+                },
+                { mutationReadback: expect.any(Function) }
+            )
         } finally {
             patch.mockRestore()
         }
@@ -95,7 +100,7 @@ describe('auth-file credential weight patch', () => {
         }
         expect(isRuntimeOnlyAuthFile({ name: 'home.json', runtimeOnly: 'true' })).toBe(true)
         expect(isRuntimeOnlyAuthFile({ name: 'file.json', runtimeOnly: false })).toBe(false)
-        expect(buildAuthFileFieldsPatch(readOnlyEditor, (key) => key)).toEqual({})
+        expect(buildAuthFileFieldsPatch(readOnlyEditor, key => key)).toEqual({})
         expect(readOnlyEditor).toMatchObject({ priority: '9', weight: '8' })
     })
 })
@@ -103,9 +108,10 @@ describe('auth-file credential weight patch', () => {
 test('auth-file exclusion edits preserve comma-bearing rules in the actual fields PATCH', async () => {
     const editor = {
         ...makeEditor({ excluded_models: ['a,b', 'keep'] }, ''),
-        excludedModelsText: 'a,b\nkeep\nnew-*', excludedModelsTouched: true,
+        excludedModelsText: 'a,b\nkeep\nnew-*',
+        excludedModelsTouched: true,
     }
-    const fields = buildAuthFileFieldsPatch(editor, (key) => key)
+    const fields = buildAuthFileFieldsPatch(editor, key => key)
     expect(fields).toEqual({ excluded_models: ['a,b', 'keep', 'new-*'] })
     const patch = spyOn(apiClient, 'patch').mockResolvedValue({ status: 'ok' })
     try {
@@ -113,7 +119,7 @@ test('auth-file exclusion edits preserve comma-bearing rules in the actual field
         expect(patch).toHaveBeenCalledWith(
             '/auth-files/fields',
             { name: editor.fileName, excluded_models: ['a,b', 'keep', 'new-*'] },
-            { mutationReadback: expect.any(Function) },
+            { mutationReadback: expect.any(Function) }
         )
     } finally {
         patch.mockRestore()

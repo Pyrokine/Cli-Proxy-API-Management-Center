@@ -1,138 +1,163 @@
-import type {ModelCatalogPrice} from '@/services/api/models';
-import {describe, expect, test} from 'bun:test';
-import {readFileSync} from 'node:fs';
-import {fileURLToPath, URL} from 'node:url';
-import {sourceCallback} from './sourceCallbacks';
+import { translations } from '@/i18n/locales'
+import type { ModelCatalogPrice } from '@/services/api/models'
+import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath, URL } from 'node:url'
+import { sourceCallback } from './sourceCallbacks'
 
-import {expectSourceToContain} from './sourceContractAssertions';
+import { expectSourceToContain } from './sourceContractAssertions'
 
-const sourcePath              = fileURLToPath(
-    new URL('../src/components/usage/hooks/useUsageData.ts', import.meta.url),
-);
-const modelManagementPath     = fileURLToPath(new URL('../src/pages/ModelManagementPage.tsx', import.meta.url));
-const modelsApiPath           = fileURLToPath(new URL('../src/services/api/models.ts', import.meta.url));
-const costRecalculationPath   = fileURLToPath(
-    new URL('../src/components/usage/CostRecalculationCard.tsx', import.meta.url),
-);
-const source                  = readFileSync(sourcePath, 'utf8');
-const modelManagementSource   = readFileSync(modelManagementPath, 'utf8');
-const modelsApiSource         = readFileSync(modelsApiPath, 'utf8');
-const costRecalculationSource = readFileSync(costRecalculationPath, 'utf8');
+const sourcePath = fileURLToPath(new URL('../src/components/usage/hooks/useUsageData.ts', import.meta.url))
+const modelManagementPath = fileURLToPath(new URL('../src/pages/ModelManagementPage.tsx', import.meta.url))
+const modelsApiPath = fileURLToPath(new URL('../src/services/api/models.ts', import.meta.url))
+const costRecalculationPath = fileURLToPath(
+    new URL('../src/components/usage/CostRecalculationCard.tsx', import.meta.url)
+)
+const source = readFileSync(sourcePath, 'utf8')
+const modelManagementSource = readFileSync(modelManagementPath, 'utf8')
+const modelsApiSource = readFileSync(modelsApiPath, 'utf8')
+const costRecalculationSource = readFileSync(costRecalculationPath, 'utf8')
 
 describe('usage model price loading', () => {
     test('loads the server price table without writing during initialization', () => {
-        const effectStart          = source.indexOf('    useEffect(() => {');
-        const effectEnd            = source.indexOf('    const handleExport', effectStart);
-        const initializationEffect = source.slice(effectStart, effectEnd);
+        const effectStart = source.indexOf('    useEffect(() => {')
+        const effectEnd = source.indexOf('    const handleExport', effectStart)
+        const initializationEffect = source.slice(effectStart, effectEnd)
 
-        expect(effectStart).toBeGreaterThan(-1);
-        expect(effectEnd).toBeGreaterThan(effectStart);
-        expect(initializationEffect).toContain('const loaded = await loadModelPrices()');
-        expect(initializationEffect).toContain('setModelPrices(loaded)');
-        expect(initializationEffect).not.toContain('saveModelPrices(');
-        expect(source).not.toContain('defaultModelPrices');
-    });
+        expect(effectStart).toBeGreaterThan(-1)
+        expect(effectEnd).toBeGreaterThan(effectStart)
+        expect(initializationEffect).toContain('const loaded = await loadModelPrices()')
+        expect(initializationEffect).toContain('setModelPrices(loaded)')
+        expect(initializationEffect).not.toContain('saveModelPrices(')
+        expect(source).not.toContain('defaultModelPrices')
+    })
 
     test('shows durable repricing progress after model catalog price changes', () => {
-        expect(modelManagementSource).toContain('const observePriceRecalculation = useCallback(');
+        expect(modelManagementSource).toContain('const observePriceRecalculation = useCallback(')
         // noinspection JSUnresolvedReference,JSXUnresolvedComponent
-        expectSourceToContain(modelManagementSource, '<CostRecalculationCard refreshKey={recalculationRefresh} />');
-        expect(modelManagementSource).toContain('setRecalculationRefresh((value) => value + 1)');
-        expectSourceToContain(modelManagementSource, 'const catalog = await modelsApi.patchModelCatalogModel(request)');
-        expect(modelManagementSource).toContain('if (catalog.recalculation_pending)');
-        expect(modelManagementSource).toContain('if (response.catalog.recalculation_pending)');
-        expect(modelManagementSource).toContain('observePriceRecalculation()');
-    });
+        expectSourceToContain(
+            modelManagementSource,
+            // language=TEXT format=false
+            '<CostRecalculationCard refreshKey={recalculationRefresh} />'
+        )
+        expect(modelManagementSource).toMatch(
+            /setRecalculationRefresh\(\s*(?:\(value\)|value)\s*=>\s*value\s*\+\s*1\s*\)/
+        )
+        expectSourceToContain(modelManagementSource, 'const catalog = await modelsApi.patchModelCatalogModel(request)')
+        expect(modelManagementSource).toContain('if (catalog.recalculation_pending)')
+        expect(modelManagementSource).toContain('if (response.catalog.recalculation_pending)')
+        expect(modelManagementSource).toContain('observePriceRecalculation()')
+    })
 
     test('keeps recovered model data visible with typed source metadata', () => {
-        expect(modelsApiSource).toContain(
-            'export type ModelCatalogLoadSource = \'current\' | \'previous\' | \'initialized\'');
-        expect(modelsApiSource).toContain('previous_models_config: string');
-        expect(modelsApiSource).toContain('recovered_from_previous: boolean');
-        expect(modelsApiSource).toContain('current_error?: string');
-        expect(modelManagementSource).toContain('const applyCatalogResponse = useCallback(');
-        expect(modelManagementSource).toContain('setCatalogMeta(catalog.meta)');
-        expect(modelManagementSource).toContain('applyCatalogResponse(response.catalog)');
-        expect(modelManagementSource).toContain('catalogMeta?.recovered_from_previous');
-        expect(modelManagementSource).toContain('catalogMeta.current_error');
-        expect(modelManagementSource).toContain('role=\'status\'');
-    });
+        expect(modelsApiSource).toContain("export type ModelCatalogLoadSource = 'current' | 'previous' | 'initialized'")
+        expect(modelsApiSource).toContain('previous_models_config: string')
+        expect(modelsApiSource).toContain('recovered_from_previous: boolean')
+        expect(modelsApiSource).toContain('current_error?: string')
+        expect(modelManagementSource).toContain('const applyCatalogResponse = useCallback(')
+        expect(modelManagementSource).toContain('setCatalogMeta(catalog.meta)')
+        expect(modelManagementSource).toContain('applyCatalogResponse(response.catalog)')
+        expect(modelManagementSource).toContain('catalogMeta?.recovered_from_previous')
+        expect(modelManagementSource).toContain('catalogMeta.current_error')
+        expectSourceToContain(
+            modelManagementSource,
+            // language=TEXT format=false
+            '<div className={styles.recoveryWarning} role="status">'
+        )
+    })
 
     test('polls the durable status endpoint and renders accessible progress', () => {
         expect(costRecalculationSource).toContain(
-            'modelPricesApi.getRecalculationStatus({ signal: controller.signal })',
-        );
-        expect(costRecalculationSource).toContain('modelPricesApi.startRecalculation()');
-        expect(costRecalculationSource).toContain('role=\'progressbar\'');
-        expect(costRecalculationSource).toContain('aria-valuenow={progress}');
-        expect(costRecalculationSource).toContain('processed_events');
-        expect(costRecalculationSource).toContain('rollup_done_days');
-        expect(costRecalculationSource).toContain('status.status !== \'ok\' && status.error');
-        expect(costRecalculationSource).toContain('status.status !== \'ok\' && status.restart_reason');
-    });
+            'modelPricesApi.getRecalculationStatus({ signal: controller.signal })'
+        )
+        expect(costRecalculationSource).toContain('modelPricesApi.startRecalculation()')
+        expectSourceToContain(
+            costRecalculationSource,
+            '<div className={styles.progressBar} role="progressbar" ' +
+                'aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}'
+        )
+        expect(costRecalculationSource).toContain('processed_events')
+        expect(costRecalculationSource).toContain('rollup_done_days')
+        expect(costRecalculationSource).toContain("status.status !== 'ok' && status.error")
+        expect(costRecalculationSource).toContain("status.status !== 'ok' && status.restart_reason")
+    })
 
     test('keeps price writes in the explicit save handler', () => {
-        const handlerStart = source.indexOf('    const handleSetModelPrices = useCallback(');
-        const handlerEnd   = source.indexOf('    const usage', handlerStart);
-        const saveHandler  = source.slice(handlerStart, handlerEnd);
+        const handlerStart = source.indexOf('    const handleSetModelPrices = useCallback(')
+        const handlerEnd = source.indexOf('    const usage', handlerStart)
+        const saveHandler = source.slice(handlerStart, handlerEnd)
 
-        expect(handlerStart).toBeGreaterThan(-1);
-        expect(handlerEnd).toBeGreaterThan(handlerStart);
-        expect(saveHandler).toContain('await saveModelPrices(prices)');
-        expect(saveHandler).toContain('result.recalculation_pending');
-        expect(saveHandler).toContain('await modelPricesApi.waitForRecalculation()');
-        expect(saveHandler).toContain('await handleAfterPricesSaved()');
-    });
+        expect(handlerStart).toBeGreaterThan(-1)
+        expect(handlerEnd).toBeGreaterThan(handlerStart)
+        expect(saveHandler).toContain('await saveModelPrices(prices)')
+        expect(saveHandler).toContain('result.recalculation_pending')
+        expect(saveHandler).toContain('await modelPricesApi.waitForRecalculation()')
+        expect(saveHandler).toContain('await handleAfterPricesSaved()')
+    })
 
     test('preserves untouched manifest metadata and defaults new price metadata', () => {
-        const file                           = 'pages/ModelManagementPage.tsx';
-        const scope: Record<string, unknown> = {};
+        const file = 'pages/ModelManagementPage.tsx'
+        const scope: Record<string, unknown> = {}
         for (const name of ['priceInput', 'priceToInputs']) {
-            scope[name] = sourceCallback(file, name, scope);
+            scope[name] = sourceCallback(file, name, scope)
         }
-        const parsePrice                  = sourceCallback<(
-            input: string, output: string, cacheRead: string, cacheWrite: string, cache5m: string, cache1h: string,
-            original?: ModelCatalogPrice,
-        ) => { ok: boolean; price?: ModelCatalogPrice | null }>(file, 'parseOptionalPrice', scope);
+        const parsePrice = sourceCallback<
+            (
+                input: string,
+                output: string,
+                cacheRead: string,
+                cacheWrite: string,
+                cache5m: string,
+                cache1h: string,
+                original?: ModelCatalogPrice
+            ) => { ok: boolean; price?: ModelCatalogPrice | null }
+        >(file, 'parseOptionalPrice', scope)
         const original: ModelCatalogPrice = {
-            prompt: 1, completion: 2, cache_write_5m: 0, cache_write_1h: 3,
-            status: 'partial', auto_apply: false, currency: 'USD', source: 'reference-fixture',
-            checked_at: '2026-11-01', limitations: ['reference only'],
-        };
-        expect(parsePrice('1', '2', '', '', '0', '3', original).price).toBe(original);
-        const edited = parsePrice('4', '2', '', '', '', '', original);
-        expect(edited.ok).toBe(true);
+            prompt: 1,
+            completion: 2,
+            cache_write_5m: 0,
+            cache_write_1h: 3,
+            status: 'partial',
+            auto_apply: false,
+            currency: 'USD',
+            source: 'reference-fixture',
+            checked_at: '2026-11-01',
+            limitations: ['reference only'],
+        }
+        expect(parsePrice('1', '2', '', '', '0', '3', original).price).toBe(original)
+        const edited = parsePrice('4', '2', '', '', '', '', original)
+        expect(edited.ok).toBe(true)
         expect(edited.price).toMatchObject({
-                                               prompt: 4,
-                                               completion: 2,
-                                               status: 'partial',
-                                               auto_apply: false,
-                                               currency: 'USD',
-                                               source: original.source,
-                                               checked_at: original.checked_at,
-                                               limitations: original.limitations,
-                                           });
-        expect(edited.price).not.toHaveProperty('cache_write_5m');
-        expect(edited.price).not.toHaveProperty('cache_write_1h');
-        expect(parsePrice('4', '', '', '', '', '', { prompt: 1 })).toEqual({ ok: true, price: { prompt: 4 } });
+            prompt: 4,
+            completion: 2,
+            status: 'partial',
+            auto_apply: false,
+            currency: 'USD',
+            source: original.source,
+            checked_at: original.checked_at,
+            limitations: original.limitations,
+        })
+        expect(edited.price).not.toHaveProperty('cache_write_5m')
+        expect(edited.price).not.toHaveProperty('cache_write_1h')
+        expect(parsePrice('4', '', '', '', '', '', { prompt: 1 })).toEqual({ ok: true, price: { prompt: 4 } })
         expect(parsePrice('4', '', '', '', '', '')).toEqual({
-                                                                ok: true,
-                                                                price: {
-                                                                    prompt: 4,
-                                                                    status: 'complete',
-                                                                    auto_apply: true,
-                                                                    currency: 'USD',
-                                                                },
-                                                            });
-        expect(modelManagementSource).toContain('editDraft.originalPrice');
-        expect(modelManagementSource).toContain('value={editDraft.cacheWrite5m}');
-        expect(modelManagementSource).toContain('value={editDraft.cacheWrite1h}');
-        expect(modelManagementSource).toContain('value={addDraft.cacheWrite5m}');
-        expect(modelManagementSource).toContain('value={addDraft.cacheWrite1h}');
-    });
+            ok: true,
+            price: {
+                prompt: 4,
+                status: 'complete',
+                auto_apply: true,
+                currency: 'USD',
+            },
+        })
+        expect(modelManagementSource).toContain('editDraft.originalPrice')
+        expect(modelManagementSource).toContain('value={editDraft.cacheWrite5m}')
+        expect(modelManagementSource).toContain('value={editDraft.cacheWrite1h}')
+        expect(modelManagementSource).toContain('value={addDraft.cacheWrite5m}')
+        expect(modelManagementSource).toContain('value={addDraft.cacheWrite1h}')
+    })
 
     test('defines model pricing and request cost states in every supported locale', () => {
-        const keys      = [
+        const keys = [
             'cache_read_price',
             'cache_write_price',
             'cache_write_5m_price',
@@ -148,7 +173,7 @@ describe('usage model price loading', () => {
             'recovery_warning_title',
             'recovery_warning_detail',
             'recovery_warning_error',
-        ];
+        ] as const
         const usageKeys = [
             'request_events_cost',
             'request_events_cache_read_short',
@@ -173,19 +198,17 @@ describe('usage model price loading', () => {
             'request_events_pricing_category_output',
             'request_events_pricing_category_reasoning',
             'request_events_pricing_category_unclassified',
-        ];
-        for (const localeName of ['en', 'ru', 'zh-CN', 'zh-TW']) {
-            const locale = JSON.parse(
-                readFileSync(new URL(`../src/i18n/locales/${localeName}.json`, import.meta.url), 'utf8'),
-            );
+        ] as const
+        for (const localeName of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
+            const locale = translations[localeName]
             for (const key of keys) {
-                expect(locale.model_management[key]).toBeTruthy();
-                expect(locale.model_management[key]).not.toBe(key);
+                expect(locale.model_management[key]).toBeTruthy()
+                expect(locale.model_management[key]).not.toBe(key)
             }
             for (const key of usageKeys) {
-                expect(locale.usage_stats[key]).toBeTruthy();
-                expect(locale.usage_stats[key]).not.toBe(key);
+                expect(locale.usage_stats[key]).toBeTruthy()
+                expect(locale.usage_stats[key]).not.toBe(key)
             }
         }
-    });
-});
+    })
+})

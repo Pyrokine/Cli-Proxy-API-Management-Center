@@ -1,3 +1,5 @@
+import { translations } from '@/i18n/locales'
+import type { Language } from '@/types'
 import {compareLooseSemver, parseLooseSemver} from '@/utils/looseSemver'
 import {describe, expect, test} from 'bun:test'
 import {readFileSync} from 'node:fs'
@@ -36,10 +38,7 @@ function bannerHarness({
             __COMPAT_MIN_SERVER__: minServerVersion,
         },
     )
-    const dictionary     = JSON.parse(readFileSync(
-        new URL(`../src/i18n/locales/${locale}.json`, import.meta.url),
-        'utf8',
-    ))
+    const dictionary = translations[locale as Language] as Record<string, Record<string, unknown>>
     const t              = (key: string, values: Record<string, unknown> = {}) => {
         const [group, entry] = key.split('.')
         return String(dictionary[group]?.[entry] ?? values.defaultValue ?? key)

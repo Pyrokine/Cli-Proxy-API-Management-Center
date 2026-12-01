@@ -1,38 +1,41 @@
-import {useEffect, useMemo, useState} from 'react'
-import type {HttpMethod, ParsedLogLine, PersistedLogFilters, StatusGroup} from './logTypes'
-import {resolveStatusGroup} from './logTypes'
+import { useEffect, useMemo, useState } from 'react'
+import type { HttpMethod, ParsedLogLine, PersistedLogFilters, StatusGroup } from './logTypes'
+import { resolveStatusGroup } from './logTypes'
 
 const PATH_FILTER_LIMIT = 12
 
-export const normalizeLogPathFilters = (paths: string[]): string[] =>
-    [
-        ...new Set(paths.map((path) => {
-            const trimmed = path.trim()
-            return trimmed.startsWith('"') && trimmed.endsWith('"') ? trimmed.slice(1, -1) : trimmed
-        }).filter(Boolean)),
-    ]
+export const normalizeLogPathFilters = (paths: string[]): string[] => [
+    ...new Set(
+        paths
+            .map(path => {
+                const trimmed = path.trim()
+                return trimmed.startsWith('"') && trimmed.endsWith('"') ? trimmed.slice(1, -1) : trimmed
+            })
+            .filter(Boolean)
+    ),
+]
 
 export const buildLogPathOptions = (
     parsedLines: ParsedLogLine[],
-    selectedPaths: string[],
+    selectedPaths: string[]
 ): Array<{ path: string; count: number }> => {
     const counts = new Map<string, number>()
-    parsedLines.forEach((line) => {
+    parsedLines.forEach(line => {
         if (line.path) {
             counts.set(line.path, (counts.get(line.path) ?? 0) + 1)
         }
     })
     const popular = Array.from(counts.entries())
-                         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-                         .slice(0, PATH_FILTER_LIMIT)
-                         .map(([path]) => path)
-    return [...new Set([...popular, ...selectedPaths])].map((path) => ({
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, PATH_FILTER_LIMIT)
+        .map(([path]) => path)
+    return [...new Set([...popular, ...selectedPaths])].map(path => ({
         path,
         count: counts.get(path) ?? 0,
     }))
 }
 
-const areArraysEqual = <T, >(left: T[], right: T[]) =>
+const areArraysEqual = <T>(left: T[], right: T[]) =>
     left.length === right.length && left.every((item, index) => item === right[index])
 
 interface UseLogFiltersOptions {
@@ -61,7 +64,7 @@ interface UseLogFiltersReturn {
 export const matchesLogFilters = (
     line: ParsedLogLine,
     levelFilter: string,
-    filters: Pick<UseLogFiltersReturn, 'methodFilterSet' | 'statusFilterSet' | 'pathFilterSet'>,
+    filters: Pick<UseLogFiltersReturn, 'methodFilterSet' | 'statusFilterSet' | 'pathFilterSet'>
 ): boolean => {
     if (levelFilter && line.level !== levelFilter) {
         return false
@@ -81,17 +84,13 @@ export function useLogFilters(options: UseLogFiltersOptions): UseLogFiltersRetur
 
     const [methodFilters, setMethodFilters] = useState<HttpMethod[]>(() => initialFilters?.methodFilters ?? [])
     const [statusFilters, setStatusFilters] = useState<StatusGroup[]>(() => initialFilters?.statusFilters ?? [])
-    const [pathFilters, setPathFilters]     =
-              useState<
-                  string[]>(
-                  () =>
-                      normalizeLogPathFilters(
-                          initialFilters?.pathFilters ??
-                          []))
+    const [pathFilters, setPathFilters] = useState<string[]>(() =>
+        normalizeLogPathFilters(initialFilters?.pathFilters ?? [])
+    )
 
     const methodCounts = useMemo(() => {
         const counts: Partial<Record<HttpMethod, number>> = {}
-        parsedLines.forEach((line) => {
+        parsedLines.forEach(line => {
             if (!line.method) {
                 return
             }
@@ -102,7 +101,7 @@ export function useLogFilters(options: UseLogFiltersOptions): UseLogFiltersRetur
 
     const statusCounts = useMemo(() => {
         const counts: Partial<Record<StatusGroup, number>> = {}
-        parsedLines.forEach((line) => {
+        parsedLines.forEach(line => {
             const statusGroup = resolveStatusGroup(line.statusCode)
             if (!statusGroup) {
                 return
@@ -112,13 +111,10 @@ export function useLogFilters(options: UseLogFiltersOptions): UseLogFiltersRetur
         return counts
     }, [parsedLines])
 
-    const pathOptions          = useMemo(
-        () => buildLogPathOptions(parsedLines, pathFilters),
-        [parsedLines, pathFilters],
-    )
-    const methodFilterSet      = useMemo(() => new Set(methodFilters), [methodFilters])
-    const statusFilterSet      = useMemo(() => new Set(statusFilters), [statusFilters])
-    const pathFilterSet        = useMemo(() => new Set(pathFilters), [pathFilters])
+    const pathOptions = useMemo(() => buildLogPathOptions(parsedLines, pathFilters), [parsedLines, pathFilters])
+    const methodFilterSet = useMemo(() => new Set(methodFilters), [methodFilters])
+    const statusFilterSet = useMemo(() => new Set(statusFilters), [statusFilters])
+    const pathFilterSet = useMemo(() => new Set(pathFilters), [pathFilters])
     const hasStructuredFilters = methodFilters.length > 0 || statusFilters.length > 0 || pathFilters.length > 0
 
     useEffect(() => {
@@ -134,22 +130,22 @@ export function useLogFilters(options: UseLogFiltersOptions): UseLogFiltersRetur
             return
         }
         onFiltersChange({
-                            methodFilters,
-                            statusFilters,
-                            pathFilters,
-                        })
+            methodFilters,
+            statusFilters,
+            pathFilters,
+        })
     }, [initialFilters, methodFilters, onFiltersChange, statusFilters, pathFilters])
 
     const toggleMethodFilter = (method: HttpMethod) => {
-        setMethodFilters((prev) => (prev.includes(method) ? prev.filter((item) => item !== method) : [...prev, method]))
+        setMethodFilters(prev => (prev.includes(method) ? prev.filter(item => item !== method) : [...prev, method]))
     }
 
     const toggleStatusFilter = (group: StatusGroup) => {
-        setStatusFilters((prev) => (prev.includes(group) ? prev.filter((item) => item !== group) : [...prev, group]))
+        setStatusFilters(prev => (prev.includes(group) ? prev.filter(item => item !== group) : [...prev, group]))
     }
 
     const togglePathFilter = (path: string) => {
-        setPathFilters((prev) => (prev.includes(path) ? prev.filter((item) => item !== path) : [...prev, path]))
+        setPathFilters(prev => (prev.includes(path) ? prev.filter(item => item !== path) : [...prev, path]))
     }
 
     const clearStructuredFilters = () => {

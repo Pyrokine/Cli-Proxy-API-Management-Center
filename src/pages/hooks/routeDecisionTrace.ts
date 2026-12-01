@@ -1,4 +1,4 @@
-import type {RequestLogState} from '@/services/api/usage'
+import type { RequestLogState } from '@/services/api/usage'
 
 type RouteDecisionCandidateScope = 'complete' | 'selected_only' | 'unknown'
 export type RouteDecisionQuotaStatus = 'fresh' | 'stale' | 'unknown' | ''
@@ -87,19 +87,23 @@ type RouteDecisionTraceStateBase = Readonly<{
 type RouteDecisionTraceNonReadyStatus = Exclude<RouteDecisionTraceStatus, 'ready'>
 
 export type RouteDecisionTraceState =
-    | Readonly<RouteDecisionTraceStateBase & {
-    status: 'ready'
-    decision: RouteDecisionSnapshot
-}>
-    | Readonly<RouteDecisionTraceStateBase & {
-    status: RouteDecisionTraceNonReadyStatus
-    decision: null
-}>
+    | Readonly<
+          RouteDecisionTraceStateBase & {
+              status: 'ready'
+              decision: RouteDecisionSnapshot
+          }
+      >
+    | Readonly<
+          RouteDecisionTraceStateBase & {
+              status: RouteDecisionTraceNonReadyStatus
+              decision: null
+          }
+      >
 
 const ROUTE_TRACE_MARKER = '=== ROUTE TRACE ==='
 
 export const requestLogStateToRouteDecisionStatus = (
-    requestLogState: RequestLogState,
+    requestLogState: RequestLogState
 ): RouteDecisionTraceNonReadyStatus => {
     switch (requestLogState) {
         case 'pending':
@@ -128,25 +132,24 @@ const emptyCooldown = (): RouteDecisionCooldown => ({
 
 export const createRouteDecisionTraceState = (
     status: RouteDecisionTraceStatus,
-    overrides: Partial<RouteDecisionTraceStateBase> & { decision?: RouteDecisionSnapshot | null } = {},
-): RouteDecisionTraceState => ({
-    status,
-    decision: status === 'ready' ? overrides.decision ?? null : null,
-    attempt: null,
-    omittedEvents: 0,
-    invalidLines: 0,
-    requestLogTruncated: false,
-    requestLogState: '',
-    message: '',
-    ...overrides,
-}) as RouteDecisionTraceState
+    overrides: Partial<RouteDecisionTraceStateBase> & { decision?: RouteDecisionSnapshot | null } = {}
+): RouteDecisionTraceState =>
+    ({
+        status,
+        decision: status === 'ready' ? (overrides.decision ?? null) : null,
+        attempt: null,
+        omittedEvents: 0,
+        invalidLines: 0,
+        requestLogTruncated: false,
+        requestLogState: '',
+        message: '',
+        ...overrides,
+    }) as RouteDecisionTraceState
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null
+    value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
 
-const stringValue = (value: unknown): string => typeof value === 'string' ? value.trim() : ''
+const stringValue = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 
 const finiteNumber = (value: unknown): number | null =>
     typeof value === 'number' && Number.isFinite(value) ? value : null
@@ -156,7 +159,7 @@ const nonNegativeInteger = (value: unknown): number => {
     return number !== null && Number.isInteger(number) && number >= 0 ? number : 0
 }
 
-const nullableBoolean = (value: unknown): boolean | null => typeof value === 'boolean' ? value : null
+const nullableBoolean = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null)
 
 const nullableNonNegativeNumber = (value: unknown): number | null => {
     const number = finiteNumber(value)
@@ -174,9 +177,7 @@ const quotaStatus = (value: unknown): RouteDecisionQuotaStatus => {
 }
 
 const stringArray = (value: unknown): string[] =>
-    Array.isArray(value)
-    ? value.map(stringValue).filter((entry) => entry !== '')
-    : []
+    Array.isArray(value) ? value.map(stringValue).filter(entry => entry !== '') : []
 
 const parseCooldown = (value: unknown): RouteDecisionCooldown => {
     const record = asRecord(value)
@@ -196,7 +197,7 @@ const parseCooldown = (value: unknown): RouteDecisionCooldown => {
 }
 
 const parseCandidate = (value: unknown): RouteDecisionCandidate | null => {
-    const record    = asRecord(value)
+    const record = asRecord(value)
     const authIndex = stringValue(record?.auth_index)
     if (!record || !authIndex) {
         return null
@@ -232,7 +233,7 @@ const parseSelection = (value: unknown): RouteDecisionSelection | null => {
     if (value === null || value === undefined) {
         return null
     }
-    const record    = asRecord(value)
+    const record = asRecord(value)
     const authIndex = stringValue(record?.auth_index)
     if (!record || !authIndex) {
         return null
@@ -252,15 +253,15 @@ const parseCandidateScope = (value: unknown): RouteDecisionCandidateScope => {
 }
 
 const parseDecision = (value: unknown): RouteDecisionSnapshot | null => {
-    const record   = asRecord(value)
+    const record = asRecord(value)
     const strategy = stringValue(record?.strategy)
     if (!record || !strategy || !Array.isArray(record.candidates)) {
         return null
     }
-    const candidates        = record.candidates.map(parseCandidate)
-    const selected          = parseSelection(record.selected)
+    const candidates = record.candidates.map(parseCandidate)
+    const selected = parseSelection(record.selected)
     const selectedMalformed = record.selected !== null && record.selected !== undefined && selected === null
-    if (candidates.some((candidate) => candidate === null) || selectedMalformed) {
+    if (candidates.some(candidate => candidate === null) || selectedMalformed) {
         return null
     }
     return {
@@ -296,11 +297,11 @@ export function parseRouteDecisionTrace(content: string, requestLogTruncated: bo
     }
 
     let decision: RouteDecisionSnapshot | null = null
-    let attempt: number | null                 = null
-    let omittedEvents                          = 0
-    let invalidLines                           = 0
-    let sawRouteDecision                       = false
-    let lastRouteDecisionInvalid               = false
+    let attempt: number | null = null
+    let omittedEvents = 0
+    let invalidLines = 0
+    let sawRouteDecision = false
+    let lastRouteDecisionInvalid = false
     for (const rawLine of lines) {
         const line = rawLine.trim()
         if (!line) {
@@ -325,21 +326,19 @@ export function parseRouteDecisionTrace(content: string, requestLogTruncated: bo
         if (stringValue(record.action) !== 'route.decision') {
             continue
         }
-        sawRouteDecision     = true
+        sawRouteDecision = true
         const parsedDecision = parseDecision(record.decision)
         if (!parsedDecision) {
-            decision                 = null
-            attempt                  = null
+            decision = null
+            attempt = null
             lastRouteDecisionInvalid = true
             ++invalidLines
             continue
         }
-        decision                 = parsedDecision
+        decision = parsedDecision
         lastRouteDecisionInvalid = false
-        const parsedAttempt      = finiteNumber(record.attempt)
-        attempt                  = parsedAttempt !== null && Number.isInteger(parsedAttempt) && parsedAttempt > 0
-                                   ? parsedAttempt
-                                   : null
+        const parsedAttempt = finiteNumber(record.attempt)
+        attempt = parsedAttempt !== null && Number.isInteger(parsedAttempt) && parsedAttempt > 0 ? parsedAttempt : null
     }
 
     if (sawRouteDecision && lastRouteDecisionInvalid) {

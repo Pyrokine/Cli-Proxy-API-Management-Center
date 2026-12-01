@@ -1,4 +1,4 @@
-import type {LogState} from './logTypes'
+import type { LogState } from './logTypes'
 
 export const MAX_LOG_TEXT_UNITS = 8 * 1024 * 1024
 
@@ -19,15 +19,20 @@ export function appendLogBuffer(previous: LogState, lines: string[], maxLines: n
 export function shouldCatchUpLogPage(
     page: { lines: string[]; nextCursor?: string; cursorReset?: boolean },
     requestedCursor: string | undefined,
-    pageSize: number,
+    pageSize: number
 ): boolean {
-    return Boolean(requestedCursor && page.nextCursor && page.nextCursor !== requestedCursor &&
-                   !page.cursorReset && page.lines.length >= pageSize)
+    return Boolean(
+        requestedCursor &&
+        page.nextCursor &&
+        page.nextCursor !== requestedCursor &&
+        !page.cursorReset &&
+        page.lines.length >= pageSize
+    )
 }
 
 export function trimLogBuffer(lines: string[], maxLines: number, maxTextUnits = MAX_LOG_TEXT_UNITS): string[] {
     let textUnits = lines.reduce((total, line) => total + line.length + 1, 0)
-    let first     = 0
+    let first = 0
     while (lines.length - first > 1 && (lines.length - first > maxLines || textUnits > maxTextUnits)) {
         textUnits -= lines[first].length + 1
         ++first

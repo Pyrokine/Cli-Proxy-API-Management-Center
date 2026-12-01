@@ -3,8 +3,8 @@
  * 支持用户选择时区，影响全局日期时间显示
  */
 
-import {create} from 'zustand'
-import {persist} from 'zustand/middleware'
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
 
 const STORAGE_KEY = 'cli-proxy-timezone'
 
@@ -36,10 +36,10 @@ export const TIMEZONE_OPTIONS: readonly { value: string; label: string }[] = [
 
 export const useTimezoneStore = create<TimezoneState>()(
     persist(
-        (set) => ({
+        set => ({
             timezone: '',
 
-            setTimezone: (tz) => {
+            setTimezone: tz => {
                 // 验证时区是否合法
                 if (tz !== '') {
                     try {
@@ -51,8 +51,8 @@ export const useTimezoneStore = create<TimezoneState>()(
                 set({ timezone: tz })
             },
         }),
-        { name: STORAGE_KEY },
-    ),
+        { name: STORAGE_KEY }
+    )
 )
 
 /** 获取当前有效时区（供非组件代码调用） */

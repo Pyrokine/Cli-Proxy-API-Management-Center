@@ -3,7 +3,7 @@
  * 与基线 /config 返回结构保持一致（内部使用驼峰形式）
  */
 
-import type {GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig} from './provider'
+import type { GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from './provider'
 
 export interface QuotaExceededConfig {
     switchProject?: boolean

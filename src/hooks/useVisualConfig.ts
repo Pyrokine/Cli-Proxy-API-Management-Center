@@ -1,28 +1,25 @@
 import type {
-    PayloadFilterRule,
-    PayloadParamEntry,
-    PayloadParamValidationErrorCode,
     PayloadParamValueType,
-    PayloadRule,
     VisualConfigValidationErrorCode,
     VisualConfigValidationErrors,
     VisualConfigValues,
 } from '@/types/visualConfig'
-import {DEFAULT_VISUAL_VALUES} from '@/types/visualConfig'
-import {parseGoDuration, parsePositiveGoDuration} from '@/utils/apiKeyPolicy'
-import {getOAuthErrorRuleIssues, OAuthErrorRulesDraftError} from '@/utils/oauthErrorRules'
-import {getOAuthModelAliasError} from '@/utils/oauthModelAlias'
-import {useCallback, useMemo, useRef, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {parse as parseYaml} from 'yaml'
+import { DEFAULT_VISUAL_VALUES } from '@/types/visualConfig'
+import { parseGoDuration, parsePositiveGoDuration } from '@/utils/apiKeyPolicy'
+import { getOAuthErrorRuleIssues, OAuthErrorRulesDraftError } from '@/utils/oauthErrorRules'
+import { getOAuthModelAliasError } from '@/utils/oauthModelAlias'
+import { MINUTE_MS, SECOND_MS } from '@/utils/time/durations'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import {
     type ApiKeysStorageMetadata,
     areVisualConfigValuesEqual,
     decodeVisualConfigYaml,
     DEFAULT_API_KEYS_STORAGE_METADATA,
     encodeVisualConfigYaml,
-    getPayloadModelHeaderError,
     hasInvalidPayloadReplacementChanges,
+    hasPayloadParamValidationErrors,
     integerFieldValue,
     isPluginStoreAuthMatchMissing,
     parseVisualConfigInteger,
@@ -31,13 +28,23 @@ import {
     VISUAL_INTEGER_FIELDS,
 } from './visualConfigCodec'
 
-export {hasImageArtifactCacheChanges} from './visualConfigCodec'
+export {
+    getPayloadParamValidationError,
+    hasImageArtifactCacheChanges,
+    hasPayloadParamValidationErrors,
+} from './visualConfigCodec'
 
 function deepClone<T>(value: T): T {
     if (typeof structuredClone === 'function') {
         return structuredClone(value)
     }
-    return JSON.parse(JSON.stringify(value)) as T
+    if (Array.isArray(value)) {
+        return value.map(deepClone) as T
+    }
+    if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, deepClone(child)])) as T
+    }
+    return value
 }
 
 function getNonNegativeIntegerError(value: string): VisualConfigValidationErrorCode | undefined {
@@ -57,10 +64,18 @@ function parseOptionalInteger(value: string): number | undefined {
     }
 }
 
+const MAX_IPV4_OCTET = 255
+const MIN_QUOTA_REFRESH_SECONDS = MINUTE_MS / SECOND_MS
+const MIN_QUOTA_MAX_REFRESH_SECONDS = 5 * MIN_QUOTA_REFRESH_SECONDS
+const DEFAULT_RELAY_MAX_SESSIONS = 32
+const UDP_PORTS_PER_RELAY_SESSION = 2
+
 function isLiteralIP(value: string): boolean {
     const ip = value.trim()
     if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip)) {
-        return ip.split('.').every((part) => (part.length === 1 || !part.startsWith('0')) && Number(part) <= 255)
+        return ip
+            .split('.')
+            .every(part => (part.length === 1 || !part.startsWith('0')) && Number(part) <= MAX_IPV4_OCTET)
     }
     if (!ip.includes(':') || !/^[\da-f:.]+$/i.test(ip)) {
         return false
@@ -91,7 +106,7 @@ function getQuotaRefreshIntervalError(values: VisualConfigValues): VisualConfigV
         return baseError
     }
     const interval = parseOptionalInteger(values.quotaRefreshInterval) ?? 600
-    if (interval < 60) {
+    if (interval < MIN_QUOTA_REFRESH_SECONDS) {
         return 'quota_refresh_interval_range'
     }
     return undefined
@@ -102,9 +117,9 @@ function getQuotaRefreshMaxIntervalError(values: VisualConfigValues): VisualConf
     if (baseError || !values.quotaRefreshEnabled) {
         return baseError
     }
-    const interval    = parseOptionalInteger(values.quotaRefreshInterval) ?? 600
+    const interval = parseOptionalInteger(values.quotaRefreshInterval) ?? 600
     const maxInterval = parseOptionalInteger(values.quotaRefreshMaxInterval) ?? 1800
-    if (maxInterval < 300 || maxInterval < interval) {
+    if (maxInterval < Math.max(MIN_QUOTA_MAX_REFRESH_SECONDS, interval)) {
         return 'quota_refresh_max_interval_range'
     }
     return undefined
@@ -126,17 +141,12 @@ function getOAuthExcludedModelsError(text: string): VisualConfigValidationErrorC
     if (typeof value !== 'object' || Array.isArray(value)) {
         return 'oauth_exclusions_invalid'
     }
-    return (
-        Object.entries(value as Record<string, unknown>).some(
-            ([channel, rules]) => !channel.trim() ||
-                                  !Array.isArray(rules) ||
-                                  rules.some(
-                                      (rule) => typeof rule !==
-                                  'string' ||
-                                  !rule.trim())) ?
-        'oauth_exclusions_invalid' :
-        undefined
+    return Object.entries(value as Record<string, unknown>).some(
+        ([channel, rules]) =>
+            !channel.trim() || !Array.isArray(rules) || rules.some(rule => typeof rule !== 'string' || !rule.trim())
     )
+        ? 'oauth_exclusions_invalid'
+        : undefined
 }
 
 function getOAuthSettingsError(text: string, baselineText?: string): VisualConfigValidationErrorCode | undefined {
@@ -146,8 +156,9 @@ function getOAuthSettingsError(text: string, baselineText?: string): VisualConfi
     let value: unknown
     let previous: unknown
     try {
-        value    = parseYaml(text);
-        previous = parseYaml(baselineText || '{}')
+        const options = { intAsBigInt: true, merge: true }
+        value = parseYaml(text, options)
+        previous = parseYaml(baselineText || '{}', options)
     } catch {
         return 'oauth_rules_shape'
     }
@@ -157,9 +168,10 @@ function getOAuthSettingsError(text: string, baselineText?: string): VisualConfi
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
         return 'oauth_rules_shape'
     }
-    const baseline = previous && typeof previous === 'object' && !Array.isArray(previous) ?
-                     previous as Record<string, unknown> :
-        {}
+    const baseline =
+        previous && typeof previous === 'object' && !Array.isArray(previous)
+            ? (previous as Record<string, unknown>)
+            : {}
     const channels = new Set<string>()
     for (const [provider, rules] of Object.entries(value as Record<string, unknown>)) {
         const channel = provider.trim().toLowerCase()
@@ -167,21 +179,30 @@ function getOAuthSettingsError(text: string, baselineText?: string): VisualConfi
             return 'oauth_rules_shape'
         }
         channels.add(channel)
-        const oldRules  = Array.isArray(baseline[provider]) ? baseline[provider] as unknown[] : []
-        const unchanged = new Set(oldRules.map((row) => JSON.stringify(row)))
+        const oldRules = Array.isArray(baseline[provider]) ? (baseline[provider] as unknown[]) : []
+        const unchanged = new Set(oldRules.map(row => stringifyYaml(row)))
         for (const raw of rules) {
-            if (unchanged.has(JSON.stringify(raw))) {
+            if (unchanged.has(stringifyYaml(raw))) {
                 continue
             }
             if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
                 return 'oauth_rules_shape'
             }
             const rule = raw as Record<string, unknown>
-            if (typeof rule.name !== 'string' || !rule.name.trim() ||
-                (rule.alias !== undefined && typeof rule.alias !== 'string')) {
+            if (
+                typeof rule.name !== 'string' ||
+                !rule.name.trim() ||
+                (rule.alias !== undefined && typeof rule.alias !== 'string')
+            ) {
                 return 'oauth_settings_invalid'
             }
-            if (rule['max-context-length'] !== undefined && !Number.isSafeInteger(rule['max-context-length'])) {
+            const maxContextLength = rule['max-context-length']
+            if (
+                maxContextLength !== undefined &&
+                !Number.isSafeInteger(
+                    typeof maxContextLength === 'bigint' ? Number(maxContextLength) : maxContextLength
+                )
+            ) {
                 return 'oauth_settings_integer'
             }
         }
@@ -189,18 +210,30 @@ function getOAuthSettingsError(text: string, baselineText?: string): VisualConfi
     return undefined
 }
 
+function getIntegerFieldError(
+    field: string,
+    { minimum, maximum }: { minimum: number; maximum: number }
+): VisualConfigValidationErrorCode {
+    switch (field) {
+        case 'port':
+            return 'port_range'
+        case 'redisUsageQueueRetentionSeconds':
+            return 'integer_range_1_3600'
+        case 'codexLiveMediaRelayUDPPortMin':
+        case 'codexLiveMediaRelayUDPPortMax':
+            return 'integer_range_0_65535'
+        default:
+            return minimum < 0 || maximum < Number.MAX_SAFE_INTEGER ? 'payload_invalid_number' : 'non_negative_integer'
+    }
+}
+
 export function getVisualConfigValidationErrors(
     values: VisualConfigValues,
-    baseline?: VisualConfigValues,
+    baseline?: VisualConfigValues
 ): VisualConfigValidationErrors {
     const errors: VisualConfigValidationErrors = {}
-    const quotaRefreshChanged                  = !baseline ||
-                                                 values.quotaRefreshEnabled !==
-                                                 baseline.quotaRefreshEnabled ||
-                                                 values.quotaRefreshInterval !==
-                                                 baseline.quotaRefreshInterval ||
-                                                 values.quotaRefreshMaxInterval !==
-                                                 baseline.quotaRefreshMaxInterval
+    const quotaRefreshFields = ['quotaRefreshEnabled', 'quotaRefreshInterval', 'quotaRefreshMaxInterval'] as const
+    const quotaRefreshChanged = !baseline || quotaRefreshFields.some(field => values[field] !== baseline[field])
     for (const [field, contract] of Object.entries(VISUAL_INTEGER_FIELDS)) {
         if (!quotaRefreshChanged && contract.path[0] === 'quota-refresh') {
             continue
@@ -212,61 +245,43 @@ export function getVisualConfigValidationErrors(
         try {
             parseVisualConfigInteger(value, contract.minimum, contract.maximum)
         } catch {
-            errors[field as keyof VisualConfigValidationErrors] = field === 'port'
-                                                                  ? 'port_range'
-                                                                  : field === 'redisUsageQueueRetentionSeconds'
-                                                                    ?
-                                                                    'integer_range_1_3600'
-                                                                    :
-                                                                    field ===
-                                                                    'codexLiveMediaRelayUDPPortMin' ||
-                                                                    field ===
-                                                                    'codexLiveMediaRelayUDPPortMax'
-                                                                    ?
-                                                                    'integer_range_0_65535'
-                                                                    :
-                                                                    contract.minimum <
-                                                                    0 ||
-                                                                    contract.maximum <
-                                                                    Number.MAX_SAFE_INTEGER
-                                                                    ? 'payload_invalid_number'
-                                                                    : 'non_negative_integer'
+            errors[field as keyof VisualConfigValidationErrors] = getIntegerFieldError(field, contract)
         }
     }
     if (!baseline || values.oauthModelAliasText !== baseline.oauthModelAliasText) {
         errors.oauthModelAliasText = getOAuthModelAliasError(values.oauthModelAliasText)
     }
     if (!baseline || values.oauthSettingsText !== baseline.oauthSettingsText) {
-        errors.oauthSettingsText =
-            getOAuthSettingsError(values.oauthSettingsText, baseline?.oauthSettingsText)
+        errors.oauthSettingsText = getOAuthSettingsError(values.oauthSettingsText, baseline?.oauthSettingsText)
     }
     if (!baseline || values.oauthRequestScopedErrorsText !== baseline.oauthRequestScopedErrorsText) {
         errors.oauthRequestScopedErrorsText = getOAuthErrorRuleIssues(
-            values.oauthRequestScopedErrorsText, baseline?.oauthRequestScopedErrorsText,
+            values.oauthRequestScopedErrorsText,
+            baseline?.oauthRequestScopedErrorsText
         )[0]?.code
     }
     if (!baseline || values.oauthExcludedModelsText !== baseline.oauthExcludedModelsText) {
         errors.oauthExcludedModelsText = getOAuthExcludedModelsError(values.oauthExcludedModelsText)
     }
     if (quotaRefreshChanged) {
-        errors.quotaRefreshInterval    = getQuotaRefreshIntervalError(values)
+        errors.quotaRefreshInterval = getQuotaRefreshIntervalError(values)
         errors.quotaRefreshMaxInterval = getQuotaRefreshMaxIntervalError(values)
     }
-    const pluginAuthBaseline = new Map(baseline?.pluginStoreAuth.map((rule) => [rule.id, rule]))
-    if (values.pluginStoreAuth.some((rule) => isPluginStoreAuthMatchMissing(rule, pluginAuthBaseline.get(rule.id)))) {
+    const pluginAuthBaseline = new Map(baseline?.pluginStoreAuth.map(rule => [rule.id, rule]))
+    if (values.pluginStoreAuth.some(rule => isPluginStoreAuthMatchMissing(rule, pluginAuthBaseline.get(rule.id)))) {
         errors.pluginStoreAuth = 'store_auth_match_required'
     }
     if (hasInvalidPayloadReplacementChanges(values.payloadReplaceRules, baseline?.payloadReplaceRules)) {
         errors.payloadReplaceRules = 'payload_replace_invalid'
     }
     const ttl = values.videoResultAuthCacheTTL.trim()
-    if (ttl && (!baseline || values.videoResultAuthCacheTTL !== baseline.videoResultAuthCacheTTL) &&
-        parsePositiveGoDuration(ttl) === null) {
+    const ttlChanged = values.videoResultAuthCacheTTL !== baseline?.videoResultAuthCacheTTL
+    if (ttl && ttlChanged && parsePositiveGoDuration(ttl) === null) {
         errors.videoResultAuthCacheTTL = 'positive_duration'
     }
     const idleTimeout = values.antigravityConnectionPoolIdleTimeout.trim()
-    if (idleTimeout && (!baseline || idleTimeout !== baseline.antigravityConnectionPoolIdleTimeout.trim()) &&
-        parseGoDuration(idleTimeout) === null) {
+    const idleTimeoutChanged = idleTimeout !== baseline?.antigravityConnectionPoolIdleTimeout.trim()
+    if (idleTimeout && idleTimeoutChanged && parseGoDuration(idleTimeout) === null) {
         errors.antigravityConnectionPoolIdleTimeout = 'invalid_duration'
     }
     if (!values.codexLiveMediaRelayEnabled) {
@@ -283,115 +298,72 @@ export function getVisualConfigValidationErrors(
     if (!errors.codexLiveMediaRelayUDPPortMin && !errors.codexLiveMediaRelayUDPPortMax) {
         const min = Number(values.codexLiveMediaRelayUDPPortMin || 0)
         const max = Number(values.codexLiveMediaRelayUDPPortMax || 0)
+        const requiredPorts = (maxSessions || DEFAULT_RELAY_MAX_SESSIONS) * UDP_PORTS_PER_RELAY_SESSION
         if ((min === 0) !== (max === 0) || min > max) {
             errors.codexLiveMediaRelayUDPPortMin = 'udp_port_pair'
             errors.codexLiveMediaRelayUDPPortMax = 'udp_port_pair'
-        } else if (min > 0 && !errors.codexLiveMediaRelayMaxSessions &&
-                   max - min + 1 < (maxSessions || 32) * 2) {
+        } else if (min > 0 && !errors.codexLiveMediaRelayMaxSessions && max - min + 1 < requiredPorts) {
             errors.codexLiveMediaRelayUDPPortMin = 'udp_port_capacity'
             errors.codexLiveMediaRelayUDPPortMax = 'udp_port_capacity'
         }
     }
-    if (values.codexLiveMediaRelayICEServers.some((server) => {
-        const urls = server.urlsText.split(/\r?\n/).map((url) => url.trim()).filter(Boolean)
-        return urls.length === 0 || urls.some((url) => !isValidIceServerUrl(url))
-    })) {
+    if (
+        values.codexLiveMediaRelayICEServers.some(server => {
+            const urls = server.urlsText
+                .split(/\r?\n/)
+                .map(url => url.trim())
+                .filter(Boolean)
+            return urls.length === 0 || urls.some(url => !isValidIceServerUrl(url))
+        })
+    ) {
         errors.codexLiveMediaRelayICEServers = 'invalid_ice_servers'
     }
     return errors
 }
 
-export function getPayloadParamValidationError(param: PayloadParamEntry): PayloadParamValidationErrorCode | undefined {
-    const trimmedValue = param.value.trim()
-    if (!trimmedValue) {
-        if (param.valueType === 'boolean') {
-            return 'payload_invalid_boolean'
-        }
-        if (param.valueType === 'json') {
-            return 'payload_invalid_json'
-        }
-        return undefined
-    }
-
-    if (param.valueType === 'number') {
-        const parsed = Number(trimmedValue)
-        if (!Number.isFinite(parsed) || (Number.isInteger(parsed) && !Number.isSafeInteger(parsed))) {
-            return 'payload_invalid_number'
-        }
-    }
-
-    if (param.valueType === 'boolean') {
-        if (trimmedValue !== 'true' && trimmedValue !== 'false') {
-            return 'payload_invalid_boolean'
-        }
-    }
-
-    if (param.valueType === 'json') {
-        try {
-            JSON.parse(trimmedValue)
-        } catch {
-            return 'payload_invalid_json'
-        }
-    }
-
-    return undefined
-}
-
-export function hasPayloadParamValidationErrors(rules: Array<PayloadRule | PayloadFilterRule>): boolean {
-    const invalid = (param: PayloadParamEntry) => Boolean(param.path.trim()) &&
-                                                  getPayloadParamValidationError(param) !==
-                                                  undefined
-    return rules.some((rule) =>
-                          rule.params.some((param) => typeof param !== 'string' && invalid(param)) ||
-                          rule.models.some((model) => getPayloadModelHeaderError(model.headers) !== undefined ||
-                          (model.match ?? []).some(invalid) || (model.notMatch ?? []).some(invalid)),
-    )
-}
-
 export function useVisualConfig() {
-    const { t }                                   = useTranslation()
-    const [visualValues, setVisualValuesState]    = useState<VisualConfigValues>({
-                                                                                     ...DEFAULT_VISUAL_VALUES,
-                                                                                 })
-    const [baselineValues, setBaselineValues]     = useState<VisualConfigValues>({
-                                                                                     ...DEFAULT_VISUAL_VALUES,
-                                                                                 })
-    const [baselineYaml, setBaselineYaml]         = useState('')
-    const [apiKeysStorage, setApiKeysStorage]     = useState<ApiKeysStorageMetadata>(DEFAULT_API_KEYS_STORAGE_METADATA)
-    const apiKeysTextRef                          = useRef(DEFAULT_VISUAL_VALUES.apiKeysText)
+    const { t } = useTranslation()
+    const [visualValues, setVisualValuesState] = useState<VisualConfigValues>({
+        ...DEFAULT_VISUAL_VALUES,
+    })
+    const [baselineValues, setBaselineValues] = useState<VisualConfigValues>({
+        ...DEFAULT_VISUAL_VALUES,
+    })
+    const [baselineYaml, setBaselineYaml] = useState('')
+    const [apiKeysStorage, setApiKeysStorage] = useState<ApiKeysStorageMetadata>(DEFAULT_API_KEYS_STORAGE_METADATA)
+    const apiKeysTextRef = useRef(DEFAULT_VISUAL_VALUES.apiKeysText)
     const [visualParseError, setVisualParseError] = useState<string | null>(null)
 
-    const validationErrors                 = useMemo(
+    const validationErrors = useMemo(
         () => getVisualConfigValidationErrors(visualValues, baselineValues),
-        [visualValues, baselineValues],
+        [visualValues, baselineValues]
     )
-    const visualHasValidationErrors        = useMemo(
-        () => Object.values(validationErrors).some(Boolean),
-        [validationErrors],
-    )
+    const visualHasValidationErrors = useMemo(() => Object.values(validationErrors).some(Boolean), [validationErrors])
     const visualHasPayloadValidationErrors = useMemo(
         () =>
-            hasPayloadParamValidationErrors(visualValues.payloadDefaultRules) ||
-            hasPayloadParamValidationErrors(visualValues.payloadDefaultRawRules) ||
-            hasPayloadParamValidationErrors(visualValues.payloadOverrideRules) ||
-            hasPayloadParamValidationErrors(visualValues.payloadOverrideRawRules) ||
-            hasPayloadParamValidationErrors(visualValues.payloadFilterRules),
-        [
-            visualValues.payloadDefaultRules,
-            visualValues.payloadDefaultRawRules,
-            visualValues.payloadOverrideRules,
-            visualValues.payloadOverrideRawRules,
-            visualValues.payloadFilterRules,
-        ],
+            hasPayloadParamValidationErrors(visualValues.payloadDefaultRules, baselineValues.payloadDefaultRules) ||
+            hasPayloadParamValidationErrors(
+                visualValues.payloadDefaultRawRules,
+                baselineValues.payloadDefaultRawRules,
+                true
+            ) ||
+            hasPayloadParamValidationErrors(visualValues.payloadOverrideRules, baselineValues.payloadOverrideRules) ||
+            hasPayloadParamValidationErrors(
+                visualValues.payloadOverrideRawRules,
+                baselineValues.payloadOverrideRawRules,
+                true
+            ) ||
+            hasPayloadParamValidationErrors(visualValues.payloadFilterRules, baselineValues.payloadFilterRules),
+        [visualValues, baselineValues]
     )
-    const visualDirty                      = useMemo(
+    const visualDirty = useMemo(
         () => !areVisualConfigValuesEqual(visualValues, baselineValues),
-        [baselineValues, visualValues],
+        [baselineValues, visualValues]
     )
 
     const loadVisualValuesFromYaml = useCallback((yamlContent: string, apiKeysSourceYaml: string = yamlContent) => {
         try {
-            const decoded          = decodeVisualConfigYaml(yamlContent, apiKeysSourceYaml)
+            const decoded = decodeVisualConfigYaml(yamlContent, apiKeysSourceYaml)
             apiKeysTextRef.current = decoded.values.apiKeysText
             setVisualValuesState(decoded.values)
             setBaselineValues(deepClone(decoded.values))
@@ -406,40 +378,48 @@ export function useVisualConfig() {
         }
     }, [])
 
-    const applyVisualChangesToYaml = useCallback((currentYaml: string): string => {
-        try {
-            return encodeVisualConfigYaml(currentYaml, visualValues, baselineValues, apiKeysStorage, baselineYaml)
-        } catch (error: unknown) {
-            if (error instanceof OAuthErrorRulesDraftError) {
-                const { key, channel, number } = error.issue
-                const reason                   = t(key)
-                throw new Error(channel !== undefined && number !== undefined ?
-                                t('config_management.visual.validation.oauth_error_rules_row', {
-                                    channel, number, reason,
-                                }) :
-                                channel !== undefined ? `${channel}: ${reason}` : reason, { cause: error })
+    const applyVisualChangesToYaml = useCallback(
+        (currentYaml: string): string => {
+            try {
+                return encodeVisualConfigYaml(currentYaml, visualValues, baselineValues, apiKeysStorage, baselineYaml)
+            } catch (error: unknown) {
+                if (error instanceof OAuthErrorRulesDraftError) {
+                    const { key, channel, number } = error.issue
+                    const reason = t(key)
+                    let message = reason
+                    if (channel !== undefined) {
+                        message =
+                            number === undefined
+                                ? `${channel}: ${reason}`
+                                : t('config_management.visual.validation.oauth_error_rules_row', {
+                                      channel,
+                                      number,
+                                      reason,
+                                  })
+                    }
+                    throw new Error(message, { cause: error })
+                }
+                if (error instanceof SharedConfigYamlValueError) {
+                    throw new Error(
+                        t('config_management.visual.validation.shared_yaml_value', { defaultValue: error.message }),
+                        {
+                            cause: error,
+                        }
+                    )
+                }
+                throw error
             }
-            if (error instanceof SharedConfigYamlValueError) {
-                throw new Error(t(
-                    'config_management.visual.validation.shared_yaml_value',
-                    { defaultValue: error.message },
-                ), {
-                                    cause: error,
-                                })
-            }
-            throw error
-        }
-    }, [apiKeysStorage, baselineValues, baselineYaml, t, visualValues])
+        },
+        [apiKeysStorage, baselineValues, baselineYaml, t, visualValues]
+    )
 
     const setVisualValues = useCallback((newValues: Partial<VisualConfigValues>) => {
         if (newValues.apiKeysText !== undefined && newValues.apiKeysText !== apiKeysTextRef.current) {
-            const previousText     = apiKeysTextRef.current
+            const previousText = apiKeysTextRef.current
             apiKeysTextRef.current = newValues.apiKeysText
-            setApiKeysStorage((metadata) =>
-                                  updateApiKeysStorageMetadata(metadata, previousText, newValues.apiKeysText!),
-            )
+            setApiKeysStorage(metadata => updateApiKeysStorageMetadata(metadata, previousText, newValues.apiKeysText!))
         }
-        setVisualValuesState((prev) => {
+        setVisualValuesState(prev => {
             const next: VisualConfigValues = { ...prev, ...newValues } as VisualConfigValues
             if (newValues.streaming) {
                 next.streaming = { ...prev.streaming, ...newValues.streaming }

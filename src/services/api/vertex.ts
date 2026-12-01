@@ -2,7 +2,7 @@
  * Vertex credential import API
  */
 
-import {apiClient} from './client'
+import { apiClient } from './client'
 
 interface VertexImportResponse {
     status: 'ok'
@@ -20,10 +20,8 @@ export const vertexApi = {
         if (location) {
             formData.append('location', location)
         }
-        return apiClient.postForm<VertexImportResponse>(
-            '/vertex/import',
-            formData,
-            { mutationReadback: () => apiClient.get('/auth-files') },
-        )
+        return apiClient.postForm<VertexImportResponse>('/vertex/import', formData, {
+            mutationReadback: () => apiClient.get('/auth-files'),
+        })
     },
 }

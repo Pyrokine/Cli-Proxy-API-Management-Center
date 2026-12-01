@@ -1,5 +1,5 @@
-import {formatInstantShort} from './relativeTime'
-import {parseIsoToMs} from './resetInstants'
+import { formatInstantShort } from './relativeTime'
+import { parseIsoToMs } from './resetInstants'
 
 export function formatQuotaResetTime(value?: string): string {
     if (!value) {

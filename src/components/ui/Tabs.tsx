@@ -1,4 +1,4 @@
-import type {ReactNode} from 'react'
+import type { ReactNode } from 'react'
 import styles from './Tabs.module.scss'
 
 type TabItem<T extends string = string> = {
@@ -17,24 +17,24 @@ type TabsProps<T extends string = string> = {
 }
 
 export function Tabs<T extends string = string>({
-                                                    items,
-                                                    activeValue,
-                                                    onChange,
-                                                    ariaLabel,
-                                                    className = '',
-                                                    size = 'md',
-                                                }: TabsProps<T>) {
+    items,
+    activeValue,
+    onChange,
+    ariaLabel,
+    className = '',
+    size = 'md',
+}: TabsProps<T>) {
     const rootClassName = [styles.root, size === 'sm' ? styles.rootSm : '', className].filter(Boolean).join(' ')
 
     return (
-        <div className={rootClassName} role='tablist' aria-label={ariaLabel}>
-            {items.map((item) => {
+        <div className={rootClassName} role="tablist" aria-label={ariaLabel}>
+            {items.map(item => {
                 const active = item.value === activeValue
                 return (
                     <button
                         key={item.value}
-                        type='button'
-                        role='tab'
+                        type="button"
+                        role="tab"
                         aria-selected={active}
                         className={`${styles.item} ${active ? styles.active : ''}`}
                         disabled={item.disabled}

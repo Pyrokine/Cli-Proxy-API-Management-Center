@@ -9,10 +9,10 @@ import {
     useRef,
     useState,
 } from 'react'
-import {createPortal} from 'react-dom'
-import {useTranslation} from 'react-i18next'
-import {IconX} from './icons'
-import {lockScroll, unlockScroll} from './scrollLock'
+import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
+import { IconX } from './icons'
+import { lockScroll, unlockScroll } from './scrollLock'
 
 interface ModalProps {
     open: boolean
@@ -31,8 +31,8 @@ interface ModalProps {
     returnFocusId?: string
 }
 
-const CLOSE_ANIMATION_DURATION   = 350
-const FOCUSABLE_SELECTOR         = [
+const CLOSE_ANIMATION_DURATION = 350
+const FOCUSABLE_SELECTOR = [
     'a[href]',
     'button:not([disabled])',
     'input:not([disabled])',
@@ -50,7 +50,7 @@ const removeActiveModal = (modalId: string) => {
 }
 
 const focusableElements = (root: HTMLElement): HTMLElement[] =>
-    Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((element) => {
+    Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(element => {
         if (element.getAttribute('aria-hidden') === 'true' || element.closest('[aria-hidden="true"], [inert]')) {
             return false
         }
@@ -59,34 +59,34 @@ const focusableElements = (root: HTMLElement): HTMLElement[] =>
     })
 
 export function Modal({
-                          open,
-                          title,
-                          onClose,
-                          footer,
-                          width = 520,
-                          className,
-                          overlayClassName,
-                          closeDisabled = false,
-                          closeBehavior = 'after-animation',
-                          closeOnOverlay = true,
-                          closeOnEscape = true,
-                          closeLabel,
-                          initialFocusId,
-                          returnFocusId,
-                          children,
-                      }: PropsWithChildren<ModalProps>) {
-    const { t }                     = useTranslation()
-    const resolvedCloseLabel        = closeLabel ?? t('common.close')
+    open,
+    title,
+    onClose,
+    footer,
+    width = 520,
+    className,
+    overlayClassName,
+    closeDisabled = false,
+    closeBehavior = 'after-animation',
+    closeOnOverlay = true,
+    closeOnEscape = true,
+    closeLabel,
+    initialFocusId,
+    returnFocusId,
+    children,
+}: PropsWithChildren<ModalProps>) {
+    const { t } = useTranslation()
+    const resolvedCloseLabel = closeLabel ?? t('common.close')
     const [isVisible, setIsVisible] = useState(false)
     const [isClosing, setIsClosing] = useState(false)
-    const closeTimerRef             = useRef<number | null>(null)
-    const dialogRef                 = useRef<HTMLDivElement | null>(null)
-    const previousFocusRef          = useRef<HTMLElement | null>(null)
-    const focusCapturedRef          = useRef(false)
-    const returnFocusIdRef          = useRef(returnFocusId)
-    const onCloseRef                = useRef(onClose)
-    const modalId                   = useId()
-    const titleId                   = useId()
+    const closeTimerRef = useRef<number | null>(null)
+    const dialogRef = useRef<HTMLDivElement | null>(null)
+    const previousFocusRef = useRef<HTMLElement | null>(null)
+    const focusCapturedRef = useRef(false)
+    const returnFocusIdRef = useRef(returnFocusId)
+    const onCloseRef = useRef(onClose)
+    const modalId = useId()
+    const titleId = useId()
 
     useEffect(() => {
         returnFocusIdRef.current = returnFocusId
@@ -96,23 +96,20 @@ export function Modal({
         onCloseRef.current = onClose
     }, [onClose])
 
-    const startClose = useCallback(
-        (notifyParent: boolean) => {
-            if (closeTimerRef.current !== null) {
-                return
+    const startClose = useCallback((notifyParent: boolean) => {
+        if (closeTimerRef.current !== null) {
+            return
+        }
+        setIsClosing(true)
+        closeTimerRef.current = window.setTimeout(() => {
+            setIsVisible(false)
+            setIsClosing(false)
+            closeTimerRef.current = null
+            if (notifyParent) {
+                onCloseRef.current()
             }
-            setIsClosing(true)
-            closeTimerRef.current = window.setTimeout(() => {
-                setIsVisible(false)
-                setIsClosing(false)
-                closeTimerRef.current = null
-                if (notifyParent) {
-                    onCloseRef.current()
-                }
-            }, CLOSE_ANIMATION_DURATION)
-        },
-        [],
-    )
+        }, CLOSE_ANIMATION_DURATION)
+    }, [])
 
     useLayoutEffect(() => {
         if (!open) {
@@ -167,12 +164,12 @@ export function Modal({
             return
         }
         focusCapturedRef.current = false
-        const previousFocus      = previousFocusRef.current
+        const previousFocus = previousFocusRef.current
         previousFocusRef.current = null
-        const restore            = () => {
+        const restore = () => {
             const currentReturnFocusId = returnFocusIdRef.current
-            const explicitTarget       = currentReturnFocusId ? document.getElementById(currentReturnFocusId) : null
-            const target               = explicitTarget ?? (previousFocus?.isConnected ? previousFocus : null)
+            const explicitTarget = currentReturnFocusId ? document.getElementById(currentReturnFocusId) : null
+            const target = explicitTarget ?? (previousFocus?.isConnected ? previousFocus : null)
             target?.focus({ preventScroll: true })
         }
         if (typeof window.requestAnimationFrame === 'function') {
@@ -209,10 +206,10 @@ export function Modal({
         if (!open || !isVisible || focusCapturedRef.current || typeof document === 'undefined') {
             return
         }
-        const active             = document.activeElement
+        const active = document.activeElement
         previousFocusRef.current = active instanceof HTMLElement ? active : null
         focusCapturedRef.current = true
-        const frame              = window.requestAnimationFrame(() => {
+        const frame = window.requestAnimationFrame(() => {
             const dialog = dialogRef.current
             if (!dialog || activeModalStack[activeModalStack.length - 1] !== modalId) {
                 return
@@ -266,8 +263,8 @@ export function Modal({
                 return
             }
             const active = document.activeElement
-            const first  = elements[0]
-            const last   = elements[elements.length - 1]
+            const first = elements[0]
+            const last = elements[elements.length - 1]
             if (event.shiftKey && (active === first || !dialog.contains(active))) {
                 event.preventDefault()
                 last.focus({ preventScroll: true })
@@ -291,13 +288,7 @@ export function Modal({
     ]
         .filter(Boolean)
         .join(' ')
-    const modalClass   = [
-        'modal',
-        isClosing ? 'modal-closing' : 'modal-entering',
-        className,
-    ]
-        .filter(Boolean)
-        .join(' ')
+    const modalClass = ['modal', isClosing ? 'modal-closing' : 'modal-entering', className].filter(Boolean).join(' ')
 
     const handleOverlayMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
         if (closeOnOverlay && event.target === event.currentTarget) {
@@ -311,26 +302,28 @@ export function Modal({
                 ref={dialogRef}
                 className={modalClass}
                 style={{ width }}
-                role='dialog'
-                aria-modal='true'
+                role="dialog"
+                aria-modal="true"
                 aria-labelledby={title ? titleId : undefined}
                 aria-label={title ? undefined : resolvedCloseLabel}
                 tabIndex={-1}
             >
                 <button
-                    type='button'
-                    className='modal-close-floating'
+                    type="button"
+                    className="modal-close-floating"
                     onClick={handleClose}
                     aria-label={resolvedCloseLabel}
                     disabled={closeDisabled}
                 >
                     <IconX size={20} />
                 </button>
-                <div className='modal-header'>
-                    <div className='modal-title' id={titleId}>{title}</div>
+                <div className="modal-header">
+                    <div className="modal-title" id={titleId}>
+                        {title}
+                    </div>
                 </div>
-                <div className='modal-body'>{children}</div>
-                {footer && <div className='modal-footer'>{footer}</div>}
+                <div className="modal-body">{children}</div>
+                {footer && <div className="modal-footer">{footer}</div>}
             </div>
         </div>
     )

@@ -8,11 +8,11 @@
  * - This store makes the OpenAI edit draft shared across route layers keyed by provider index/new.
  */
 
-import type {OpenAIFormState} from '@/components/providers/types'
-import {buildApiKeyEntry} from '@/components/providers/utils'
-import type {SetStateAction} from 'react'
-import {create} from 'zustand'
-import {createDraftSlice, type DraftSliceState} from './createDraftSlice'
+import type { OpenAIFormState } from '@/components/providers/types'
+import { buildApiKeyEntry } from '@/components/providers/utils'
+import type { SetStateAction } from 'react'
+import { create } from 'zustand'
+import { createDraftSlice, type DraftSliceState } from './createDraftSlice'
 
 export type OpenAITestStatus = 'idle' | 'loading' | 'success' | 'error'
 
@@ -65,9 +65,9 @@ export const useOpenAIEditDraftStore = create<OpenAIEditDraftState>((set, get) =
         if (!draftKey) {
             return
         }
-        set((state) => {
-            const existing         = state.drafts[draftKey] ?? buildEmptyDraft()
-            const nextStatuses     = [...existing.keyTestStatuses]
+        set(state => {
+            const existing = state.drafts[draftKey] ?? buildEmptyDraft()
+            const nextStatuses = [...existing.keyTestStatuses]
             nextStatuses[keyIndex] = status
             return {
                 drafts: {
@@ -82,7 +82,7 @@ export const useOpenAIEditDraftStore = create<OpenAIEditDraftState>((set, get) =
         if (!draftKey) {
             return
         }
-        set((state) => {
+        set(state => {
             const existing = state.drafts[draftKey] ?? buildEmptyDraft()
             return {
                 drafts: {
@@ -97,7 +97,7 @@ export const useOpenAIEditDraftStore = create<OpenAIEditDraftState>((set, get) =
         if (!draftKey) {
             return
         }
-        set((state) => {
+        set(state => {
             const existing = state.drafts[draftKey] ?? buildEmptyDraft()
             return {
                 drafts: {

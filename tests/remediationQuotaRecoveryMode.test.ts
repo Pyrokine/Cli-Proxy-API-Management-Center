@@ -1,12 +1,16 @@
-import {apiClient} from '@/services/api/client'
-import {quotaApi, type QuotaRefreshTask} from '@/services/api/quota'
-import {afterEach, beforeEach, expect, mock, spyOn, test} from 'bun:test'
-import {sourceCallback} from './sourceCallbacks'
+import { QuotaRefreshTaskWaitCancelledError } from '@/components/credentials/hooks/quotaRefreshTask'
+import { normalizeAuthFileNames } from '@/features/authFiles/identity'
+import { apiClient } from '@/services/api/client'
+import { quotaApi, type QuotaRefreshTask } from '@/services/api/quota'
+import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test'
+import { sourceCallback } from './sourceCallbacks'
 
-const file                   = 'components/credentials/hooks/useBackendQuotaRegistration.ts'
-const key                    = 'claude::synthetic-banned.json'
+const file = 'components/credentials/hooks/useBackendQuotaRegistration.ts'
+const key = 'claude::synthetic-banned.json'
 const task: QuotaRefreshTask = {
-    id: 'synthetic-recovery-task', status: 'succeeded', created_at: '2026-11-09T00:00:00Z',
+    id: 'synthetic-recovery-task',
+    status: 'succeeded',
+    created_at: '2026-11-09T00:00:00Z',
     summary: {
         total: 1,
         queued: 0,
@@ -33,6 +37,7 @@ function actions() {
         {
             apiClient,
             quotaApi,
+            normalizeAuthFileNames,
             captureQuotaRequestClaim: () => ({ connectionGeneration: apiClient.getAuthGeneration() }),
             areQuotaSubjectsCurrent: () => true,
             mounted: { current: true },
@@ -45,8 +50,8 @@ function actions() {
             markQuotaMetaLoading: (value: unknown) => value,
             applyQuotaRefreshTaskToMeta: (value: unknown) => value,
             waitForQuotaRefreshTask: async (value: QuotaRefreshTask) => value,
-            pollLatest: mock(async () => {
-            }),
+            QuotaRefreshTaskWaitCancelledError,
+            pollLatest: mock(async () => {}),
             i18n: { t: (value: string) => value },
             useNotificationStore: {
                 getState: () => ({
@@ -54,27 +59,26 @@ function actions() {
                     showNotification: mock(),
                 }),
             },
-        },
+        }
     )
-    const refreshNow  = sourceCallback<(name: string) => Promise<void>>(file, 'refreshNow', { refreshMany })
+    const refreshNow = sourceCallback<(name: string) => Promise<void>>(file, 'refreshNow', { refreshMany })
     return { refreshMany, refreshNow }
 }
 
 for (const allowRecovery of [undefined, false, true]) {
     test(`quota API preserves recovery mode ${String(allowRecovery)}, signal and mutation readback`, async () => {
         const controller = new AbortController()
-        await quotaApi.refresh(
-            [key],
-            { signal: controller.signal, ...(allowRecovery === undefined ? {} : { allowRecovery }) },
-        )
+        await quotaApi.refresh([key], {
+            signal: controller.signal,
+            ...(allowRecovery === undefined ? {} : { allowRecovery }),
+        })
         expect(post).toHaveBeenCalledTimes(1)
         const [url, body, config] = post.mock.calls[0]
         expect(url).toBe('/quota/refresh')
         expect(body).toEqual({
-                                 credentials: [key], ...(allowRecovery === undefined ?
-                {} :
-                { allow_recovery: allowRecovery }),
-                             })
+            credentials: [key],
+            ...(allowRecovery === undefined ? {} : { allow_recovery: allowRecovery }),
+        })
         expect(config?.signal).toBe(controller.signal)
         expect(config?.mutationReadback).toBeFunction()
     })
@@ -91,9 +95,9 @@ for (const names of [[key], [key, 'codex::synthetic-exhausted.json'], [key, ` ${
         await actions().refreshMany(names)
         expect(post).toHaveBeenCalledTimes(1)
         expect(post.mock.calls[0][1]).toEqual({
-                                                  credentials: [...new Set(names.map((name) => name.trim()))],
-                                                  allow_recovery: false,
-                                              })
+            credentials: [...new Set(names.map(name => name.trim()))],
+            allow_recovery: false,
+        })
     })
 }
 
@@ -115,12 +119,11 @@ for (const names of [[key], [key, 'codex::synthetic-exhausted.json']]) {
                 apiClient,
                 quotaScheduler: actions(),
                 setBatchGeneration: mock(),
-                refresh: mock(async () => {
-                }),
+                refresh: mock(async () => {}),
                 markRefreshed: mock(),
                 showNotification: mock(),
                 t: (value: string) => value,
-            },
+            }
         )
         await handleBatchRefresh()
         expect(post).toHaveBeenCalledTimes(1)

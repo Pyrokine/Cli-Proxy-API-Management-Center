@@ -3,23 +3,24 @@
  * 从原项目 src/modules/login.js 和 src/core/connection.js 迁移
  */
 
-import {clearAuthFileModelsCache} from '@/features/authFiles/authFileModelsCache'
+import { clearAuthFileModelsCache } from '@/features/authFiles/authFileModelsCache'
 import i18n from '@/i18n'
-import {apiClient, isManagementSessionToken} from '@/services/api/client'
-import {type ServerFeatureFlags, versionApi} from '@/services/api/version'
-import {isSecureStorageProtected, secureStorage} from '@/services/storage/secureStorage'
-import type {ApiError, AuthState, ConnectionStatus, LoginCredentials} from '@/types'
-import {detectApiBaseFromLocation, normalizeApiBase, resolveApiBase} from '@/utils/connection'
-import {STORAGE_KEY_AUTH} from '@/utils/constants'
-import {isProtectedStorageValue} from '@/utils/encryption'
-import {create, type StoreApi} from 'zustand'
-import {createJSONStorage, persist, type StateStorage} from 'zustand/middleware'
-import {useAuthFilesSummaryStore} from './useAuthFilesSummaryStore'
-import {useConfigStore} from './useConfigStore'
-import {useModelsStore} from './useModelsStore'
-import {useNotificationStore} from './useNotificationStore'
-import {useQuotaStore} from './useQuotaStore'
-import {useUsageStatsStore} from './useUsageStatsStore'
+import { apiClient, isManagementSessionToken } from '@/services/api/client'
+import { type ServerFeatureFlags, versionApi } from '@/services/api/version'
+import { isSecureStorageProtected, secureStorage } from '@/services/storage/secureStorage'
+import type { ApiError, AuthState, ConnectionStatus, LoginCredentials } from '@/types'
+import { detectApiBaseFromLocation, normalizeApiBase, resolveApiBase } from '@/utils/connection'
+import { STORAGE_KEY_AUTH } from '@/utils/constants'
+import { isProtectedStorageValue } from '@/utils/encryption'
+import { HttpStatusCode } from 'axios'
+import { create, type StoreApi } from 'zustand'
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
+import { useAuthFilesSummaryStore } from './useAuthFilesSummaryStore'
+import { useConfigStore } from './useConfigStore'
+import { useModelsStore } from './useModelsStore'
+import { useNotificationStore } from './useNotificationStore'
+import { useQuotaStore } from './useQuotaStore'
+import { useUsageStatsStore } from './useUsageStatsStore'
 
 type SessionRestoreStatus = 'idle' | 'restoring' | 'succeeded' | 'failed' | 'skipped'
 
@@ -40,13 +41,10 @@ type AuthStorageTransaction = {
     previousSharedTransactionId: string | null | undefined
 }
 
-type AuthStorageLockResult<T> =
-    | { status: 'acquired'; value: T }
-    | { status: 'unsupported' | 'failed'; value: null }
+type AuthStorageLockResult<T> = { status: 'acquired'; value: T } | { status: 'unsupported' | 'failed'; value: null }
 
 type AuthStorageCommitResult =
-    | { status: 'stored' | 'superseded'; clearFailed: false }
-    | { status: 'memory-only'; clearFailed: boolean }
+    { status: 'stored' | 'superseded'; clearFailed: false } | { status: 'memory-only'; clearFailed: boolean }
 
 type AuthStorageRestoreResult =
     | { status: 'credentials'; credentials: AuthCredentialsReadResult }
@@ -77,28 +75,28 @@ interface AuthStoreState extends AuthState {
         buildDate?: string | null,
         source?: 'header' | 'version',
         minPanelVersion?: string | null,
-        features?: ServerFeatureFlags,
+        features?: ServerFeatureFlags
     ) => void
     updateConnectionStatus: (status: ConnectionStatus, error?: string | null) => void
 }
 
-let restoreSessionPromise: Promise<boolean> | null              = null
-let persistedAuthRestoreFailed                                  = false
-let persistedAuthValueInvalid                                   = false
-let authStorageHydrating                                        = true
-let authStorageWritesEnabled                                    = true
-let authStoragePersistent                                       = false
-let authStorageWriteGeneration                                  = 0
-let authStorageWriteSequence                                    = 0
-let authStorageTransactionSequence                              = 0
+let restoreSessionPromise: Promise<boolean> | null = null
+let persistedAuthRestoreFailed = false
+let persistedAuthValueInvalid = false
+let authStorageHydrating = true
+let authStorageWritesEnabled = true
+let authStoragePersistent = false
+let authStorageWriteGeneration = 0
+let authStorageWriteSequence = 0
+let authStorageTransactionSequence = 0
 let activeAuthStorageTransaction: AuthStorageTransaction | null = null
 
-const authHydrationWaiters           = new Set<() => void>()
-const STORAGE_KEY_AUTH_CREDENTIALS   = `${STORAGE_KEY_AUTH}:credentials`
-const STORAGE_KEY_AUTH_INTENT        = `${STORAGE_KEY_AUTH}:intent`
-const STORAGE_KEY_AUTH_TRANSACTION   = `${STORAGE_KEY_AUTH}:transaction`
-const STORAGE_KEY_AUTH_INVALIDATED   = `${STORAGE_KEY_AUTH}:invalidated`
-const AUTH_STORAGE_LOCK_NAME         = `${STORAGE_KEY_AUTH}:storage-lock`
+const authHydrationWaiters = new Set<() => void>()
+const STORAGE_KEY_AUTH_CREDENTIALS = `${STORAGE_KEY_AUTH}:credentials`
+const STORAGE_KEY_AUTH_INTENT = `${STORAGE_KEY_AUTH}:intent`
+const STORAGE_KEY_AUTH_TRANSACTION = `${STORAGE_KEY_AUTH}:transaction`
+const STORAGE_KEY_AUTH_INVALIDATED = `${STORAGE_KEY_AUTH}:invalidated`
+const AUTH_STORAGE_LOCK_NAME = `${STORAGE_KEY_AUTH}:storage-lock`
 const AUTH_INVALIDATED_HISTORY_STATE = '__cpamAuthInvalidated'
 const AUTH_INVALIDATED_COOKIE_PREFIX = 'cpam_auth_invalidated_'
 
@@ -151,8 +149,11 @@ function hasHistoryInvalidationBarrier(): boolean {
     }
     try {
         const state = history.state as unknown
-        return state !== null && typeof state === 'object' &&
-               (state as Record<string, unknown>)[AUTH_INVALIDATED_HISTORY_STATE] === true
+        return (
+            state !== null &&
+            typeof state === 'object' &&
+            (state as Record<string, unknown>)[AUTH_INVALIDATED_HISTORY_STATE] === true
+        )
     } catch {
         persistedAuthRestoreFailed = true
         return true
@@ -164,9 +165,8 @@ function setHistoryInvalidationBarrier(): boolean {
         return false
     }
     try {
-        const state                               = history.state as unknown
-        const nextState                           = state !== null && typeof state === 'object' ?
-            { ...state as Record<string, unknown> } : {}
+        const state = history.state as unknown
+        const nextState = state !== null && typeof state === 'object' ? { ...(state as Record<string, unknown>) } : {}
         nextState[AUTH_INVALIDATED_HISTORY_STATE] = true
         history.replaceState(nextState, '')
         return hasHistoryInvalidationBarrier()
@@ -184,7 +184,7 @@ function clearHistoryInvalidationBarrier(): boolean {
         if (state === null || typeof state !== 'object') {
             return true
         }
-        const nextState = { ...state as Record<string, unknown> }
+        const nextState = { ...(state as Record<string, unknown>) }
         delete nextState[AUTH_INVALIDATED_HISTORY_STATE]
         history.replaceState(nextState, '')
         return !hasHistoryInvalidationBarrier()
@@ -201,7 +201,7 @@ function getInvalidationCookieName(): string {
         // 使用稳定的保守命名
     }
     const suffix = [...origin]
-        .map((character) => character.codePointAt(0)?.toString(16).padStart(4, '0') ?? '0000')
+        .map(character => character.codePointAt(0)?.toString(16).padStart(4, '0') ?? '0000')
         .join('')
     return `${AUTH_INVALIDATED_COOKIE_PREFIX}${suffix}`
 }
@@ -212,9 +212,7 @@ function hasCookieInvalidationBarrier(): boolean {
     }
     try {
         const cookieName = getInvalidationCookieName()
-        return document.cookie
-                       .split(';')
-                       .some((cookie) => cookie.trim() === `${cookieName}=1`)
+        return document.cookie.split(';').some(cookie => cookie.trim() === `${cookieName}=1`)
     } catch {
         persistedAuthRestoreFailed = true
         return true
@@ -226,7 +224,7 @@ function setCookieInvalidationBarrier(): boolean {
         return false
     }
     try {
-        const secure    = typeof window !== 'undefined' && window.isSecureContext ? '; Secure' : ''
+        const secure = typeof window !== 'undefined' && window.isSecureContext ? '; Secure' : ''
         document.cookie = `${getInvalidationCookieName()}=1; Max-Age=31536000; Path=/; SameSite=Strict${secure}`
         return hasCookieInvalidationBarrier()
     } catch {
@@ -239,7 +237,7 @@ function clearCookieInvalidationBarrier(): boolean {
         return true
     }
     try {
-        const secure    = typeof window !== 'undefined' && window.isSecureContext ? '; Secure' : ''
+        const secure = typeof window !== 'undefined' && window.isSecureContext ? '; Secure' : ''
         document.cookie = `${getInvalidationCookieName()}=; Max-Age=0; Path=/; SameSite=Strict${secure}`
         return !hasCookieInvalidationBarrier()
     } catch {
@@ -248,22 +246,20 @@ function clearCookieInvalidationBarrier(): boolean {
 }
 
 function hasBrowserInvalidationBarrier(): boolean {
-    return hasSessionInvalidationBarrier() ||
-           hasHistoryInvalidationBarrier() ||
-           hasCookieInvalidationBarrier()
+    return hasSessionInvalidationBarrier() || hasHistoryInvalidationBarrier() || hasCookieInvalidationBarrier()
 }
 
 function setBrowserInvalidationBarrier(): boolean {
     let stored = setSessionInvalidationBarrier()
-    stored     = setHistoryInvalidationBarrier() || stored
-    stored     = setCookieInvalidationBarrier() || stored
+    stored = setHistoryInvalidationBarrier() || stored
+    stored = setCookieInvalidationBarrier() || stored
     return stored
 }
 
 function clearBrowserInvalidationBarrier(): boolean {
     let cleared = clearSessionInvalidationBarrier()
-    cleared     = clearHistoryInvalidationBarrier() && cleared
-    cleared     = clearCookieInvalidationBarrier() && cleared
+    cleared = clearHistoryInvalidationBarrier() && cleared
+    cleared = clearCookieInvalidationBarrier() && cleared
     return cleared
 }
 
@@ -302,9 +298,7 @@ function clearRememberedLoginMarker(): boolean {
     }
 }
 
-async function withAuthStorageLock<T>(
-    operation: () => Promise<T> | T,
-): Promise<AuthStorageLockResult<T>> {
+async function withAuthStorageLock<T>(operation: () => Promise<T> | T): Promise<AuthStorageLockResult<T>> {
     try {
         if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function') {
             return { status: 'unsupported', value: null }
@@ -326,8 +320,8 @@ function createAuthStorageTransactionId(): string {
     }
     authStorageTransactionSequence += 1
     const timestamp = Date.now().toString(36)
-    const sequence  = authStorageTransactionSequence.toString(36)
-    const random    = Math.random().toString(36).slice(2)
+    const sequence = authStorageTransactionSequence.toString(36)
+    const random = Math.random().toString(36).slice(2)
     return `${timestamp}-${sequence}-${random}`
 }
 
@@ -345,13 +339,11 @@ function writeAuthStorageTransaction(persistent: boolean, transactionId: string)
     }
 }
 
-function matchAuthStorageTransaction(
-    persistent: boolean,
-    transactionId: string,
-): 'match' | 'mismatch' | 'unreadable' {
+function matchAuthStorageTransaction(persistent: boolean, transactionId: string): 'match' | 'mismatch' | 'unreadable' {
     try {
-        return authTransactionStorage(persistent).getItem(STORAGE_KEY_AUTH_TRANSACTION) === transactionId ?
-               'match' : 'mismatch'
+        return authTransactionStorage(persistent).getItem(STORAGE_KEY_AUTH_TRANSACTION) === transactionId
+            ? 'match'
+            : 'mismatch'
     } catch {
         return 'unreadable'
     }
@@ -367,20 +359,18 @@ function writeAuthStorageIntent(persistent: boolean, transactionId: string): boo
     }
 }
 
-function matchAuthStorageIntent(
-    persistent: boolean,
-    transactionId: string,
-): 'match' | 'mismatch' | 'unreadable' {
+function matchAuthStorageIntent(persistent: boolean, transactionId: string): 'match' | 'mismatch' | 'unreadable' {
     try {
-        return authTransactionStorage(persistent).getItem(STORAGE_KEY_AUTH_INTENT) === transactionId ?
-               'match' : 'mismatch'
+        return authTransactionStorage(persistent).getItem(STORAGE_KEY_AUTH_INTENT) === transactionId
+            ? 'match'
+            : 'mismatch'
     } catch {
         return 'unreadable'
     }
 }
 
 function readAuthStorageTransaction(
-    persistent: boolean,
+    persistent: boolean
 ): { status: 'value'; value: string } | { status: 'absent' | 'unreadable'; value: null } {
     try {
         const value = authTransactionStorage(persistent).getItem(STORAGE_KEY_AUTH_TRANSACTION)
@@ -391,7 +381,7 @@ function readAuthStorageTransaction(
 }
 
 function readAuthStorageIntent(
-    persistent: boolean,
+    persistent: boolean
 ): { status: 'value'; value: string } | { status: 'absent' | 'unreadable'; value: null } {
     try {
         const value = authTransactionStorage(persistent).getItem(STORAGE_KEY_AUTH_INTENT)
@@ -403,24 +393,25 @@ function readAuthStorageIntent(
 
 function matchExpectedAuthStorageState(
     persistent: boolean,
-    expectedTransactionId: string | null,
+    expectedTransactionId: string | null
 ): 'match' | 'mismatch' | 'unreadable' {
     const transaction = readAuthStorageTransaction(persistent)
-    const intent      = readAuthStorageIntent(persistent)
+    const intent = readAuthStorageIntent(persistent)
     if (transaction.status === 'unreadable' || intent.status === 'unreadable') {
         return 'unreadable'
     }
     if (expectedTransactionId === null) {
         return transaction.status === 'absent' && intent.status === 'absent' ? 'match' : 'mismatch'
     }
-    return transaction.status === 'value' && transaction.value === expectedTransactionId &&
-           intent.status === 'value' && intent.value === expectedTransactionId ?
-           'match' : 'mismatch'
+    return transaction.status === 'value' &&
+        transaction.value === expectedTransactionId &&
+        intent.status === 'value' &&
+        intent.value === expectedTransactionId
+        ? 'match'
+        : 'mismatch'
 }
 
-function matchAuthStorageIntents(
-    transaction: AuthStorageTransaction,
-): 'match' | 'mismatch' | 'unreadable' {
+function matchAuthStorageIntents(transaction: AuthStorageTransaction): 'match' | 'mismatch' | 'unreadable' {
     for (const persistent of [true, false]) {
         const match = matchAuthStorageIntent(persistent, transaction.id)
         if (match !== 'match') {
@@ -440,10 +431,11 @@ function restoreAuthStorageIntentsUnlocked(transaction: AuthStorageTransaction):
         if (committed.status === 'value') {
             restored = writeAuthStorageIntent(persistent, committed.value) && restored
         } else if (committed.status === 'absent') {
-            restored = secureStorage.removeItem(STORAGE_KEY_AUTH_INTENT, {
-                persistent,
-                clearAlternate: false,
-            }) && restored
+            restored =
+                secureStorage.removeItem(STORAGE_KEY_AUTH_INTENT, {
+                    persistent,
+                    clearAlternate: false,
+                }) && restored
         } else {
             restored = false
         }
@@ -463,9 +455,7 @@ async function restoreAuthStorageIntents(transaction: AuthStorageTransaction): P
     return false
 }
 
-function commitAuthStorageTransaction(
-    transaction: AuthStorageTransaction,
-): 'committed' | 'superseded' | 'failed' {
+function commitAuthStorageTransaction(transaction: AuthStorageTransaction): 'committed' | 'superseded' | 'failed' {
     const intentMatch = matchAuthStorageIntents(transaction)
     if (intentMatch !== 'match') {
         return intentMatch === 'mismatch' ? 'superseded' : 'failed'
@@ -473,10 +463,12 @@ function commitAuthStorageTransaction(
     if (!writeAuthStorageTransaction(transaction.persistent, transaction.id)) {
         return 'failed'
     }
-    if (!secureStorage.removeItem(STORAGE_KEY_AUTH_TRANSACTION, {
-        persistent: !transaction.persistent,
-        clearAlternate: false,
-    })) {
+    if (
+        !secureStorage.removeItem(STORAGE_KEY_AUTH_TRANSACTION, {
+            persistent: !transaction.persistent,
+            clearAlternate: false,
+        })
+    ) {
         return 'failed'
     }
     const finalMatch = matchAuthStorageIntents(transaction)
@@ -485,24 +477,26 @@ function commitAuthStorageTransaction(
 
 async function beginAuthStorageTransaction(
     persistent: boolean,
-    expectedTransactionId?: string | null,
+    expectedTransactionId?: string | null
 ): Promise<AuthStorageTransaction> {
-    const previousSharedTransaction           = readAuthStorageTransaction(true)
+    const previousSharedTransaction = readAuthStorageTransaction(true)
     const transaction: AuthStorageTransaction = {
         id: createAuthStorageTransactionId(),
         persistent,
         lockAvailable: false,
         superseded: false,
-        previousSharedTransactionId: previousSharedTransaction.status === 'unreadable' ?
-                                     undefined : previousSharedTransaction.value,
+        previousSharedTransactionId:
+            previousSharedTransaction.status === 'unreadable' ? undefined : previousSharedTransaction.value,
     }
-    activeAuthStorageTransaction              = transaction
-    const initialized                         = await withAuthStorageLock((): 'ready' | 'failed' | 'superseded' => {
-        if (expectedTransactionId !== undefined &&
-            matchExpectedAuthStorageState(persistent, expectedTransactionId) !== 'match') {
+    activeAuthStorageTransaction = transaction
+    const initialized = await withAuthStorageLock((): 'ready' | 'failed' | 'superseded' => {
+        if (
+            expectedTransactionId !== undefined &&
+            matchExpectedAuthStorageState(persistent, expectedTransactionId) !== 'match'
+        ) {
             return 'superseded'
         }
-        const localWritten   = writeAuthStorageIntent(true, transaction.id)
+        const localWritten = writeAuthStorageIntent(true, transaction.id)
         const sessionWritten = writeAuthStorageIntent(false, transaction.id)
         if (localWritten && sessionWritten) {
             return 'ready'
@@ -510,10 +504,9 @@ async function beginAuthStorageTransaction(
         restoreAuthStorageIntentsUnlocked(transaction)
         return 'failed'
     })
-    transaction.lockAvailable                 = initialized.status === 'acquired' && initialized.value === 'ready'
-    transaction.superseded                    = initialized.status === 'acquired' ?
-                                                initialized.value === 'superseded' :
-                                                expectedTransactionId !== undefined
+    transaction.lockAvailable = initialized.status === 'acquired' && initialized.value === 'ready'
+    transaction.superseded =
+        initialized.status === 'acquired' ? initialized.value === 'superseded' : expectedTransactionId !== undefined
     return transaction
 }
 
@@ -531,8 +524,7 @@ function hasStoredAuthenticationValue(): boolean {
         if (localStorage.getItem('isLoggedIn') !== null) {
             return true
         }
-        return [localStorage, sessionStorage].some((storage) =>
-                                                       keys.some((key) => storage.getItem(key) !== null))
+        return [localStorage, sessionStorage].some(storage => keys.some(key => storage.getItem(key) !== null))
     } catch {
         return true
     }
@@ -549,10 +541,10 @@ function clearLegacyStoredAuthentication(): boolean {
 function clearStoredAuthenticationUnlocked(): boolean {
     setBrowserInvalidationBarrier()
     let cleared = clearLegacyStoredAuthentication()
-    cleared     = secureStorage.removeItem(STORAGE_KEY_AUTH_CREDENTIALS, { persistent: false }) && cleared
-    cleared     = secureStorage.removeItem(STORAGE_KEY_AUTH_INTENT, { persistent: false }) && cleared
-    cleared     = secureStorage.removeItem(STORAGE_KEY_AUTH_TRANSACTION, { persistent: false }) && cleared
-    cleared     = clearRememberedLoginMarker() && cleared
+    cleared = secureStorage.removeItem(STORAGE_KEY_AUTH_CREDENTIALS, { persistent: false }) && cleared
+    cleared = secureStorage.removeItem(STORAGE_KEY_AUTH_INTENT, { persistent: false }) && cleared
+    cleared = secureStorage.removeItem(STORAGE_KEY_AUTH_TRANSACTION, { persistent: false }) && cleared
+    cleared = clearRememberedLoginMarker() && cleared
     if (!cleared) {
         return false
     }
@@ -560,16 +552,13 @@ function clearStoredAuthenticationUnlocked(): boolean {
 }
 
 async function clearStoredAuthentication(transaction?: AuthStorageTransaction): Promise<boolean> {
-    const canClearShared = () => !transaction ||
-                                 matchAuthStorageIntent(true, transaction.id) ===
-                                 'match' ||
-                                 transaction.previousSharedTransactionId !==
-                                 undefined &&
-                                 matchExpectedAuthStorageState(true, transaction.previousSharedTransactionId) ===
-                                 'match'
-    const clear          = () => canClearShared() ?
-                                 clearStoredAuthenticationUnlocked() : clearCurrentSessionAuthentication()
-    const result         = await withAuthStorageLock(clear)
+    const canClearShared = () =>
+        !transaction ||
+        matchAuthStorageIntent(true, transaction.id) === 'match' ||
+        (transaction.previousSharedTransactionId !== undefined &&
+            matchExpectedAuthStorageState(true, transaction.previousSharedTransactionId) === 'match')
+    const clear = () => (canClearShared() ? clearStoredAuthenticationUnlocked() : clearCurrentSessionAuthentication())
+    const result = await withAuthStorageLock(clear)
     if (result.status === 'acquired') {
         return result.value
     }
@@ -591,7 +580,7 @@ function suspendStoredAuthentication(): void {
 
 function prepareStoredAuthenticationInvalidation(): void {
     suspendStoredAuthentication()
-    authStoragePersistent        = false
+    authStoragePersistent = false
     activeAuthStorageTransaction = null
 }
 
@@ -611,10 +600,11 @@ function clearCurrentSessionAuthentication(): boolean {
         'apiUrl',
         'managementKey',
     ]) {
-        cleared = secureStorage.removeItem(key, {
-            persistent: false,
-            clearAlternate: false,
-        }) && cleared
+        cleared =
+            secureStorage.removeItem(key, {
+                persistent: false,
+                clearAlternate: false,
+            }) && cleared
     }
     return cleared
 }
@@ -622,14 +612,16 @@ function clearCurrentSessionAuthentication(): boolean {
 function clearSupersededSessionAuthentication(transaction: AuthStorageTransaction): boolean {
     let cleared = clearCurrentSessionAuthentication()
     if (transaction.persistent && matchAuthStorageTransaction(true, transaction.id) === 'match') {
-        cleared = secureStorage.removeItem(STORAGE_KEY_AUTH_CREDENTIALS, {
-            persistent: true,
-            clearAlternate: false,
-        }) && cleared
-        cleared = secureStorage.removeItem(STORAGE_KEY_AUTH_TRANSACTION, {
-            persistent: true,
-            clearAlternate: false,
-        }) && cleared
+        cleared =
+            secureStorage.removeItem(STORAGE_KEY_AUTH_CREDENTIALS, {
+                persistent: true,
+                clearAlternate: false,
+            }) && cleared
+        cleared =
+            secureStorage.removeItem(STORAGE_KEY_AUTH_TRANSACTION, {
+                persistent: true,
+                clearAlternate: false,
+            }) && cleared
         cleared = clearRememberedLoginMarker() && cleared
     }
     return cleared
@@ -644,7 +636,7 @@ async function invalidateAuthenticationForActiveTransaction(): Promise<boolean> 
         }
         return clearSupersededSessionAuthentication(transaction)
     }
-    const result     = await withAuthStorageLock(invalidate)
+    const result = await withAuthStorageLock(invalidate)
     if (result.status === 'acquired') {
         return result.value
     }
@@ -661,9 +653,9 @@ async function storeAuthentication(
     storageWriteGeneration: number,
     apiBase: string,
     sessionToken: string,
-    rememberPassword: boolean,
+    rememberPassword: boolean
 ): Promise<AuthStorageCommitResult> {
-    const currentStatus     = (): 'current' | 'superseded' | 'unreadable' => {
+    const currentStatus = (): 'current' | 'superseded' | 'unreadable' => {
         if (storageWriteGeneration !== authStorageWriteGeneration) {
             return 'superseded'
         }
@@ -691,7 +683,7 @@ async function storeAuthentication(
             return clearAfterFailure()
         }
 
-        const storageResult    = await secureStorage.setItem(
+        const storageResult = await secureStorage.setItem(
             STORAGE_KEY_AUTH_CREDENTIALS,
             {
                 version: 2,
@@ -704,7 +696,7 @@ async function storeAuthentication(
                 persistent: rememberPassword,
                 clearAlternate: true,
                 shouldCommit: () => currentStatus() === 'current',
-            },
+            }
         )
         const statusAfterWrite = currentStatus()
         if (statusAfterWrite === 'superseded') {
@@ -726,9 +718,7 @@ async function storeAuthentication(
             return clearAfterFailure()
         }
 
-        const markerUpdated = rememberPassword ?
-                              setRememberedLoginMarker() :
-                              clearRememberedLoginMarker()
+        const markerUpdated = rememberPassword ? setRememberedLoginMarker() : clearRememberedLoginMarker()
         if (!markerUpdated || !clearBrowserInvalidationBarrier()) {
             return clearAfterFailure()
         }
@@ -750,7 +740,7 @@ function markPersistedAuthUnreadable(): void {
 
 function markPersistedAuthRestoreFailed(): void {
     persistedAuthRestoreFailed = true
-    persistedAuthValueInvalid  = true
+    persistedAuthValueInvalid = true
 }
 
 const isStringStorageValue = (value: unknown): value is string => typeof value === 'string'
@@ -760,12 +750,14 @@ function isStoredAuthCredentials(value: unknown): value is StoredAuthCredentials
         return false
     }
     const credentials = value as Partial<StoredAuthCredentials>
-    return credentials.version === 2 &&
-           typeof credentials.apiBase === 'string' &&
-           Boolean(normalizeApiBase(credentials.apiBase)) &&
-           isManagementSessionToken(credentials.sessionToken) &&
-           typeof credentials.transactionId === 'string' &&
-           credentials.transactionId.length > 0
+    return (
+        credentials.version === 2 &&
+        typeof credentials.apiBase === 'string' &&
+        Boolean(normalizeApiBase(credentials.apiBase)) &&
+        isManagementSessionToken(credentials.sessionToken) &&
+        typeof credentials.transactionId === 'string' &&
+        credentials.transactionId.length > 0
+    )
 }
 
 function rejectPersistedAuthState(name: string): null {
@@ -790,33 +782,29 @@ function preparePersistedAuthState(name: string, value: string | null): string |
         if ('managementKey' in state) {
             return rejectPersistedAuthState(name)
         }
+        const sanitizedState: Record<string, unknown> = {}
         for (const key of ['serverVersion', 'serverBuildDate', 'serverMinPanelVersion']) {
-            if (state[key] !== undefined && state[key] !== null && typeof state[key] !== 'string') {
+            const field = state[key]
+            if (field == null || typeof field === 'string') {
+                if (field !== undefined) {
+                    sanitizedState[key] = field
+                }
+            } else {
                 return rejectPersistedAuthState(name)
             }
         }
-        if (state.serverVersionSource !== undefined &&
-            state.serverVersionSource !== null &&
-            state.serverVersionSource !== 'header' &&
-            state.serverVersionSource !== 'version') {
+        const source = state.serverVersionSource
+        if (source != null && source !== 'header' && source !== 'version') {
             return rejectPersistedAuthState(name)
         }
-
-        const sanitizedState: Record<string, unknown> = {}
-        for (const key of [
-            'serverVersion',
-            'serverBuildDate',
-            'serverMinPanelVersion',
-            'serverVersionSource',
-        ]) {
-            if (state[key] !== undefined) {
-                sanitizedState[key] = state[key]
-            }
+        if (source !== undefined) {
+            sanitizedState.serverVersionSource = source
         }
+
         return JSON.stringify({
-                                  state: sanitizedState,
-                                  ...(typeof parsed.version === 'number' ? { version: parsed.version } : {}),
-                              })
+            state: sanitizedState,
+            ...(typeof parsed.version === 'number' ? { version: parsed.version } : {}),
+        })
     } catch {
         return rejectPersistedAuthState(name)
     }
@@ -825,21 +813,24 @@ function preparePersistedAuthState(name: string, value: string | null): string |
 /** Display a restore indicator only for a committed, encrypted session candidate. */
 export function hasSavedManagementSession(): boolean {
     const { isAuthenticated, sessionRestoreStatus } = useAuthStore.getState()
-    if (isAuthenticated ||
+    if (
+        isAuthenticated ||
         (sessionRestoreStatus !== 'idle' && sessionRestoreStatus !== 'restoring') ||
         !isSecureStorageProtected() ||
-        typeof navigator ===
-        'undefined' ||
-        typeof navigator.locks?.request !==
-        'function' ||
-        hasBrowserInvalidationBarrier()) {
+        typeof navigator === 'undefined' ||
+        typeof navigator.locks?.request !== 'function' ||
+        hasBrowserInvalidationBarrier()
+    ) {
         return false
     }
     const hasCandidate = (persistent: boolean) => {
         const transaction = readAuthStorageTransaction(persistent)
-        if (transaction.status !== 'value' || !transaction.value ||
+        if (
+            transaction.status !== 'value' ||
+            !transaction.value ||
             matchAuthStorageIntent(persistent, transaction.value) !== 'match' ||
-            (!persistent && matchAuthStorageIntent(true, transaction.value) !== 'match')) {
+            (!persistent && matchAuthStorageIntent(true, transaction.value) !== 'match')
+        ) {
             return false
         }
         try {
@@ -854,7 +845,7 @@ export function hasSavedManagementSession(): boolean {
 
 async function readCredentialBundle(
     persistent: boolean,
-    shouldCommit: () => boolean,
+    shouldCommit: () => boolean
 ): Promise<AuthCredentialsReadResult> {
     const result = await secureStorage.getItemResult<StoredAuthCredentials>(STORAGE_KEY_AUTH_CREDENTIALS, {
         persistent,
@@ -884,7 +875,7 @@ async function readCredentialBundle(
 
 async function readStoredAuthCredentials(
     remembered: boolean,
-    shouldCommit: () => boolean,
+    shouldCommit: () => boolean
 ): Promise<AuthCredentialsReadResult> {
     if (remembered) {
         const persistentBundle = await readCredentialBundle(true, shouldCommit)
@@ -927,12 +918,9 @@ async function readStoredAuthCredentials(
     }
 
     try {
-        const hasLegacyKeys = [localStorage, sessionStorage].some((storage) =>
-                                                                      [
-                                                                          'apiBase',
-                                                                          'apiUrl',
-                                                                          'managementKey',
-                                                                      ].some((key) => storage.getItem(key) !== null))
+        const hasLegacyKeys = [localStorage, sessionStorage].some(storage =>
+            ['apiBase', 'apiUrl', 'managementKey'].some(key => storage.getItem(key) !== null)
+        )
         return { status: hasLegacyKeys ? 'invalid' : 'absent', value: null }
     } catch {
         return { status: 'unreadable', value: null }
@@ -946,27 +934,30 @@ async function revokeSession(apiBase: string, sessionToken: string): Promise<voi
     try {
         await apiClient.revokeManagementSession(apiBase, sessionToken)
     } catch (error: unknown) {
-        useNotificationStore.getState().showNotification(i18n.t('login.session_revoke_failed', {
-            server: apiBase,
-            error: error instanceof Error ? error.message : String(error),
-        }), 'warning')
+        useNotificationStore.getState().showNotification(
+            i18n.t('login.session_revoke_failed', {
+                server: apiBase,
+                error: error instanceof Error ? error.message : String(error),
+            }),
+            'warning'
+        )
     }
 }
 
 async function connect(
     credentials: LoginCredentials | RestorableAuthCredentials,
     set: StoreApi<AuthStoreState>['setState'],
-    get: StoreApi<AuthStoreState>['getState'],
+    get: StoreApi<AuthStoreState>['getState']
 ): Promise<void> {
-    const previous         = get()
-    const apiBase          = normalizeApiBase(credentials.apiBase)
-    const restored         = 'sessionToken' in credentials
-    const rememberPassword = restored ?
-                             credentials.persistent :
-                             credentials.rememberPassword ?? previous.rememberPassword
+    const previous = get()
+    const apiBase = normalizeApiBase(credentials.apiBase)
+    const restored = 'sessionToken' in credentials
+    const rememberPassword = restored
+        ? credentials.persistent
+        : (credentials.rememberPassword ?? previous.rememberPassword)
     suspendStoredAuthentication()
     const storageWriteGeneration = authStorageWriteGeneration
-    const isCurrent              = () => storageWriteGeneration === authStorageWriteGeneration
+    const isCurrent = () => storageWriteGeneration === authStorageWriteGeneration
     apiClient.setConfig({ apiBase })
     useConfigStore.getState().clearCache()
     useModelsStore.getState().clearCache()
@@ -975,32 +966,32 @@ async function connect(
     clearAuthFileModelsCache()
     useUsageStatsStore.getState().clearUsageStats()
     set({
-            isAuthenticated: false,
-            apiBase,
-            sessionToken: '',
-            connectionStatus: 'connecting',
-            sessionRestoreError: null,
-            serverVersion: null,
-            serverBuildDate: null,
-            serverMinPanelVersion: null,
-            serverFeatures: {},
-            serverVersionSource: null,
-        })
-    const transaction    = await beginAuthStorageTransaction(
+        isAuthenticated: false,
+        apiBase,
+        sessionToken: '',
+        connectionStatus: 'connecting',
+        sessionRestoreError: null,
+        serverVersion: null,
+        serverBuildDate: null,
+        serverMinPanelVersion: null,
+        serverFeatures: {},
+        serverVersionSource: null,
+    })
+    const transaction = await beginAuthStorageTransaction(
         rememberPassword,
-        restored ? credentials.transactionId : undefined,
+        restored ? credentials.transactionId : undefined
     )
     const requireCurrent = () => {
         if (transaction.superseded || !isCurrent()) {
             throw new AuthStorageSupersededError('Login storage operation was superseded')
         }
     }
-    let issuedToken      = ''
+    let issuedToken = ''
     try {
         requireCurrent()
-        const sessionToken = restored ? credentials.sessionToken :
-                             (issuedToken =
-                                 await apiClient.createManagementSession(apiBase, credentials.managementKey.trim()))
+        const sessionToken = restored
+            ? credentials.sessionToken
+            : (issuedToken = await apiClient.createManagementSession(apiBase, credentials.managementKey.trim()))
         requireCurrent()
         if (restored) {
             apiClient.setConfig({ apiBase, sessionToken })
@@ -1010,42 +1001,44 @@ async function connect(
         requireCurrent()
         await useConfigStore.getState().fetchConfig(undefined, true)
         requireCurrent()
-        await get().refreshServerVersion().catch((error: unknown) => {
-            if ((error as Partial<ApiError>)?.status === 401) {
-                throw error
-            }
-            console.warn('Fetch server version failed:', error)
-        })
+        await get()
+            .refreshServerVersion()
+            .catch((error: unknown) => {
+                if ((error as Partial<ApiError>)?.status === HttpStatusCode.Unauthorized) {
+                    throw error
+                }
+                console.warn('Fetch server version failed:', error)
+            })
         requireCurrent()
         persistedAuthRestoreFailed = false
-        persistedAuthValueInvalid  = false
-        const storageCommit        = await storeAuthentication(
+        persistedAuthValueInvalid = false
+        const storageCommit = await storeAuthentication(
             transaction,
             storageWriteGeneration,
             apiBase,
             sessionToken,
-            rememberPassword,
+            rememberPassword
         )
         transaction.superseded ||= storageCommit.status === 'superseded'
         requireCurrent()
         const storagePersistenceFailed = storageCommit.status === 'memory-only'
         if (!storagePersistenceFailed) {
-            authStoragePersistent    = rememberPassword
+            authStoragePersistent = rememberPassword
             authStorageWritesEnabled = true
         }
         set({
-                isAuthenticated: true,
-                apiBase,
-                sessionToken,
-                rememberPassword: rememberPassword && !storagePersistenceFailed,
-                connectionStatus: 'connected',
-                connectionError: null,
-                storageRestoreFailed: false,
-                storagePersistenceFailed,
-                storageClearFailed: storageCommit.clearFailed,
-                sessionRestoreStatus: 'succeeded',
-                sessionRestoreError: null,
-            })
+            isAuthenticated: true,
+            apiBase,
+            sessionToken,
+            rememberPassword: rememberPassword && !storagePersistenceFailed,
+            connectionStatus: 'connected',
+            connectionError: null,
+            storageRestoreFailed: false,
+            storagePersistenceFailed,
+            storageClearFailed: storageCommit.clearFailed,
+            sessionRestoreStatus: 'succeeded',
+            sessionRestoreError: null,
+        })
         if (issuedToken && previous.sessionToken !== sessionToken) {
             void revokeSession(previous.apiBase, previous.sessionToken)
         }
@@ -1053,22 +1046,24 @@ async function connect(
         const superseded = error instanceof AuthStorageSupersededError
         if (isCurrent()) {
             apiClient.setConfig({ apiBase })
-            const invalid         = (error as Partial<ApiError>)?.status === 401
-            const intentsRestored = invalid || superseded || await restoreAuthStorageIntents(transaction)
+            const invalid = (error as Partial<ApiError>)?.status === HttpStatusCode.Unauthorized
+            const intentsRestored = invalid || superseded || (await restoreAuthStorageIntents(transaction))
             if (isCurrent()) {
-                const clearing         = invalid ? invalidateAuthenticationForActiveTransaction() : null
+                // Publish the failure state before waiting for storage cleanup.
+                // noinspection ES6MissingAwait
+                const clearing = invalid ? invalidateAuthenticationForActiveTransaction() : null
                 const failedGeneration = authStorageWriteGeneration
                 set({
-                        isAuthenticated: false,
-                        sessionToken: '',
-                        rememberPassword: false,
-                        connectionStatus: 'error',
-                        connectionError: error instanceof Error ? error.message : 'Connection failed',
-                        storagePersistenceFailed: !intentsRestored,
-                        storageClearFailed: !intentsRestored,
-                        sessionRestoreStatus: 'failed',
-                        sessionRestoreError: restored && !superseded ? error as ApiError : null,
-                    })
+                    isAuthenticated: false,
+                    sessionToken: '',
+                    rememberPassword: false,
+                    connectionStatus: 'error',
+                    connectionError: error instanceof Error ? error.message : 'Connection failed',
+                    storagePersistenceFailed: !intentsRestored,
+                    storageClearFailed: !intentsRestored,
+                    sessionRestoreStatus: 'failed',
+                    sessionRestoreError: restored && !superseded ? (error as ApiError) : null,
+                })
                 if (clearing && !(await clearing) && failedGeneration === authStorageWriteGeneration) {
                     set({ storagePersistenceFailed: true, storageClearFailed: true })
                 }
@@ -1132,9 +1127,9 @@ export const useAuthStore = create<AuthStoreState>()(
                             prepareStoredAuthenticationInvalidation()
                             return {
                                 status: 'invalidated',
-                                storageCleared: sharedInvalidation ?
-                                                clearStoredAuthenticationUnlocked() :
-                                                clearCurrentSessionAuthentication(),
+                                storageCleared: sharedInvalidation
+                                    ? clearStoredAuthenticationUnlocked()
+                                    : clearCurrentSessionAuthentication(),
                             }
                         }
                         const remembered = hasRememberedLoginMarker()
@@ -1147,15 +1142,15 @@ export const useAuthStore = create<AuthStoreState>()(
                         const resolvedBase = resolveApiBase(get().apiBase, null, detectApiBaseFromLocation())
                         apiClient.setConfig({ apiBase: resolvedBase })
                         set({
-                                apiBase: resolvedBase,
-                                sessionToken: '',
-                                rememberPassword: false,
-                                storageRestoreFailed: true,
-                                storagePersistenceFailed: !lockedRestore.value.storageCleared,
-                                storageClearFailed: !lockedRestore.value.storageCleared,
-                                sessionRestoreStatus: 'failed',
-                                sessionRestoreError: null,
-                            })
+                            apiBase: resolvedBase,
+                            sessionToken: '',
+                            rememberPassword: false,
+                            storageRestoreFailed: true,
+                            storagePersistenceFailed: !lockedRestore.value.storageCleared,
+                            storageClearFailed: !lockedRestore.value.storageCleared,
+                            sessionRestoreStatus: 'failed',
+                            sessionRestoreError: null,
+                        })
                         return false
                     }
                     let storedCredentials: AuthCredentialsReadResult = { status: 'absent', value: null }
@@ -1171,27 +1166,25 @@ export const useAuthStore = create<AuthStoreState>()(
                         return false
                     }
                     let storageRestoreFailed = storedCredentials.status === 'absent' && persistedAuthRestoreFailed
-                    let storageValueInvalid  = storageRestoreFailed && persistedAuthValueInvalid
+                    let storageValueInvalid = storageRestoreFailed && persistedAuthValueInvalid
                     if (storedCredentials.status === 'invalid') {
                         storageRestoreFailed = true
-                        storageValueInvalid  = true
+                        storageValueInvalid = true
                         clearRememberedLoginMarker()
                     } else if (storedCredentials.status === 'unreadable') {
                         storageRestoreFailed = true
-                        storageValueInvalid  = false
+                        storageValueInvalid = false
                     }
 
                     if (!isCurrentRestore()) {
                         return false
                     }
 
-                    const restoredCredentials = storedCredentials.status === 'value' ?
-                                                storedCredentials.value :
-                                                null
-                    const resolvedBase        = resolveApiBase(
+                    const restoredCredentials = storedCredentials.status === 'value' ? storedCredentials.value : null
+                    const resolvedBase = resolveApiBase(
                         restoredCredentials?.apiBase || '',
                         null,
-                        detectApiBaseFromLocation(),
+                        detectApiBaseFromLocation()
                     )
 
                     if (storageRestoreFailed) {
@@ -1203,15 +1196,15 @@ export const useAuthStore = create<AuthStoreState>()(
                         }
                         apiClient.setConfig({ apiBase: resolvedBase })
                         set({
-                                apiBase: resolvedBase,
-                                sessionToken: '',
-                                rememberPassword: false,
-                                storageRestoreFailed: true,
-                                storagePersistenceFailed: !storageCleared,
-                                storageClearFailed: !storageCleared,
-                                sessionRestoreStatus: 'failed',
-                                sessionRestoreError: null,
-                            })
+                            apiBase: resolvedBase,
+                            sessionToken: '',
+                            rememberPassword: false,
+                            storageRestoreFailed: true,
+                            storagePersistenceFailed: !storageCleared,
+                            storageClearFailed: !storageCleared,
+                            sessionRestoreStatus: 'failed',
+                            sessionRestoreError: null,
+                        })
                         return false
                     }
 
@@ -1233,14 +1226,14 @@ export const useAuthStore = create<AuthStoreState>()(
                 return restoreSessionPromise
             },
 
-            login: (credentials) => connect(credentials, set, get),
+            login: credentials => connect(credentials, set, get),
 
             logout: async () => {
                 const { apiBase, sessionToken } = get()
-                const revocation                = revokeSession(apiBase, sessionToken)
-                restoreSessionPromise           = null
-                const storageCleanup            = invalidateAuthenticationForActiveTransaction()
-                const logoutGeneration          = authStorageWriteGeneration
+                const revocation = revokeSession(apiBase, sessionToken)
+                restoreSessionPromise = null
+                const storageCleanup = invalidateAuthenticationForActiveTransaction()
+                const logoutGeneration = authStorageWriteGeneration
                 apiClient.setConfig({ apiBase: '' })
                 useConfigStore.getState().clearCache()
                 useModelsStore.getState().clearCache()
@@ -1249,32 +1242,32 @@ export const useAuthStore = create<AuthStoreState>()(
                 clearAuthFileModelsCache()
                 useUsageStatsStore.getState().clearUsageStats()
                 set({
-                        isAuthenticated: false,
-                        apiBase: '',
-                        sessionToken: '',
-                        rememberPassword: false,
-                        serverVersion: null,
-                        serverBuildDate: null,
-                        serverMinPanelVersion: null,
-                        serverFeatures: {},
-                        serverVersionSource: null,
-                        connectionStatus: 'disconnected',
-                        connectionError: null,
-                        storageRestoreFailed: false,
-                        storagePersistenceFailed: false,
-                        storageClearFailed: false,
-                        sessionRestoreStatus: 'skipped',
-                        sessionRestoreError: null,
-                        hydrated: true,
-                    })
+                    isAuthenticated: false,
+                    apiBase: '',
+                    sessionToken: '',
+                    rememberPassword: false,
+                    serverVersion: null,
+                    serverBuildDate: null,
+                    serverMinPanelVersion: null,
+                    serverFeatures: {},
+                    serverVersionSource: null,
+                    connectionStatus: 'disconnected',
+                    connectionError: null,
+                    storageRestoreFailed: false,
+                    storagePersistenceFailed: false,
+                    storageClearFailed: false,
+                    sessionRestoreStatus: 'skipped',
+                    sessionRestoreError: null,
+                    hydrated: true,
+                })
                 persistedAuthRestoreFailed = false
-                persistedAuthValueInvalid  = false
-                const storageCleared       = await storageCleanup
+                persistedAuthValueInvalid = false
+                const storageCleared = await storageCleanup
                 if (logoutGeneration === authStorageWriteGeneration && !get().isAuthenticated) {
                     set({
-                            storagePersistenceFailed: !storageCleared,
-                            storageClearFailed: !storageCleared,
-                        })
+                        storagePersistenceFailed: !storageCleared,
+                        storageClearFailed: !storageCleared,
+                    })
                 }
                 await revocation
             },
@@ -1291,7 +1284,7 @@ export const useAuthStore = create<AuthStoreState>()(
                         info?.build_time || null,
                         'version',
                         info?.min_panel_version || null,
-                        info?.features ?? {},
+                        info?.features ?? {}
                     )
                 } catch (error: unknown) {
                     if (error instanceof Error && /404/.test(error.message)) {
@@ -1307,7 +1300,7 @@ export const useAuthStore = create<AuthStoreState>()(
                 if (source === 'header' && currentSource === 'version') {
                     return
                 }
-                set((state) => ({
+                set(state => ({
                     serverVersion: version || null,
                     serverBuildDate: buildDate || null,
                     serverMinPanelVersion: source === 'version' ? minPanelVersion || null : state.serverMinPanelVersion,
@@ -1319,23 +1312,22 @@ export const useAuthStore = create<AuthStoreState>()(
             // 更新连接状态
             updateConnectionStatus: (status, error = null) => {
                 set({
-                        connectionStatus: status,
-                        connectionError: error,
-                    })
+                    connectionStatus: status,
+                    connectionError: error,
+                })
             },
         }),
         {
             name: STORAGE_KEY_AUTH,
             storage: createJSONStorage<AuthStoreState>(() => {
                 const asyncStorage: StateStorage = {
-                    getItem: async (name) => {
+                    getItem: async name => {
                         if (hasBrowserInvalidationBarrier()) {
                             return null
                         }
                         const readGeneration = authStorageWriteGeneration
-                        const isCurrentRead  = () =>
-                            authStorageWritesEnabled &&
-                            readGeneration === authStorageWriteGeneration
+                        const isCurrentRead = () =>
+                            authStorageWritesEnabled && readGeneration === authStorageWriteGeneration
                         if (hasRememberedLoginMarker()) {
                             const persistentRaw = await secureStorage.getItem<string>(name, {
                                 encrypt: true,
@@ -1365,16 +1357,16 @@ export const useAuthStore = create<AuthStoreState>()(
                         return isCurrentRead() ? preparePersistedAuthState(name, sessionRaw) : null
                     },
                     setItem: async (name, value) => {
-                        if (authStorageHydrating || persistedAuthRestoreFailed || !authStorageWritesEnabled ||
-                            !useAuthStore.getState().isAuthenticated) {
+                        const canPersistMetadata = () =>
+                            !authStorageHydrating && !persistedAuthRestoreFailed && authStorageWritesEnabled
+                        if (!canPersistMetadata() || !useAuthStore.getState().isAuthenticated) {
                             return
                         }
                         const writeGeneration = authStorageWriteGeneration
-                        const writeSequence   = ++authStorageWriteSequence
-                        const isCurrentWrite  = () =>
-                            !authStorageHydrating &&
-                            !persistedAuthRestoreFailed &&
-                            authStorageWritesEnabled &&
+                        authStorageWriteSequence += 1
+                        const writeSequence = authStorageWriteSequence
+                        const isCurrentWrite = () =>
+                            canPersistMetadata() &&
                             writeGeneration === authStorageWriteGeneration &&
                             writeSequence === authStorageWriteSequence
                         await secureStorage.setItem(name, value, {
@@ -1384,13 +1376,13 @@ export const useAuthStore = create<AuthStoreState>()(
                             shouldCommit: isCurrentWrite,
                         })
                     },
-                    removeItem: (name) => {
+                    removeItem: name => {
                         secureStorage.removeItem(name, { persistent: false })
                     },
                 }
                 return asyncStorage
             }),
-            partialize: (state) =>
+            partialize: state =>
                 ({
                     serverVersion: state.serverVersion,
                     serverBuildDate: state.serverBuildDate,
@@ -1408,15 +1400,15 @@ export const useAuthStore = create<AuthStoreState>()(
                     finishAuthHydration()
                 }
             },
-        },
-    ),
+        }
+    )
 )
 
 function waitForAuthHydration(): Promise<void> {
     if (useAuthStore.persist.hasHydrated() || useAuthStore.getState().hydrated) {
         return Promise.resolve()
     }
-    return new Promise((resolve) => {
+    return new Promise(resolve => {
         authHydrationWaiters.add(resolve)
     })
 }
@@ -1429,8 +1421,8 @@ if (typeof window !== 'undefined') {
             return
         }
         apiClient.invalidateSession()
-        restoreSessionPromise        = null
-        const storageCleanup         = invalidateAuthenticationForActiveTransaction()
+        restoreSessionPromise = null
+        const storageCleanup = invalidateAuthenticationForActiveTransaction()
         const invalidationGeneration = authStorageWriteGeneration
         if (state.isAuthenticated) {
             useModelsStore.getState().clearCache()
@@ -1439,24 +1431,24 @@ if (typeof window !== 'undefined') {
             clearAuthFileModelsCache()
         }
         useAuthStore.setState({
-                                  isAuthenticated: false,
-                                  sessionToken: '',
-                                  rememberPassword: false,
-                                  connectionStatus: 'error',
-                                  connectionError: i18n.t('login.session_expired'),
-                                  storagePersistenceFailed: false,
-                                  storageClearFailed: false,
-                                  hydrated: true,
-                                  sessionRestoreStatus: 'failed',
-                              })
-        void storageCleanup.then((storageCleared) => {
+            isAuthenticated: false,
+            sessionToken: '',
+            rememberPassword: false,
+            connectionStatus: 'error',
+            connectionError: i18n.t('login.session_expired'),
+            storagePersistenceFailed: false,
+            storageClearFailed: false,
+            hydrated: true,
+            sessionRestoreStatus: 'failed',
+        })
+        void storageCleanup.then(storageCleared => {
             if (invalidationGeneration !== authStorageWriteGeneration || useAuthStore.getState().isAuthenticated) {
                 return
             }
             useAuthStore.setState({
-                                      storagePersistenceFailed: !storageCleared,
-                                      storageClearFailed: !storageCleared,
-                                  })
+                storagePersistenceFailed: !storageCleared,
+                storageClearFailed: !storageCleared,
+            })
         })
     })
 

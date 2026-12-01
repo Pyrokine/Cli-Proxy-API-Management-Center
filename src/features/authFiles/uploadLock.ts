@@ -1,17 +1,13 @@
 let activeUpload: Promise<unknown> | null = null
-const listeners                           = new Set<() => void>()
+const listeners = new Set<() => void>()
 
-type AuthFileUploadLockResult<T> =
-    | { started: true; value: T }
-    | { started: false }
+type AuthFileUploadLockResult<T> = { started: true; value: T } | { started: false }
 
 const notifyUploadLockChanged = (): void => {
-    listeners.forEach((listener) => listener())
+    listeners.forEach(listener => listener())
 }
 
-export async function withAuthFileUploadLock<T>(
-    operation: () => Promise<T>,
-): Promise<AuthFileUploadLockResult<T>> {
+export async function withAuthFileUploadLock<T>(operation: () => Promise<T>): Promise<AuthFileUploadLockResult<T>> {
     if (activeUpload) {
         return { started: false }
     }

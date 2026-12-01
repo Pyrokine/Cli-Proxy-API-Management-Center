@@ -1,8 +1,8 @@
-import {Button} from '@/components/ui/Button'
-import {Select} from '@/components/ui/Select'
+import { Button } from '@/components/ui/Button'
+import { Select } from '@/components/ui/Select'
 import styles from '@/pages/ProviderEditForm.module.scss'
-import type {Dispatch, SetStateAction} from 'react'
-import {useTranslation} from 'react-i18next'
+import type { Dispatch, SetStateAction } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface ModelTestPanelProps {
     testModel: string
@@ -34,25 +34,27 @@ interface ModelTestPanelProps {
  * Shared model connectivity test panel: model select, test button, and status badge.
  */
 export function ModelTestPanel({
-                                   testModel,
-                                   setTestModel,
-                                   testStatus,
-                                   setTestStatus,
-                                   testMessage,
-                                   setTestMessage,
-                                   modelSelectOptions,
-                                   availableModels,
-                                   isTesting,
-                                   disabled,
-                                   i18nPrefix,
-                                   onTest,
-                                   testButtonDisabled,
-                                   testButtonLabel,
-                                   testButtonTitle,
-                                   allowEmptyModelTest = false,
-                               }: ModelTestPanelProps) {
-    const { t }     = useTranslation()
+    testModel,
+    setTestModel,
+    testStatus,
+    setTestStatus,
+    testMessage,
+    setTestMessage,
+    modelSelectOptions,
+    availableModels,
+    isTesting,
+    disabled,
+    i18nPrefix,
+    onTest,
+    testButtonDisabled,
+    testButtonLabel,
+    testButtonTitle,
+    allowEmptyModelTest = false,
+}: ModelTestPanelProps) {
+    const { t } = useTranslation()
     const hasModels = availableModels.length > 0
+    const canTestModel = hasModels || allowEmptyModelTest
+    const controlsDisabled = disabled || isTesting || testStatus === 'loading'
 
     return (
         <>
@@ -65,32 +67,26 @@ export function ModelTestPanel({
                     <Select
                         value={testModel}
                         options={modelSelectOptions}
-                        onChange={(value) => {
+                        onChange={value => {
                             setTestModel(value)
                             setTestStatus('idle')
                             setTestMessage('')
                         }}
                         placeholder={
                             hasModels
-                            ? t(`${i18nPrefix}_test_select_placeholder`)
-                            : t(`${i18nPrefix}_test_select_empty`)
+                                ? t(`${i18nPrefix}_test_select_placeholder`)
+                                : t(`${i18nPrefix}_test_select_empty`)
                         }
                         className={styles.openaiTestSelect}
                         ariaLabel={t(`${i18nPrefix}_test_title`)}
-                        disabled={disabled || isTesting || testStatus === 'loading' || !hasModels}
+                        disabled={controlsDisabled || !hasModels}
                     />
                     <Button
                         variant={testStatus === 'error' ? 'danger' : 'secondary'}
-                        size='sm'
+                        size="sm"
                         onClick={onTest}
                         loading={testStatus === 'loading'}
-                        disabled={
-                            disabled ||
-                            isTesting ||
-                            testStatus === 'loading' ||
-                            testButtonDisabled ||
-                            (!allowEmptyModelTest && !hasModels)
-                        }
+                        disabled={controlsDisabled || testButtonDisabled || !canTestModel}
                         title={testButtonTitle}
                         className={styles.modelTestAllButton}
                     >
@@ -102,7 +98,7 @@ export function ModelTestPanel({
             {testMessage && (
                 <div
                     className={`status-badge ${
-                        testStatus === 'error' ? 'error' : testStatus === 'success' ? 'success' : 'muted'
+                        testStatus === 'error' || testStatus === 'success' ? testStatus : 'muted'
                     }`}
                 >
                     {testMessage}

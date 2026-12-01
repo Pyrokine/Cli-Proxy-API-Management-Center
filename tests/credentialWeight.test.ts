@@ -5,7 +5,7 @@ import {
     validateCredentialWeight,
     validateCredentialWeightText,
 } from '@/utils/credentialWeight'
-import {describe, expect, test} from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 describe('credential weight validation', () => {
     test('accepts defaults and non-positive scheduling exclusions', () => {

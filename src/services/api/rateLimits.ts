@@ -1,4 +1,4 @@
-import {apiClient, MUTATION_TARGET_REACHED} from './client'
+import { apiClient, MUTATION_TARGET_REACHED } from './client'
 
 export interface BannedIPEntry {
     ip: string
@@ -54,27 +54,27 @@ export interface RateLimitUnbanResult {
 export const rateLimitsApi = {
     getStatus: (options: RateLimitStatusOptions = {}): Promise<RateLimitStatusResponse> =>
         apiClient.get<RateLimitStatusResponse>(
-            options.consumeFailedLoginNotices ?
-            '/rate-limit/status?consume_failed_login_notices=true' :
-            '/rate-limit/status',
+            options.consumeFailedLoginNotices
+                ? '/rate-limit/status?consume_failed_login_notices=true'
+                : '/rate-limit/status'
         ),
 
     unban: (ip: string, onReadback?: (status: RateLimitStatusResponse) => void) =>
-        apiClient.delete<RateLimitUnbanResult>(
-            '/rate-limit/ban',
-            {
-                ...({ data: { ip } }),
-                mutationReadback: async (data, receipt) => {
-                    const status = await rateLimitsApi.getStatus()
-                    if (receipt.authGeneration !== apiClient.getAuthGeneration()) {
-                        return
-                    }
-                    onReadback?.(status)
-                    if ((data as RateLimitUnbanResult | undefined)?.unbanned === false &&
-                        Array.isArray(status?.banned_ips) && !status.banned_ips.some((entry) => entry.ip === ip)) {
-                        return MUTATION_TARGET_REACHED
-                    }
-                },
+        apiClient.delete<RateLimitUnbanResult>('/rate-limit/ban', {
+            ...{ data: { ip } },
+            mutationReadback: async (data, receipt) => {
+                const status = await rateLimitsApi.getStatus()
+                if (receipt.authGeneration !== apiClient.getAuthGeneration()) {
+                    return
+                }
+                onReadback?.(status)
+                if (
+                    (data as RateLimitUnbanResult | undefined)?.unbanned === false &&
+                    Array.isArray(status?.banned_ips) &&
+                    !status.banned_ips.some(entry => entry.ip === ip)
+                ) {
+                    return MUTATION_TARGET_REACHED
+                }
             },
-        ),
+        }),
 }

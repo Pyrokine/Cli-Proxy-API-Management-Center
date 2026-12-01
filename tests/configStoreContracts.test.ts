@@ -1,47 +1,34 @@
-import {apiClient} from '@/services/api/client'
-import {configApi} from '@/services/api/config'
-import {configFileApi, normalizeConfigYamlSaveResult} from '@/services/api/configFile'
-import {useConfigStore} from '@/stores/useConfigStore'
-import {describe, expect, spyOn, test} from 'bun:test'
-import {readFileSync} from 'node:fs'
-import {fileURLToPath, URL} from 'node:url'
+import { translations } from '@/i18n/locales'
+import { apiClient } from '@/services/api/client'
+import { configApi } from '@/services/api/config'
+import { configFileApi, normalizeConfigYamlSaveResult } from '@/services/api/configFile'
+import { useConfigStore } from '@/stores/useConfigStore'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath, URL } from 'node:url'
 
-import {expectSourceToContain} from './sourceContractAssertions'
+import { expectSourceToContain } from './sourceContractAssertions'
 
 const configStoreSource = readFileSync(
     fileURLToPath(new URL('../src/stores/useConfigStore.ts', import.meta.url)),
-    'utf8',
+    'utf8'
 )
-const authStoreSource   = readFileSync(
-    fileURLToPath(new URL('../src/stores/useAuthStore.ts', import.meta.url)),
-    'utf8',
-)
-const configPageSource  = readFileSync(
-    fileURLToPath(new URL('../src/pages/ConfigPage.tsx', import.meta.url)),
-    'utf8',
-)
-const localePaths       = ['en', 'ru', 'zh-CN', 'zh-TW'].map((locale) =>
-                                                                 fileURLToPath(new URL(
-                                                                     `../src/i18n/locales/${locale}.json`,
-                                                                     import.meta.url,
-                                                                 )),
-)
+const authStoreSource = readFileSync(fileURLToPath(new URL('../src/stores/useAuthStore.ts', import.meta.url)), 'utf8')
+const configPageSource = readFileSync(fileURLToPath(new URL('../src/pages/ConfigPage.tsx', import.meta.url)), 'utf8')
 
 describe('config section descriptors', () => {
     test('normalizes cleanup warnings from successful config saves', async () => {
-        expect(normalizeConfigYamlSaveResult({ cleanup_error: ' cleanup failed ' })).toEqual(
-            {
-                cleanupError: 'cleanup failed',
-            })
+        expect(normalizeConfigYamlSaveResult({ cleanup_error: ' cleanup failed ' })).toEqual({
+            cleanupError: 'cleanup failed',
+        })
         expect(normalizeConfigYamlSaveResult({ cleanup_error: '' })).toEqual({})
 
         const put = spyOn(apiClient, 'put').mockResolvedValue({ cleanup_error: 'remove failed' })
         try {
             // noinspection ES6RedundantAwait
-            await expect(configFileApi.saveConfigYaml('debug: true\n', 'etag-value')).resolves.toEqual(
-                {
-                    cleanupError: 'remove failed',
-                })
+            await expect(configFileApi.saveConfigYaml('debug: true\n', 'etag-value')).resolves.toEqual({
+                cleanupError: 'remove failed',
+            })
             expect(put).toHaveBeenCalledTimes(1)
         } finally {
             put.mockRestore()
@@ -50,37 +37,32 @@ describe('config section descriptors', () => {
 
     test('shows cleanup warnings after save success without submitting twice', () => {
         const saveStart = configPageSource.indexOf('const handleConfirmSave = async')
-        const saveEnd   = configPageSource.indexOf('const handleSave = async', saveStart)
-        const saveBody  = configPageSource.slice(saveStart, saveEnd)
+        const saveEnd = configPageSource.indexOf('const handleSave = async', saveStart)
+        const saveBody = configPageSource.slice(saveStart, saveEnd)
 
         expect(saveBody.match(/saveConfigYaml\(/g)).toHaveLength(1)
-        expect(saveBody.indexOf('showNotification(t(\'config_management.save_success\'), \'success\')'))
-            .toBeLessThan(saveBody.indexOf('t(\'config_management.cleanup_warning\''))
-        expectSourceToContain(
-            saveBody,
-            't(\'config_management.cleanup_warning\', { message: saveResult.cleanupError })',
+        expect(saveBody.indexOf("showNotification(t('config_management.save_success'), 'success')")).toBeLessThan(
+            saveBody.indexOf("t('config_management.cleanup_warning'")
         )
+        expectSourceToContain(saveBody, "t('config_management.cleanup_warning', { message: saveResult.cleanupError })")
     })
 
     test('provides the cleanup warning in all four locales', () => {
-        localePaths.forEach((path) => {
-            const locale = JSON.parse(readFileSync(path, 'utf8')) as {
-                config_management?: { cleanup_warning?: string }
-            }
-            expect(locale.config_management?.cleanup_warning).toContain('{{message}}')
-        })
+        for (const locale of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
+            expect(translations[locale].config_management?.cleanup_warning).toContain('{{message}}')
+        }
     })
 
     test('updates normalized and raw config values through one descriptor', () => {
         useConfigStore.setState({
-                                    config: { debug: false, raw: { debug: false } },
-                                    cache: new Map([
-                                                       ['__full__', { data: { debug: false }, timestamp: Date.now() }],
-                                                       ['debug', { data: false, timestamp: Date.now() }],
-                                                   ]),
-                                    loading: false,
-                                    error: null,
-                                })
+            config: { debug: false, raw: { debug: false } },
+            cache: new Map([
+                ['__full__', { data: { debug: false }, timestamp: Date.now() }],
+                ['debug', { data: false, timestamp: Date.now() }],
+            ]),
+            loading: false,
+            error: null,
+        })
 
         useConfigStore.getState().updateConfigValue('debug', true)
 
@@ -104,11 +86,11 @@ describe('config section descriptors', () => {
 
     test('clears loading when a section invalidates the active full request', () => {
         useConfigStore.setState({
-                                    config: { debug: false, raw: { debug: false } },
-                                    cache: new Map(),
-                                    loading: true,
-                                    error: null,
-                                })
+            config: { debug: false, raw: { debug: false } },
+            cache: new Map(),
+            loading: true,
+            error: null,
+        })
 
         useConfigStore.getState().clearCache('debug')
 
@@ -117,7 +99,7 @@ describe('config section descriptors', () => {
 
     test('a new login does not reuse or publish an in-flight config from the old connection', async () => {
         const connectStart = authStoreSource.indexOf('async function connect(')
-        const connectBody  = authStoreSource.slice(connectStart, authStoreSource.indexOf('export const useAuthStore'))
+        const connectBody = authStoreSource.slice(connectStart, authStoreSource.indexOf('export const useAuthStore'))
         expect(connectStart).toBeGreaterThan(-1)
         const clearCache = connectBody.indexOf('useConfigStore.getState().clearCache()')
         const setSession = connectBody.indexOf('apiClient.setConfig({ apiBase, sessionToken')
@@ -127,9 +109,9 @@ describe('config section descriptors', () => {
         expect(readConfig).toBeGreaterThan(setSession)
 
         const pending: Array<(value: { debug: boolean }) => void> = []
-        const getConfig                                           = spyOn(configApi, 'getConfig')
-            .mockImplementation(() =>
-                                    new Promise((resolve) => pending.push(resolve)))
+        const getConfig = spyOn(configApi, 'getConfig').mockImplementation(
+            () => new Promise(resolve => pending.push(resolve))
+        )
         try {
             useConfigStore.getState().clearCache()
             const stale = useConfigStore.getState().fetchConfig()
@@ -159,8 +141,8 @@ describe('config section descriptors', () => {
 
     test('confirmed reload fetches the current server YAML before discarding a dirty draft', () => {
         const reloadStart = configPageSource.indexOf('const handleReload = useCallback')
-        const reloadEnd   = configPageSource.indexOf('const shouldShowFloatingActions', reloadStart)
-        const reloadBody  = configPageSource.slice(reloadStart, reloadEnd)
+        const reloadEnd = configPageSource.indexOf('const shouldShowFloatingActions', reloadStart)
+        const reloadBody = configPageSource.slice(reloadStart, reloadEnd)
 
         expect(reloadBody).toContain('void Promise.all([loadConfig(true), loadRuntimeInfo()])')
         expect(reloadBody).not.toContain('resetDraftToServer()')
@@ -168,13 +150,13 @@ describe('config section descriptors', () => {
     })
 
     test('guards config loads and saves with request and draft revisions', () => {
-        const loadStart    = configPageSource.indexOf('const loadConfig = useCallback')
+        const loadStart = configPageSource.indexOf('const loadConfig = useCallback')
         const confirmStart = configPageSource.indexOf('const handleConfirmSave = async')
-        const saveStart    = configPageSource.indexOf('const handleSave = async', confirmStart)
-        const loadBody     = configPageSource.slice(loadStart, confirmStart)
-        const confirmBody  = configPageSource.slice(confirmStart, saveStart)
-        const saveEnd      = configPageSource.indexOf('const handleChange', saveStart)
-        const saveBody     = configPageSource.slice(saveStart, saveEnd)
+        const saveStart = configPageSource.indexOf('const handleSave = async', confirmStart)
+        const loadBody = configPageSource.slice(loadStart, confirmStart)
+        const confirmBody = configPageSource.slice(confirmStart, saveStart)
+        const saveEnd = configPageSource.indexOf('const handleChange', saveStart)
+        const saveBody = configPageSource.slice(saveStart, saveEnd)
 
         expect(loadBody).toContain('revisionStateRef.current.beginLoad()')
         expect(loadBody).toContain('revisionStateRef.current.isCurrentRequest(request)')
@@ -186,16 +168,16 @@ describe('config section descriptors', () => {
 
     test('keeps source drafts and raw conflict snapshots separate from the visual diff', () => {
         const confirmStart = configPageSource.indexOf('const handleConfirmSave = async')
-        const saveStart    = configPageSource.indexOf('const handleSave = async', confirmStart)
-        const confirmBody  = configPageSource.slice(confirmStart, saveStart)
-        const saveEnd      = configPageSource.indexOf('const handleChange', saveStart)
-        const saveBody     = configPageSource.slice(saveStart, saveEnd)
+        const saveStart = configPageSource.indexOf('const handleSave = async', confirmStart)
+        const confirmBody = configPageSource.slice(confirmStart, saveStart)
+        const saveEnd = configPageSource.indexOf('const handleChange', saveStart)
+        const saveBody = configPageSource.slice(saveStart, saveEnd)
 
         expect(confirmBody).toContain('let nextMergedYaml = prepared.content')
-        expect(confirmBody).toContain('if (prepared.origin !== \'source\')')
+        expect(confirmBody).toContain("if (prepared.origin !== 'source')")
         expectSourceToContain(
             saveBody,
-            'revisionStateRef.current.buildSaveDraft(latestServerYaml, mode, applyVisualChangesToYaml)',
+            'revisionStateRef.current.buildSaveDraft(latestServerYaml, mode, applyVisualChangesToYaml)'
         )
         expect(saveBody).toContain('serverYaml: latestServerYaml')
         expect(configPageSource).toContain('original={diffOriginalYaml}')
@@ -203,8 +185,8 @@ describe('config section descriptors', () => {
 
     test('invalidates prepared saves on source and visual edits', () => {
         const changeStart = configPageSource.indexOf('const handleChange = useCallback')
-        const tabStart    = configPageSource.indexOf('const handleTabChange = useCallback', changeStart)
-        const changeBody  = configPageSource.slice(changeStart, tabStart)
+        const tabStart = configPageSource.indexOf('const handleTabChange = useCallback', changeStart)
+        const changeBody = configPageSource.slice(changeStart, tabStart)
 
         expect(configPageSource).toContain('onChange={handleVisualChange}')
         expect(configPageSource).toContain('revisionStateRef.current.markDraftChanged()')
@@ -213,7 +195,7 @@ describe('config section descriptors', () => {
 
     test('uses one exhaustive descriptor instead of separate read and write switches', () => {
         expect(configStoreSource).toContain(
-            'const CONFIG_SECTION_DESCRIPTORS: Record<RawConfigSection, ConfigSectionDescriptor>',
+            'const CONFIG_SECTION_DESCRIPTORS: Record<RawConfigSection, ConfigSectionDescriptor>'
         )
         expect(configStoreSource).not.toContain('switch (section)')
     })

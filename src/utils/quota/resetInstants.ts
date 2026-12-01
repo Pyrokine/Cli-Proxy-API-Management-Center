@@ -1,3 +1,7 @@
+import { SECOND_MS } from '@/utils/time/durations'
+
+const MIN_MILLISECOND_EPOCH = 100_000_000_000
+
 export function parseIsoToMs(value: unknown): number | null {
     if (typeof value !== 'string') {
         return null
@@ -7,24 +11,29 @@ export function parseIsoToMs(value: unknown): number | null {
         return null
     }
     const normalized = trimmed.replace(/(?<fraction>\.\d{3})\d+/, '$1')
-    const parsed     = new Date(normalized).getTime()
+    const parsed = new Date(normalized).getTime()
     return Number.isFinite(parsed) ? parsed : null
 }
 
-function parseUnixToMs(value: unknown): number | null {
-    const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value.trim()) : Number.NaN
-    if (!Number.isFinite(numeric) || numeric <= 0) {
+function parsePositiveNumber(value: unknown): number | null {
+    if (typeof value !== 'number' && typeof value !== 'string') {
         return null
     }
-    return numeric < 1e11 ? numeric * 1000 : numeric
+    const parsed = Number(value)
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+}
+
+function parseUnixToMs(value: unknown): number | null {
+    const timestamp = parsePositiveNumber(value)
+    if (timestamp === null) {
+        return null
+    }
+    return timestamp < MIN_MILLISECOND_EPOCH ? timestamp * SECOND_MS : timestamp
 }
 
 export function parseOffsetSecondsToMs(value: unknown, nowMs: number): number | null {
-    const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value.trim()) : Number.NaN
-    if (!Number.isFinite(numeric) || numeric <= 0) {
-        return null
-    }
-    return nowMs + numeric * 1000
+    const seconds = parsePositiveNumber(value)
+    return seconds === null ? null : nowMs + seconds * SECOND_MS
 }
 
 export function resolveResetMs(candidates: readonly unknown[]): number | null {

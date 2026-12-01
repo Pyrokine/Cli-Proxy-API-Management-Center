@@ -18,10 +18,10 @@ const normalizeQuotaCredentialProvider = (type: string | undefined): string => {
 export const quotaCredentialKey = (
     type: string | undefined,
     fileName: string,
-    authIndex?: string | number | null,
+    authIndex?: string | number | null
 ): string => {
     const provider = normalizeQuotaCredentialProvider(type)
-    const baseKey  = `${provider}::${fileName.trim()}`
+    const baseKey = `${provider}::${fileName.trim()}`
     const identity = String(authIndex ?? '').trim()
     if (provider === 'meta' && identity) {
         return `meta::${identity}`

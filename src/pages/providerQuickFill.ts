@@ -1,5 +1,5 @@
-import type {ClaudeModelDiscoveryOptions} from '@/services/api/models'
-import {normalizeApiBase} from '@/utils/connection'
+import type { ClaudeModelDiscoveryOptions } from '@/services/api/models'
+import { normalizeApiBase } from '@/utils/connection'
 
 interface ProviderModelDiscovery extends ClaudeModelDiscoveryOptions {
     providerLabel: string
@@ -16,21 +16,21 @@ interface ProviderQuickFillPreset {
 
 export const applyProviderQuickFill = <T extends { baseUrl: string }>(
     value: T,
-    preset: Pick<ProviderQuickFillPreset, 'baseUrl'>,
+    preset: Pick<ProviderQuickFillPreset, 'baseUrl'>
 ): T => ({ ...value, baseUrl: preset.baseUrl })
 
-const FENNO_AI_NAME              = 'Fenno'
-const FENNO_AI_BASE_URL          = 'https://api.fenno.ai'
-const QINIU_CLOUD_DOMESTIC_NAME  = '七牛云国内'
-const QINIU_CLOUD_OVERSEAS_NAME  = '七牛云海外'
+const FENNO_AI_NAME = 'Fenno'
+const FENNO_AI_BASE_URL = 'https://api.fenno.ai'
+const QINIU_CLOUD_DOMESTIC_NAME = '七牛云国内'
+const QINIU_CLOUD_OVERSEAS_NAME = '七牛云海外'
 const QINIU_CLOUD_DOMESTIC_LABEL = 'Qiniu Cloud (China)'
 const QINIU_CLOUD_OVERSEAS_LABEL = 'Qiniu Cloud (Global)'
-const QINIU_CLOUD_DOMESTIC_URL   = 'https://api.qnaigc.com'
-const QINIU_CLOUD_OVERSEAS_URL   = 'https://api.modelink.ai'
-const DEEPSEEK_NAME              = 'DeepSeek'
-const DEEPSEEK_CLAUDE_BASE_URL   = 'https://api.deepseek.com/anthropic'
-const DEEPSEEK_MODELS_URL        = 'https://api.deepseek.com/models'
-const openAICompatibleBaseURL    = (baseUrl: string) => `${baseUrl}/v1`
+const QINIU_CLOUD_DOMESTIC_URL = 'https://api.qnaigc.com'
+const QINIU_CLOUD_OVERSEAS_URL = 'https://api.modelink.ai'
+const DEEPSEEK_NAME = 'DeepSeek'
+const DEEPSEEK_CLAUDE_BASE_URL = 'https://api.deepseek.com/anthropic'
+const DEEPSEEK_MODELS_URL = 'https://api.deepseek.com/models'
+const openAICompatibleBaseURL = (baseUrl: string) => `${baseUrl}/v1`
 
 export const OPENAI_QUICK_FILL_PRESETS: ProviderQuickFillPreset[] = [
     {
@@ -113,13 +113,13 @@ const normalizeQuickFillBaseUrl = (baseUrl: string): string => {
     }
 
     try {
-        const url    = new URL(normalized)
-        url.search   = ''
-        url.hash     = ''
+        const url = new URL(normalized)
+        url.search = ''
+        url.hash = ''
         url.pathname = url.pathname
-                          .replace(/\/+$/g, '')
-                          .replace(/\/v1\/messages$/, '')
-                          .replace(/\/v1$/, '')
+            .replace(/\/+$/g, '')
+            .replace(/\/v1\/messages$/, '')
+            .replace(/\/v1$/, '')
         return `${url.origin.toLowerCase()}${url.pathname}`
     } catch {
         return ''
@@ -131,9 +131,7 @@ export const resolveClaudeModelDiscovery = (baseUrl: string): ProviderModelDisco
     if (!normalized) {
         return undefined
     }
-    return CLAUDE_QUICK_FILL_PRESETS.find(
-        (preset) => normalizeQuickFillBaseUrl(preset.baseUrl) === normalized,
-    )?.discovery
+    return CLAUDE_QUICK_FILL_PRESETS.find(preset => normalizeQuickFillBaseUrl(preset.baseUrl) === normalized)?.discovery
 }
 
 export const GEMINI_QUICK_FILL_PRESETS: ProviderQuickFillPreset[] = [

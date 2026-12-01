@@ -14,11 +14,11 @@ export const validateCredentialWeight = (value: number | undefined): CredentialW
 
 export const readCredentialWeight = (value: unknown): number | undefined => {
     const normalized =
-              typeof value === 'number'
-              ? value
-              : typeof value === 'string' && /^[+-]?\d+$/.test(value.trim())
-                ? Number(value.trim())
-                : undefined
+        typeof value === 'number'
+            ? value
+            : typeof value === 'string' && /^[+-]?\d+$/.test(value.trim())
+              ? Number(value.trim())
+              : undefined
     return validateCredentialWeight(normalized) === null ? normalized : undefined
 }
 

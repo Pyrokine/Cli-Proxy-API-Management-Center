@@ -1,7 +1,7 @@
-import {IconEye, IconEyeOff} from '@/components/ui/icons'
-import type {InputHTMLAttributes, ReactNode} from 'react'
-import {useId, useState} from 'react'
-import {useTranslation} from 'react-i18next'
+import { IconEye, IconEyeOff } from '@/components/ui/icons'
+import type { InputHTMLAttributes, ReactNode } from 'react'
+import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
     label?: string
@@ -13,38 +13,37 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 export function Input({
-                          label,
-                          hint,
-                          error,
-                          leftElement,
-                          rightElement,
-                          secret = false,
-                          className = '',
-                          type,
-                          autoComplete,
-                          spellCheck,
-                          autoCapitalize,
-                          autoCorrect,
-                          style,
-                          ...rest
-                      }: InputProps) {
-    const { t }                             = useTranslation()
-    const generatedId                       = useId()
-    const inputId                           = rest.id ?? generatedId
-    const hintId                            = hint ? `${inputId}-hint` : undefined
-    const errorId                           = error ? `${inputId}-error` : undefined
-    const describedBy                       = [rest['aria-describedby'], hintId, errorId].filter(Boolean).join(' ') ||
-                                              undefined
+    label,
+    hint,
+    error,
+    leftElement,
+    rightElement,
+    secret = false,
+    className = '',
+    type,
+    autoComplete,
+    spellCheck,
+    autoCapitalize,
+    autoCorrect,
+    style,
+    ...rest
+}: InputProps) {
+    const { t } = useTranslation()
+    const generatedId = useId()
+    const inputId = rest.id ?? generatedId
+    const hintId = hint ? `${inputId}-hint` : undefined
+    const errorId = error ? `${inputId}-error` : undefined
+    const describedBy = [rest['aria-describedby'], hintId, errorId].filter(Boolean).join(' ') || undefined
     const [secretVisible, setSecretVisible] = useState(false)
-    const resolvedType                      = secret ? (secretVisible ? 'text' : 'password') : type
-    const resolvedAutoComplete              = secret ? (autoComplete ?? 'new-password') : autoComplete
-    const resolvedSpellCheck                = secret ? false : spellCheck
-    const resolvedAutoCapitalize            = secret ? (autoCapitalize ?? 'none') : autoCapitalize
-    const resolvedAutoCorrect               = secret ? (autoCorrect ?? 'off') : autoCorrect
-    const resolvedRightElement              = secret ? (
+    const resolvedType = secret ? (secretVisible ? 'text' : 'password') : type
+    const resolvedAutoComplete = secret ? (autoComplete ?? 'new-password') : autoComplete
+    const resolvedSpellCheck = secret ? false : spellCheck
+    const resolvedAutoCapitalize = secret ? (autoCapitalize ?? 'none') : autoCapitalize
+    const resolvedAutoCorrect = secret ? (autoCorrect ?? 'off') : autoCorrect
+    const resolvedRightElement = secret ? (
         <button
-            type='button'
-            onClick={() => setSecretVisible((value) => !value)}
+            type="button"
+            onClick={() => setSecretVisible(value => !value)}
             disabled={Boolean(rest.disabled)}
             aria-label={t(secretVisible ? 'common.hide_value' : 'common.show_value')}
             style={{
@@ -62,15 +61,17 @@ export function Input({
         >
             {secretVisible ? <IconEyeOff size={16} /> : <IconEye size={16} />}
         </button>
-    ) : rightElement
-    const inputStyle                        = {
+    ) : (
+        rightElement
+    )
+    const inputStyle = {
         ...(leftElement ? { paddingLeft: 32 } : {}),
         ...(resolvedRightElement ? { paddingRight: 36 } : {}),
         ...style,
     }
 
     return (
-        <div className='form-group'>
+        <div className="form-group">
             {label && <label htmlFor={inputId}>{label}</label>}
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 {leftElement && (
@@ -108,8 +109,16 @@ export function Input({
                     </div>
                 )}
             </div>
-            {hint && <div id={hintId} className='hint'>{hint}</div>}
-            {error && <div id={errorId} className='error-box'>{error}</div>}
+            {hint && (
+                <div id={hintId} className="hint">
+                    {hint}
+                </div>
+            )}
+            {error && (
+                <div id={errorId} className="error-box">
+                    {error}
+                </div>
+            )}
         </div>
     )
 }

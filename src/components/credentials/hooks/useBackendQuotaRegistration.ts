@@ -4,10 +4,11 @@
  * Polls GET /quota/status and maps backend data into the existing QuotaStore.
  */
 
+import { normalizeAuthFileNames } from '@/features/authFiles/identity'
 import i18n from '@/i18n'
-import {apiClient} from '@/services/api/client'
-import {quotaApi, type QuotaEntry, type QuotaRefreshTask, type QuotaRefreshTaskTarget} from '@/services/api/quota'
-import {useNotificationStore} from '@/stores/useNotificationStore'
+import { apiClient } from '@/services/api/client'
+import { quotaApi, type QuotaEntry, type QuotaRefreshTask, type QuotaRefreshTaskTarget } from '@/services/api/quota'
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import {
     areQuotaSubjectsCurrent,
     captureQuotaRequestClaim,
@@ -36,22 +37,26 @@ import type {
     QuotaFreshness,
     XaiQuotaState,
 } from '@/types'
-import type {AuthFileItem} from '@/types/authFile'
-import {ANTIGRAVITY_VERIFICATION_URL} from '@/types/quota'
-import {formatDateTime} from '@/utils/format'
-import {buildClaudeQuotaWindows, buildKimiQuotaRows} from '@/utils/quota/builders'
-import {parseClaudeResetGrants} from '@/utils/quota/claudeResetGrants'
-import {resolveCodexResetCredits} from '@/utils/quota/codexResetCredits'
-import {quotaCredentialKey} from '@/utils/quota/credentialKey'
-import {parseDevinQuotaPayload} from '@/utils/quota/devin'
-import {parseMetaSubscriptionSnapshot} from '@/utils/quota/metaSubscription'
-import {normalizeCodexAccountCredits} from '@/utils/quota/parsers'
-import {parseOffsetSecondsToMs, resolveResetMs} from '@/utils/quota/resetInstants'
-import {resolveClaudePlanType} from '@/utils/quota/resolvers'
-import {parseXaiQuotaPayload} from '@/utils/quota/xaiBilling'
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {waitForQuotaRefreshTask} from './quotaRefreshTask'
+import type { AuthFileItem } from '@/types/authFile'
+import { ANTIGRAVITY_VERIFICATION_URL } from '@/types/quota'
+import { formatDateTime } from '@/utils/format'
+import { buildClaudeQuotaWindows, buildKimiQuotaRows } from '@/utils/quota/builders'
+import { parseClaudeResetGrants } from '@/utils/quota/claudeResetGrants'
+import { resolveCodexResetCredits } from '@/utils/quota/codexResetCredits'
+import { quotaCredentialKey } from '@/utils/quota/credentialKey'
+import { parseDevinQuotaPayload } from '@/utils/quota/devin'
+import { parseMetaSubscriptionSnapshot } from '@/utils/quota/metaSubscription'
+import {
+    normalizeCodexAccountCredits,
+    parseQuotaRecord as asRecord,
+    parseQuotaScalarNumber,
+} from '@/utils/quota/parsers'
+import { parseOffsetSecondsToMs, resolveResetMs } from '@/utils/quota/resetInstants'
+import { resolveClaudePlanType } from '@/utils/quota/resolvers'
+import { parseXaiQuotaPayload } from '@/utils/quota/xaiBilling'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { QuotaRefreshTaskWaitCancelledError, waitForQuotaRefreshTask } from './quotaRefreshTask'
 
 interface EntryMeta {
     fileName: string
@@ -80,9 +85,16 @@ const quotaFreshness = (value: string | undefined): QuotaFreshness => {
 
 function antigravityVerificationFromEntry(entry: QuotaEntry): AntigravityVerification | undefined {
     const authIndex = typeof entry.auth_index === 'string' ? entry.auth_index.trim() : ''
-    const issue     = entry.antigravity_verification
-    if (entry.type !== 'antigravity' || !authIndex || entry.freshness === 'fresh' ||
-        !issue || typeof issue !== 'object' || !('code' in issue) || issue.code !== 'VALIDATION_REQUIRED') {
+    const issue = entry.antigravity_verification
+    if (
+        entry.type !== 'antigravity' ||
+        !authIndex ||
+        entry.freshness === 'fresh' ||
+        !issue ||
+        typeof issue !== 'object' ||
+        !('code' in issue) ||
+        issue.code !== 'VALIDATION_REQUIRED'
+    ) {
         return undefined
     }
     return {
@@ -124,20 +136,20 @@ const quotaMetaSnapshot = (quotaEnabled: boolean): Record<string, EntryMeta> =>
         Object.entries(useQuotaStore.getState().quotaMetadata).map(([key, metadata]) => [
             key,
             entryMetaFromMetadata(metadata, quotaEnabled),
-        ]),
+        ])
     )
 
 export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
-    const cacheGeneration                     = useQuotaStore((state) => state.cacheGeneration)
-    const { i18n: translation }               = useTranslation()
-    const quotaLanguage                       = translation.resolvedLanguage ?? translation.language
-    const mounted                             = useRef(true)
-    const pollPromiseRef                      = useRef<QuotaPollRequest | null>(null)
-    const refreshControllersRef               = useRef(new Set<AbortController>())
-    const metaRef                             = useRef<Record<string, EntryMeta>>({})
-    const quotaEnabledRef                     = useRef(false)
-    const [meta, setMeta]                     = useState<Record<string, EntryMeta>>({})
-    const [quotaEnabled, setQuotaEnabled]     = useState(false)
+    const cacheGeneration = useQuotaStore(state => state.cacheGeneration)
+    const { i18n: translation } = useTranslation()
+    const quotaLanguage = translation.resolvedLanguage ?? translation.language
+    const mounted = useRef(true)
+    const pollPromiseRef = useRef<QuotaPollRequest | null>(null)
+    const refreshControllersRef = useRef(new Set<AbortController>())
+    const metaRef = useRef<Record<string, EntryMeta>>({})
+    const quotaEnabledRef = useRef(false)
+    const [meta, setMeta] = useState<Record<string, EntryMeta>>({})
+    const [quotaEnabled, setQuotaEnabled] = useState(false)
     const [pollIntervalMs, setPollIntervalMs] = useState(0)
 
     const poll = useCallback((): Promise<void> => {
@@ -150,10 +162,10 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
             return inFlight.promise
         }
 
-        let repollCurrent      = false
-        const request          = (async () => {
+        let repollCurrent = false
+        const request = (async () => {
             try {
-                const status               = await quotaApi.getStatus()
+                const status = await quotaApi.getStatus()
                 const connectionGeneration = apiClient.getAuthGeneration()
                 if (!mounted.current) {
                     return
@@ -167,30 +179,28 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                 setQuotaEnabled(status.enabled)
                 setPollIntervalMs(status.enabled ? Math.max(status.interval_seconds, 0) * 1000 : 0)
 
-                const seenKeys   = new Set<string>()
+                const seenKeys = new Set<string>()
                 const rejectedAt = new Date().toISOString()
                 for (const [credentialKey, entry] of Object.entries(status.credentials)) {
                     const fileName = entry.file_name?.trim() || credentialKey
-                    const metaKey  = quotaCredentialKey(entry.type, fileName, entry.auth_index)
+                    const metaKey = quotaCredentialKey(entry.type, fileName, entry.auth_index)
                     seenKeys.add(metaKey)
 
                     let data: unknown
                     let payload: QuotaCachePayload | undefined
                     let parseErrorMessage: string | undefined
-                    const hasData         = entry.data !== undefined && entry.data !== null
-                    const successfulEmpty =
-                              entry.status === 'success' && entry.successful_empty === true && !hasData
+                    const hasData = entry.data !== undefined && entry.data !== null
+                    const successfulEmpty = entry.status === 'success' && entry.successful_empty === true && !hasData
                     if (entry.successful_empty === true && !successfulEmpty) {
                         parseErrorMessage = quotaParseErrorMessage(invalidQuotaPayload(entry.type || 'unknown'))
                     } else if (hasData) {
                         try {
-                            data    = typeof entry.data === 'string' ? JSON.parse(entry.data) : entry.data
-                            payload =
-                                mapQuotaPayload(
-                                    entry.type,
-                                    data,
-                                    entry.observed_at ?? entry.fetched_at ?? entry.last_refresh,
-                                )
+                            data = typeof entry.data === 'string' ? JSON.parse(entry.data) : entry.data
+                            payload = mapQuotaPayload(
+                                entry.type,
+                                data,
+                                entry.observed_at ?? entry.fetched_at ?? entry.last_refresh
+                            )
                         } catch (e) {
                             parseErrorMessage = quotaParseErrorMessage(e)
                             console.warn('[QuotaScheduler] failed to parse entry data:', metaKey, e)
@@ -199,19 +209,17 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                         parseErrorMessage = quotaParseErrorMessage(invalidQuotaPayload(entry.type || 'unknown'))
                     }
 
-                    const metadata           = quotaMetadataFromEntry(fileName, entry)
+                    const metadata = quotaMetadataFromEntry(fileName, entry)
                     metadata.successfulEmpty = successfulEmpty
-                    metadata.status          = parseErrorMessage
-                                               ? 'error'
-                                               : resolveEntryStatus(entry.type, entry.status, data)
-                    const snapshot           = {
+                    metadata.status = parseErrorMessage ? 'error' : resolveEntryStatus(entry.type, entry.status, data)
+                    const snapshot = {
                         key: metaKey,
                         metadata,
                         payload,
                         clearData: successfulEmpty,
                         failure: parseErrorMessage,
                     }
-                    const result             = commitQuotaSnapshot(claim, connectionGeneration, snapshot)
+                    const result = commitQuotaSnapshot(claim, connectionGeneration, snapshot)
                     if (result === 'stale_request' || result === 'stale_subject') {
                         repollCurrent = true
                     } else if (result === 'invalid_backend_version' || result === 'older_backend_version') {
@@ -220,7 +228,7 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                             connectionGeneration,
                             snapshot,
                             quotaSnapshotRejectionMessage(result),
-                            rejectedAt,
+                            rejectedAt
                         )
                     }
                 }
@@ -230,7 +238,7 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                     repollCurrent = true
                     return
                 }
-                const newMeta   = quotaMetaSnapshot(status.enabled)
+                const newMeta = quotaMetaSnapshot(status.enabled)
                 metaRef.current = newMeta
                 setMeta(newMeta)
             } catch (e) {
@@ -245,14 +253,14 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                 const message = e instanceof Error ? e.message : String(e ?? '')
                 console.warn('[QuotaScheduler] poll failed:', e)
                 markQuotaRequestFailed(claim, connectionGeneration, message, new Date().toISOString())
-                const newMeta   = quotaMetaSnapshot(quotaEnabledRef.current)
+                const newMeta = quotaMetaSnapshot(quotaEnabledRef.current)
                 metaRef.current = newMeta
                 setMeta(newMeta)
             }
         })()
-        const trackedRequest   = { claimSignature, promise: request }
+        const trackedRequest = { claimSignature, promise: request }
         pollPromiseRef.current = trackedRequest
-        const finishRequest    = () => {
+        const finishRequest = () => {
             if (pollPromiseRef.current === trackedRequest) {
                 pollPromiseRef.current = null
             }
@@ -265,10 +273,8 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
     }, [])
 
     const pollLatest = useCallback(async () => {
-        const currentSignature = quotaRequestClaimSignature(
-            captureQuotaRequestClaim(apiClient.getAuthGeneration()),
-        )
-        const inFlight         = pollPromiseRef.current
+        const currentSignature = quotaRequestClaimSignature(captureQuotaRequestClaim(apiClient.getAuthGeneration()))
+        const inFlight = pollPromiseRef.current
         if (inFlight?.claimSignature === currentSignature) {
             await inFlight.promise
         }
@@ -276,11 +282,11 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
     }, [poll])
 
     useEffect(() => {
-        mounted.current   = true
+        mounted.current = true
         const controllers = refreshControllersRef.current
         return () => {
             mounted.current = false
-            controllers.forEach((controller) => controller.abort())
+            controllers.forEach(controller => controller.abort())
             controllers.clear()
         }
     }, [])
@@ -307,7 +313,7 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
 
     const refreshMany = useCallback(
         async (names: string[], allowRecovery = false) => {
-            const uniqueNames = Array.from(new Set(names.map((name) => name.trim()).filter(Boolean)))
+            const uniqueNames = normalizeAuthFileNames(names)
             if (uniqueNames.length === 0) {
                 return
             }
@@ -316,27 +322,20 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
 
             const controller = new AbortController()
 
-            const initialMetaKeys = refreshMetaKeysForIdentifiers(
-                uniqueNames,
-                metaRef.current,
-            )
+            const initialMetaKeys = refreshMetaKeysForIdentifiers(uniqueNames, metaRef.current)
 
             const claimedKeys = new Set(initialMetaKeys)
 
             const isUIClaimCurrent = () =>
-                mounted.current && areQuotaSubjectsCurrent(
-                                    claim,
-                                    apiClient.getAuthGeneration(),
-                                    claimedKeys,
-                                )
+                mounted.current && areQuotaSubjectsCurrent(claim, apiClient.getAuthGeneration(), claimedKeys)
 
             const previousMeta: Record<string, EntryMeta | undefined> = {}
             for (const metaKey of initialMetaKeys) {
                 previousMeta[metaKey] = metaRef.current[metaKey]
             }
             refreshControllersRef.current.add(controller)
-            setMeta((prev) => {
-                const next      = markQuotaMetaLoading(prev, initialMetaKeys, quotaEnabled)
+            setMeta(prev => {
+                const next = markQuotaMetaLoading(prev, initialMetaKeys, quotaEnabled)
                 metaRef.current = next
                 return next
             })
@@ -347,18 +346,18 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                 refreshControllersRef.current.delete(controller)
 
                 const taskMetaKeys = refreshMetaKeysForTask(initialTask, metaRef.current)
-                taskMetaKeys.forEach((metaKey) => claimedKeys.add(metaKey))
+                taskMetaKeys.forEach(metaKey => claimedKeys.add(metaKey))
                 for (const metaKey of taskMetaKeys) {
                     if (!(metaKey in previousMeta)) {
                         previousMeta[metaKey] = metaRef.current[metaKey]
                     }
                 }
                 if (isUIClaimCurrent()) {
-                    setMeta((prev) => {
-                        const next      = applyQuotaRefreshTaskToMeta(
+                    setMeta(prev => {
+                        const next = applyQuotaRefreshTaskToMeta(
                             markQuotaMetaLoading(prev, taskMetaKeys, quotaEnabled),
                             initialTask!,
-                            previousMeta,
+                            previousMeta
                         )
                         metaRef.current = next
                         return next
@@ -366,6 +365,7 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                 }
 
                 const terminalTask = await waitForQuotaRefreshTask(initialTask, {
+                    isCurrent: () => claim.connectionGeneration === apiClient.getAuthGeneration(),
                     onProgress: async () => {
                         if (isUIClaimCurrent()) {
                             await pollLatest()
@@ -373,8 +373,8 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                     },
                 })
                 if (isUIClaimCurrent()) {
-                    setMeta((prev) => {
-                        const next      = applyQuotaRefreshTaskToMeta(prev, terminalTask, previousMeta)
+                    setMeta(prev => {
+                        const next = applyQuotaRefreshTaskToMeta(prev, terminalTask, previousMeta)
                         metaRef.current = next
                         return next
                     })
@@ -385,16 +385,19 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                 if (isUIClaimCurrent() && terminalTask.status !== 'cancelled') {
                     const succeeded = terminalTask.status === 'succeeded'
                     useNotificationStore.getState().addPersistentNotification(
-                        i18n.t(succeeded ?
-                               'notifications.quota_refresh_completed' :
-                               'notifications.quota_refresh_incomplete', {
-                                   succeeded: terminalTask.summary.succeeded,
-                                   failed: terminalTask.summary.failed,
-                                   total: terminalTask.summary.total,
-                               }),
+                        i18n.t(
+                            succeeded
+                                ? 'notifications.quota_refresh_completed'
+                                : 'notifications.quota_refresh_incomplete',
+                            {
+                                succeeded: terminalTask.summary.succeeded,
+                                failed: terminalTask.summary.failed,
+                                total: terminalTask.summary.total,
+                            }
+                        ),
                         succeeded ? 'success' : 'error',
                         'quota',
-                        { dedupeKey: `quota-refresh:${claim.connectionGeneration}:${terminalTask.id}` },
+                        { dedupeKey: `quota-refresh:${claim.connectionGeneration}:${terminalTask.id}` }
                     )
                 }
                 if (isUIClaimCurrent() && terminalTask.status !== 'succeeded') {
@@ -404,10 +407,13 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                             name: uniqueNames.join(', '),
                             message,
                         }),
-                        terminalTask.status === 'cancelled' ? 'warning' : 'error',
+                        terminalTask.status === 'cancelled' ? 'warning' : 'error'
                     )
                 }
             } catch (e) {
+                if (e instanceof QuotaRefreshTaskWaitCancelledError) {
+                    return
+                }
                 const canPublish = isUIClaimCurrent()
                 if (!initialTask && (controller.signal.aborted || !canPublish)) {
                     if (mounted.current) {
@@ -422,7 +428,7 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                         await pollLatest()
                     }
                 } else if (canPublish) {
-                    setMeta((prev) => {
+                    setMeta(prev => {
                         const next = { ...prev }
                         for (const metaKey of initialMetaKeys) {
                             const previous = previousMeta[metaKey]
@@ -443,30 +449,31 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
                             name: uniqueNames.join(', '),
                             message,
                         }),
-                        'error',
+                        'error'
                     )
-                    useNotificationStore.getState().addPersistentNotification(
-                        i18n.t('notifications.quota_refresh_failed'),
-                        'error',
-                        'quota',
-                        initialTask ?
-                            { dedupeKey: `quota-refresh:${claim.connectionGeneration}:${initialTask.id}` } :
-                        undefined,
-                    )
+                    useNotificationStore
+                        .getState()
+                        .addPersistentNotification(
+                            i18n.t('notifications.quota_refresh_failed'),
+                            'error',
+                            'quota',
+                            initialTask
+                                ? { dedupeKey: `quota-refresh:${claim.connectionGeneration}:${initialTask.id}` }
+                                : undefined
+                        )
                 }
             } finally {
                 refreshControllersRef.current.delete(controller)
             }
         },
-        [pollLatest, quotaEnabled],
+        [pollLatest, quotaEnabled]
     )
 
     return {
         statusMap,
         getLastRefreshTime: (name: string): Date | null => metaForIdentifier(meta, name)?.lastRefresh ?? null,
-        getNextRefreshTime: (name: string): Date | null => quotaEnabled ?
-                                                           (metaForIdentifier(meta, name)?.nextRefresh ?? null) :
-                                                           null,
+        getNextRefreshTime: (name: string): Date | null =>
+            quotaEnabled ? (metaForIdentifier(meta, name)?.nextRefresh ?? null) : null,
         getStatus: (name: string): string => metaForIdentifier(meta, name)?.status ?? 'idle',
         isRefreshing: (name: string) => metaForIdentifier(meta, name)?.status === 'loading',
         isAutoRefreshEnabled: () => quotaEnabled,
@@ -477,29 +484,26 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
     }
 }
 
-function quotaSnapshotRejectionMessage(
-    result: 'invalid_backend_version' | 'older_backend_version',
-): string {
+function quotaSnapshotRejectionMessage(result: 'invalid_backend_version' | 'older_backend_version'): string {
     return result === 'invalid_backend_version'
-           ? i18n.t('credentials.quota_invalid_backend_version')
-           : i18n.t('credentials.quota_older_backend_version')
+        ? i18n.t('credentials.quota_invalid_backend_version')
+        : i18n.t('credentials.quota_older_backend_version')
 }
 
 function quotaParseErrorMessage(error: unknown): string {
     const message = error instanceof Error ? error.message : String(error ?? '')
-    return message ?
-           i18n.t(
-               'credentials.quota_parse_failed_with_message',
-               { defaultValue: '配额数据解析失败: {{message}}', message },
-           ) :
-           i18n.t('credentials.quota_parse_failed', { defaultValue: '配额数据解析失败' })
+    return message
+        ? i18n.t('credentials.quota_parse_failed_with_message', {
+              defaultValue: '配额数据解析失败: {{message}}',
+              message,
+          })
+        : i18n.t('credentials.quota_parse_failed', { defaultValue: '配额数据解析失败' })
 }
 
 function invalidQuotaPayload(provider: string): Error {
-    return new Error(i18n.t(
-        'credentials.quota_invalid_payload',
-        { defaultValue: '{{provider}} 配额数据结构无效', provider },
-    ))
+    return new Error(
+        i18n.t('credentials.quota_invalid_payload', { defaultValue: '{{provider}} 配额数据结构无效', provider })
+    )
 }
 
 function metaForIdentifier(meta: Record<string, EntryMeta>, identifier: string): EntryMeta | null {
@@ -507,7 +511,7 @@ function metaForIdentifier(meta: Record<string, EntryMeta>, identifier: string):
     if (direct) {
         return direct
     }
-    return Object.values(meta).find((entry) => entry.fileName === identifier) ?? null
+    return Object.values(meta).find(entry => entry.fileName === identifier) ?? null
 }
 
 function refreshMetaKeysForIdentifiers(identifiers: string[], meta: Record<string, EntryMeta>): string[] {
@@ -533,7 +537,7 @@ function refreshMetaKeysForIdentifiers(identifiers: string[], meta: Record<strin
 }
 
 function refreshMetaKeysForTarget(target: QuotaRefreshTaskTarget, meta: Record<string, EntryMeta>): string[] {
-    const keys     = new Set<string>()
+    const keys = new Set<string>()
     const entryKey = target.entry_key?.trim()
     const fileName = target.file_name?.trim()
     const provider = target.provider?.trim()
@@ -554,7 +558,7 @@ function refreshMetaKeysForTarget(target: QuotaRefreshTaskTarget, meta: Record<s
 }
 
 function refreshMetaKeysForTask(task: QuotaRefreshTask, meta: Record<string, EntryMeta>): string[] {
-    return Array.from(new Set(task.targets.flatMap((target) => refreshMetaKeysForTarget(target, meta))))
+    return Array.from(new Set(task.targets.flatMap(target => refreshMetaKeysForTarget(target, meta))))
 }
 
 function emptyMetaForKey(metaKey: string): EntryMeta {
@@ -571,7 +575,7 @@ function emptyMetaForKey(metaKey: string): EntryMeta {
 function markQuotaMetaLoading(
     meta: Record<string, EntryMeta>,
     metaKeys: string[],
-    quotaEnabled: boolean,
+    quotaEnabled: boolean
 ): Record<string, EntryMeta> {
     const next = { ...meta }
     for (const metaKey of metaKeys) {
@@ -587,7 +591,7 @@ function markQuotaMetaLoading(
 
 function quotaMetaStatusForTarget(
     status: QuotaRefreshTaskTarget['status'],
-    previousStatus: string | undefined,
+    previousStatus: string | undefined
 ): string {
     switch (status) {
         case 'queued':
@@ -608,7 +612,7 @@ function quotaMetaStatusForTarget(
 function applyQuotaRefreshTaskToMeta(
     meta: Record<string, EntryMeta>,
     task: QuotaRefreshTask,
-    previousMeta: Record<string, EntryMeta | undefined>,
+    previousMeta: Record<string, EntryMeta | undefined>
 ): Record<string, EntryMeta> {
     const next = { ...meta }
     for (const target of task.targets) {
@@ -624,7 +628,7 @@ function applyQuotaRefreshTaskToMeta(
 }
 
 function mapQuotaPayload(type: string, data: unknown, observedAt?: string | null): QuotaCachePayload {
-    const reference   = observedAt === undefined ? Date.now() : observedAt ? Date.parse(observedAt) : NaN
+    const reference = observedAt === undefined ? Date.now() : Date.parse(observedAt ?? '')
     const referenceMs = Number.isFinite(reference) ? reference : null
     switch (type) {
         case 'antigravity':
@@ -660,7 +664,7 @@ export function mapCopilot(data: unknown): CopilotQuotaState {
     if (!snapshot) {
         throw invalidQuotaPayload('GitHub Copilot')
     }
-    const amount  = (value: unknown): number | null =>
+    const amount = (value: unknown): number | null =>
         typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
     const percent = amount(snapshot.percent_remaining)
     return {
@@ -673,16 +677,12 @@ export function mapCopilot(data: unknown): CopilotQuotaState {
 }
 
 function isCodexQuotaExceeded(data: unknown): boolean {
-    const d            = data !== null && typeof data === 'object' ? (data as Record<string, unknown>) : null
-    const rateLimitRaw = d?.rate_limit ?? d?.rateLimit
-    const rateLimit    =
-              rateLimitRaw !== null && typeof rateLimitRaw === 'object' ?
-              (rateLimitRaw as Record<string, unknown>) :
-              null
+    const d = asRecord(data)
+    const rateLimit = asRecord(d?.rate_limit ?? d?.rateLimit)
     if (!rateLimit) {
         return false
     }
-    const allowed      = rateLimit.allowed
+    const allowed = rateLimit.allowed
     const limitReached = rateLimit.limit_reached ?? rateLimit.limitReached
     return allowed === false || limitReached === true
 }
@@ -695,33 +695,19 @@ function resolveEntryStatus(type: string, status: string, data: unknown): string
 }
 
 function parseFraction(value: unknown): number | null {
-    if (typeof value === 'number') {
-        return Number.isFinite(value) ? value : null
-    }
-    if (typeof value === 'string' && value.trim() !== '') {
-        const parsed = Number(value)
-        return Number.isFinite(parsed) ? parsed : null
-    }
-    return null
+    const fraction = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+    return typeof fraction === 'number' && fraction >= 0 && fraction <= 1 ? fraction : null
 }
 
-function extractCloudCodeBuckets(data: unknown): GeminiCliQuotaBucketState[] {
-    const d                                    = data !== null && typeof data === 'object' ?
-                                                 (data as Record<string, unknown>) :
-                                                 null
-    const quotaRaw                             = d ?
-                                                 (typeof d.quota === 'string' ? JSON.parse(d.quota) : d.quota) :
-                                                 null
-    const quota                                = quotaRaw !== null && typeof quotaRaw === 'object' ?
-                                                 (quotaRaw as Record<string, unknown>) :
-                                                 null
-    const buckets: GeminiCliQuotaBucketState[] = []
+function readCloudCodeQuota(data: unknown): Record<string, unknown> | null {
+    const raw = data !== null && typeof data === 'object' ? (data as Record<string, unknown>).quota : undefined
+    const quota: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw
+    return quota !== null && typeof quota === 'object' ? (quota as Record<string, unknown>) : null
+}
 
-    if (!quota) {
-        return buckets
-    }
-
-    const bucketsRaw = quota.buckets
+function extractCloudCodeBuckets(quota: Record<string, unknown> | null) {
+    const buckets: Array<GeminiCliQuotaBucketState & { remainingFraction: number }> = []
+    const bucketsRaw = quota?.buckets
     if (!Array.isArray(bucketsRaw)) {
         return buckets
     }
@@ -735,34 +721,34 @@ function extractCloudCodeBuckets(data: unknown): GeminiCliQuotaBucketState[] {
         if (remainingFraction === null) {
             continue
         }
-        const modelId   =
-                  typeof bucketRecord.modelId === 'string'
-                  ? bucketRecord.modelId
-                  : typeof bucketRecord.model_id === 'string'
-                    ? bucketRecord.model_id
-                    : null
+        const modelId =
+            typeof bucketRecord.modelId === 'string'
+                ? bucketRecord.modelId
+                : typeof bucketRecord.model_id === 'string'
+                  ? bucketRecord.model_id
+                  : null
         const tokenType =
-                  typeof bucketRecord.tokenType === 'string'
-                  ? bucketRecord.tokenType
-                  : typeof bucketRecord.token_type === 'string'
-                    ? bucketRecord.token_type
-                    : null
+            typeof bucketRecord.tokenType === 'string'
+                ? bucketRecord.tokenType
+                : typeof bucketRecord.token_type === 'string'
+                  ? bucketRecord.token_type
+                  : null
         const resetTime =
-                  typeof bucketRecord.resetTime === 'string'
-                  ? bucketRecord.resetTime
-                  : typeof bucketRecord.reset_time === 'string'
-                    ? bucketRecord.reset_time
-                    : undefined
+            typeof bucketRecord.resetTime === 'string'
+                ? bucketRecord.resetTime
+                : typeof bucketRecord.reset_time === 'string'
+                  ? bucketRecord.reset_time
+                  : undefined
         buckets.push({
-                         id: `${modelId ?? 'unknown'}-${tokenType ?? 'unknown'}`,
-                         label: modelId ?? tokenType ?? 'Quota',
-                         remainingFraction,
-                         remainingAmount: null,
-                         resetTime,
-                         resetAtMs: resolveResetMs([resetTime]),
-                         tokenType,
-                         modelIds: modelId ? [modelId] : undefined,
-                     })
+            id: `${modelId ?? 'unknown'}-${tokenType ?? 'unknown'}`,
+            label: modelId ?? tokenType ?? 'Quota',
+            remainingFraction,
+            remainingAmount: null,
+            resetTime,
+            resetAtMs: resolveResetMs([resetTime]),
+            tokenType,
+            modelIds: modelId ? [modelId] : undefined,
+        })
     }
 
     return buckets
@@ -802,14 +788,14 @@ function antigravityPlanFromTierId(tierId: string | null): string | null {
 }
 
 function parseAntigravitySubscription(data: unknown) {
-    const d             = asRecord(data)
-    const codeAssistRaw = typeof d?.codeAssist === 'string' ? asRecord(d.codeAssist) : asRecord(d?.codeAssist)
-    const paidTier      = asRecord(codeAssistRaw?.paidTier ?? codeAssistRaw?.paid_tier)
-    const currentTier   = asRecord(codeAssistRaw?.currentTier ?? codeAssistRaw?.current_tier)
+    const d = asRecord(data)
+    const codeAssistRaw = asRecord(d?.codeAssist)
+    const paidTier = asRecord(codeAssistRaw?.paidTier ?? codeAssistRaw?.paid_tier)
+    const currentTier = asRecord(codeAssistRaw?.currentTier ?? codeAssistRaw?.current_tier)
     const effectiveTier = stringValueFromRecord(paidTier, 'id') ? paidTier : currentTier
-    const tierId        = stringValueFromRecord(effectiveTier, 'id')
-    const tierName      = stringValueFromRecord(effectiveTier, 'name')
-    const planType      = antigravityPlanFromTierId(tierId)
+    const tierId = stringValueFromRecord(effectiveTier, 'id')
+    const tierName = stringValueFromRecord(effectiveTier, 'name')
+    const planType = antigravityPlanFromTierId(tierId)
     return {
         planType: planType ?? tierName ?? tierId,
         tierName,
@@ -819,133 +805,106 @@ function parseAntigravitySubscription(data: unknown) {
 }
 
 export function mapAntigravity(data: unknown): AntigravityQuotaState {
-    const dataRecord         = asRecord(data)
-    const serverTimeOffsetMs = numberValue(
-        dataRecord?.server_time_offset_ms ?? dataRecord?.serverTimeOffsetMs,
-    )
-    const quota              = asRecord(dataRecord?.quota)
-    const grouped            = Array.isArray(quota?.groups) ?
-                               quota.groups.flatMap((rawGroup, groupIndex) => {
-                                   const group      = asRecord(rawGroup)
-                                   const groupLabel = stringValueFromRecord(
-                                                          group,
-                                                          'displayName',
-                                                          'display_name',
-                                                          'description',
-                                                      ) ??
-                                                      String(groupIndex + 1)
-                                   if (!Array.isArray(group?.buckets)) {
-                                       return []
-                                   }
-                                   const windowHours     = (window: string, label: string): 5 | 24 | 168 | null => {
-                                       if (window === '5h' || window === 'five-hour' || window === 'five_hour') {
-                                           return 5
-                                       }
-                                       if (window === 'daily' || window === 'day') {
-                                           return 24
-                                       }
-                                       if (window === 'weekly' || window === 'week') {
-                                           return 168
-                                       }
-                                       if (/^(?:5|five)[ -]hour limit$/.test(label)) {
-                                           return 5
-                                       }
-                                       return label === 'weekly limit' ? 168 : label === 'daily limit' ? 24 : null
-                                   }
-                                   const timingHours     = (window: string, displayName: string) => windowHours(
-                                       window, displayName.toLowerCase().replace(/\s*[:-]?\s+remaining$/, ''),
-                                   )
-                                   const weeklyExhausted = group.buckets.some((rawBucket) => {
-                                       const bucket = asRecord(rawBucket)
-                                       return timingHours(
-                                                  stringValueFromRecord(bucket, 'window')?.toLowerCase() ?? '',
-                                                  stringValueFromRecord(bucket, 'displayName', 'display_name') ?? '',
-                                              ) ===
-                                              168 &&
-                                              parseFraction(bucket?.remainingFraction ?? bucket?.remaining_fraction) ===
-                                              0
-                                   })
-                                   return group.buckets.flatMap((rawBucket, bucketIndex) => {
-                                       const bucket            = asRecord(rawBucket)
-                                       const remainingFraction = parseFraction(bucket?.remainingFraction ??
-                                                                               bucket?.remaining_fraction)
-                                       if (!bucket ||
-                                           remainingFraction ===
-                                           null ||
-                                           remainingFraction <
-                                           0 ||
-                                           remainingFraction >
-                                           1) {
-                                           return []
-                                       }
-                                       const window      = stringValueFromRecord(bucket, 'window') ?? ''
-                                       const displayName = stringValueFromRecord(bucket, 'displayName', 'display_name')
-                                       const windowName  = window.toLowerCase()
-                                       const periodHours = timingHours(windowName, displayName ?? '')
-                                       const bucketLabel = displayName ?? window
-                                       // Display accepts additional spellings without changing quota timing.
-                                       const label       = bucketLabel.toLowerCase().replace(/\s+/g, ' ')
-                                                                      .replace(/\s*[:-]?\s*remaining$/, '')
-                                       const labelHours  = windowHours(windowName, label)
-                                       const labelPeriod = windowName === 'month' || windowName === 'monthly' ?
-                                                           'monthly' :
-                                                           labelHours === 5 ?
-                                                           'five_hour' :
-                                                           labelHours === 24 ? 'daily' :
-                                                           labelHours === 168 ? 'weekly' :
-                                                           label === 'monthly limit' ? 'monthly' : undefined
-                                       const resetTime   = stringValueFromRecord(bucket, 'resetTime', 'reset_time') ??
-                                                           undefined
-                                       return [
-                                           {
-                                               id: `${groupLabel}:${stringValueFromRecord(
-                                                   bucket,
-                                                   'bucketId',
-                                                   'bucket_id',
-                                               ) ??
-                                                                    bucketIndex}:${windowName}`,
-                                               label: [
-                                                   ...new Set([
-                                                                  groupLabel,
-                                                                  bucketLabel,
-                                                              ].filter(Boolean)),
-                                               ].join(' · '),
-                                               windowLabel: {
-                                                   period: labelPeriod,
-                                                   prefix: labelPeriod && groupLabel === bucketLabel ?
-                                                           undefined :
-                                                           groupLabel,
-                                                   window: groupLabel !== bucketLabel ? bucketLabel : undefined,
-                                               },
-                                               models: [] as string[],
-                                               remainingFraction,
-                                               resetTime,
-                                               resetAtMs: resolveResetMs([resetTime]),
-                                               periodHours,
-                                               weeklyRestricted: periodHours === 5 && bucket.disabled === true &&
-                                                                 weeklyExhausted,
-                                               description: stringValueFromRecord(bucket, 'description') ??
-                                                            stringValueFromRecord(group, 'description') ??
-                                                            undefined,
-                                           },
-                                       ]
-                                   })
-                               }).sort((a, b) => (a.periodHours ?? Infinity) -
-                                                 (b.periodHours ?? Infinity) ||
-                                                 a.label.localeCompare(b.label)) :
-                               null
-    const groups             = grouped ?? extractCloudCodeBuckets(data)
-        .filter(({ remainingFraction }) => remainingFraction !==
-                                           null &&
-                                           remainingFraction >=
-                                           0 &&
-                                           remainingFraction <=
-                                           1)
-        .map((bucket) => ({
+    const dataRecord = asRecord(data)
+    const serverTimeOffsetMs = numberValue(dataRecord?.server_time_offset_ms ?? dataRecord?.serverTimeOffsetMs)
+    const quota = asRecord(dataRecord?.quota)
+    const periodsByHours = { 5: 'five_hour', 24: 'daily', 168: 'weekly' } as const
+    const isMonthlyWindow = (window: string) => window === 'month' || window === 'monthly'
+    const rawGroups = Array.isArray(quota?.groups) ? quota.groups : undefined
+    const grouped = rawGroups
+        ?.flatMap((rawGroup, groupIndex) => {
+            const group = asRecord(rawGroup)
+            const groupLabel =
+                stringValueFromRecord(group, 'displayName', 'display_name', 'description') ?? String(groupIndex + 1)
+            if (!Array.isArray(group?.buckets)) {
+                return []
+            }
+            const windowHours = (window: string, label: string): 5 | 24 | 168 | null => {
+                if (window === '5h' || window === 'five-hour' || window === 'five_hour') {
+                    return 5
+                }
+                if (window === 'daily' || window === 'day') {
+                    return 24
+                }
+                if (window === 'weekly' || window === 'week') {
+                    return 168
+                }
+                if (isMonthlyWindow(window)) {
+                    return null
+                }
+                if (/^(?:5|five)[ -]hour limit$/.test(label)) {
+                    return 5
+                }
+                if (label === 'weekly limit') {
+                    return 168
+                }
+                return label === 'daily limit' ? 24 : null
+            }
+            const timingHours = (window: string, displayName: string) =>
+                windowHours(window, displayName.toLowerCase().replace(/\s*[:-]?\s+remaining$/, ''))
+            const weeklyExhausted = group.buckets.some(rawBucket => {
+                const bucket = asRecord(rawBucket)
+                return (
+                    timingHours(
+                        stringValueFromRecord(bucket, 'window')?.toLowerCase() ?? '',
+                        stringValueFromRecord(bucket, 'displayName', 'display_name') ?? ''
+                    ) === 168 && parseFraction(bucket?.remainingFraction ?? bucket?.remaining_fraction) === 0
+                )
+            })
+            return group.buckets.flatMap((rawBucket, bucketIndex) => {
+                const bucket = asRecord(rawBucket)
+                const remainingFraction = parseFraction(bucket?.remainingFraction ?? bucket?.remaining_fraction)
+                if (!bucket || remainingFraction === null) {
+                    return []
+                }
+                const window = stringValueFromRecord(bucket, 'window') ?? ''
+                const displayName = stringValueFromRecord(bucket, 'displayName', 'display_name')
+                const windowName = window.toLowerCase()
+                const periodHours = timingHours(windowName, displayName ?? '')
+                const bucketLabel = displayName ?? window
+                // Display accepts additional spellings without changing quota timing.
+                const label = bucketLabel
+                    .toLowerCase()
+                    .replace(/\s+/g, ' ')
+                    .replace(/\s*[:-]?\s*remaining$/, '')
+                const labelHours = windowHours(windowName, label)
+                const periodByHours = labelHours === null ? undefined : periodsByHours[labelHours]
+                const monthlyLabel = isMonthlyWindow(windowName) || (labelHours === null && label === 'monthly limit')
+                const labelPeriod = monthlyLabel ? 'monthly' : periodByHours
+                const resetTime = stringValueFromRecord(bucket, 'resetTime', 'reset_time') ?? undefined
+                return [
+                    {
+                        id: `${groupLabel}:${
+                            stringValueFromRecord(bucket, 'bucketId', 'bucket_id') ?? bucketIndex
+                        }:${windowName}`,
+                        label: [...new Set([groupLabel, bucketLabel].filter(Boolean))].join(' · '),
+                        windowLabel: {
+                            period: labelPeriod,
+                            prefix: labelPeriod && groupLabel === bucketLabel ? undefined : groupLabel,
+                            window: groupLabel !== bucketLabel ? bucketLabel : undefined,
+                        },
+                        models: [] as string[],
+                        remainingFraction,
+                        resetTime,
+                        resetAtMs: resolveResetMs([resetTime]),
+                        periodHours,
+                        weeklyRestricted: periodHours === 5 && bucket.disabled === true && weeklyExhausted,
+                        description:
+                            stringValueFromRecord(bucket, 'description') ??
+                            stringValueFromRecord(group, 'description') ??
+                            undefined,
+                    },
+                ]
+            })
+        })
+        .sort((a, b) => (a.periodHours ?? Infinity) - (b.periodHours ?? Infinity) || a.label.localeCompare(b.label))
+    const groups =
+        grouped ??
+        extractCloudCodeBuckets(readCloudCodeQuota(data)).map(bucket => ({
             id: bucket.id,
             label: bucket.label,
             models: bucket.modelIds ?? [],
-            remainingFraction: bucket.remainingFraction ?? 0,
+            remainingFraction: bucket.remainingFraction,
             resetTime: bucket.resetTime,
             resetAtMs: bucket.resetAtMs ?? resolveResetMs([bucket.resetTime]),
         }))
@@ -970,14 +929,23 @@ function parseClaudeExtraUsage(value: unknown): ClaudeExtraUsage | null {
     if (!record) {
         return null
     }
-    const isEnabled         = record.user_disabled === true || record.disabled_reason === 'user_disabled' ? false :
-                              typeof record.is_enabled === 'boolean' ? record.is_enabled : null
-    const monthlyLimit      = numberValue(record.monthly_limit)
-    const usedCredits       = numberValue(record.used_credits)
-    const utilization       = numberValue(record.utilization)
+    const isEnabled =
+        record.user_disabled === true || record.disabled_reason === 'user_disabled'
+            ? false
+            : typeof record.is_enabled === 'boolean'
+              ? record.is_enabled
+              : null
+    const monthlyLimit = numberValue(record.monthly_limit)
+    const usedCredits = numberValue(record.used_credits)
+    const utilization = numberValue(record.utilization)
     const spendLimitReached = typeof record.spend_limit_reached === 'boolean' ? record.spend_limit_reached : undefined
-    if (isEnabled === null && monthlyLimit === null && usedCredits === null && utilization === null &&
-        spendLimitReached === undefined) {
+    if (
+        isEnabled === null &&
+        monthlyLimit === null &&
+        usedCredits === null &&
+        utilization === null &&
+        spendLimitReached === undefined
+    ) {
         return null
     }
     return {
@@ -985,8 +953,10 @@ function parseClaudeExtraUsage(value: unknown): ClaudeExtraUsage | null {
         monthly_limit: monthlyLimit,
         used_credits: usedCredits,
         utilization,
-        currency: typeof record.currency === 'string' && /^[a-z]{3}$/i.test(record.currency) ?
-                  record.currency.toUpperCase() : undefined,
+        currency:
+            typeof record.currency === 'string' && /^[a-z]{3}$/i.test(record.currency)
+                ? record.currency.toUpperCase()
+                : undefined,
         spendLimitReached,
     }
 }
@@ -997,16 +967,16 @@ function mapClaude(data: unknown): ClaudeQuotaState {
         throw invalidQuotaPayload('Claude')
     }
     const usageRaw = typeof d.usage === 'string' ? JSON.parse(d.usage) : d.usage
-    const usage    = usageRaw !== null && typeof usageRaw === 'object' ? (usageRaw as Record<string, unknown>) : null
+    const usage = usageRaw !== null && typeof usageRaw === 'object' ? (usageRaw as Record<string, unknown>) : null
     if (!usage) {
         throw invalidQuotaPayload('Claude')
     }
 
-    const windows    = buildClaudeQuotaWindows(usage, (key) => i18n.t(key))
+    const windows = buildClaudeQuotaWindows(usage, key => i18n.t(key))
     const profileRaw = typeof d.profile === 'string' ? JSON.parse(d.profile) : d.profile
-    const planType   = resolveClaudePlanType(profileRaw)
+    const planType = resolveClaudePlanType(profileRaw)
 
-    const extraUsage  = parseClaudeExtraUsage(usage.extra_usage)
+    const extraUsage = parseClaudeExtraUsage(usage.extra_usage)
     const resetGrants = parseClaudeResetGrants(usage.cedar_ember)
     if (windows.length === 0 && !extraUsage && !planType && resetGrants.state !== 'present') {
         throw invalidQuotaPayload('Claude')
@@ -1027,39 +997,37 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
         throw invalidQuotaPayload('Codex')
     }
     const windows: CodexQuotaWindow[] = []
-    const planTypeRaw                 = d.plan_type ?? d.planType
-    const planType                    = typeof planTypeRaw === 'string' && planTypeRaw.trim() !== '' ?
-                                        planTypeRaw.trim() :
-                                        null
-    const accountCredits              = normalizeCodexAccountCredits(d.credits)
-    const resetCreditsRaw             = d.rate_limit_reset_credits ?? d.rateLimitResetCredits
-    const resetCreditsDetailsRaw      =
-              d.rate_limit_reset_credits_details ??
-              d.rateLimitResetCreditsDetails ??
-              d.rate_limit_reset_credit_details ??
-              d.rateLimitResetCreditDetails
-    const resetCredits                = resolveCodexResetCredits(resetCreditsRaw, resetCreditsDetailsRaw)
-    const resetCreditsErrorRaw        = d.rate_limit_reset_credits_error ?? d.rateLimitResetCreditsError
-    const resetCreditsRequestError    =
-              typeof resetCreditsErrorRaw === 'string' && resetCreditsErrorRaw.trim() !== '' ?
-              resetCreditsErrorRaw.trim() :
-              ''
-    const resetCreditsDetailsState    = resetCreditsRequestError ? 'error' : resetCredits.detailsState
-    const resetCreditsError           = resetCreditsRequestError ||
-                                        (resetCreditsDetailsState === 'invalid' ?
-                                         i18n.t(
-                                             'codex_quota.reset_credits_invalid_payload',
-                                             { defaultValue: 'Invalid manual reset expiry response' },
-                                         ) :
-                                         '')
-    const subscriptionErrorRaw        = d.subscription_error
-    const subscriptionError           = typeof subscriptionErrorRaw === 'string' ? subscriptionErrorRaw.trim() : ''
-    const subscriptionActiveUntil     =
-              !subscriptionError && d.subscription_active_until_source === 'codex_subscriptions' &&
-              typeof d.subscription_active_until === 'string' ?
-              d.subscription_active_until : null
-
-    type RateLimitInfo = Record<string, unknown>
+    const planTypeRaw = d.plan_type ?? d.planType
+    const planType = typeof planTypeRaw === 'string' && planTypeRaw.trim() !== '' ? planTypeRaw.trim() : null
+    const accountCredits = normalizeCodexAccountCredits(d.credits)
+    const resetCreditsRaw = d.rate_limit_reset_credits ?? d.rateLimitResetCredits
+    const resetCreditsDetailsRaw =
+        d.rate_limit_reset_credits_details ??
+        d.rateLimitResetCreditsDetails ??
+        d.rate_limit_reset_credit_details ??
+        d.rateLimitResetCreditDetails
+    const resetCredits = resolveCodexResetCredits(resetCreditsRaw, resetCreditsDetailsRaw)
+    const resetCreditsErrorRaw = d.rate_limit_reset_credits_error ?? d.rateLimitResetCreditsError
+    const resetCreditsRequestError =
+        typeof resetCreditsErrorRaw === 'string' && resetCreditsErrorRaw.trim() !== ''
+            ? resetCreditsErrorRaw.trim()
+            : ''
+    const resetCreditsDetailsState = resetCreditsRequestError ? 'error' : resetCredits.detailsState
+    const resetCreditsError =
+        resetCreditsRequestError ||
+        (resetCreditsDetailsState === 'invalid'
+            ? i18n.t('codex_quota.reset_credits_invalid_payload', {
+                  defaultValue: 'Invalid manual reset expiry response',
+              })
+            : '')
+    const subscriptionErrorRaw = d.subscription_error
+    const subscriptionError = typeof subscriptionErrorRaw === 'string' ? subscriptionErrorRaw.trim() : ''
+    const subscriptionActiveUntil =
+        !subscriptionError &&
+        d.subscription_active_until_source === 'codex_subscriptions' &&
+        typeof d.subscription_active_until === 'string'
+            ? d.subscription_active_until
+            : null
 
     const formatWindowSpan = (seconds: number | null): string => {
         if (seconds === null || seconds <= 0) {
@@ -1123,7 +1091,8 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
                 return i18n.t('codex_quota.code_review_secondary_window')
             }
             return `${i18n.t('codex_quota.code_review_label', { defaultValue: 'Code review' })} ${formatWindowSpan(
-                seconds)}`
+                seconds
+            )}`
         }
         if (kind === 'primary') {
             return i18n.t('codex_quota.additional_primary_window', { name: namePrefix })
@@ -1140,58 +1109,57 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
         return `${namePrefix} ${formatWindowSpan(seconds)}`
     }
 
-    const pushFromRateLimit = (rl: RateLimitInfo, idPrefix: string, namePrefix: string) => {
+    const pushFromRateLimit = (rl: Record<string, unknown>, idPrefix: string, namePrefix: string) => {
         const defs: Array<{ key: string; camelKey: string; idSuffix: string }> = [
             { key: 'primary_window', camelKey: 'primaryWindow', idSuffix: 'primary' },
             { key: 'secondary_window', camelKey: 'secondaryWindow', idSuffix: 'secondary' },
         ]
-        const rlAllowed                                                        = rl.allowed
-        const rlLimitReached                                                   = rl.limit_reached ?? rl.limitReached
+        const rlAllowed = rl.allowed
+        const rlLimitReached = rl.limit_reached ?? rl.limitReached
         for (const def of defs) {
-            const w       = rl[def.key] ?? rl[def.camelKey]
+            const w = rl[def.key] ?? rl[def.camelKey]
             const wRecord = asRecord(w)
             if (!wRecord) {
                 continue
             }
             const windowUsedPercent = numberValue(wRecord.used_percent ?? wRecord.usedPercent)
-            const limitReached      = wRecord.limit_reached ?? wRecord.limitReached ?? rlLimitReached
-            const allowed           = wRecord.allowed ?? rlAllowed
-            const usedPercent       = windowUsedPercent ?? (limitReached === true || allowed === false ? 100 : null)
+            const limitReached = wRecord.limit_reached ?? wRecord.limitReached ?? rlLimitReached
+            const allowed = wRecord.allowed ?? rlAllowed
+            const usedPercent = windowUsedPercent ?? (limitReached === true || allowed === false ? 100 : null)
             if (usedPercent === null) {
                 continue
             }
-            let resetLabel               = ''
+            let resetLabel = ''
             let resetAtMs: number | null = resolveResetMs([wRecord.reset_at, wRecord.resetAt])
             if (resetAtMs !== null) {
                 resetLabel = formatDateTime(new Date(resetAtMs))
             } else {
                 const resetAfterSeconds = numberValue(wRecord.reset_after_seconds ?? wRecord.resetAfterSeconds)
-                resetAtMs               =
-                    referenceMs === null ? null : parseOffsetSecondsToMs(resetAfterSeconds, referenceMs)
+                resetAtMs = referenceMs === null ? null : parseOffsetSecondsToMs(resetAfterSeconds, referenceMs)
             }
             const span = numberValue(wRecord.limit_window_seconds ?? wRecord.limitWindowSeconds)
             windows.push({
-                             id: `${idPrefix}-${def.idSuffix}`,
-                             label: windowLabel(span, idPrefix, def.idSuffix, namePrefix),
-                             usedPercent,
-                             resetLabel,
-                             resetAtMs,
-                             periodHours: span !== null && span > 0 ? span / 3600 : null,
-                         })
+                id: `${idPrefix}-${def.idSuffix}`,
+                label: windowLabel(span, idPrefix, def.idSuffix, namePrefix),
+                usedPercent,
+                resetLabel,
+                resetAtMs,
+                periodHours: span !== null && span > 0 ? span / 3600 : null,
+            })
         }
     }
 
-    const rlRaw = d.rate_limit ?? d.rateLimit
-    if (asRecord(rlRaw)) {
-        pushFromRateLimit(rlRaw as RateLimitInfo, 'main', '')
+    const rateLimit = asRecord(d.rate_limit ?? d.rateLimit)
+    if (rateLimit) {
+        pushFromRateLimit(rateLimit, 'main', '')
     }
 
-    const crRaw = d.code_review_rate_limit ?? d.codeReviewRateLimit
-    if (asRecord(crRaw)) {
+    const codeReviewRateLimit = asRecord(d.code_review_rate_limit ?? d.codeReviewRateLimit)
+    if (codeReviewRateLimit) {
         pushFromRateLimit(
-            crRaw as RateLimitInfo,
+            codeReviewRateLimit,
             'cr',
-            i18n.t('codex_quota.code_review_label', { defaultValue: 'Code review' }),
+            i18n.t('codex_quota.code_review_label', { defaultValue: 'Code review' })
         )
     }
 
@@ -1202,10 +1170,10 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
             if (!e) {
                 return
             }
-            const name  = String(e.limit_name ?? e.limitName ?? e.metered_feature ?? e.meteredFeature ?? '').trim()
-            const subRl = e.rate_limit ?? e.rateLimit
-            if (asRecord(subRl) && name) {
-                pushFromRateLimit(subRl as RateLimitInfo, `add-${idx}`, name)
+            const name = String(e.limit_name ?? e.limitName ?? e.metered_feature ?? e.meteredFeature ?? '').trim()
+            const subRateLimit = asRecord(e.rate_limit ?? e.rateLimit)
+            if (subRateLimit && name) {
+                pushFromRateLimit(subRateLimit, `add-${idx}`, name)
             }
         })
     }
@@ -1213,28 +1181,34 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
     if (windows.length === 0) {
         const cu = asRecord(d.completions_usage)
         if (cu) {
-            const used       = numberValue(cu.premium_completions_used ?? cu.completions_used)
-            const limit      = numberValue(cu.premium_completions_limit ?? cu.completions_limit)
-            const resetAtMs  = resolveResetMs([cu.reset_date])
+            const used = numberValue(cu.premium_completions_used ?? cu.completions_used)
+            const limit = numberValue(cu.premium_completions_limit ?? cu.completions_limit)
+            const resetAtMs = resolveResetMs([cu.reset_date])
             const resetLabel = resetAtMs !== null ? formatDateTime(new Date(resetAtMs)) : ''
             if (used !== null && limit !== null && limit > 0) {
                 windows.push({
-                                 id: 'completions',
-                                 label: 'Completions',
-                                 usedPercent: (used / limit) * 100,
-                                 resetLabel,
-                                 resetAtMs,
-                             })
+                    id: 'completions',
+                    label: 'Completions',
+                    usedPercent: (used / limit) * 100,
+                    resetLabel,
+                    resetAtMs,
+                })
             }
         }
     }
 
     const hasResetCreditSummary =
-              resetCredits.availableCount.state !== 'missing' ||
-              resetCredits.applicableAvailableCount.state !== 'missing' ||
-              resetCreditsDetailsState !== 'missing'
-    if (windows.length === 0 && !planType && !hasResetCreditSummary && subscriptionActiveUntil === null &&
-        accountCredits.balance === null && !accountCredits.unlimited) {
+        resetCredits.availableCount.state !== 'missing' ||
+        resetCredits.applicableAvailableCount.state !== 'missing' ||
+        resetCreditsDetailsState !== 'missing'
+    if (
+        windows.length === 0 &&
+        !planType &&
+        !hasResetCreditSummary &&
+        subscriptionActiveUntil === null &&
+        accountCredits.balance === null &&
+        !accountCredits.unlimited
+    ) {
         throw invalidQuotaPayload('Codex')
     }
 
@@ -1259,55 +1233,56 @@ function mapGemini(data: unknown): GeminiCliQuotaState {
     if (!d) {
         throw invalidQuotaPayload('Gemini')
     }
-    const quotaRaw = typeof d.quota === 'string' ? JSON.parse(d.quota) : d.quota
-    const quota    = quotaRaw !== null && typeof quotaRaw === 'object' ? (quotaRaw as Record<string, unknown>) : null
-    const buckets  = extractCloudCodeBuckets(data)
+    const quota = readCloudCodeQuota(d)
+    const buckets = extractCloudCodeBuckets(quota)
 
     if (quota && buckets.length === 0) {
         const creditsRaw = quota.userCredits ?? quota.user_credits
-        const credits    = Array.isArray(creditsRaw) ? creditsRaw : []
+        const credits = Array.isArray(creditsRaw) ? creditsRaw : []
         for (const credit of credits) {
             const c = credit !== null && typeof credit === 'object' ? (credit as Record<string, unknown>) : null
             if (!c) {
                 continue
             }
-            const metricName = typeof (c.metricName ?? c.metric_name) === 'string' ?
-                               String(c.metricName ?? c.metric_name).trim() :
-                               ''
-            const remaining  = numberValue(c.remainingValue ?? c.remaining_value)
-            const total      = numberValue(c.totalValue ?? c.total_value)
-            if (metricName === '' || remaining === null || total === null || total <= 0) {
+            const metricName =
+                typeof (c.metricName ?? c.metric_name) === 'string' ? String(c.metricName ?? c.metric_name).trim() : ''
+            const remaining = numberValue(c.remainingValue ?? c.remaining_value)
+            const total = numberValue(c.totalValue ?? c.total_value)
+            if (
+                metricName === '' ||
+                remaining === null ||
+                total === null ||
+                total <= 0 ||
+                remaining < 0 ||
+                remaining > total
+            ) {
                 continue
             }
             const resetTime =
-                      typeof (c.resetTime ?? c.reset_time) === 'string'
-                      ? ((c.resetTime ?? c.reset_time) as string)
-                      : undefined
+                typeof (c.resetTime ?? c.reset_time) === 'string'
+                    ? ((c.resetTime ?? c.reset_time) as string)
+                    : undefined
             buckets.push({
-                             id: metricName,
-                             label: metricName,
-                             remainingFraction: remaining / total,
-                             remainingAmount: remaining,
-                             resetTime,
-                             resetAtMs: resolveResetMs([resetTime]),
-                             tokenType: null,
-                         })
+                id: metricName,
+                label: metricName,
+                remainingFraction: remaining / total,
+                remainingAmount: remaining,
+                resetTime,
+                resetAtMs: resolveResetMs([resetTime]),
+                tokenType: null,
+            })
         }
     }
 
-    const codeAssistRaw = typeof d.codeAssist === 'string' ? JSON.parse(d.codeAssist) : d.codeAssist
-    const codeAssist    =
-              codeAssistRaw !== null && typeof codeAssistRaw === 'object' ?
-              (codeAssistRaw as Record<string, unknown>) :
-              null
-    const currentTier   = codeAssist?.currentTier ?? codeAssist?.current_tier
-    const tierRecord    =
-              currentTier !== null && typeof currentTier === 'object' ? (currentTier as Record<string, unknown>) : null
-    const tierLabel     = typeof tierRecord?.id === 'string' ? tierRecord.id : null
-
-    if (!quota && !codeAssist) {
-        throw invalidQuotaPayload('Gemini')
+    const codeAssist = asRecord(d.codeAssist)
+    if (d.codeAssist != null && !codeAssist) {
+        console.warn('[QuotaScheduler] invalid Gemini codeAssist data')
     }
+    const currentTier = codeAssist?.currentTier ?? codeAssist?.current_tier
+    const tierRecord =
+        currentTier !== null && typeof currentTier === 'object' ? (currentTier as Record<string, unknown>) : null
+    const tierLabel = typeof tierRecord?.id === 'string' ? tierRecord.id : null
+
     if (buckets.length === 0 && !tierLabel) {
         throw invalidQuotaPayload('Gemini')
     }
@@ -1320,37 +1295,22 @@ function mapGemini(data: unknown): GeminiCliQuotaState {
     }
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-    if (typeof value === 'string' && value.trim() !== '') {
-        try {
-            return asRecord(JSON.parse(value))
-        } catch {
-            return null
-        }
-    }
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-        return value as Record<string, unknown>
-    }
-    return null
-}
-
 function numberValue(value: unknown): number | null {
-    if (typeof value === 'number') {
-        return Number.isFinite(value) ? value : null
-    }
-    if (typeof value === 'string') {
-        const normalized = value.trim().replace(/[$,%\s]/g, '')
-        if (!normalized) {
+    let current = value
+    let seen: Set<Record<string, unknown>> | undefined
+    while (typeof current !== 'number' && typeof current !== 'string') {
+        const record = asRecord(current)
+        if (!record || !('val' in record)) {
             return null
         }
-        const parsed = Number(normalized)
-        return Number.isFinite(parsed) ? parsed : null
+        seen ??= new Set()
+        if (seen.has(record)) {
+            throw new TypeError('Cyclic quota number value')
+        }
+        seen.add(record)
+        current = record.val
     }
-    const record = asRecord(value)
-    if (record && 'val' in record) {
-        return numberValue(record.val)
-    }
-    return null
+    return parseQuotaScalarNumber(current)
 }
 
 function mapMeta(data: unknown): MetaQuotaState {

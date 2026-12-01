@@ -12,13 +12,13 @@ import type {
     ProviderKeyConfig,
     RequestScopedErrorRule,
 } from '@/types'
-import {getConnectionPoolError} from '@/utils/credentialConnectionPool'
+import { getConnectionPoolError } from '@/utils/credentialConnectionPool'
 import {
     getUnknownModelMetadata,
     serializeModelMetadataForManagement,
     serializeModelThinkingForManagement,
 } from '@/utils/modelMetadata'
-import {apiClient} from './client'
+import { apiClient } from './client'
 import {
     normalizeClaudeFingerprintProfile,
     normalizeGeminiKeyConfig,
@@ -29,14 +29,14 @@ import {
 export async function resolveProviderProbeProxy(
     draft: string | undefined,
     original: string | undefined,
-    signal?: AbortSignal,
+    signal?: AbortSignal
 ): Promise<string | undefined> {
     const edited = draft?.trim()
     if (edited || !original?.trim()) {
         return edited || undefined
     }
     const generation = apiClient.getAuthGeneration()
-    const result     = await apiClient.get<{ 'proxy-url': unknown }>('/proxy-url', { signal })
+    const result = await apiClient.get<{ 'proxy-url': unknown }>('/proxy-url', { signal })
     if (signal?.aborted || apiClient.getAuthGeneration() !== generation) {
         throw new Error(i18n.t('common.connection_changed'))
     }
@@ -69,7 +69,7 @@ const providerDeleteBody = (apiKey: string, baseUrl?: string, entryRef?: string)
         return { 'entry-ref': entryRef }
     }
     const payload: Record<string, string> = { 'api-key': apiKey.trim() }
-    const trimmedBaseUrl                  = (baseUrl ?? '').trim()
+    const trimmedBaseUrl = (baseUrl ?? '').trim()
     if (trimmedBaseUrl) {
         payload['base-url'] = trimmedBaseUrl
     }
@@ -78,25 +78,25 @@ const providerDeleteBody = (apiKey: string, baseUrl?: string, entryRef?: string)
 
 const serializeModelAliases = (models?: ModelAlias[]) =>
     Array.isArray(models)
-    ? models
-        .map((model) => {
-            if (!model?.name) {
-                return null
-            }
-            const payload: Record<string, unknown> = {
-                name: model.name,
-                ...serializeModelMetadataForManagement(model),
-            }
-            if (model.alias && model.alias !== model.name) {
-                payload.alias = model.alias
-            }
-            if (model.priority !== undefined) {
-                payload.priority = model.priority
-            }
-            return payload
-        })
-        .filter((model): model is Record<string, unknown> => Boolean(model))
-    : undefined
+        ? models
+              .map(model => {
+                  if (!model?.name) {
+                      return null
+                  }
+                  const payload: Record<string, unknown> = {
+                      name: model.name,
+                      ...serializeModelMetadataForManagement(model),
+                  }
+                  if (model.alias && model.alias !== model.name) {
+                      payload.alias = model.alias
+                  }
+                  if (model.priority !== undefined) {
+                      payload.priority = model.priority
+                  }
+                  return payload
+              })
+              .filter((model): model is Record<string, unknown> => Boolean(model))
+        : undefined
 
 const checkedConnectionPool = (value: unknown, allowImportedDuration = false) => {
     const error = getConnectionPoolError(value, allowImportedDuration)
@@ -108,8 +108,8 @@ const checkedConnectionPool = (value: unknown, allowImportedDuration = false) =>
 
 const buildConnectionPoolPatch = (value: unknown, original: unknown) =>
     JSON.stringify(value) === JSON.stringify(original)
-    ? {}
-    : { 'connection-pool': checkedConnectionPool(value) ?? null }
+        ? {}
+        : { 'connection-pool': checkedConnectionPool(value) ?? null }
 
 const serializeApiKeyEntry = (entry: ApiKeyEntry) => {
     const payload: Record<string, unknown> = { 'api-key': entry.apiKey }
@@ -128,41 +128,47 @@ const serializeApiKeyEntry = (entry: ApiKeyEntry) => {
     return payload
 }
 
-const serializeRequestScopedErrors = (rules?: RequestScopedErrorRule[]) => rules?.map((rule) => ({
-    ...(rule.status !== undefined ? { status: rule.status } : {}),
-    ...(rule.match !== undefined ? { match: rule.match } : {}),
-    ...(rule.matchRegex !== undefined ? { 'match-regexr': rule.matchRegex } : {}),
-    ...(rule.action !== undefined ? { action: rule.action } : {}),
-}))
+const serializeRequestScopedErrors = (rules?: RequestScopedErrorRule[]) =>
+    rules?.map(rule => ({
+        ...(rule.status !== undefined && { status: rule.status }),
+        ...(rule.match !== undefined && { match: rule.match }),
+        ...(rule.matchRegex !== undefined && { 'match-regexr': rule.matchRegex }),
+        ...(rule.action !== undefined && { action: rule.action }),
+    }))
 
-const serializeCredentialOverrides = (config: CredentialOverrides): Record<string, unknown> => {
-    if (config.disableCooling !== undefined && typeof config.disableCooling !== 'boolean') {
+const serializeCredentialOverrides = ({
+    disableCooling,
+    requestRetry,
+}: {
+    disableCooling?: unknown
+    requestRetry?: unknown
+}): Record<string, unknown> => {
+    if (disableCooling !== undefined && typeof disableCooling !== 'boolean') {
         throw new Error('disable-cooling must be a boolean')
     }
-    if (config.requestRetry !== undefined && !Number.isSafeInteger(config.requestRetry)) {
+    if (requestRetry !== undefined && !Number.isSafeInteger(requestRetry)) {
         throw new Error('request-retry must be a safe integer')
     }
     return {
-        ...(config.disableCooling !== undefined ? { 'disable-cooling': config.disableCooling } : {}),
-        ...(config.requestRetry !== undefined ? { 'request-retry': config.requestRetry } : {}),
+        ...(disableCooling !== undefined && { 'disable-cooling': disableCooling }),
+        ...(requestRetry !== undefined && { 'request-retry': requestRetry }),
     }
 }
 
 const buildCredentialOverridePatch = (config: CredentialOverrides, original: CredentialOverrides) => {
-    const current  = serializeCredentialOverrides(config)
+    const current = serializeCredentialOverrides(config)
     const previous = serializeCredentialOverrides(original)
     return Object.fromEntries(
-        ['disable-cooling', 'request-retry'].flatMap((key) =>
-                                                         (current[key] ?? null) === (previous[key] ?? null) ?
-                                                             [] :
-                                                             [[key, current[key] ?? null]],
-        ),
+        ['disable-cooling', 'request-retry'].flatMap(key =>
+            (current[key] ?? null) === (previous[key] ?? null) ? [] : [[key, current[key] ?? null]]
+        )
     )
 }
 
 const changedProviderFields = (current: Record<string, unknown>, original: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(current).filter(([key, value]) =>
-                                                          JSON.stringify(value) !== JSON.stringify(original[key])))
+    Object.fromEntries(
+        Object.entries(current).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(original[key]))
+    )
 
 const saveProviderConfig = async <T>(
     method: 'post' | 'patch',
@@ -186,16 +192,16 @@ const saveProviderConfig = async <T>(
 }
 
 const unchangedProviderIndex = async <T extends { authIndex?: string }>(
-    fetch: () => Promise<T[]>, original: T,
+    fetch: () => Promise<T[]>,
+    original: T
 ): Promise<{ index: number; generation: number }> => {
     const generation = apiClient.getAuthGeneration()
-    const latest     = await fetch()
-    const authIndex  = original.authIndex?.trim()
-    const snapshot   = JSON.stringify(original)
-    const matches    = latest.flatMap((entry, entryIndex) =>
-                                          (authIndex ?
-                                           entry.authIndex?.trim() === authIndex :
-                                           JSON.stringify(entry) === snapshot) ? [entryIndex] : [])
+    const latest = await fetch()
+    const authIndex = original.authIndex?.trim()
+    const snapshot = JSON.stringify(original)
+    const matches = latest.flatMap((entry, entryIndex) =>
+        (authIndex ? entry.authIndex?.trim() === authIndex : JSON.stringify(entry) === snapshot) ? [entryIndex] : []
+    )
     if (generation !== apiClient.getAuthGeneration()) {
         throw new Error(i18n.t('common.connection_changed'))
     }
@@ -205,16 +211,18 @@ const unchangedProviderIndex = async <T extends { authIndex?: string }>(
     return { index: matches[0]!, generation }
 }
 
-const serializeBaseKeyPayload = (config: CredentialOverrides & {
-    apiKey: string
-    connectionPool?: unknown
-    priority?: number
-    weight?: number
-    prefix?: string
-    baseUrl?: string
-    proxyUrl?: string
-    headers?: Record<string, string>
-}): Record<string, unknown> => {
+const serializeBaseKeyPayload = (
+    config: CredentialOverrides & {
+        apiKey: string
+        connectionPool?: unknown
+        priority?: number
+        weight?: number
+        prefix?: string
+        baseUrl?: string
+        proxyUrl?: string
+        headers?: Record<string, string>
+    }
+): Record<string, unknown> => {
     const payload: Record<string, unknown> = { 'api-key': config.apiKey, ...serializeCredentialOverrides(config) }
     if (config.connectionPool !== undefined) {
         payload['connection-pool'] = checkedConnectionPool(config.connectionPool)
@@ -248,7 +256,7 @@ const serializeCloakConfig = (config: ProviderKeyConfig['cloak']): Record<string
     return {
         mode: config.mode?.trim() || 'auto',
         'strict-mode': Boolean(config.strictMode),
-        ...(config.cacheUserId !== undefined ? { 'cache-user-id': config.cacheUserId } : {}),
+        ...(config.cacheUserId !== undefined && { 'cache-user-id': config.cacheUserId }),
         'sensitive-words': Array.isArray(config.sensitiveWords) ? config.sensitiveWords : [],
     }
 }
@@ -294,26 +302,23 @@ const serializeProviderKey = (config: ProviderKeyConfig, provider?: 'claude' | '
     return payload
 }
 
-export const findProviderConfigIndexByAuthIndex = (
-    configs: ProviderKeyConfig[],
-    authIndex: string,
-): number => {
+export const findProviderConfigIndexByAuthIndex = (configs: ProviderKeyConfig[], authIndex: string): number => {
     const target = authIndex.trim()
     if (!target) {
         return -1
     }
-    return configs.findIndex((config) => config.authIndex?.trim() === target)
+    return configs.findIndex(config => config.authIndex?.trim() === target)
 }
 
 export const buildClaudeConfigPatchPayload = (config: ProviderKeyConfig, original: ProviderKeyConfig) => {
-    const [current, previous]              = [config, original].map((item): Record<string, unknown> => ({
-        priority: item.priority !== undefined ? Math.trunc(item.priority) : 0,
+    const [current, previous] = [config, original].map((item): Record<string, unknown> => ({
+        priority: item.priority === undefined ? 0 : Math.trunc(item.priority),
         weight: item.weight ?? null,
         prefix: item.prefix?.trim() || '',
         'base-url': item.baseUrl?.trim() || '',
         'proxy-url': item.proxyUrl?.trim() || '',
         headers: Object.fromEntries(Object.entries(item.headers ?? {}).sort(([a], [b]) => a.localeCompare(b))),
-        models: (serializeModelAliases(item.models) ?? []).map((model) => ({
+        models: (serializeModelAliases(item.models) ?? []).map(model => ({
             ...model,
             alias: model.alias ?? model.name,
         })),
@@ -324,7 +329,7 @@ export const buildClaudeConfigPatchPayload = (config: ProviderKeyConfig, origina
     }))
     const payload: Record<string, unknown> = {
         ...Object.fromEntries(
-            Object.entries(current).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous[key])),
+            Object.entries(current).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous[key]))
         ),
         ...buildCredentialOverridePatch(config, original),
         ...buildConnectionPoolPatch(config.connectionPool, original.connectionPool),
@@ -348,7 +353,7 @@ export const buildClaudeConfigPatchPayload = (config: ProviderKeyConfig, origina
 export const buildClaudeConfigPatchRequest = (
     index: number,
     config: ProviderKeyConfig,
-    original: ProviderKeyConfig,
+    original: ProviderKeyConfig
 ) => {
     const authIndex = original.authIndex?.trim()
     if (!authIndex) {
@@ -363,24 +368,24 @@ export const buildClaudeConfigPatchRequest = (
 
 const serializeVertexModelAliases = (models?: ModelAlias[]) =>
     Array.isArray(models)
-    ? models
-        .map((model) => {
-            const name  = typeof model?.name === 'string' ? model.name.trim() : ''
-            const alias = typeof model?.alias === 'string' ? model.alias.trim() : ''
-            if (!name) {
-                return null
-            }
-            return {
-                name,
-                ...(alias && alias !== name ? { alias } : {}),
-                ...(model.displayName ? { 'display-name': model.displayName } : {}),
-                ...getUnknownModelMetadata(model),
-                ...(model.forceMapping !== undefined ? { 'force-mapping': model.forceMapping } : {}),
-                ...serializeModelThinkingForManagement(model.thinking),
-            }
-        })
-        .filter(Boolean)
-    : undefined
+        ? models
+              .map(model => {
+                  const name = typeof model?.name === 'string' ? model.name.trim() : ''
+                  const alias = typeof model?.alias === 'string' ? model.alias.trim() : ''
+                  if (!name) {
+                      return null
+                  }
+                  return {
+                      name,
+                      ...(alias && alias !== name ? { alias } : {}),
+                      ...(model.displayName ? { 'display-name': model.displayName } : {}),
+                      ...getUnknownModelMetadata(model),
+                      ...(model.forceMapping !== undefined && { 'force-mapping': model.forceMapping }),
+                      ...serializeModelThinkingForManagement(model.thinking),
+                  }
+              })
+              .filter(Boolean)
+        : undefined
 
 const serializeVertexKey = (config: ProviderKeyConfig) => {
     const payload = serializeBaseKeyPayload(config)
@@ -425,13 +430,14 @@ const serializeOpenAIProvider = (provider: OpenAIProviderConfig) => {
         name: provider.name,
         'base-url': provider.baseUrl,
         'api-key-entries': Array.isArray(provider.apiKeyEntries)
-                           ? provider.apiKeyEntries.map((entry) => {
-                checkedConnectionPool(entry.connectionPool)
-                return serializeApiKeyEntry(entry)
-            })
-                           : [],
-        ...(provider.requestScopedErrors !== undefined ?
-            { 'request-scoped-errors': serializeRequestScopedErrors(provider.requestScopedErrors) } : {}),
+            ? provider.apiKeyEntries.map(entry => {
+                  checkedConnectionPool(entry.connectionPool)
+                  return serializeApiKeyEntry(entry)
+              })
+            : [],
+        ...(provider.requestScopedErrors !== undefined && {
+            'request-scoped-errors': serializeRequestScopedErrors(provider.requestScopedErrors),
+        }),
     }
     if (provider.prefix?.trim()) {
         payload.prefix = provider.prefix.trim()
@@ -462,9 +468,10 @@ const changedApiKeyPayload = (current: string, original: string) => {
 }
 
 const geminiPatchFields = (config: GeminiKeyConfig): Record<string, unknown> => ({
-    ...(config.requestScopedErrors !== undefined ?
-        { 'request-scoped-errors': serializeRequestScopedErrors(config.requestScopedErrors) } : {}),
-    priority: config.priority !== undefined ? Math.trunc(config.priority) : 0,
+    ...(config.requestScopedErrors !== undefined && {
+        'request-scoped-errors': serializeRequestScopedErrors(config.requestScopedErrors),
+    }),
+    priority: config.priority === undefined ? 0 : Math.trunc(config.priority),
     weight: config.weight ?? null,
     prefix: config.prefix?.trim() || '',
     'base-url': config.baseUrl?.trim() || '',
@@ -474,11 +481,7 @@ const geminiPatchFields = (config: GeminiKeyConfig): Record<string, unknown> => 
     'excluded-models': config.excludedModels ?? [],
 })
 
-export const buildGeminiConfigPatchRequest = (
-    index: number,
-    config: GeminiKeyConfig,
-    original: GeminiKeyConfig,
-) => ({
+export const buildGeminiConfigPatchRequest = (index: number, config: GeminiKeyConfig, original: GeminiKeyConfig) => ({
     index,
     'keep-entry': true,
     ...(original.authIndex?.trim() ? { 'auth-index': original.authIndex.trim() } : {}),
@@ -491,13 +494,14 @@ export const buildGeminiConfigPatchRequest = (
 })
 
 const providerKeyPatchFields = (config: ProviderKeyConfig, models: unknown[], supportsErrorRules: boolean) => ({
-    ...(supportsErrorRules && config.requestScopedErrors !== undefined ?
-        { 'request-scoped-errors': serializeRequestScopedErrors(config.requestScopedErrors) } : {}),
-    priority: config.priority !== undefined ? Math.trunc(config.priority) : 0,
+    ...(supportsErrorRules && config.requestScopedErrors !== undefined
+        ? { 'request-scoped-errors': serializeRequestScopedErrors(config.requestScopedErrors) }
+        : {}),
+    priority: config.priority === undefined ? 0 : Math.trunc(config.priority),
     weight: config.weight ?? null,
     prefix: config.prefix?.trim() || '',
     'base-url': config.baseUrl?.trim() || '',
-    ...(config.websockets !== undefined ? { websockets: Boolean(config.websockets) } : {}),
+    ...(config.websockets !== undefined && { websockets: Boolean(config.websockets) }),
     'proxy-url': config.proxyUrl?.trim() || '',
     headers: config.headers ?? {},
     models,
@@ -509,7 +513,7 @@ const buildProviderKeyPatchRequest = (
     config: ProviderKeyConfig,
     original: ProviderKeyConfig,
     models: unknown[],
-    supportsErrorRules = true,
+    supportsErrorRules = true
 ) => ({
     index,
     ...(original.authIndex?.trim() ? { 'auth-index': original.authIndex.trim() } : {}),
@@ -521,49 +525,45 @@ const buildProviderKeyPatchRequest = (
             providerKeyPatchFields(config, models, supportsErrorRules),
             providerKeyPatchFields(
                 original,
-                supportsErrorRules ? serializeModelAliases(original.models) ?? []
-                                   : serializeVertexModelAliases(original.models) ?? [],
-                supportsErrorRules,
-            ),
+                supportsErrorRules
+                    ? (serializeModelAliases(original.models) ?? [])
+                    : (serializeVertexModelAliases(original.models) ?? []),
+                supportsErrorRules
+            )
         ),
     },
 })
 
-export const buildCodexConfigPatchRequest = (
-    index: number,
-    config: ProviderKeyConfig,
-    original: ProviderKeyConfig,
-) => {
+export const buildCodexConfigPatchRequest = (index: number, config: ProviderKeyConfig, original: ProviderKeyConfig) => {
     const patch = buildProviderKeyPatchRequest(index, config, original, serializeModelAliases(config.models) ?? [])
     return {
         ...patch,
         value: {
             ...patch.value,
-            ...(config.alphaSearch !== undefined && config.alphaSearch !== original.alphaSearch ?
-                { 'alpha-search': config.alphaSearch } : {}),
-            ...(config.disableCodexCloaking !== original.disableCodexCloaking ?
-                { 'disable-codex-cloaking': config.disableCodexCloaking ?? null } : {}),
+            ...(config.alphaSearch !== undefined && config.alphaSearch !== original.alphaSearch
+                ? { 'alpha-search': config.alphaSearch }
+                : {}),
+            ...(config.disableCodexCloaking !== original.disableCodexCloaking && {
+                'disable-codex-cloaking': config.disableCodexCloaking ?? null,
+            }),
         },
     }
 }
 
-export const buildXAIConfigPatchRequest = (
-    index: number,
-    config: ProviderKeyConfig,
-    original: ProviderKeyConfig,
-) => buildProviderKeyPatchRequest(index, config, original, serializeModelAliases(config.models) ?? [])
+export const buildXAIConfigPatchRequest = (index: number, config: ProviderKeyConfig, original: ProviderKeyConfig) =>
+    buildProviderKeyPatchRequest(index, config, original, serializeModelAliases(config.models) ?? [])
 
 export const buildVertexConfigPatchRequest = (
     index: number,
     config: ProviderKeyConfig,
-    original: ProviderKeyConfig,
+    original: ProviderKeyConfig
 ) => {
-    const patch                          = buildProviderKeyPatchRequest(
+    const patch = buildProviderKeyPatchRequest(
         index,
         config,
         original,
         serializeVertexModelAliases(config.models) ?? [],
-        false,
+        false
     )
     const value: Record<string, unknown> = patch.value
     if (value['base-url'] === '') {
@@ -584,16 +584,16 @@ export const buildVertexConfigPatchRequest = (
 }
 
 const openAIProviderPatchFields = (provider: OpenAIProviderConfig) => ({
-    ...(provider.requestScopedErrors !== undefined ?
-        { 'request-scoped-errors': serializeRequestScopedErrors(provider.requestScopedErrors) } : {}),
+    ...(provider.requestScopedErrors !== undefined && {
+        'request-scoped-errors': serializeRequestScopedErrors(provider.requestScopedErrors),
+    }),
     name: provider.name.trim(),
-    priority: provider.priority !== undefined ? Math.trunc(provider.priority) : 0,
+    priority: provider.priority === undefined ? 0 : Math.trunc(provider.priority),
     prefix: provider.prefix?.trim() || '',
     'base-url': provider.baseUrl.trim(),
     disabled: Boolean(provider.disabled),
-    ...(provider.supportPromptCacheKey !== undefined ?
-        { 'support-prompt-cache-key': provider.supportPromptCacheKey } : {}),
-    'api-key-entries': provider.apiKeyEntries.map((entry) => serializeApiKeyEntry(entry)),
+    ...(provider.supportPromptCacheKey !== undefined && { 'support-prompt-cache-key': provider.supportPromptCacheKey }),
+    'api-key-entries': provider.apiKeyEntries.map(serializeApiKeyEntry),
     models: serializeModelAliases(provider.models) ?? [],
     headers: provider.headers ?? {},
 })
@@ -601,14 +601,14 @@ const openAIProviderPatchFields = (provider: OpenAIProviderConfig) => ({
 export const buildOpenAIProviderPatchRequest = (
     index: number,
     provider: OpenAIProviderConfig,
-    original: OpenAIProviderConfig,
+    original: OpenAIProviderConfig
 ) => {
     const value = {
         ...buildCredentialOverridePatch(provider, original),
         ...changedProviderFields(openAIProviderPatchFields(provider), openAIProviderPatchFields(original)),
     }
     if ('api-key-entries' in value) {
-        const originalPools = new Set(original.apiKeyEntries.map((entry) => entry.connectionPool))
+        const originalPools = new Set(original.apiKeyEntries.map(entry => entry.connectionPool))
         for (const entry of provider.apiKeyEntries) {
             // The server still accepts the original malformed duration, but rejects invalid JSON types.
             checkedConnectionPool(entry.connectionPool, originalPools.has(entry.connectionPool))
@@ -621,7 +621,7 @@ export const providersApi = {
     async getGeminiKeys(): Promise<GeminiKeyConfig[]> {
         const data = await apiClient.get('/gemini-api-key')
         const list = extractArrayPayload(data, 'gemini-api-key')
-        return list.map((item) => normalizeGeminiKeyConfig(item)).filter(Boolean) as GeminiKeyConfig[]
+        return list.map(normalizeGeminiKeyConfig).filter(Boolean) as GeminiKeyConfig[]
     },
 
     createGeminiKey: (config: GeminiKeyConfig) =>
@@ -639,18 +639,15 @@ export const providersApi = {
     },
 
     deleteGeminiKey: (apiKey: string, baseUrl?: string, entryRef?: string) =>
-        apiClient.delete(
-            '/gemini-api-key',
-            {
-                ...({ data: providerDeleteBody(apiKey, baseUrl, entryRef) }),
-                mutationReadback: () => providersApi.getGeminiKeys(),
-            },
-        ),
+        apiClient.delete('/gemini-api-key', {
+            ...{ data: providerDeleteBody(apiKey, baseUrl, entryRef) },
+            mutationReadback: () => providersApi.getGeminiKeys(),
+        }),
 
     async getInteractionsKeys(): Promise<GeminiKeyConfig[]> {
         const data = await apiClient.get('/interactions-api-key')
         const list = extractArrayPayload(data, 'interactions-api-key')
-        return list.map((item) => normalizeGeminiKeyConfig(item)).filter(Boolean) as GeminiKeyConfig[]
+        return list.map(normalizeGeminiKeyConfig).filter(Boolean) as GeminiKeyConfig[]
     },
 
     createInteractionsKey: (config: GeminiKeyConfig) =>
@@ -673,18 +670,15 @@ export const providersApi = {
     },
 
     deleteInteractionsKey: (apiKey: string, baseUrl?: string, entryRef?: string) =>
-        apiClient.delete(
-            '/interactions-api-key',
-            {
-                ...({ data: providerDeleteBody(apiKey, baseUrl, entryRef) }),
-                mutationReadback: () => providersApi.getInteractionsKeys(),
-            },
-        ),
+        apiClient.delete('/interactions-api-key', {
+            ...{ data: providerDeleteBody(apiKey, baseUrl, entryRef) },
+            mutationReadback: () => providersApi.getInteractionsKeys(),
+        }),
 
     async getCodexConfigs(): Promise<ProviderKeyConfig[]> {
         const data = await apiClient.get('/codex-api-key')
         const list = extractArrayPayload(data, 'codex-api-key')
-        return list.map((item) => normalizeProviderKeyConfig(item)).filter(Boolean) as ProviderKeyConfig[]
+        return list.map(normalizeProviderKeyConfig).filter(Boolean) as ProviderKeyConfig[]
     },
 
     createCodexConfig: (config: ProviderKeyConfig) =>
@@ -707,18 +701,15 @@ export const providersApi = {
     },
 
     deleteCodexConfig: (apiKey: string, baseUrl?: string, entryRef?: string) =>
-        apiClient.delete(
-            '/codex-api-key',
-            {
-                ...({ data: providerDeleteBody(apiKey, baseUrl, entryRef) }),
-                mutationReadback: () => providersApi.getCodexConfigs(),
-            },
-        ),
+        apiClient.delete('/codex-api-key', {
+            ...{ data: providerDeleteBody(apiKey, baseUrl, entryRef) },
+            mutationReadback: () => providersApi.getCodexConfigs(),
+        }),
 
     async getMetaConfigs(): Promise<ProviderKeyConfig[]> {
         const data = await apiClient.get('/meta-api-key')
         const list = extractArrayPayload(data, 'meta-api-key')
-        return list.map((item) => normalizeProviderKeyConfig(item)).filter(Boolean) as ProviderKeyConfig[]
+        return list.map(normalizeProviderKeyConfig).filter(Boolean) as ProviderKeyConfig[]
     },
 
     createMetaConfig: (config: ProviderKeyConfig) =>
@@ -736,18 +727,15 @@ export const providersApi = {
     },
 
     deleteMetaConfig: (apiKey: string, baseUrl?: string, entryRef?: string) =>
-        apiClient.delete(
-            '/meta-api-key',
-            {
-                ...({ data: providerDeleteBody(apiKey, baseUrl, entryRef) }),
-                mutationReadback: () => providersApi.getMetaConfigs(),
-            },
-        ),
+        apiClient.delete('/meta-api-key', {
+            ...{ data: providerDeleteBody(apiKey, baseUrl, entryRef) },
+            mutationReadback: () => providersApi.getMetaConfigs(),
+        }),
 
     async getXAIConfigs(): Promise<ProviderKeyConfig[]> {
         const data = await apiClient.get('/xai-api-key')
         const list = extractArrayPayload(data, 'xai-api-key')
-        return list.map((item) => normalizeProviderKeyConfig(item)).filter(Boolean) as ProviderKeyConfig[]
+        return list.map(normalizeProviderKeyConfig).filter(Boolean) as ProviderKeyConfig[]
     },
 
     createXAIConfig: (config: ProviderKeyConfig) =>
@@ -765,18 +753,15 @@ export const providersApi = {
     },
 
     deleteXAIConfig: (apiKey: string, baseUrl?: string, entryRef?: string) =>
-        apiClient.delete(
-            '/xai-api-key',
-            {
-                ...({ data: providerDeleteBody(apiKey, baseUrl, entryRef) }),
-                mutationReadback: () => providersApi.getXAIConfigs(),
-            },
-        ),
+        apiClient.delete('/xai-api-key', {
+            ...{ data: providerDeleteBody(apiKey, baseUrl, entryRef) },
+            mutationReadback: () => providersApi.getXAIConfigs(),
+        }),
 
     async getClaudeConfigs(): Promise<ProviderKeyConfig[]> {
         const data = await apiClient.get('/claude-api-key')
         const list = extractArrayPayload(data, 'claude-api-key')
-        return list.map((item) => normalizeProviderKeyConfig(item)).filter(Boolean) as ProviderKeyConfig[]
+        return list.map(normalizeProviderKeyConfig).filter(Boolean) as ProviderKeyConfig[]
     },
 
     createClaudeConfig: (config: ProviderKeyConfig) =>
@@ -799,18 +784,15 @@ export const providersApi = {
     },
 
     deleteClaudeConfig: (apiKey: string, baseUrl?: string, entryRef?: string) =>
-        apiClient.delete(
-            '/claude-api-key',
-            {
-                ...({ data: providerDeleteBody(apiKey, baseUrl, entryRef) }),
-                mutationReadback: () => providersApi.getClaudeConfigs(),
-            },
-        ),
+        apiClient.delete('/claude-api-key', {
+            ...{ data: providerDeleteBody(apiKey, baseUrl, entryRef) },
+            mutationReadback: () => providersApi.getClaudeConfigs(),
+        }),
 
     async getVertexConfigs(): Promise<ProviderKeyConfig[]> {
         const data = await apiClient.get('/vertex-api-key')
         const list = extractArrayPayload(data, 'vertex-api-key')
-        return list.map((item) => normalizeProviderKeyConfig(item)).filter(Boolean) as ProviderKeyConfig[]
+        return list.map(normalizeProviderKeyConfig).filter(Boolean) as ProviderKeyConfig[]
     },
 
     createVertexConfig: (config: ProviderKeyConfig) =>
@@ -828,18 +810,15 @@ export const providersApi = {
     },
 
     deleteVertexConfig: (apiKey: string, baseUrl?: string, entryRef?: string) =>
-        apiClient.delete(
-            '/vertex-api-key',
-            {
-                ...({ data: providerDeleteBody(apiKey, baseUrl, entryRef) }),
-                mutationReadback: () => providersApi.getVertexConfigs(),
-            },
-        ),
+        apiClient.delete('/vertex-api-key', {
+            ...{ data: providerDeleteBody(apiKey, baseUrl, entryRef) },
+            mutationReadback: () => providersApi.getVertexConfigs(),
+        }),
 
     async getOpenAIProviders(): Promise<OpenAIProviderConfig[]> {
         const data = await apiClient.get('/openai-compatibility')
         const list = extractArrayPayload(data, 'openai-compatibility')
-        return list.map((item) => normalizeOpenAIProvider(item)).filter(Boolean) as OpenAIProviderConfig[]
+        return list.map(normalizeOpenAIProvider).filter(Boolean) as OpenAIProviderConfig[]
     },
 
     createOpenAIProvider: (provider: OpenAIProviderConfig) =>
@@ -861,12 +840,9 @@ export const providersApi = {
         )
     },
 
-    deleteOpenAIProvider: (name: string) => apiClient.delete(
-        '/openai-compatibility',
-        {
-            ...({ data: { name } }),
+    deleteOpenAIProvider: (name: string) =>
+        apiClient.delete('/openai-compatibility', {
+            ...{ data: { name } },
             mutationReadback: () => providersApi.getOpenAIProviders(),
-        },
-    ),
+        }),
 }
-

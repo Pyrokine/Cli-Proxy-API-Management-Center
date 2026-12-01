@@ -4,7 +4,7 @@ import {
     shouldRefreshUsageEvents,
     USAGE_EVENTS_AUTO_REFRESH_INTERVALS,
 } from '@/utils/autoRefresh'
-import {describe, expect, it} from 'bun:test'
+import { describe, expect, it } from 'bun:test'
 
 describe('usage events auto refresh', () => {
     it('shares all six intervals with a 3-second default and minimum', () => {
@@ -17,8 +17,14 @@ describe('usage events auto refresh', () => {
         expect(resolveUsageEventsAutoRefreshMs(15)).toBe(15000)
         expect(resolveUsageEventsAutoRefreshMs(30)).toBe(30000)
         expect(resolveUsageEventsAutoRefreshMs(60)).toBe(60000)
-        expect(USAGE_EVENTS_AUTO_REFRESH_INTERVALS.map((option) => option.value))
-            .toEqual(['3000', '5000', '8000', '15000', '30000', '60000'])
+        expect(USAGE_EVENTS_AUTO_REFRESH_INTERVALS.map(option => option.value)).toEqual([
+            '3000',
+            '5000',
+            '8000',
+            '15000',
+            '30000',
+            '60000',
+        ])
     })
 
     it('allows refresh only for a visible first-page 24-hour timestamp view', () => {

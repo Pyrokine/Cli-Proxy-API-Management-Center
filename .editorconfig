@@ -6,17 +6,18 @@ charset = utf-8
 end_of_line = lf
 insert_final_newline = true
 trim_trailing_whitespace = true
+max_line_length = 120
 
-[*.{ts,tsx,js,jsx,cjs,mjs,css,scss,json,html,md,yaml,yml}]
+[*.{ts,tsx,cts,mts,js,jsx,cjs,mjs,css,scss,json,jsonc,html,md,yaml,yml}]
 indent_style = space
 indent_size = 4
 
 [*.{js,jsx,cjs,mjs}]
-ij_javascript_spaces_within_imports = false
+ij_javascript_spaces_within_imports = true
 ij_javascript_spaces_within_object_literal_braces = true
 
-[*.{ts,tsx}]
-ij_typescript_spaces_within_imports = false
+[*.{ts,tsx,cts,mts}]
+ij_typescript_spaces_within_imports = true
 ij_typescript_spaces_within_object_literal_braces = true
 
 [Makefile]

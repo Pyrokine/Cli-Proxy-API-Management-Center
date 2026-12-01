@@ -3,11 +3,11 @@
  * 从原项目 src/core/config-service.js 迁移
  */
 
-import {configApi} from '@/services/api/config'
-import type {Config} from '@/types'
-import type {RawConfigSection} from '@/types/config'
-import {getCacheExpiryMs} from '@/utils/constants'
-import {create} from 'zustand'
+import { configApi } from '@/services/api/config'
+import type { Config } from '@/types'
+import type { RawConfigSection } from '@/types/config'
+import { getCacheExpiryMs } from '@/utils/constants'
+import { create } from 'zustand'
 
 interface ConfigCache {
     data: unknown
@@ -30,7 +30,7 @@ interface ConfigState {
     isCacheValid: (section?: RawConfigSection) => boolean
 }
 
-let configRequestToken                                                     = 0
+let configRequestToken = 0
 let inFlightConfigRequest: { id: number; promise: Promise<Config> } | null = null
 
 interface ConfigSectionDescriptor {
@@ -40,7 +40,7 @@ interface ConfigSectionDescriptor {
 
 function configField<K extends keyof Config>(key: K): ConfigSectionDescriptor {
     return {
-        get: (config) => config[key],
+        get: config => config[key],
         set: (config, value) => {
             config[key] = value as Config[K]
         },
@@ -48,7 +48,7 @@ function configField<K extends keyof Config>(key: K): ConfigSectionDescriptor {
 }
 
 const CONFIG_SECTION_DESCRIPTORS: Record<RawConfigSection, ConfigSectionDescriptor> = {
-    'debug': configField('debug'),
+    debug: configField('debug'),
     'proxy-url': configField('proxyUrl'),
     'request-retry': configField('requestRetry'),
     'quota-exceeded': configField('quotaExceeded'),
@@ -76,7 +76,7 @@ const CONFIG_SECTION_DESCRIPTORS: Record<RawConfigSection, ConfigSectionDescript
     'model-refresh-interval': configField('modelRefreshInterval'),
     'quota-refresh': configField('quotaRefresh'),
     'remote-management': configField('remoteManagement'),
-    'plugins': configField('plugins'),
+    plugins: configField('plugins'),
 }
 
 const SECTION_KEYS = Object.keys(CONFIG_SECTION_DESCRIPTORS) as RawConfigSection[]
@@ -121,10 +121,10 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
 
         const requestId = (configRequestToken += 1)
         try {
-            const requestPromise  = configApi.getConfig()
+            const requestPromise = configApi.getConfig()
             inFlightConfigRequest = { id: requestId, promise: requestPromise }
-            const data            = await requestPromise
-            const now             = Date.now()
+            const data = await requestPromise
+            const now = Date.now()
 
             // 如果在请求过程中连接已被切换/登出，
             // 则忽略旧请求的结果，避免覆盖新会话的状态
@@ -135,7 +135,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
             // 更新缓存
             const newCache = new Map(cache)
             newCache.set('__full__', { data, timestamp: now })
-            SECTION_KEYS.forEach((key) => {
+            SECTION_KEYS.forEach(key => {
                 const value = extractSectionValue(data, key)
                 if (value !== undefined) {
                     newCache.set(key, { data: value, timestamp: now })
@@ -143,22 +143,20 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
             })
 
             set({
-                    config: data,
-                    cache: newCache,
-                    loading: false,
-                })
+                config: data,
+                cache: newCache,
+                loading: false,
+            })
 
             return section ? extractSectionValue(data, section) : data
         } catch (error: unknown) {
             const message =
-                      error instanceof Error ?
-                      error.message :
-                      typeof error === 'string' ? error : 'Failed to fetch config'
+                error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to fetch config'
             if (requestId === configRequestToken) {
                 set({
-                        error: message || 'Failed to fetch config',
-                        loading: false,
-                    })
+                    error: message || 'Failed to fetch config',
+                    loading: false,
+                })
             }
             throw error
         } finally {
@@ -169,9 +167,9 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
     }) as ConfigState['fetchConfig'],
 
     updateConfigValue: (section, value) => {
-        set((state) => {
-            const raw                = { ...(state.config?.raw || {}) }
-            raw[section]             = value
+        set(state => {
+            const raw = { ...(state.config?.raw || {}) }
+            raw[section] = value
             const nextConfig: Config = { ...(state.config || {}), raw }
 
             CONFIG_SECTION_DESCRIPTORS[section].set(nextConfig, value)
@@ -183,9 +181,9 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
         get().clearCache(section)
     },
 
-    clearCache: (section) => {
+    clearCache: section => {
         const { cache } = get()
-        const newCache  = new Map(cache)
+        const newCache = new Map(cache)
 
         // 任何配置变更都使更早发出的全量请求失效
         configRequestToken += 1
@@ -205,10 +203,10 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
         set({ config: null, cache: newCache, loading: false, error: null })
     },
 
-    isCacheValid: (section) => {
+    isCacheValid: section => {
         const { cache } = get()
-        const cacheKey  = section || '__full__'
-        const cached    = cache.get(cacheKey)
+        const cacheKey = section || '__full__'
+        const cached = cache.get(cacheKey)
 
         if (!cached) {
             return false

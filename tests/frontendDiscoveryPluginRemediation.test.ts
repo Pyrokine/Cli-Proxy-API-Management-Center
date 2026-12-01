@@ -1,28 +1,28 @@
-import {parseTextList} from '@/components/providers/utils'
-import {entriesToModels} from '@/components/ui/modelInputListUtils'
-import {isDefaultPluginStoreSource} from '@/pages/pluginResources'
-import {apiCallApi} from '@/services/api/apiCall'
-import {modelsApi} from '@/services/api/models'
-import {encodePluginConfigPatch, pluginConfigFieldMatches} from '@/services/api/pluginConfigJSON'
-import {buildVertexConfigPatchRequest} from '@/services/api/providers'
-import type {ProviderKeyConfig} from '@/types'
-import {normalizeApiBase} from '@/utils/connection'
-import {buildHeaderObject, hasHeader} from '@/utils/headers'
-import {normalizeModelList} from '@/utils/models'
-import {findMissingProviderModelNames, mergeProviderModelEntries} from '@/utils/providerModels'
-import {describe, expect, spyOn, test} from 'bun:test'
-import {sourceCallback, sourceInitializer} from './sourceCallbacks'
+import { parseTextList } from '@/components/providers/utils'
+import { entriesToModels } from '@/components/ui/modelInputListUtils'
+import { isDefaultPluginStoreSource } from '@/pages/pluginResources'
+import { apiCallApi } from '@/services/api/apiCall'
+import { modelsApi } from '@/services/api/models'
+import { encodePluginConfigPatch, pluginConfigFieldMatches } from '@/services/api/pluginConfigJSON'
+import { buildVertexConfigPatchRequest } from '@/services/api/providers'
+import type { ProviderKeyConfig } from '@/types'
+import { normalizeApiBase } from '@/utils/connection'
+import { buildHeaderObject, hasHeader } from '@/utils/headers'
+import { normalizeModelList } from '@/utils/models'
+import { findMissingProviderModelNames, mergeProviderModelEntries } from '@/utils/providerModels'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
 const source = 'pages/PluginManagementPage.tsx'
 
 describe('frontend discovery and plugin remediation', () => {
     test('OpenAI retries preserve the configured identity without selecting anonymous mode', async () => {
         const calls: unknown[][] = []
-        const request            = async (...args: unknown[]) => {
-            calls.push(args);
+        const request = async (...args: unknown[]) => {
+            calls.push(args)
             throw new Error('denied')
         }
-        const fetchModels        = sourceCallback<(signal: AbortSignal) => Promise<unknown>>(
+        const fetchModels = sourceCallback<(signal: AbortSignal) => Promise<unknown>>(
             'pages/AiProvidersOpenAIModelsPage.tsx',
             'fetchModels',
             {
@@ -33,8 +33,10 @@ describe('frontend discovery and plugin remediation', () => {
                     headers: [{ key: 'X-Custom', value: 'keep' }],
                     apiKeyEntries: [{ apiKey: 'synthetic', authIndex: 'entry', proxyUrl: 'http://proxy.invalid' }],
                 },
-                buildHeaderObject, hasHeader, anonymous: false,
-            },
+                buildHeaderObject,
+                hasHeader,
+                anonymous: false,
+            }
         )
         expect(fetchModels(new AbortController().signal)).rejects.toThrow('denied')
         expect(calls).toHaveLength(2)
@@ -46,12 +48,13 @@ describe('frontend discovery and plugin remediation', () => {
     test('rejects HTTP-success discovery errors and accepts an explicitly empty catalog', async () => {
         const request = spyOn(apiCallApi, 'request')
         try {
-            for (const body of
-                [{ error: 'authentication failed' }, /* language=TEXT */ '<html>login</html>', { data: [{}] }]) {
+            for (const body of [
+                { error: 'authentication failed' },
+                /* language=TEXT */ '<html>login</html>',
+                { data: [{}] },
+            ]) {
                 request.mockResolvedValue({ statusCode: 200, header: {}, bodyText: '', body })
-                expect(modelsApi.fetchV1ModelsViaApiCall('https://fixture.invalid', 'synthetic'))
-                    .rejects
-                    .toThrow()
+                expect(modelsApi.fetchV1ModelsViaApiCall('https://fixture.invalid', 'synthetic')).rejects.toThrow()
             }
             request.mockResolvedValue({ statusCode: 200, header: {}, bodyText: '', body: { data: [] } })
             expect(await modelsApi.fetchV1ModelsViaApiCall('https://fixture.invalid', 'synthetic')).toEqual([])
@@ -61,15 +64,15 @@ describe('frontend discovery and plugin remediation', () => {
     })
 
     test('rejects an unfinished Gemini catalog at the page limit', async () => {
-        let page      = 0
+        let page = 0
         const request = spyOn(apiCallApi, 'request').mockImplementation(async () => ({
-            statusCode: 200, header: {}, bodyText: '',
+            statusCode: 200,
+            header: {},
+            bodyText: '',
             body: { models: [{ name: `models/model-${++page}` }], nextPageToken: `next-${page}` },
         }))
         try {
-            expect(modelsApi.fetchGeminiModelsViaApiCall('https://fixture.invalid', 'synthetic'))
-                .rejects
-                .toThrow()
+            expect(modelsApi.fetchGeminiModelsViaApiCall('https://fixture.invalid', 'synthetic')).rejects.toThrow()
             expect(request).toHaveBeenCalledTimes(20)
         } finally {
             request.mockRestore()
@@ -77,12 +80,15 @@ describe('frontend discovery and plugin remediation', () => {
     })
 
     test('keeps differently cased model IDs, aliases and configured metadata distinct', () => {
-        const discovered = normalizeModelList({
-                                                  data: [
-                                                      { id: 'Model-A', alias: 'upper' },
-                                                      { id: 'model-a', alias: 'lower' },
-                                                  ],
-                                              }, { dedupe: true })
+        const discovered = normalizeModelList(
+            {
+                data: [
+                    { id: 'Model-A', alias: 'upper' },
+                    { id: 'model-a', alias: 'lower' },
+                ],
+            },
+            { dedupe: true }
+        )
         expect(discovered).toHaveLength(2)
         const entries = [{ name: 'Model-A', alias: 'retained', maxContextLength: 12345 }]
         expect([...findMissingProviderModelNames(entries, discovered)]).toEqual(['model-a'])
@@ -93,63 +99,65 @@ describe('frontend discovery and plugin remediation', () => {
 
     test('accepts full OpenAI and Gemini resource endpoints without duplicating paths', () => {
         expect(modelsApi.buildV1ModelsEndpoint('https://fixture.invalid/v1/chat/completions')).toBe(
-            'https://fixture.invalid/v1/models')
+            'https://fixture.invalid/v1/models'
+        )
         expect(modelsApi.buildGeminiModelsEndpoint('https://fixture.invalid/v1/models/gemini:generateContent')).toBe(
-            'https://fixture.invalid/v1/models')
+            'https://fixture.invalid/v1/models'
+        )
     })
 
-  test('Vertex payload retains name-only rows and exclusion rules', () => {
-    const options = sourceInitializer<{ formToPayload: (form: object) => object }>(
-      'pages/AiProvidersVertexEditPage.tsx',
-      'editOptions',
-      {
-        providersApi: {},
-        buildEmptyForm: () => ({}),
-        buildSignature: () => '',
-        getCredentialWeightValidationKey: () => undefined,
-        entriesToModels,
-        buildHeaderObject,
-        headersToEntries: () => [],
-        modelsToEntries: () => [],
-        parseTextList,
-      }
-    );
-    const payload = options.formToPayload({
-      apiKey: 'synthetic',
-      headers: [],
-      openAPI: false,
-      openAPILocation: ' europe-west4 ',
-      modelEntries: [
-        { name: 'Model-A', alias: '', openapi: true },
-        { name: 'model-a', alias: 'lower' },
-      ],
-      excludedText: ' Claude-* \n',
-    }) as ProviderKeyConfig;
-    expect(payload).toMatchObject({
-      openAPI: false,
-      openAPILocation: 'europe-west4',
-      models: [
-        { name: 'Model-A', openapi: true },
-        { name: 'model-a', alias: 'lower' },
-      ],
-      excludedModels: ['Claude-*'],
-    });
-    expect(buildVertexConfigPatchRequest(0, payload, { apiKey: 'synthetic' }).value).toMatchObject({
-      openapi: false,
-      'openapi-location': 'europe-west4',
-      models: [
-        {
-          name: 'Model-A',
-          openapi: true,
-        },
-        {
-          name: 'model-a',
-          alias: 'lower',
-        },
-      ],
-      'excluded-models': ['Claude-*'],
-    });
-  });
+    test('Vertex payload retains name-only rows and exclusion rules', () => {
+        const options = sourceInitializer<{ formToPayload: (form: object) => object }>(
+            'pages/AiProvidersVertexEditPage.tsx',
+            'editOptions',
+            {
+                providersApi: {},
+                buildEmptyForm: () => ({}),
+                buildSignature: () => '',
+                getCredentialWeightValidationKey: () => undefined,
+                entriesToModels,
+                buildHeaderObject,
+                headersToEntries: () => [],
+                modelsToEntries: () => [],
+                parseTextList,
+            }
+        )
+        const payload = options.formToPayload({
+            apiKey: 'synthetic',
+            headers: [],
+            openAPI: false,
+            openAPILocation: ' europe-west4 ',
+            modelEntries: [
+                { name: 'Model-A', alias: '', openapi: true },
+                { name: 'model-a', alias: 'lower' },
+            ],
+            excludedText: ' Claude-* \n',
+        }) as ProviderKeyConfig
+        expect(payload).toMatchObject({
+            openAPI: false,
+            openAPILocation: 'europe-west4',
+            models: [
+                { name: 'Model-A', openapi: true },
+                { name: 'model-a', alias: 'lower' },
+            ],
+            excludedModels: ['Claude-*'],
+        })
+        expect(buildVertexConfigPatchRequest(0, payload, { apiKey: 'synthetic' }).value).toMatchObject({
+            openapi: false,
+            'openapi-location': 'europe-west4',
+            models: [
+                {
+                    name: 'Model-A',
+                    openapi: true,
+                },
+                {
+                    name: 'model-a',
+                    alias: 'lower',
+                },
+            ],
+            'excluded-models': ['Claude-*'],
+        })
+    })
 
     test('accepts plugin resources under a prefixed API base and rejects sibling or cross-origin paths', () => {
         const guard = sourceInitializer<(src: string, base: string) => URL | null>(
@@ -159,44 +167,45 @@ describe('frontend discovery and plugin remediation', () => {
                 normalizeApiBase,
                 window: { location: { origin: 'https://fixture.invalid' } },
                 pluginResourcePathPrefix: '/v0/resource/plugins/',
-            },
+            }
         )
-        expect(guard(
-            'https://fixture.invalid/cpa/v0/resource/plugins/demo/index.html',
-            'https://fixture.invalid/cpa',
-        )?.pathname).toBe('/cpa/v0/resource/plugins/demo/index.html')
-        expect(guard(
-            'https://fixture.invalid/other/v0/resource/plugins/demo/index.html',
-            'https://fixture.invalid/cpa',
-        )).toBeNull()
-        expect(guard('https://other.invalid/cpa/v0/resource/plugins/demo/index.html', 'https://fixture.invalid/cpa'))
-            .toBeNull()
+        expect(
+            guard('https://fixture.invalid/cpa/v0/resource/plugins/demo/index.html', 'https://fixture.invalid/cpa')
+                ?.pathname
+        ).toBe('/cpa/v0/resource/plugins/demo/index.html')
+        expect(
+            guard('https://fixture.invalid/other/v0/resource/plugins/demo/index.html', 'https://fixture.invalid/cpa')
+        ).toBeNull()
+        expect(
+            guard('https://other.invalid/cpa/v0/resource/plugins/demo/index.html', 'https://fixture.invalid/cpa')
+        ).toBeNull()
     })
 
     test('rejects fractional and exponent integer drafts without issuing a config PATCH', async () => {
         const normalizeNumberInput = sourceCallback<(text: string, integer: boolean) => unknown>(
             source,
             'normalizeNumberInput',
-            {},
+            {}
         )
         for (const text of ['1.75', '1e3', '9007199254740993']) {
             expect(normalizeNumberInput(text, true)).toBeUndefined()
-            const calls: unknown[]  = []
+            const calls: unknown[] = []
             const errors: unknown[] = []
-            const save              = sourceCallback<() => Promise<void>>(source, 'handleSaveConfig', {
-                startPluginOperation: () => () => {
-                },
+            const save = sourceCallback<() => Promise<void>>(source, 'handleSaveConfig', {
+                startPluginOperation: () => () => {},
                 configReadState: 'ready',
                 editingPlugin: {
                     id: 'demo',
                     config: { limit: '2' },
                     config_fields: [{ name: 'limit', type: 'integer' }],
                 },
-                configDraft: { limit: text }, isCurrentConnection: () => true,
-                setConfigError: (value: unknown) => errors.push(value), normalizeNumberInput,
-                t: (key: string) => key, pluginsApi: { patchConfig: (...args: unknown[]) => calls.push(args) },
-                setSavingConfig: () => {
-                },
+                configDraft: { limit: text },
+                isCurrentConnection: () => true,
+                setConfigError: (value: unknown) => errors.push(value),
+                normalizeNumberInput,
+                t: (key: string) => key,
+                pluginsApi: { patchConfig: (...args: unknown[]) => calls.push(args) },
+                setSavingConfig: () => {},
             })
             await save()
             expect(calls).toHaveLength(0)
@@ -206,67 +215,74 @@ describe('frontend discovery and plugin remediation', () => {
 
     test('sends only edited config values and leaves unknown or absent JSON fields untouched', async () => {
         const patches: unknown[] = []
-        const save               = sourceCallback<() => Promise<void>>(source, 'handleSaveConfig', {
-            startPluginOperation: () => () => {
-            },
+        const save = sourceCallback<() => Promise<void>>(source, 'handleSaveConfig', {
+            startPluginOperation: () => () => {},
             configReadState: 'ready',
             editingPlugin: {
                 id: 'demo',
                 config: { limit: '2', future: '{"keep":true}' },
-                config_fields: [{ name: 'limit', type: 'integer' }, { name: 'options', type: 'object' }],
+                config_fields: [
+                    { name: 'limit', type: 'integer' },
+                    { name: 'options', type: 'object' },
+                ],
             },
-            configDraft: { limit: '3', options: '{}' }, isCurrentConnection: () => true,
+            configDraft: { limit: '3', options: '{}' },
+            isCurrentConnection: () => true,
             normalizeNumberInput: sourceCallback(source, 'normalizeNumberInput', {}),
             configInput: sourceCallback(source, 'configInput', {}),
-            encodePluginConfigPatch, pluginConfigFieldMatches,
-            setConfigError: () => {
-            }, t: (key: string) => key, pluginsApi: {
+            encodePluginConfigPatch,
+            pluginConfigFieldMatches,
+            setConfigError: () => {},
+            t: (key: string) => key,
+            pluginsApi: {
                 patchConfig: async (_id: string, value: unknown) => {
                     patches.push(value)
                 },
                 getConfig: async () => ({ limit: '3', future: '{"keep":true}' }),
             },
-            confirmPluginRuntime: async () => {
-            }, setSavingConfig: () => {
-            }, notifyConfigSaved: () => {
-            }, closeConfig: () => {
-            },
+            confirmPluginRuntime: async () => {},
+            setSavingConfig: () => {},
+            notifyConfigSaved: () => {},
+            closeConfig: () => {},
         })
         await save()
         expect(patches).toEqual(['{"limit":3}'])
     })
 
     test('classifies simplified and traditional Chinese release headings into the right columns', () => {
-        const FEATURE_SECTION_PATTERN = sourceInitializer<RegExp>(
+        const featureSectionPattern = sourceInitializer<RegExp>(
             'components/system/VersionHistoryModal.tsx',
             'FEATURE_SECTION_PATTERN',
-            {},
+            {}
         )
-        const FIX_SECTION_PATTERN     = sourceInitializer<RegExp>(
+        const fixSectionPattern = sourceInitializer<RegExp>(
             'components/system/VersionHistoryModal.tsx',
             'FIX_SECTION_PATTERN',
-            {},
+            {}
         )
-        const classify                = sourceCallback<(body: string) => object>(
+        const classify = sourceCallback<(body: string) => object>(
             'components/system/VersionHistoryModal.tsx',
             'classifyReleaseBody',
-            { FEATURE_SECTION_PATTERN, FIX_SECTION_PATTERN },
+            { FEATURE_SECTION_PATTERN: featureSectionPattern, FIX_SECTION_PATTERN: fixSectionPattern }
         )
-        for (const [feature, fix] of [['新增', '修复'], ['更新內容', '修復']]) {
+        for (const [feature, fix] of [
+            ['新增', '修复'],
+            ['更新內容', '修復'],
+        ]) {
             expect(classify(`## ${feature}\n- feature\n## ${fix}\n- fix`)).toEqual({
-                                                                                       features: ['feature'],
-                                                                                       fixes: ['fix'],
-                                                                                       other: [],
-                                                                                   })
+                features: ['feature'],
+                fixes: ['fix'],
+                other: [],
+            })
         }
     })
 
     test('submits CPA and panel installs without requiring secure-context randomUUID', async () => {
         for (const target of ['cpa', 'panel']) {
-            const submittedUpdate          = { current: null }
-            const requests: unknown[]      = []
+            const submittedUpdate = { current: null }
+            const requests: unknown[] = []
             const notifications: unknown[] = []
-            const confirm                  = sourceCallback<() => Promise<void>>(
+            const confirm = sourceCallback<() => Promise<void>>(
                 'components/system/VersionHistoryModal.tsx',
                 'onConfirm',
                 {
@@ -279,27 +295,23 @@ describe('frontend discovery and plugin remediation', () => {
                     authGeneration: 7,
                     apiClient: { getAuthGeneration: () => 7 },
                     compatibility: undefined,
-                    setUpdatingVersion: () => {
-                    },
-                    setPollingReady: () => {
-                    },
-                    setPollError: () => {
-                    },
-                    setUpdateStatus: () => {
-                    },
+                    setUpdatingVersion: () => {},
+                    setPollingReady: () => {},
+                    setPollError: () => {},
+                    setUpdateStatus: () => {},
                     updateApi: {
                         panelUpdate: async (tag: string) => {
                             requests.push(tag)
-                        }, trigger: async (tag: string, id: string) => {
-                            requests.push([tag, id]);
+                        },
+                        trigger: async (tag: string, id: string) => {
+                            requests.push([tag, id])
                             return { target_version: tag, attempt_id: id }
                         },
                     },
                     t: (key: string) => key,
-                    showNotification: () => {
-                    },
+                    showNotification: () => {},
                     addPersistentNotification: (...args: unknown[]) => notifications.push(args),
-                },
+                }
             )
             await confirm()
             expect(requests).toHaveLength(1)

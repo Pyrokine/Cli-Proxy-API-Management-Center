@@ -3,12 +3,12 @@
  * Toast 通知 + 确认弹窗 + 持久通知中心
  */
 
-import type {Notification, NotificationType} from '@/types'
-import {NOTIFICATION_DURATION_MS} from '@/utils/constants'
-import {generateId} from '@/utils/helpers'
-import type {NotificationSourceId} from '@/utils/notifications'
-import type {ReactNode} from 'react'
-import {create} from 'zustand'
+import type { Notification, NotificationType } from '@/types'
+import { NOTIFICATION_DURATION_MS } from '@/utils/constants'
+import { generateId } from '@/utils/helpers'
+import type { NotificationSourceId } from '@/utils/notifications'
+import type { ReactNode } from 'react'
+import { create } from 'zustand'
 
 interface ConfirmationOptions {
     title?: string
@@ -60,7 +60,7 @@ interface NotificationState {
         message: string,
         type: NotificationType,
         source: NotificationSourceId,
-        options?: PersistentNotificationOptions,
+        options?: PersistentNotificationOptions
     ) => void
     markAsRead: (id: string) => void
     markAllAsRead: () => void
@@ -81,7 +81,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     panelOpen: false,
 
     showNotification: (message, type = 'info', duration = NOTIFICATION_DURATION_MS) => {
-        const id                         = generateId()
+        const id = generateId()
         const notification: Notification = {
             id,
             message,
@@ -89,29 +89,29 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
             duration,
         }
 
-        set((state) => ({
+        set(state => ({
             notifications: [...state.notifications, notification],
         }))
     },
 
-    removeNotification: (id) => {
-        set((state) => ({
-            notifications: state.notifications.filter((n) => n.id !== id),
+    removeNotification: id => {
+        set(state => ({
+            notifications: state.notifications.filter(n => n.id !== id),
         }))
     },
 
-    showConfirmation: (options) => {
+    showConfirmation: options => {
         set({
-                confirmation: {
-                    isOpen: true,
-                    isLoading: false,
-                    options,
-                },
-            })
+            confirmation: {
+                isOpen: true,
+                isLoading: false,
+                options,
+            },
+        })
     },
 
     hideConfirmation: () => {
-        set((state) => ({
+        set(state => ({
             confirmation: {
                 ...state.confirmation,
                 isOpen: false,
@@ -120,8 +120,8 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         }))
     },
 
-    setConfirmationLoading: (loading) => {
-        set((state) => ({
+    setConfirmationLoading: loading => {
+        set(state => ({
             confirmation: {
                 ...state.confirmation,
                 isLoading: loading,
@@ -140,11 +140,11 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
             source,
             dedupeKey: options?.dedupeKey,
         }
-        set((state) => {
+        set(state => {
             if (options?.dedupeKey) {
-                const index = state.persistentNotifications.findIndex((item) => item.dedupeKey === options.dedupeKey)
+                const index = state.persistentNotifications.findIndex(item => item.dedupeKey === options.dedupeKey)
                 if (index >= 0) {
-                    const next  = [...state.persistentNotifications]
+                    const next = [...state.persistentNotifications]
                     next[index] = {
                         ...next[index],
                         ...notification,
@@ -161,15 +161,15 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         })
     },
 
-    markAsRead: (id) => {
-        set((state) => ({
-            persistentNotifications: state.persistentNotifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+    markAsRead: id => {
+        set(state => ({
+            persistentNotifications: state.persistentNotifications.map(n => (n.id === id ? { ...n, read: true } : n)),
         }))
     },
 
     markAllAsRead: () => {
-        set((state) => ({
-            persistentNotifications: state.persistentNotifications.map((n) => ({ ...n, read: true })),
+        set(state => ({
+            persistentNotifications: state.persistentNotifications.map(n => ({ ...n, read: true })),
         }))
     },
 
@@ -178,7 +178,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     },
 
     togglePanel: () => {
-        set((state) => ({ panelOpen: !state.panelOpen }))
+        set(state => ({ panelOpen: !state.panelOpen }))
     },
 
     closePanel: () => {
@@ -186,6 +186,6 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     },
 
     unreadCount: () => {
-        return get().persistentNotifications.filter((n) => !n.read).length
+        return get().persistentNotifications.filter(n => !n.read).length
     },
 }))

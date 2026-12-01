@@ -1,21 +1,25 @@
-import {expect, mock, test} from 'bun:test'
-import {sourceCallback} from './sourceCallbacks'
+import { expect, mock, test } from 'bun:test'
+import { sourceCallback } from './sourceCallbacks'
 
 test('a pending animation closes once with the current parent callback', () => {
-    const before        = mock()
-    const after         = mock()
-    const onCloseRef    = { current: before }
+    const before = mock()
+    const after = mock()
+    const onCloseRef = { current: before }
     const closeTimerRef = { current: null as number | null }
-    const setIsClosing  = mock()
-    const setIsVisible  = mock()
+    const setIsClosing = mock()
+    const setIsVisible = mock()
     let finish: (() => void) | undefined
-    const setTimeout    = mock((callback: () => void) => {
-        finish = callback;
+    const setTimeout = mock((callback: () => void) => {
+        finish = callback
         return 1
     })
-    const startClose    = sourceCallback<(notifyParent: boolean) => void>('components/ui/Modal.tsx', 'startClose', {
-        onCloseRef, closeTimerRef, setIsClosing, setIsVisible,
-        window: { setTimeout }, CLOSE_ANIMATION_DURATION: 350,
+    const startClose = sourceCallback<(notifyParent: boolean) => void>('components/ui/Modal.tsx', 'startClose', {
+        onCloseRef,
+        closeTimerRef,
+        setIsClosing,
+        setIsVisible,
+        window: { setTimeout },
+        CLOSE_ANIMATION_DURATION: 350,
     })
 
     startClose(true)

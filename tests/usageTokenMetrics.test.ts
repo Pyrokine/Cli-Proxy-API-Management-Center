@@ -1,61 +1,67 @@
-import type {UsageSummary} from '@/services/api/usage'
+import type { UsageSummary } from '@/services/api/usage'
 
-import {buildChartDataFromSummary, resolveUsageTokenMetrics} from '@/utils/usage'
-import {describe, expect, test} from 'bun:test'
+import { buildChartDataFromSummary, resolveUsageTokenMetrics } from '@/utils/usage'
+import { describe, expect, test } from 'bun:test'
 
 describe('canonical usage token metrics', () => {
     test('uses canonical cache buckets without double-counting totals or cache hits', () => {
-        expect(resolveUsageTokenMetrics({
-                                            input_tokens: 100,
-                                            output_tokens: 20,
-                                            reasoning_tokens: 15,
-                                            cached_tokens: 999,
-                                            cache_read_tokens: 30,
-                                            cache_write_tokens: 10,
-                                        })).toEqual({
-                                                        inputTokens: 100,
-                                                        outputTokens: 20,
-                                                        reasoningTokens: 15,
-                                                        cachedTokens: 40,
-                                                        cacheReadTokens: 30,
-                                                        cacheWriteTokens: 10,
-                                                        cacheHitTokens: 30,
-                                                        totalTokens: 120,
-                                                    })
+        expect(
+            resolveUsageTokenMetrics({
+                input_tokens: 100,
+                output_tokens: 20,
+                reasoning_tokens: 15,
+                cached_tokens: 999,
+                cache_read_tokens: 30,
+                cache_write_tokens: 10,
+            })
+        ).toEqual({
+            inputTokens: 100,
+            outputTokens: 20,
+            reasoningTokens: 15,
+            cachedTokens: 40,
+            cacheReadTokens: 30,
+            cacheWriteTokens: 10,
+            cacheHitTokens: 30,
+            totalTokens: 120,
+        })
     })
 
     test('preserves an explicit total while treating reasoning as an output subset', () => {
-        expect(resolveUsageTokenMetrics({
-                                            input_tokens: 80,
-                                            output_tokens: 40,
-                                            reasoning_tokens: 25,
-                                            total_tokens: 120,
-                                        })).toMatchObject({
-                                                              reasoningTokens: 25,
-                                                              totalTokens: 120,
-                                                          })
+        expect(
+            resolveUsageTokenMetrics({
+                input_tokens: 80,
+                output_tokens: 40,
+                reasoning_tokens: 25,
+                total_tokens: 120,
+            })
+        ).toMatchObject({
+            reasoningTokens: 25,
+            totalTokens: 120,
+        })
     })
 
     test('keeps legacy cache fields compatible without adding them to the total', () => {
-        expect(resolveUsageTokenMetrics({
-                                            input_tokens: '50',
-                                            output_tokens: '10',
-                                            cached_tokens: '12',
-                                            cache_tokens: '15',
-                                        })).toEqual({
-                                                        inputTokens: 50,
-                                                        outputTokens: 10,
-                                                        reasoningTokens: null,
-                                                        cachedTokens: 15,
-                                                        cacheReadTokens: null,
-                                                        cacheWriteTokens: null,
-                                                        cacheHitTokens: 15,
-                                                        totalTokens: 60,
-                                                    })
+        expect(
+            resolveUsageTokenMetrics({
+                input_tokens: '50',
+                output_tokens: '10',
+                cached_tokens: '12',
+                cache_tokens: '15',
+            })
+        ).toEqual({
+            inputTokens: 50,
+            outputTokens: 10,
+            reasoningTokens: null,
+            cachedTokens: 15,
+            cacheReadTokens: null,
+            cacheWriteTokens: null,
+            cacheHitTokens: 15,
+            totalTokens: 60,
+        })
     })
 
     test('uses the reference amount even when the compatibility cost flag is false', () => {
-        const tokens                = {
+        const tokens = {
             input: 10,
             output: 2,
             cached: 0,

@@ -1,12 +1,12 @@
-import {parseRouteDecisionTrace, requestLogStateToRouteDecisionStatus} from '@/pages/hooks/routeDecisionTrace'
+import { parseRouteDecisionTrace, requestLogStateToRouteDecisionStatus } from '@/pages/hooks/routeDecisionTrace'
 
-import {apiClient} from '@/services/api/client'
-import {logsApi} from '@/services/api/logs'
-import {describe, expect, test} from 'bun:test'
-import {readFileSync} from 'node:fs'
-import {fileURLToPath, URL} from 'node:url'
+import { apiClient } from '@/services/api/client'
+import { logsApi } from '@/services/api/logs'
+import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath, URL } from 'node:url'
 
-import {expectSourceToContain} from './sourceContractAssertions'
+import { expectSourceToContain } from './sourceContractAssertions'
 
 const routeDecisionEvent = (overrides: Record<string, unknown> = {}) => ({
     sequence: 4,
@@ -66,23 +66,21 @@ const routeDecisionEvent = (overrides: Record<string, unknown> = {}) => ({
     },
 })
 
-const requestLog = (...events: unknown[]) => [
-    '=== REQUEST ===',
-    'request body',
-    '',
-    '=== ROUTE TRACE ===',
-    ...events.map((event) => JSON.stringify(event)),
-    '',
-].join('\n')
+const requestLog = (...events: unknown[]) =>
+    [
+        '=== REQUEST ===',
+        'request body',
+        '',
+        '=== ROUTE TRACE ===',
+        ...events.map(event => JSON.stringify(event)),
+        '',
+    ].join('\n')
 
 describe('route decision trace parser', () => {
     test('parses the latest immutable route decision without deriving missing scheduler data', () => {
-        const first  = routeDecisionEvent({ matched_rule: 'round_robin' })
+        const first = routeDecisionEvent({ matched_rule: 'round_robin' })
         const latest = routeDecisionEvent()
-        const state  = parseRouteDecisionTrace(
-            requestLog(first, { truncated_events: 2 }, latest),
-            false,
-        )
+        const state = parseRouteDecisionTrace(requestLog(first, { truncated_events: 2 }, latest), false)
 
         expect(state.status).toBe('ready')
         expect(state.attempt).toBe(2)
@@ -99,15 +97,15 @@ describe('route decision trace parser', () => {
         expect(state.decision?.candidates[0]?.quotaResetAfterMs).toBe(60_000)
         expect(state.decision?.candidates[0]?.inFlight).toBe(2)
         expect(state.decision?.candidates[0]?.cooldowns.quotaFamily).toEqual({
-                                                                                 known: true,
-                                                                                 active: true,
-                                                                                 indefinite: false,
-                                                                                 retryAfterMs: 2500,
-                                                                                 reason: 'quota_exceeded',
-                                                                                 effectKey: 'family-a',
-                                                                                 stateGeneration: 9,
-                                                                                 resetAuthority: 'operator',
-                                                                             })
+            known: true,
+            active: true,
+            indefinite: false,
+            retryAfterMs: 2500,
+            reason: 'quota_exceeded',
+            effectKey: 'family-a',
+            stateGeneration: 9,
+            resetAuthority: 'operator',
+        })
     })
 
     test('validates quota-aware candidate signal types without deriving replacements', () => {
@@ -129,7 +127,7 @@ describe('route decision trace parser', () => {
     test('preserves selected-only Home scope', () => {
         const state = parseRouteDecisionTrace(
             requestLog(routeDecisionEvent({ candidate_scope: 'selected_only' })),
-            false,
+            false
         )
         expect(state.status).toBe('ready')
         expect(state.decision?.candidateScope).toBe('selected_only')
@@ -155,19 +153,15 @@ describe('route decision trace parser', () => {
     test('treats a malformed latest decision as authoritative instead of using an older snapshot', () => {
         const state = parseRouteDecisionTrace(
             requestLog(routeDecisionEvent(), routeDecisionEvent({ candidates: [{ provider: 'gemini' }] })),
-            false,
+            false
         )
         expect(state).toMatchObject({ status: 'invalid', decision: null, invalidLines: 1 })
     })
 
     test('reports malformed non-decision lines beside a valid latest snapshot', () => {
         const state = parseRouteDecisionTrace(
-            [
-                '=== ROUTE TRACE ===',
-                'not-json',
-                JSON.stringify(routeDecisionEvent()),
-            ].join('\n'),
-            false,
+            ['=== ROUTE TRACE ===', 'not-json', JSON.stringify(routeDecisionEvent())].join('\n'),
+            false
         )
         expect(state).toMatchObject({ status: 'ready', invalidLines: 1 })
     })
@@ -176,28 +170,29 @@ describe('route decision trace parser', () => {
         expect(parseRouteDecisionTrace('legacy request log', false).status).toBe('not_recorded')
         expect(parseRouteDecisionTrace('legacy request log', true).status).toBe('truncated')
         expect(parseRouteDecisionTrace('=== ROUTE TRACE ===\nnot-json\n', false).status).toBe('invalid')
-        expect(parseRouteDecisionTrace(
-            requestLog({ sequence: 1, action: 'route.selected' }, { truncated_events: 4 }),
-            false,
-        )).toMatchObject({ status: 'truncated', omittedEvents: 4 })
+        expect(
+            parseRouteDecisionTrace(
+                requestLog({ sequence: 1, action: 'route.selected' }, { truncated_events: 4 }),
+                false
+            )
+        ).toMatchObject({ status: 'truncated', omittedEvents: 4 })
     })
 
     test('rejects route decisions with malformed candidate identities', () => {
         const malformed = routeDecisionEvent({
-                                                 candidates: [{ provider: 'gemini' }],
-                                             })
+            candidates: [{ provider: 'gemini' }],
+        })
         expect(parseRouteDecisionTrace(requestLog(malformed), false).status).toBe('invalid')
     })
 
     test('distinguishes an explicit empty selection from a malformed selection', () => {
-        expect(parseRouteDecisionTrace(
-            requestLog(routeDecisionEvent({ selected: null })),
-            false,
-        )).toMatchObject({ status: 'ready', decision: { selected: null } })
-        expect(parseRouteDecisionTrace(
-            requestLog(routeDecisionEvent({ selected: { provider: 'gemini' } })),
-            false,
-        )).toMatchObject({ status: 'invalid', decision: null })
+        expect(parseRouteDecisionTrace(requestLog(routeDecisionEvent({ selected: null })), false)).toMatchObject({
+            status: 'ready',
+            decision: { selected: null },
+        })
+        expect(
+            parseRouteDecisionTrace(requestLog(routeDecisionEvent({ selected: { provider: 'gemini' } })), false)
+        ).toMatchObject({ status: 'invalid', decision: null })
     })
 
     test('maps every request-log lifecycle without conflating distinct terminal states', () => {
@@ -212,22 +207,21 @@ describe('route decision trace parser', () => {
 describe('route decision request-log integration', () => {
     test('normalizes a pending request-log lifecycle response', async () => {
         const originalGet = apiClient.get
-        apiClient.get     = (async () => ({
+        apiClient.get = (async () => ({
             error: 'request log is still being published',
             request_log_state: 'pending',
             request_log_home_ip: '192.0.2.1',
         })) as typeof apiClient.get
         try {
             // noinspection ES6RedundantAwait
-            await expect(logsApi.previewRequestLogById('request-id', 300, '192.0.2.1')).resolves.toEqual(
-                {
-                    content: '',
-                    truncated: false,
-                    total_lines: 0,
-                    requestLogState: 'pending',
-                    requestLogHomeIp: '192.0.2.1',
-                    message: 'request log is still being published',
-                })
+            await expect(logsApi.previewRequestLogById('request-id', 300, '192.0.2.1')).resolves.toEqual({
+                content: '',
+                truncated: false,
+                total_lines: 0,
+                requestLogState: 'pending',
+                requestLogHomeIp: '192.0.2.1',
+                message: 'request log is still being published',
+            })
         } finally {
             apiClient.get = originalGet
         }
@@ -236,7 +230,7 @@ describe('route decision request-log integration', () => {
     test('normalizes all request-log lifecycle values and rejects unknown values', async () => {
         const originalGet = apiClient.get
         let responseState = ''
-        apiClient.get     = (async () => ({ request_log_state: responseState })) as typeof apiClient.get
+        apiClient.get = (async () => ({ request_log_state: responseState })) as typeof apiClient.get
         try {
             for (const state of [
                 'pending',
@@ -249,48 +243,47 @@ describe('route decision request-log integration', () => {
             ] as const) {
                 responseState = state
                 // noinspection ES6RedundantAwait
-                await expect(logsApi.previewRequestLogById('request-id')).resolves.toMatchObject(
-                    {
-                        requestLogState: state,
-                    })
+                await expect(logsApi.previewRequestLogById('request-id')).resolves.toMatchObject({
+                    requestLogState: state,
+                })
             }
             responseState = 'unexpected'
             // noinspection ES6RedundantAwait
             await expect(logsApi.previewRequestLogById('request-id')).resolves.toMatchObject({
-                                                                                                 requestLogState: '',
-                                                                                             })
+                requestLogState: '',
+            })
         } finally {
             apiClient.get = originalGet
         }
     })
 
     test('keeps Home location propagation and stale-response generation guards in the trace flow', () => {
-        const hookSource      = readFileSync(
+        const hookSource = readFileSync(
             fileURLToPath(new URL('../src/pages/hooks/useTraceResolver.ts', import.meta.url)),
-            'utf8',
+            'utf8'
         )
-        const logsPageSource  = readFileSync(
+        const logsPageSource = readFileSync(
             fileURLToPath(new URL('../src/pages/LogsPage.tsx', import.meta.url)),
-            'utf8',
+            'utf8'
         )
-        const requestLogStart = hookSource.indexOf('void logsApi.previewRequestLogById(')
-        const usageBarrier    = hookSource.indexOf('const [eventsResult, authResult] = await Promise.allSettled([')
+        const requestLogStart = hookSource.search(/\bvoid\s+logsApi\s*\.\s*previewRequestLogById\s*\(/)
+        const usageBarrier = hookSource.indexOf('const [eventsResult, authResult] = await Promise.allSettled([')
         expect(requestLogStart).toBeGreaterThan(-1)
         expect(usageBarrier).toBeGreaterThan(requestLogStart)
         expectSourceToContain(hookSource, 'const resetRequestId = ++traceRequestIdRef.current')
-        expect(hookSource).toContain('requestId ? \'loading\' : \'missing_request_id\'')
+        expect(hookSource).toContain("requestId ? 'loading' : 'missing_request_id'")
         expect(hookSource).toContain('setRequestLogHomeIp(resolvedHomeIp)')
-        expect(hookSource).toContain('setRouteDecisionTrace(createRouteDecisionTraceState(\'idle\'))')
+        expect(hookSource).toContain("setRouteDecisionTrace(createRouteDecisionTraceState('idle'))")
         expect(hookSource).toContain('latestTraceScopeKeyRef.current = traceScopeKey')
         expect(hookSource).toContain('latestTraceScopeKeyRef.current === traceScopeKey')
         expect(logsPageSource).toContain('requestLogHomeIpByIdRef.current[line.requestId]')
         expect(logsPageSource).toContain('trace.requestLogHomeIp')
         expect(logsPageSource).toContain('routeRequestLogStateLabel')
-        expect(logsPageSource).toContain('t(\'logs.trace_route_candidates_truncated_notice\'')
-        expect(logsPageSource).toContain('t(\'logs.trace_route_events_omitted_notice\'')
-        expect(logsPageSource).toContain('t(\'logs.trace_route_invalid_lines_notice\'')
-        expect(logsPageSource).toContain('t(\'logs.trace_route_no_selected\')')
-        expect(logsPageSource).toContain('t(\'logs.trace_route_none\')')
+        expect(logsPageSource).toContain("t('logs.trace_route_candidates_truncated_notice'")
+        expect(logsPageSource).toContain("t('logs.trace_route_events_omitted_notice'")
+        expect(logsPageSource).toContain("t('logs.trace_route_invalid_lines_notice'")
+        expect(logsPageSource).toContain("t('logs.trace_route_no_selected')")
+        expect(logsPageSource).toContain("t('logs.trace_route_none')")
         expect(logsPageSource).toContain('candidate.quotaStatus')
         expect(logsPageSource).toContain('candidate.quotaResetAfterMs')
         expect(logsPageSource).toContain('candidate.cooldowns.quotaFamily')

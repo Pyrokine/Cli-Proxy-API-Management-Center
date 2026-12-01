@@ -1,5 +1,5 @@
-import {getEffectiveTimezone} from '@/stores/useTimezoneStore'
-import {DAY_MS, HOUR_MS, MINUTE_MS} from '@/utils/time/durations'
+import { getEffectiveTimezone } from '@/stores/useTimezoneStore'
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '@/utils/time/durations'
 
 interface RelativeTimeParts {
     value: number
@@ -12,8 +12,8 @@ interface ResetDisplay {
 }
 
 export function relativeTimeParts(targetMs: number, nowMs: number): RelativeTimeParts {
-    const delta         = targetMs - nowMs
-    const sign          = delta < 0 ? -1 : 1
+    const delta = targetMs - nowMs
+    const sign = delta < 0 ? -1 : 1
     const absoluteDelta = Math.abs(delta)
 
     if (absoluteDelta >= DAY_MS) {
@@ -28,7 +28,7 @@ export function relativeTimeParts(targetMs: number, nowMs: number): RelativeTime
 const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>()
 
 function relativeFormatter(locale?: string): Intl.RelativeTimeFormat {
-    const key    = locale ?? ''
+    const key = locale ?? ''
     const cached = relativeFormatters.get(key)
     if (cached) {
         return cached
@@ -68,10 +68,10 @@ export function buildResetDisplay(
     absoluteLabel: string | undefined | null,
     resetAtMs: number | undefined | null,
     nowMs: number,
-    locale?: string,
+    locale?: string
 ): ResetDisplay | null {
-    const trimmed       = typeof absoluteLabel === 'string' ? absoluteLabel.trim() : ''
-    const absolute      = trimmed && trimmed !== '-' ? trimmed : null
+    const trimmed = typeof absoluteLabel === 'string' ? absoluteLabel.trim() : ''
+    const absolute = trimmed && trimmed !== '-' ? trimmed : null
     const usableResetMs = typeof resetAtMs === 'number' && Number.isFinite(resetAtMs) ? resetAtMs : null
 
     if (absolute === null && usableResetMs === null) {

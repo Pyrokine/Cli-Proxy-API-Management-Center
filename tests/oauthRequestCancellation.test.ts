@@ -1,66 +1,83 @@
-import {createOAuthAttempts} from '@/components/credentials/oauthAttempts'
-import {apiClient} from '@/services/api/client'
-import {AxiosError, type AxiosResponse} from 'axios'
-import {describe, expect, test} from 'bun:test'
+import { createOAuthAttempts } from '@/components/credentials/oauthAttempts'
+import { apiClient } from '@/services/api/client'
+import { AxiosError, type AxiosResponse } from 'axios'
+import { describe, expect, test } from 'bun:test'
 
 interface DeferredTransport {
     deliver: () => void
     started: Promise<void>
 }
 
-function startDeferredRequest(status: number, signal: AbortSignal): {
-    request: Promise<unknown>;
+function startDeferredRequest(
+    status: number,
+    signal: AbortSignal
+): {
+    request: Promise<unknown>
     transport: DeferredTransport
 } {
     let markStarted!: () => void
-    const started = new Promise<void>((resolve) => {
+    const started = new Promise<void>(resolve => {
         markStarted = resolve
     })
     let deliver!: () => void
     const request = apiClient.get('/get-auth-status', {
         signal,
-        adapter: (config) => new Promise<AxiosResponse>((resolve, reject) => {
-            deliver = () => {
-                const response: AxiosResponse = {
-                    config,
-                    data: { status: 'ok' },
-                    status,
-                    statusText: String(status),
-                    headers: { 'X-CPA-Version': 'old-server' },
+        adapter: config =>
+            new Promise<AxiosResponse>((resolve, reject) => {
+                deliver = () => {
+                    const response: AxiosResponse = {
+                        config,
+                        data: { status: 'ok' },
+                        status,
+                        statusText: String(status),
+                        headers: { 'X-CPA-Version': 'old-server' },
+                    }
+                    if (status === 401) {
+                        reject(new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', config, undefined, response))
+                        return
+                    }
+                    resolve(response)
                 }
-                if (status === 401) {
-                    reject(new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', config, undefined, response))
-                    return
-                }
-                resolve(response)
-            }
-            markStarted()
-        }),
+                markStarted()
+            }),
     })
     return { request, transport: { deliver: () => deliver(), started } }
 }
 
 function createAttempts() {
     return createOAuthAttempts({
-                                   setTimeout: () => 0,
-                                   clearTimeout: () => {
-                                   },
-                                   getGeneration: () => apiClient.getAuthGeneration(),
-                               })
+        setTimeout: () => 0,
+        clearTimeout: () => {},
+        getGeneration: () => apiClient.getAuthGeneration(),
+    })
+}
+
+function captureWindowEvents() {
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+    const events: string[] = []
+    Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: { dispatchEvent: (event: Event) => events.push(event.type) },
+    })
+    return {
+        events,
+        restore: () => {
+            if (originalWindow) {
+                Object.defineProperty(globalThis, 'window', originalWindow)
+            } else {
+                Reflect.deleteProperty(globalThis, 'window')
+            }
+        },
+    }
 }
 
 describe('OAuth transport ownership', () => {
     for (const status of [200, 401]) {
         test(`aborted old request has no response side effects (${status})`, async () => {
-            const originalWindow   = Object.getOwnPropertyDescriptor(globalThis, 'window')
-            const events: string[] = []
-            Object.defineProperty(globalThis, 'window', {
-                configurable: true,
-                value: { dispatchEvent: (event: Event) => events.push(event.type) },
-            })
+            const { events, restore } = captureWindowEvents()
             apiClient.setConfig({ apiBase: 'https://old.example', sessionToken: 'old-key' })
             const attempts = createAttempts()
-            const attempt  = attempts.begin('devin')
+            const attempt = attempts.begin('devin')
 
             try {
                 const { request, transport } = startDeferredRequest(status, attempt.signal)
@@ -76,24 +93,15 @@ describe('OAuth transport ownership', () => {
             } finally {
                 attempts.invalidateAll()
                 apiClient.setConfig({ apiBase: '', sessionToken: '' })
-                if (originalWindow) {
-                    Object.defineProperty(globalThis, 'window', originalWindow)
-                } else {
-                    Reflect.deleteProperty(globalThis, 'window')
-                }
+                restore()
             }
         })
 
         test(`old authentication generation has no response side effects (${status})`, async () => {
-            const originalWindow   = Object.getOwnPropertyDescriptor(globalThis, 'window')
-            const events: string[] = []
-            Object.defineProperty(globalThis, 'window', {
-                configurable: true,
-                value: { dispatchEvent: (event: Event) => events.push(event.type) },
-            })
+            const { events, restore } = captureWindowEvents()
             apiClient.setConfig({ apiBase: 'https://old.example', sessionToken: 'old-key' })
             const attempts = createAttempts()
-            const attempt  = attempts.begin('devin')
+            const attempt = attempts.begin('devin')
 
             try {
                 const { request, transport } = startDeferredRequest(status, attempt.signal)
@@ -111,11 +119,7 @@ describe('OAuth transport ownership', () => {
             } finally {
                 attempts.invalidateAll()
                 apiClient.setConfig({ apiBase: '', sessionToken: '' })
-                if (originalWindow) {
-                    Object.defineProperty(globalThis, 'window', originalWindow)
-                } else {
-                    Reflect.deleteProperty(globalThis, 'window')
-                }
+                restore()
             }
         })
     }

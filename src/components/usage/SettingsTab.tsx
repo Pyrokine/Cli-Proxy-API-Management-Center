@@ -1,8 +1,8 @@
-import {Card} from '@/components/ui/Card'
-import {useTranslation} from 'react-i18next'
-import {CostRecalculationCard} from './CostRecalculationCard'
-import {UsageRetentionCard} from './UsageRetentionCard'
-import {UsageStorageUpgradeCard} from './UsageStorageUpgradeCard'
+import { Card } from '@/components/ui/Card'
+import { useTranslation } from 'react-i18next'
+import { CostRecalculationCard } from './CostRecalculationCard'
+import { UsageRetentionCard } from './UsageRetentionCard'
+import { UsageStorageUpgradeCard } from './UsageStorageUpgradeCard'
 
 export function SettingsTab() {
     const { t } = useTranslation()

@@ -1,4 +1,4 @@
-import {apiClient} from './client'
+import { apiClient } from './client'
 
 interface ImageArtifactCacheSizeResponse {
     total_bytes: number

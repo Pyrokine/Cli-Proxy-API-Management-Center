@@ -237,6 +237,17 @@ bun run build
 
 `bun run lint` treats warnings as failures
 
+### Format changed files
+
+After `bun install --frozen-lockfile`, format or check the files you changed:
+
+```bash
+bun run format src/App.tsx
+bun run format:check src/App.tsx
+```
+
+Point your editor at the project's `node_modules/prettier` to match the CLI. Run ESLint and Stylelint separately.
+
 ## Troubleshooting
 
 - Cannot connect or receives 401: verify the API address and management key; remote access also requires

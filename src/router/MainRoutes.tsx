@@ -1,27 +1,27 @@
-import {AiProvidersClaudeEditLayout} from '@/pages/AiProvidersClaudeEditLayout'
-import {AiProvidersClaudeEditPage} from '@/pages/AiProvidersClaudeEditPage'
-import {AiProvidersClaudeModelsPage} from '@/pages/AiProvidersClaudeModelsPage'
-import {AiProvidersCodexEditPage} from '@/pages/AiProvidersCodexEditPage'
-import {AiProvidersGeminiEditPage} from '@/pages/AiProvidersGeminiEditPage'
-import {AiProvidersInteractionsEditPage} from '@/pages/AiProvidersInteractionsEditPage'
-import {AiProvidersMetaEditPage} from '@/pages/AiProvidersMetaEditPage'
-import {AiProvidersOpenAIEditLayout} from '@/pages/AiProvidersOpenAIEditLayout'
-import {AiProvidersOpenAIEditPage} from '@/pages/AiProvidersOpenAIEditPage'
-import {AiProvidersOpenAIModelsPage} from '@/pages/AiProvidersOpenAIModelsPage'
-import {AiProvidersVertexEditPage} from '@/pages/AiProvidersVertexEditPage'
-import {AiProvidersXAIEditPage} from '@/pages/AiProvidersXAIEditPage'
-import {ConfigPage} from '@/pages/ConfigPage'
+import { AiProvidersClaudeEditLayout } from '@/pages/AiProvidersClaudeEditLayout'
+import { AiProvidersClaudeEditPage } from '@/pages/AiProvidersClaudeEditPage'
+import { AiProvidersClaudeModelsPage } from '@/pages/AiProvidersClaudeModelsPage'
+import { AiProvidersCodexEditPage } from '@/pages/AiProvidersCodexEditPage'
+import { AiProvidersGeminiEditPage } from '@/pages/AiProvidersGeminiEditPage'
+import { AiProvidersInteractionsEditPage } from '@/pages/AiProvidersInteractionsEditPage'
+import { AiProvidersMetaEditPage } from '@/pages/AiProvidersMetaEditPage'
+import { AiProvidersOpenAIEditLayout } from '@/pages/AiProvidersOpenAIEditLayout'
+import { AiProvidersOpenAIEditPage } from '@/pages/AiProvidersOpenAIEditPage'
+import { AiProvidersOpenAIModelsPage } from '@/pages/AiProvidersOpenAIModelsPage'
+import { AiProvidersVertexEditPage } from '@/pages/AiProvidersVertexEditPage'
+import { AiProvidersXAIEditPage } from '@/pages/AiProvidersXAIEditPage'
+import { ConfigPage } from '@/pages/ConfigPage'
 import CredentialsPage from '@/pages/CredentialsPage'
-import {DashboardPage} from '@/pages/DashboardPage'
-import {LogsPage} from '@/pages/LogsPage'
-import {ModelManagementPage} from '@/pages/ModelManagementPage'
-import {NotFoundPage} from '@/pages/NotFoundPage'
-import {PluginManagementPage} from '@/pages/PluginManagementPage'
-import {PluginResourcePage} from '@/pages/PluginResourcePage'
-import {PluginStorePage} from '@/pages/PluginStorePage'
-import {SystemPage} from '@/pages/SystemPage'
-import {UsagePage} from '@/pages/UsagePage'
-import {type Location, useRoutes} from 'react-router'
+import { DashboardPage } from '@/pages/DashboardPage'
+import { LogsPage } from '@/pages/LogsPage'
+import { ModelManagementPage } from '@/pages/ModelManagementPage'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PluginManagementPage } from '@/pages/PluginManagementPage'
+import { PluginResourcePage } from '@/pages/PluginResourcePage'
+import { PluginStorePage } from '@/pages/PluginStorePage'
+import { SystemPage } from '@/pages/SystemPage'
+import { UsagePage } from '@/pages/UsagePage'
+import { type Location, useRoutes } from 'react-router'
 
 const buildMainRoutes = (pluginsFeatureEnabled: boolean) => [
     { path: '/', element: <DashboardPage /> },
@@ -29,7 +29,7 @@ const buildMainRoutes = (pluginsFeatureEnabled: boolean) => [
 
     // Unified credentials page
     { path: '/credentials', element: <CredentialsPage /> },
-    { path: '/credentials/oauth-config', element: <ConfigPage key='oauth-config' scope='oauth' /> },
+    { path: '/credentials/oauth-config', element: <ConfigPage key="oauth-config" scope="oauth" /> },
 
     // Credential edit sub-routes
     { path: '/credentials/gemini/new', element: <AiProvidersGeminiEditPage /> },
@@ -78,12 +78,14 @@ const buildMainRoutes = (pluginsFeatureEnabled: boolean) => [
     },
 
     { path: '/models', element: <ModelManagementPage /> },
-    { path: '/models/oauth-aliases', element: <ConfigPage key='oauth-aliases' scope='model-aliases' /> },
-    ...(pluginsFeatureEnabled ? [
-        { path: '/plugin-store', element: <PluginStorePage /> },
-        { path: '/plugins', element: <PluginManagementPage /> },
-        { path: '/plugin-pages/:pluginId/:resourceKey', element: <PluginResourcePage /> },
-    ] : []),
+    { path: '/models/oauth-aliases', element: <ConfigPage key="oauth-aliases" scope="model-aliases" /> },
+    ...(pluginsFeatureEnabled
+        ? [
+              { path: '/plugin-store', element: <PluginStorePage /> },
+              { path: '/plugins', element: <PluginManagementPage /> },
+              { path: '/plugin-pages/:pluginId/:resourceKey', element: <PluginResourcePage /> },
+          ]
+        : []),
     { path: '/usage', element: <UsagePage /> },
     { path: '/config', element: <ConfigPage /> },
     { path: '/logs', element: <LogsPage /> },
@@ -91,8 +93,11 @@ const buildMainRoutes = (pluginsFeatureEnabled: boolean) => [
     { path: '*', element: <NotFoundPage /> },
 ]
 
-export function MainRoutes({ location, pluginsFeatureEnabled }: {
-    location?: Location;
+export function MainRoutes({
+    location,
+    pluginsFeatureEnabled,
+}: {
+    location?: Location
     pluginsFeatureEnabled: boolean
 }) {
     return useRoutes(buildMainRoutes(pluginsFeatureEnabled), location)

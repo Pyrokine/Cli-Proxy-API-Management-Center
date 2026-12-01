@@ -13,22 +13,25 @@ interface ClaudeCodeClientConfig {
 }
 
 export function selectClaudeCodeClientModel(models: string[], currentSelection: string): string {
-    const available = models.map((model) => model.trim()).filter(Boolean)
-    const selected  = currentSelection.trim().toLowerCase()
+    const available = models.map(model => model.trim()).filter(Boolean)
+    const selected = currentSelection.trim().toLowerCase()
     if (selected) {
-        const current = available.find((model) => model.toLowerCase() === selected)
+        const current = available.find(model => model.toLowerCase() === selected)
         if (current) {
             return current
         }
     }
-    return available.find((model) => model.toLowerCase() === 'deepseek-flash') ??
-           available.find((model) => model.toLowerCase() === 'deepseek-v4-pro') ??
-           available[0] ?? ''
+    return (
+        available.find(model => model.toLowerCase() === 'deepseek-flash') ??
+        available.find(model => model.toLowerCase() === 'deepseek-v4-pro') ??
+        available[0] ??
+        ''
+    )
 }
 
 export function buildClaudeCodeClientConfig(baseUrl: string, model: string): ClaudeCodeClientConfig | null {
     const normalizedBaseUrl = baseUrl.trim().replace(/\/+$/g, '')
-    const normalizedModel   = model.trim()
+    const normalizedModel = model.trim()
     if (!normalizedBaseUrl || !normalizedModel) {
         return null
     }

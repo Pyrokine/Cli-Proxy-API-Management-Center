@@ -1,7 +1,7 @@
-import type {RequestSpeed} from '@/services/api/usage'
-import type {GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig} from '@/types'
-import type {CredentialInfo} from '@/types/sourceInfo'
-import {RequestEventsDetailsCard} from './RequestEventsDetailsCard'
+import type { RequestSpeed } from '@/services/api/usage'
+import type { GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types'
+import type { CredentialInfo } from '@/types/sourceInfo'
+import { RequestEventsDetailsCard } from './RequestEventsDetailsCard'
 
 interface EventsTabProps {
     enabled?: boolean
@@ -31,31 +31,31 @@ interface EventsTabProps {
 }
 
 export function EventsTab({
-                              enabled = true,
-                              rangeLoading,
-                              onClearFilters,
-                              refreshToken,
-                              geminiKeys,
-                              claudeConfigs,
-                              codexConfigs,
-                              vertexConfigs,
-                              openaiProviders,
-                              drillDownSearch,
-                              authFileMap,
-                              dateRange,
-                              activePreset,
-                              aliases,
-                              autoRefreshConfigSeconds,
-                              pauseAutoRefresh,
-                              onVisibleDateRangeChange,
-                              selectedModels,
-                              selectedCredentials,
-                              selectedApiKeys,
-                              selectedStatus,
-                              onSelectedStatusChange,
-                              selectedSpeed,
-                              onSelectedSpeedChange,
-                          }: EventsTabProps) {
+    enabled = true,
+    rangeLoading,
+    onClearFilters,
+    refreshToken,
+    geminiKeys,
+    claudeConfigs,
+    codexConfigs,
+    vertexConfigs,
+    openaiProviders,
+    drillDownSearch,
+    authFileMap,
+    dateRange,
+    activePreset,
+    aliases,
+    autoRefreshConfigSeconds,
+    pauseAutoRefresh,
+    onVisibleDateRangeChange,
+    selectedModels,
+    selectedCredentials,
+    selectedApiKeys,
+    selectedStatus,
+    onSelectedStatusChange,
+    selectedSpeed,
+    onSelectedSpeedChange,
+}: EventsTabProps) {
     return (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
             <RequestEventsDetailsCard
