@@ -220,9 +220,10 @@ const technicalOnlyPatterns = [
         '^(?:Qwen|Gemini|GeminiCLI|Gemini CLI|Kimi|AIStudio|Claude|Anthropic|' +
         'Codex|Antigravity|xAI|iFlow|Vertex|Interactions|OpenAI|Devin)(?: OAuth)?$',
     ),
+    /^(?:GitHub Copilot|Xiaomi|StepFun)$/,
     // noinspection LongLine
     new RegExp(
-        '^(?:Free|Plus|Team|Pro(?: (?:5x|20x|100|200))?|Ultra(?: Lite)?|M' +
+        '^(?:Free|Plus|Team|Pro(?: (?:5x|20x|100|200|500))?|Ultra(?: Lite)?|M' +
         'ax(?: (?:5x|20x))?|SuperGrok(?: Heavy)?|Iguana Necktie)$',
         '',
     ),

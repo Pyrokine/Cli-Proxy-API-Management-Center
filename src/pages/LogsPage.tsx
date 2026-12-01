@@ -40,7 +40,7 @@ import {formatFileSize, formatLogTimestamp, formatNumber, formatUnixTimestamp, p
 import {redactSensitiveText} from '@/utils/redaction'
 import {formatDurationMs, formatThinkingLabel, resolveUsageTokenMetrics} from '@/utils/usage'
 import type {PointerEvent as ReactPointerEvent} from 'react'
-import {useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState} from 'react'
+import {useCallback, useDeferredValue, useEffect, useId, useMemo, useReducer, useRef, useState} from 'react'
 import {useTranslation} from 'react-i18next'
 import {errorLogViewerReducer} from './hooks/errorLogViewer'
 import {appendLogBuffer, emptyLogBuffer, replaceLogBuffer, shouldCatchUpLogPage} from './hooks/logBuffer'
@@ -236,6 +236,8 @@ type LogPosition = {
 
 export function LogsPage() {
     const { t, i18n }                            = useTranslation()
+    const rawLogsDescription                     = t('logs.show_raw_logs_hint')
+    const rawLogsDescriptionId                   = useId()
     const transitionLayer                        = usePageTransitionLayer()
     const pageLayerStatus                        = transitionLayer?.status ?? 'current'
     const { showNotification, showConfirmation } = useNotificationStore()
@@ -639,7 +641,7 @@ export function LogsPage() {
                              title: t('logs.clear_confirm_title', { defaultValue: 'Clear application logs' }),
                              message: t('logs.clear_confirm', {
                                  defaultValue: 'Clear the application log and its rotated files? ' +
-                                               'Request logs and error request logs will be kept. This action cannot be undone.',
+                'Request logs and error request logs will be kept. This action cannot be undone.',
                              }),
                              variant: 'danger',
                              confirmText: t('common.confirm'),
@@ -1094,7 +1096,7 @@ export function LogsPage() {
                                 :
                                 undefined
                       const anchorOrigin     = anchor ?
-                                               node?.querySelector<HTMLElement>(`[data-log-id="${Number(anchor.dataset.logId)}"]`) ??
+                node?.querySelector<HTMLElement>(`[data-log-id="${Number(anchor.dataset.logId)}"]`) ??
                                                anchor :
                                                undefined
                       logViewportRef.current = {
@@ -1786,18 +1788,18 @@ export function LogsPage() {
                                     preserveLogViewport()
                                     setShowRawLogs(value)
                                 }}
+                                ariaDescribedBy={rawLogsDescriptionId}
                                 label={
                                     <span
                                         className={styles.switchLabel}
-                                        title={t('logs.show_raw_logs_hint', {
-                                            defaultValue: 'Show original log text for easier multi-line copy',
-                                        })}
+                                        title={rawLogsDescription}
                                     >
                                         <IconCode size={16} />
                                         {t('logs.show_raw_logs', { defaultValue: 'Show raw logs' })}
                                     </span>
                                 }
                             />
+                            <span id={rawLogsDescriptionId} hidden>{rawLogsDescription}</span>
 
                             <div className={styles.toolbar}>
                                 <div className={styles.toolbarPrimary}>
@@ -1914,7 +1916,7 @@ export function LogsPage() {
                                                                  ?
                                                                  t('logs.disk_usage_stale', {
                                                                      size: formatFileSize(logDiskSize.totalBytes),
-                                                                     defaultValue: 'Disk: {{size}} (last read; refresh failed)',
+                                        defaultValue: 'Disk: {{size}} (last read; refresh failed)',
                                                                  })
                                                                  :
                                                                  t(

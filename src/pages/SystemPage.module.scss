@@ -322,6 +322,12 @@
 .modelName {
     color: var(--text-primary);
     font-weight: $font-weight-semibold;
+    overflow-wrap: anywhere;
+}
+
+.modelAlias {
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
 }
 
 .quickLinks {

@@ -32,10 +32,10 @@ CPA，先更新后端，再安装新版面板。原浏览器登录需要重新�
 
 ```yaml
 remote-management:
-  disable-control-panel: false
-  disable-auto-update-panel: false
-  auto-check-update: false
-  panel-github-repository: "https://github.com/Pyrokine/Cli-Proxy-API-Management-Center"
+    disable-control-panel: false
+    disable-auto-update-panel: false
+    auto-check-update: false
+    panel-github-repository: 'https://github.com/Pyrokine/Cli-Proxy-API-Management-Center'
 ```
 
 需要固定版本时，手动安装面板并设置 `disable-auto-update-panel: true`。`disable-control-panel: true` 同时关闭面板文件下载和
@@ -99,7 +99,7 @@ Authorization: Bearer <MANAGEMENT_KEY>
 
 ```yaml
 remote-management:
-  allow-remote: true
+    allow-remote: true
 ```
 
 完整认证规则和服务端限制见 [Management API 文档](https://help.router-for.me/cn/management/api)
@@ -130,7 +130,8 @@ cookie 会话，其他浏览器的会话保持有效；同一主机的新登录�
   时间窗、服务健康状态、当前目录价格、请求时不可变价格凭据和历史重算状态；请求明细展示申请与返回速度、实际转发地址和模型，以及上游自报模型与渠道
 - 配置文件：使用 YAML 高亮和搜索编辑、重载 `/config.yaml`
 - 日志：增量轮询、刷新间隔、筛选、原始日志、清空操作和请求错误日志下载
-- 系统信息：运行时模型、模型目录来源与刷新元数据、图片 artifact cache、plugin release、后端版本和发布历史
+- 系统信息：运行时模型、图片 artifact cache、plugin release、后端版本和发布历史；后端返回分项结果时，目录刷新分别显示运行时模型、
+  Codex 客户端与 Devin 目录的状态
 
 ## 技术栈与工具链
 

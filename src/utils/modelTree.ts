@@ -23,6 +23,8 @@ const modelProviderOrder = [
     'Grok',
     'DeepSeek',
     'MiniMax',
+    'Xiaomi',
+    'StepFun',
     'Other',
 ]
 
@@ -37,6 +39,8 @@ const providerChannels: Record<string, string[]> = {
     Grok: ['xai'],
     DeepSeek: ['deepseek', 'iflow'],
     MiniMax: ['minimax', 'iflow'],
+    Xiaomi: ['xiaomi'],
+    StepFun: ['stepfun'],
     Other: [],
 }
 
@@ -86,6 +90,12 @@ export function getModelProvider(model: string): string {
     }
     if (lower.includes('minimax') || lower.includes('abab')) {
         return 'MiniMax'
+    }
+    if (/xiaomi|\bmimo\b|小米/i.test(lower)) {
+        return 'Xiaomi'
+    }
+    if (/stepfun|\bstep[-_.]?(?:\d|r1|audio|1o|tts|asr|router)|阶跃|階躍/i.test(lower)) {
+        return 'StepFun'
     }
     return 'Other'
 }

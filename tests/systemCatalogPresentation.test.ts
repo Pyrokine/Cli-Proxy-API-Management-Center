@@ -1,8 +1,14 @@
 import {Button} from '@/components/ui/Button'
-import type {ModelCatalogRefreshMeta} from '@/services/api/modelCatalog'
+import {
+    type ModelCatalogRefreshMeta,
+    type ModelCatalogRefreshResult,
+    type ModelCatalogSource,
+    readCatalogRefreshResults,
+} from '@/services/api/modelCatalog'
 import {getErrorMessage} from '@/utils/helpers'
 import {compareLooseSemver, parseLooseSemver} from '@/utils/looseSemver'
 import {redactSensitiveText} from '@/utils/redaction'
+import {safeExternalUrl} from '@/utils/validation'
 import {describe, expect, mock, test} from 'bun:test'
 import {createInstance} from 'i18next'
 import {readFileSync} from 'node:fs'
@@ -90,12 +96,19 @@ for (const [language, panelLabel, serverLabel, metaFailed, refreshFailed] of lan
                                                                 apiVersion,
                                                                 handleVersionCheck: noop,
                                                                 setVersionHistoryTarget: noop,
-                                                                checkingVersion: {}, authGeneration: 1,
+                                                                checkingVersion: {},
+                                                                authGeneration: 1,
                                                                 auth: { connectionStatus: 'connected' },
-                                                                panelBuildTime: '-', serverBuildTime: '-',
-                                                                panelCheck: undefined, cpaCheck: undefined,
-                                                                releaseStatus: () => '-', requiredPanelVersion: '-',
-                                                                formatDateTime: () => '-', i18n: { language },
+                                                                displayedServerIdentity: null,
+                                                                serverIdentityError: null,
+                                                                panelBuildTime: '-',
+                                                                serverBuildTime: '-',
+                                                                panelCheck: undefined,
+                                                                cpaCheck: undefined,
+                                                                releaseStatus: () => '-',
+                                                                requiredPanelVersion: '-',
+                                                                formatDateTime: () => '-',
+                                                                i18n: { language },
                                                             })
                 const html = renderToStaticMarkup(tile)
                 expect(html).toContain(`<div class="tileLabel">${label}</div>`)
@@ -113,7 +126,7 @@ for (const [language, panelLabel, serverLabel, metaFailed, refreshFailed] of lan
             let failure: string | null                      = null
             let currentMeta: ModelCatalogRefreshMeta | null = null
             let fail                                        = true
-            const fetch                                     = sourceCallback<() => Promise<void>>(
+            const fetch = sourceCallback<(isCurrent: () => boolean) => Promise<void>>(
                 file,
                 'fetchCatalogMeta',
                 {
@@ -126,6 +139,7 @@ for (const [language, panelLabel, serverLabel, metaFailed, refreshFailed] of lan
                             return meta
                         },
                     },
+                    getErrorMessage,
                     setCatalogMeta: (value: ModelCatalogRefreshMeta) => {
                         currentMeta =
                             value
@@ -136,13 +150,13 @@ for (const [language, panelLabel, serverLabel, metaFailed, refreshFailed] of lan
                     },
                 },
             )
-            await fetch()
+            await fetch(() => true)
             expect<string | null>(failure).toBe(diagnostic)
             const failed = errorMarkup('catalogMetaError', { catalogMetaError: failure, t })
             expectLocalizedError(failed, metaFailed)
             expect(failed).toContain('role="alert"')
             fail = false
-            await fetch()
+            await fetch(() => true)
             expect<string | null>(failure).toBeNull()
             expect<ModelCatalogRefreshMeta | null>(currentMeta).toBe(meta)
             expectLocalizedError(errorMarkup('catalogMeta.last_error', { catalogMeta: currentMeta, t }), refreshFailed)
@@ -159,18 +173,29 @@ for (const [language, panelLabel, serverLabel, metaFailed, refreshFailed] of lan
                 const loading: boolean[]       = []
                 const diagnostics: unknown[][] = []
                 let readbacks                  = 0
+                const fetchRuntimeModels       = mock(async () => {
+                })
+                const setCatalogRefreshResults = mock()
                 const setCatalogMetaError      = (value: string | null) => {
                     failure = value
                 }
-                const fetchCatalogMeta         = sourceCallback<() => Promise<void>>(file, 'fetchCatalogMeta', {
-                    modelCatalogApi: {
-                        getMeta: async () => {
-                            readbacks++;
-                            return { ...meta, last_error: '' }
+                const fetchCatalogMeta         = sourceCallback<(isCurrent: () => boolean) => Promise<void>>(
+                    file,
+                    'fetchCatalogMeta',
+                    {
+                        modelCatalogApi: {
+                            getMeta: async () => {
+                                readbacks++;
+                                return {
+                                    ...meta,
+                                    last_error: '',
+                                }
+                            },
                         },
+                        setCatalogMeta: noop,
+                        setCatalogMetaError,
                     },
-                    setCatalogMeta: noop, setCatalogMetaError,
-                })
+                )
                 const refresh                  = sourceCallback<() => Promise<void>>(file, 'handleCatalogRefresh', {
                     modelCatalogApi: {
                         refresh: async () => {
@@ -181,9 +206,19 @@ for (const [language, panelLabel, serverLabel, metaFailed, refreshFailed] of lan
                             return { ...meta, last_error: '' }
                         },
                     },
+                    catalogInFlight: { current: null },
+                    catalogRequest: { current: 0 },
+                    pageLayerStatus: 'current',
+                    authGeneration: 1,
+                    apiClient: { getAuthGeneration: () => 1 },
+                    auth: { connectionStatus: 'connected' },
+                    fetchRuntimeModels,
+                    getErrorMessage,
                     setCatalogRefreshing: (value: boolean) => loading.push(value),
                     setCatalogMeta: noop,
                     setCatalogMetaError,
+                    setCatalogRefreshResults,
+                    readCatalogRefreshResults,
                     console: { warn: (...args: unknown[]) => diagnostics.push(args) },
                     redactSensitiveText,
                     showNotification: (...args: unknown[]) => notices.push(args),
@@ -197,6 +232,11 @@ for (const [language, panelLabel, serverLabel, metaFailed, refreshFailed] of lan
                 expect(persistent).toEqual([[expected, fail ? 'error' : 'success', 'model-update']])
                 expect(loading).toEqual([true, false])
                 expect(readbacks).toBe(fail ? 1 : 0)
+                expect(setCatalogRefreshResults).toHaveBeenCalledWith(null)
+                expect(fetchRuntimeModels).toHaveBeenCalledTimes(fail ? 0 : 1)
+                if (!fail) {
+                    expect(fetchRuntimeModels).toHaveBeenCalledWith({ forceRefresh: true })
+                }
                 expect<string | null>(failure).toBeNull()
                 expect(diagnostics).toEqual(fail ?
                                                 [['Model catalog refresh failed:', redactSensitiveText(diagnostic)]] :
@@ -206,6 +246,136 @@ for (const [language, panelLabel, serverLabel, metaFailed, refreshFailed] of lan
         })
     })
 }
+
+const mixedCatalogs = {
+    'devin-catalog': { refreshed: false, skipped: true },
+    'codex-catalog': { refreshed: false, error: diagnostic },
+    catalog: {
+        refreshed: true,
+        source: 'https://fixture-user:fixture-password@catalog.invalid/models.json?token=fixture-query',
+    },
+    unknown: { refreshed: true },
+}
+
+for (const [name, catalogs, errorStatus, statuses, severity, message] of [
+    [
+        'partial', mixedCatalogs, undefined, ['refreshed', 'failed', 'skipped'], 'warning',
+        'Some catalogs refreshed. Failed: Codex client catalog',
+    ],
+    [
+        'failed metadata confirmation', mixedCatalogs, 200, ['refreshed', 'failed', 'skipped'], 'error',
+        'Some catalogs refreshed. Failed: Codex client catalog',
+    ],
+    [
+        'total failure', {
+        catalog: { source: 'embed', refreshed: false, error: 'refresh_failed' },
+        'devin-catalog': { refreshed: false, error: 'context deadline exceeded' },
+    }, 502, ['failed', 'failed'], 'error', 'Catalog refresh failed: Main model catalog, Devin model catalog',
+    ],
+    [
+        'all skipped', { catalog: { refreshed: false, skipped: true } }, undefined, ['skipped'], 'info',
+        'Catalog refresh skipped',
+    ],
+] as const) {
+    test(`manual catalog refresh renders ${name} results and reads back only published models`, async () => {
+        const instance    = createInstance()
+        const translation = JSON.parse(readFileSync(new URL('../src/i18n/locales/en.json', import.meta.url), 'utf8'))
+        await instance.init({ lng: 'en', fallbackLng: false, resources: { en: { translation } } })
+        const t                         = instance.t.bind(instance)
+        const catalogSourceLabel        = sourceCallback<(id: ModelCatalogSource) => string>(
+            file,
+            'catalogSourceLabel',
+            {
+                t,
+                CATALOG_SOURCE_LABELS: sourceInitializer(
+                    file,
+                    'CATALOG_SOURCE_LABELS',
+                    {},
+                ),
+            },
+        )
+        const showNotification          = mock()
+        const addPersistentNotification = mock()
+        const fetchCatalogMeta          = mock(async (isCurrent: () => boolean) => {
+            expect(isCurrent()).toBe(true)
+        })
+        const fetchRuntimeModels        = mock(async () => {
+        })
+        const setCatalogRefreshResults  = mock<(value: {
+            generation: number
+            results: ModelCatalogRefreshResult[]
+        }) => void>()
+        const refresh                   = sourceCallback<() => Promise<void>>(file, 'handleCatalogRefresh', {
+            authGeneration: 2, apiClient: { getAuthGeneration: () => 2 }, auth: { connectionStatus: 'connected' },
+            catalogInFlight: { current: null }, catalogRequest: { current: 0 }, pageLayerStatus: 'current',
+            modelCatalogApi: {
+                refresh: async () => {
+                    const response = { ...meta, catalogs }
+                    if (errorStatus) {
+                        const data = errorStatus === 502 ? { error: 'upstream unavailable', meta, catalogs } : response
+                        throw Object.assign(new Error('Synthetic catalog error'), { data, status: errorStatus })
+                    }
+                    return response
+                },
+            },
+            catalogSourceLabel, readCatalogRefreshResults, fetchRuntimeModels, fetchCatalogMeta,
+            getErrorMessage, redactSensitiveText, showNotification, addPersistentNotification, t,
+            setCatalogRefreshResults, setCatalogMeta: noop, setCatalogMetaError: noop, setCatalogRefreshing: noop,
+            console: { warn: noop },
+        })
+        await refresh()
+        const catalogRefreshResults = setCatalogRefreshResults.mock.calls[0]?.[0]
+        const displayed             = (authGeneration: number) => sourceInitializer<ModelCatalogRefreshResult[]>(
+            file, 'displayedCatalogRefreshResults', { authGeneration, catalogRefreshResults },
+        )
+        const results               = displayed(2)
+        expect(results.map((result) => result.status)).toEqual([...statuses])
+        expect(displayed(3)).toEqual([])
+        expect(showNotification).toHaveBeenCalledWith(message, severity)
+        expect(addPersistentNotification).toHaveBeenCalledWith(message, severity, 'model-update')
+        expect(fetchCatalogMeta).toHaveBeenCalledTimes(errorStatus ? 1 : 0)
+        if (results.some((result) => result.status === 'refreshed')) {
+            expect(fetchRuntimeModels).toHaveBeenCalledTimes(1)
+            expect(fetchRuntimeModels).toHaveBeenCalledWith({ forceRefresh: true })
+        } else {
+            expect(fetchRuntimeModels).not.toHaveBeenCalled()
+        }
+
+        const html = renderToStaticMarkup(sourceExpression<ReactElement>(file, (node, tree) =>
+            ts.isBinaryExpression(node) && node.left.getText(tree) === 'displayedCatalogRefreshResults.length > 0', {
+                                                                             React,
+                                                                             styles,
+                                                                             t,
+                                                                             catalogSourceLabel,
+                                                                             safeExternalUrl,
+                                                                             redactSensitiveText,
+                                                                             displayedCatalogRefreshResults: results,
+                                                                         }))
+        expect(html).toContain('role="status"')
+        for (const result of results) {
+            expect(html).toContain(catalogSourceLabel(result.id))
+        }
+        if (errorStatus === 502) {
+            expect(html).not.toContain(t('system_info.catalog_source_embed'))
+        }
+        if (catalogs === mixedCatalogs) {
+            expect(html.indexOf('Main model catalog')).toBeLessThan(html.indexOf('Codex client catalog'))
+            expect(html).toContain('Refreshed · https://catalog.invalid/models.json')
+            expect(html).toContain('<summary>Refresh failed</summary>')
+            expect(html).toContain('Skipped')
+            expect(html).toContain('[REDACTED]')
+            expect(html).toContain('&lt;timeout&gt;')
+            for (const secret of ['fixture-user', 'fixture-password', 'fixture-query', 'fixture-secret']) {
+                expect(html).not.toContain(secret)
+            }
+        }
+    })
+}
+
+test('unknown or malformed catalog status fields do not report a publication', () => {
+    expect(readCatalogRefreshResults({ catalogs: { unknown: { refreshed: true }, catalog: { refreshed: 'true' } } }))
+        .toEqual([])
+})
 
 for (const failingTarget of ['cpa', 'panel'] as const) {
     test(

@@ -244,7 +244,9 @@ async function fetchModelList(
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value)
 
-function parseModelListResponse(payload: unknown, dedupe = true): ReturnType<typeof normalizeModelList> {
+function parseModelListResponse(
+    payload: unknown, { dedupe = true, runtime = false } = {},
+): ReturnType<typeof normalizeModelList> {
     if (typeof payload === 'string') {
         try {
             payload = JSON.parse(payload)
@@ -264,7 +266,7 @@ function parseModelListResponse(payload: unknown, dedupe = true): ReturnType<typ
     })) {
         throw new Error(i18n.t('models.invalid_discovery_response'))
     }
-    return normalizeModelList(payload, { dedupe })
+    return normalizeModelList(payload, { dedupe, runtime })
 }
 
 const TOKEN_HEADER_TEMPLATE_PATTERN = /^(?:\$TOKEN\$|(?:Bearer|Basic|ApiKey)\s+\$TOKEN\$)$/i
@@ -455,7 +457,7 @@ export const modelsApi = {
             '/runtime-models',
             config,
         )
-        return parseModelListResponse(response)
+        return parseModelListResponse(response, { runtime: true })
     },
 
     async fetchModelCatalog() {
@@ -720,7 +722,7 @@ export const modelsApi = {
                 }
 
                 const payload    = result.body ?? result.bodyText
-                const normalized = parseModelListResponse(payload, false)
+                const normalized = parseModelListResponse(payload, { dedupe: false })
                 normalized.forEach((model) => {
                     const name = stripGeminiModelResourceName(model.name)
                     const key  = name

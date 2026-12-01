@@ -27,6 +27,7 @@ import {
     resolveUsageTokenMetrics,
 } from '@/utils/usage'
 import {expect, spyOn, test} from 'bun:test'
+import assert from 'node:assert/strict'
 import {createInstance} from 'i18next'
 import {readFileSync} from 'node:fs'
 import React, {type ReactElement, type ReactNode} from 'react'
@@ -50,6 +51,7 @@ type Row = {
     responseProvider: string
     responseProviderSource: string
     requestServiceTier: string
+    sentServiceTier: string
     responseServiceTier: string
     requestSpeed: string
     responseSpeed: string
@@ -144,7 +146,8 @@ const speedCases                  = [
     ],
 ] as const
 const rawUpstreamUrl              = 'https://name:synthetic-password@upstream.example.test/v1/responses?' +
-                                    'api%5Fkey=synthetic-key&accessToken=synthetic-token&X-Amz-Signature=synthetic-signature&region=test#private'
+                                    ('api%5Fkey=synthetic-key&accessToken=synthetic-token&X-Amz-Signature=synthet' +
+                                        'ic-signature&region=test#private')
 
 function columns(translate: unknown, select: (row: Row | null) => void = noop, current: Row | null = null) {
     return sourceCallback<() => SheetColumn<Row>[]>(file, 'requestEventColumns', {
@@ -283,6 +286,17 @@ test('R-711 / R-712 real API events reach the actual row and Sheet cells', async
     expect(details).toContain('Requested tier</dt><dd>priority')
     expect(details).toContain('Returned tier</dt><dd>default')
     expect(details).toContain('upstream.example.test')
+
+    const forwarded = rowFor({
+                                 ...baseEvent, service_tier: 'priority', request_service_tier: 'priority',
+                                 requested_service_tier: 'flex', sent_service_tier: 'priority',
+                             })
+    expect(forwarded).toMatchObject({ requestServiceTier: 'flex', sentServiceTier: 'priority', speed: 'unknown' })
+    const htmlForwarded = renderToStaticMarkup(renderDetails({ row: forwarded, t }))
+    expect(htmlForwarded).toContain('Requested tier</dt><dd>flex')
+    expect(htmlForwarded).toContain('Forwarded tier</dt><dd>priority')
+    expect(rowFor({ ...baseEvent, sent_service_tier: 'priority', service_tier: 'priority' }).requestServiceTier)
+        .toBe('')
 })
 
 test(
@@ -613,6 +627,15 @@ test('R-711 / R-712 actual JSON and CSV exports preserve observations and existi
             expect(JSON.parse(text)[0].model).toBe('routed-model')
         }
     }
+    const requested = {
+        ...baseEvent, service_tier: 'priority', request_service_tier: 'flex',
+        requested_service_tier: 'flex', sent_service_tier: 'priority', response_service_tier: 'default',
+    }
+    const response  = { ...fixture, events: [requested], total: 1 }
+    expect(JSON.parse(await exportFixture('json', response))[0]).toMatchObject(requested)
+    const [header, row] = (await exportFixture('csv', response)).split(/\r?\n/)
+    expect(header).toContain('requested_service_tier,sent_service_tier,response_service_tier')
+    expect(row).toContain('"priority","flex","flex","priority","default"')
 })
 
 test('R-712 existing responsive tokens compile for the added details', () => {
@@ -629,18 +652,18 @@ test('all actual speeds preserve server precedence, raw evidence and failure ind
     for (const speed of REQUEST_SPEEDS) {
         expect(observeSpeed({ ...baseEvent, speed, response_service_tier: 'priority' })).toEqual({
                                                                                                      speed,
-                                                                                                     speedSource: 'speed',
+            speedSource: 'speed',
                                                                                                  })
     }
     for (const speed of REQUEST_SPEEDS.filter((value) => value !== 'unknown')) {
         for (const state of [{ failed: true }, { completed: false }, {}]) {
             expect(observeSpeed({ ...baseEvent, ...state, response_service_tier: speed })).toEqual({
                                                                                                        speed,
-                                                                                                       speedSource: 'response_service_tier',
+                speedSource: 'response_service_tier',
                                                                                                    })
             expect(observeSpeed({ ...baseEvent, ...state, provider: 'claude', response_speed: speed })).toEqual({
-                                                                                                                    speed,
-                                                                                                                    speedSource: 'response_speed',
+                speed,
+                speedSource: 'response_speed',
                                                                                                                 })
         }
     }
@@ -662,7 +685,7 @@ test('all actual speeds preserve server precedence, raw evidence and failure ind
         expect(observeSpeed({ ...baseEvent, provider: `${whitespace}Claude`, response_speed: 'ultrafast' }).speed).toBe(
             'ultrafast')
     }
-    const bom = String.fromCodePoint(0xfeff)
+    const bom = '\uFEFF'
     expect(observeSpeed({ ...baseEvent, response_service_tier: `${bom}priority` }).speed).toBe('unknown')
     expect(observeSpeed({ ...baseEvent, request_speed: bom, response_service_tier: 'priority' }).speed).toBe('unknown')
     const downgraded = rowFor({ ...baseEvent, service_tier: 'ultrafast', response_service_tier: 'default' })
@@ -719,7 +742,7 @@ test(
         const empty    = { ...fixture, events: [], total: 0 }
         const get      = spyOn(apiClient, 'get').mockResolvedValue(empty)
         const getRaw   = spyOn(apiClient, 'getRaw').mockResolvedValue({
-                                                                          data: new Blob([JSON.stringify({ usage: {} })]),
+            data: new Blob([JSON.stringify({ usage: {} })]),
                                                                           headers: {},
                                                                       } as Awaited<ReturnType<typeof apiClient.getRaw>>)
         const message  = i18n.t('usage_stats.request_events_speed_filter_unsupported')
@@ -728,7 +751,7 @@ test(
             for (const view of [undefined, 'compact'] as const) {
                 for (const echo of [undefined, 'batch']) {
                     get.mockResolvedValue({ ...empty, speed_filter: echo })
-                    await expect(usageApi.getEvents({ speed: 'fast', view })).rejects.toThrow(message)
+                    await assert.rejects(usageApi.getEvents({ speed: 'fast', view }), { message })
                 }
             }
             get.mockResolvedValue({ ...empty, speed_filter: 'fast' })
@@ -778,7 +801,7 @@ test(
                     showNotification: noop,
                 },
             )
-            await expect(exportEvents('csv', fixturePassword)).rejects.toThrow(message)
+            await assert.rejects(exportEvents('csv', fixturePassword), { message })
             expect(downloaded).toBe(false)
             let confirmation: Promise<void> | undefined
             const backup = sourceInitializer<(filters: object) => void>(
@@ -796,14 +819,14 @@ test(
                 },
             )
             backup({ speed: 'fast' })
-            await expect(confirmation!).rejects.toThrow(`notification.download_failed: ${message}`)
+            await assert.rejects(confirmation!, { message: `notification.download_failed: ${message}` })
             expect(downloaded).toBe(false)
             for (const body of ['not-json', JSON.stringify({ speed_filter: 'batch', usage: {} })]) {
                 getRaw.mockResolvedValue({
                                              data: new Blob([body]),
                                              headers: {},
                                          } as Awaited<ReturnType<typeof apiClient.getRaw>>)
-                await expect(usageApi.exportUsage({ speed: 'fast' })).rejects.toThrow(message)
+                await assert.rejects(usageApi.exportUsage({ speed: 'fast' }), { message })
             }
             const blob = new Blob([JSON.stringify({ speed_filter: 'fast', usage: { synthetic: [] } })])
             getRaw.mockResolvedValue({
@@ -1036,7 +1059,7 @@ test(
                 requests.length           = 0
                 downloaded                = undefined
                 changeConnectionAfterRead = true
-                await expect(exportEvents(format, fixturePassword)).rejects.toThrow('common.connection_changed')
+                await assert.rejects(exportEvents(format, fixturePassword), { message: 'common.connection_changed' })
                 expect(requests.map((params) => params.page)).toEqual([1])
                 expect(downloaded).toBeUndefined()
             }
@@ -1139,7 +1162,7 @@ test('cost summaries stay short while expanded details show complete explanation
     const css  = compile(new URL(
         '../src/components/usage/RequestEventsDetailsCard.module.scss', import.meta.url,
     ).pathname).css
-    const rule = css.match(/\.requestEventsCostReason\s*\{([^}]+)}/)?.[1] ?? ''
+    const rule = css.match(/\.requestEventsCostReason\s*\{(?<body>[^}]+)}/)?.groups?.body ?? ''
     expect(rule).toContain('white-space: pre-wrap')
     expect(rule).not.toContain('line-clamp')
     const receipt    = {
@@ -1179,8 +1202,11 @@ test('cost summaries stay short while expanded details show complete explanation
 test(
     'observed missing pricing evidence is localized once per reason while exports retain original evidence',
     async () => {
-        const reason                  = 'billing region was not reported; Additional billable operations were not fully reported for this request; ' +
-                                        'The actual processing geography required for this model was not reported; additional billing quantities or rates are incomplete'
+        const reason                  = (
+            'billing region was not reported; Additional billable operations were not fully reported for this ' +
+            'request; ') +
+                                        ('The actual processing geography required for this model was not ' +
+                                            'reported; additional billing quantities or rates are incomplete')
         const receipt: PricingReceipt = {
             schema_version: 1, captured_at: baseEvent.timestamp, priced_at: baseEvent.timestamp,
             provider: 'codex', model: baseEvent.model, canonical_model: baseEvent.model,
@@ -1203,7 +1229,7 @@ test(
                                 })
             const translate = instance.t.bind(instance)
             const labels    = ['region_missing', 'charges_incomplete'].map((key) =>
-                                                                               translate(`usage_stats.request_events_pricing_${key}`))
+                translate(`usage_stats.request_events_pricing_${key}`))
             const row       = rowFor(event, translate)
             expect(row.costReason).toBe(labels.join('\n'))
             for (const label of labels) {
@@ -1219,7 +1245,7 @@ test(
         expect(await exportFixture('csv', response)).toContain(reason)
         expect(JSON.parse(await exportFixture('json', response))[0]).toMatchObject({
                                                                                        cost_reason: reason,
-                                                                                       pricing_receipt: { cost_reason: reason },
+            pricing_receipt: { cost_reason: reason },
                                                                                    })
     },
 )

@@ -945,8 +945,12 @@ describe('release confirmation contracts', () => {
             expect(extract(lines.find((line) => line.startsWith(prefix)) ?? '')).toBe('v8.0.23-aug.7')
         }
         const view = harness({
-            currentVersion: 'v1.26.0-aug.6', target: 'panel', targetVersion, serverVersion, releaseBody: body,
-        })
+                                 currentVersion: 'v1.26.0-aug.6',
+                                 target: 'panel',
+                                 targetVersion,
+                                 serverVersion,
+                                 releaseBody: body,
+                             })
         expect((await openInstall(view, '升级')).confirmDisabled).toBe(blocked)
         const { confirm } = view.confirmationView()
         expect(confirm?.disabled).toBe(blocked)

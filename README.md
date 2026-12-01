@@ -35,10 +35,10 @@ to check for new versions periodically.
 
 ```yaml
 remote-management:
-  disable-control-panel: false
-  disable-auto-update-panel: false
-  auto-check-update: false
-  panel-github-repository: "https://github.com/Pyrokine/Cli-Proxy-API-Management-Center"
+    disable-control-panel: false
+    disable-auto-update-panel: false
+    auto-check-update: false
+    panel-github-repository: 'https://github.com/Pyrokine/Cli-Proxy-API-Management-Center'
 ```
 
 To pin the panel version, install it manually and set `disable-auto-update-panel: true`. Set
@@ -104,7 +104,7 @@ Remote browsers require the backend to allow remote management:
 
 ```yaml
 remote-management:
-  allow-remote: true
+    allow-remote: true
 ```
 
 See the [Management API documentation](https://help.router-for.me/management/api) for authentication rules and
@@ -149,8 +149,9 @@ endpoint. Revoke a static management key by rotating it in the backend configura
 - Config: edit and reload `/config.yaml` with YAML highlighting and search
 - Logs: incremental polling, refresh interval controls, filtering, raw log view, clear actions, and request-error file
   downloads
-- System: runtime models, catalog source and refresh metadata, image artifact cache settings, plugin releases, backend
-  versions, and release history
+- System: runtime models, image artifact cache settings, plugin releases, backend versions, and release history. The
+  catalog refresh shows separate results for the runtime model, Codex client, and Devin catalogs when the backend
+  provides them
 
 ## Technology and toolchain
 

@@ -227,7 +227,8 @@
         "ws_auth_enable": "啟用 /ws/* 驗證",
         "routing_title": "路由策略",
         "routing_strategy_label": "路由策略:",
-        "routing_strategy_hint": "round-robin 為輪詢；weighted-round-robin 依金鑰權重輪詢；quota-aware 依有效額度餘量、重設時間和進行中請求排序；fill-first 為優先填充，",
+        "routing_strategy_hint":
+            "round-robin 為輪詢；weighted-round-robin 依金鑰權重輪詢；quota-aware 依有效額度餘量、重設時間和進行中請求排序；fill-first 為優先填充，",
         "routing_strategy_update": "更新",
         "routing_strategy_round_robin": "round-robin（輪詢）",
         "routing_strategy_weighted_round_robin": "weighted-round-robin（加權輪詢）",
@@ -1484,7 +1485,8 @@
         "column_request_id_hint": "用於尋找同一次請求的相關記錄；— 表示該列未記錄請求 ID",
         "column_message_hint": "摘要顯示請求路徑和附加訊息，展開詳情可查看各項已記錄欄位和完整日誌，敏感內容保持遮蔽",
         "column_path_hint": "HTTP 請求的路徑，可含查詢參數；— 表示未記錄路徑或該列不是 HTTP 請求",
-        "request_log_disabled_guide": "完整請求日誌已關閉，API 失敗請求（包括 HTTP 4xx/5xx 和轉送錯誤）仍會保留錯誤請求記錄，可在錯誤請求記錄中預覽或下載；在記錄內容頁點擊開啟請求日誌後，新成功請求也會記錄",
+        "request_log_disabled_guide":
+            "完整請求日誌已關閉，API 失敗請求（包括 HTTP 4xx/5xx 和轉送錯誤）仍會保留錯誤請求記錄，可在錯誤請求記錄中預覽或下載；在記錄內容頁點擊開啟請求日誌後，新成功請求也會記錄",
         "error_logs_request_log_enabled": "完整請求日誌已開啟，新的失敗請求寫入一般請求日誌，可在 API 記錄列點擊追蹤後查看或下載；開啟期間錯誤請求記錄清單為空",
         "error_logs_empty": "暫無錯誤請求記錄檔案",
         "error_logs_load_error": "載入錯誤記錄清單失敗",
@@ -1568,7 +1570,8 @@
         "trace_button": "請求追蹤",
         "trace_title": "請求追蹤 (V1)",
         "trace_notice": "路由決策來自請求日誌，用量事件按請求 ID 比對，或顯示為時間相近的候選項目，代理耗時來自日誌行，用量總耗時來自用量事件",
-        "trace_usage_field_guide": "輸入 Tokens 是請求回報的輸入用量；快取命中 = 快取讀取 Tokens / 輸入 Tokens，舊記錄使用快取 Tokens，快取寫入不計入命中；思考記錄顯示已記錄的設定或思考強度；缺失欄位顯示未記錄",
+        "trace_usage_field_guide":
+            "輸入 Tokens 是請求回報的輸入用量；快取命中 = 快取讀取 Tokens / 輸入 Tokens，舊記錄使用快取 Tokens，快取寫入不計入命中；思考記錄顯示已記錄的設定或思考強度；缺失欄位顯示未記錄",
         "trace_log_info": "記錄事件",
         "trace_candidates_title": "Usage 候選符合",
         "trace_route_decision_title": "路由決策",
@@ -2582,6 +2585,16 @@
         "catalog_refresh_button": "立即從上游拉取",
         "catalog_refresh_success": "上游目錄已重新整理",
         "catalog_refresh_failed": "上游重新整理失敗",
+        "catalog_refresh_results": "最近一次手動重新整理結果",
+        "catalog_source_general": "主模型目錄",
+        "catalog_source_codex": "Codex 用戶端目錄",
+        "catalog_source_devin": "Devin 模型目錄",
+        "catalog_source_refreshed": "已重新整理",
+        "catalog_source_skipped": "已略過",
+        "catalog_source_failed": "重新整理失敗",
+        "catalog_refresh_partial": "部分目錄已重新整理，失敗的目錄：{{sources}}",
+        "catalog_refresh_sources_failed": "目錄重新整理失敗：{{sources}}",
+        "catalog_refresh_skipped": "已略過目錄重新整理",
         "catalog_meta_hint": "這裡顯示後端最後一次從上游倉庫拉取 models.json 的時間，與上方面板本地快取獨立",
         "build_time": "構建時間",
         "required_panel_version": "要求的面板版本",
@@ -2635,7 +2648,10 @@
         "rate_limit_no_unban_history": "暫無人工解封歷史",
         "rate_limit_unbanned_at": "解封時間",
         "rate_limit_unban_persistence_pending": "已解除 {{ip}} 的限制，重新啟動後能否保留此變更尚未確認",
-        "rate_limit_already_unbanned": "{{ip}} 目前沒有生效的限制"
+        "rate_limit_already_unbanned": "{{ip}} 目前沒有生效的限制",
+        "server_id": "伺服器 ID",
+        "server_id_ephemeral": "重新啟動後會變更",
+        "server_id_read_failed": "無法讀取伺服器 ID"
     },
     "notification": {
         "debug_updated": "除錯設定已更新",
@@ -3674,7 +3690,9 @@
     "models": {
         "invalid_discovery_response": "模型探索回應無效，請檢查位址與認證資訊",
         "incomplete_discovery_response": "模型目錄超過可載入的頁數，未套用不完整目錄",
-        "category_other": "其他"
+        "category_other": "其他",
+        "category_xiaomi": "小米",
+        "category_stepfun": "階躍星辰"
     },
     "model_management": {
         "rule_any_speed": "所有處理模式",
@@ -3706,7 +3724,8 @@
         "charge_price": "單價（美元）",
         "charge_unit": "用量單位",
         "charge_kind": "計費項目",
-        "charge_rates_hint": "項目、單位、供應商、地區和解析度須與請求記錄一致；單價表示每個計價數量的美元費用，例如每 1000 次的費用；指定處理模式時使用該模式的最終單價，附加費不乘 token 費率倍率",
+        "charge_rates_hint":
+            "項目、單位、供應商、地區和解析度須與請求記錄一致；單價表示每個計價數量的美元費用，例如每 1000 次的費用；指定處理模式時使用該模式的最終單價，附加費不乘 token 費率倍率",
         "charge_rates": "工具呼叫及其他按量附加費",
         "modality_rate_add": "新增模態單價",
         "rule_modality_video": "影片",
@@ -3924,13 +3943,17 @@
         "current_value": "目前",
         "default_value": "預設",
         "image_call_title": "圖像端點調用說明",
-        "image_call_desc": "GPT Image 2、GPT Image 2.5 Flare/Sunburst、GPT Image 2.6 Flare/Sunburst 和已標記為圖像模型的 OpenAI 相容模型走 OpenAI 圖像端點，不走聊天補全端點",
+        "image_call_desc":
+"GPT Image 2、GPT Image 2.5 Flare/Sunburst、GPT Image 2.6 Flare/Sunburst 和已標記為圖像模型的 OpenAI 相容模型走 OpenAI 圖像端點，不走聊天補全端點",
         "image_call_endpoint_label": "調用端點",
-        "image_call_endpoint_desc": "請求體裡的 model 寫 gpt-image-2、官方 GPT Image 2.5 或 2.6 Flare/Sunburst ID，或模型管理中配置的圖像模型別名",
+        "image_call_endpoint_desc":
+            "請求體裡的 model 寫 gpt-image-2、官方 GPT Image 2.5 或 2.6 Flare/Sunburst ID，或模型管理中配置的圖像模型別名",
         "image_call_token_label": "用戶端與上游認證",
-        "image_call_token_desc": "調用 CPA 時，在 Authorization: Bearer 中填寫用戶端 CPA API Key；GPT Image 2.6 需要使用 OpenAI api-key 上游憑證",
+        "image_call_token_desc":
+            "調用 CPA 時，在 Authorization: Bearer 中填寫用戶端 CPA API Key；GPT Image 2.6 需要使用 OpenAI api-key 上游憑證",
         "image_call_config_label": "圖像模型配置",
-        "image_call_config_desc": "手動添加的 OpenAI 相容圖像模型需要在後端配置 models[] 中設置 image: true；GPT Image 2 和官方 GPT Image 2.5、2.6 Flare/Sunburst ID 已內置",
+        "image_call_config_desc":
+        "手動添加的 OpenAI 相容圖像模型需要在後端配置 models[] 中設置 image: true；GPT Image 2 和官方 GPT Image 2.5、2.6 Flare/Sunburst ID 已內置",
         "source_help": "已儲存的模型、價格、別名和啟用狀態來自後端 models.json；執行階段發現結果會追加尚未儲存的模型，可請求由啟用狀態、目前服務支援情況和 API key / 憑證存取規則共同決定",
         "gemini_funnel_title": "Gemini 啟用判斷",
         "gemini_funnel_runtime": "目前服務支援 {{count}} 個，暫不支援 {{missing}} 個",

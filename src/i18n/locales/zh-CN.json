@@ -229,7 +229,8 @@
         "ws_auth_enable": "启用 /ws/* 鉴权",
         "routing_title": "路由策略",
         "routing_strategy_label": "路由策略:",
-        "routing_strategy_hint": "round-robin 为轮询；weighted-round-robin 按密钥权重轮询；quota-aware 按有效额度余量、重置时间和进行中请求排序；fill-first 为优先填充",
+        "routing_strategy_hint":
+            "round-robin 为轮询；weighted-round-robin 按密钥权重轮询；quota-aware 按有效额度余量、重置时间和进行中请求排序；fill-first 为优先填充",
         "routing_strategy_update": "更新",
         "routing_strategy_round_robin": "round-robin (轮询)",
         "routing_strategy_weighted_round_robin": "weighted-round-robin (加权轮询)",
@@ -1837,7 +1838,8 @@
         "column_request_id_hint": "用于查找同一次请求的相关日志；— 表示该行未记录请求 ID",
         "column_message_hint": "摘要显示请求路径和附加消息，展开详情可查看各项已记录字段和完整日志，敏感内容保持遮盖",
         "column_path_hint": "HTTP 请求的路径，可含查询参数；— 表示未记录路径或该行不是 HTTP 请求",
-        "request_log_disabled_guide": "完整请求日志已关闭，API 失败请求（包括 HTTP 4xx/5xx 和转发错误）仍会保留错误请求日志，可在错误请求日志中预览或下载；在日志内容页点击开启请求日志后，新成功请求也会记录",
+        "request_log_disabled_guide":
+            "完整请求日志已关闭，API 失败请求（包括 HTTP 4xx/5xx 和转发错误）仍会保留错误请求日志，可在错误请求日志中预览或下载；在日志内容页点击开启请求日志后，新成功请求也会记录",
         "error_logs_retention": "后端最多保留 {{count}} 份错误请求日志",
         "error_logs_request_log_enabled": "完整请求日志已开启，新的失败请求写入普通请求日志，可在 API 日志行点击追踪后查看或下载；开启期间错误请求日志列表为空",
         "error_logs_empty": "暂无错误请求日志文件",
@@ -1908,7 +1910,8 @@
         "trace_button": "请求追踪",
         "trace_title": "请求追踪 (V1)",
         "trace_notice": "路由决策来自请求日志，用量事件按请求 ID 匹配，或显示为时间相近的候选项，代理耗时来自日志行，用量总耗时来自用量事件",
-        "trace_usage_field_guide": "输入 Tokens 是请求回报的输入用量；缓存命中 = 缓存读取 Tokens / 输入 Tokens，旧记录使用缓存 Tokens，缓存写入不计入命中；思考记录显示已记录的设置或思考强度；缺失字段显示未记录",
+        "trace_usage_field_guide":
+            "输入 Tokens 是请求回报的输入用量；缓存命中 = 缓存读取 Tokens / 输入 Tokens，旧记录使用缓存 Tokens，缓存写入不计入命中；思考记录显示已记录的设置或思考强度；缺失字段显示未记录",
         "trace_log_info": "日志事件",
         "trace_candidates_title": "Usage 候选匹配",
         "trace_route_decision_title": "路由决策",
@@ -2911,6 +2914,16 @@
         "catalog_refresh_button": "立即从上游拉取",
         "catalog_refresh_success": "上游目录已刷新",
         "catalog_refresh_failed": "上游刷新失败",
+        "catalog_refresh_results": "最近一次手动刷新结果",
+        "catalog_source_general": "主模型目录",
+        "catalog_source_codex": "Codex 客户端目录",
+        "catalog_source_devin": "Devin 模型目录",
+        "catalog_source_refreshed": "已刷新",
+        "catalog_source_skipped": "已跳过",
+        "catalog_source_failed": "刷新失败",
+        "catalog_refresh_partial": "部分目录已刷新，失败的目录：{{sources}}",
+        "catalog_refresh_sources_failed": "目录刷新失败：{{sources}}",
+        "catalog_refresh_skipped": "已跳过目录刷新",
         "catalog_meta_hint": "这里显示后端最后一次从上游仓库拉取 models.json 的时间, 与上方面板本地缓存独立",
         "version_check_title": "版本检查",
         "version_check_desc": "调用 /latest-version 接口比对服务器版本，提示是否有可用更新",
@@ -2988,7 +3001,10 @@
         "rate_limit_no_unban_history": "暂无人工解封历史",
         "rate_limit_unbanned_at": "解封时间",
         "rate_limit_unban_persistence_pending": "已解除 {{ip}} 的限制，重启后是否保留此次变更尚未确认",
-        "rate_limit_already_unbanned": "{{ip}} 当前没有生效的限制"
+        "rate_limit_already_unbanned": "{{ip}} 当前没有生效的限制",
+        "server_id": "服务端 ID",
+        "server_id_ephemeral": "重启后会变更",
+        "server_id_read_failed": "无法读取服务端 ID"
     },
     "version_switcher": {
         "target_label": "目标版本",
@@ -3674,7 +3690,9 @@
     "models": {
         "invalid_discovery_response": "模型发现响应无效，请检查地址与认证信息",
         "incomplete_discovery_response": "模型目录超过可加载的页数，未应用不完整目录",
-        "category_other": "其他"
+        "category_other": "其他",
+        "category_xiaomi": "小米",
+        "category_stepfun": "阶跃星辰"
     },
     "model_management": {
         "rule_any_speed": "所有处理模式",
@@ -3706,7 +3724,8 @@
         "charge_price": "单价（美元）",
         "charge_unit": "用量单位",
         "charge_kind": "计费项目",
-        "charge_rates_hint": "项目、单位、供应商、地区和分辨率须与请求记录一致；单价表示每个计价数量的美元费用，例如每 1000 次的费用；指定处理模式时使用该模式的最终单价，附加费不乘 token 费率倍率",
+        "charge_rates_hint":
+            "项目、单位、供应商、地区和分辨率须与请求记录一致；单价表示每个计价数量的美元费用，例如每 1000 次的费用；指定处理模式时使用该模式的最终单价，附加费不乘 token 费率倍率",
         "charge_rates": "工具调用及其他按量附加费",
         "modality_rate_add": "添加模态单价",
         "rule_modality_video": "视频",
@@ -3929,13 +3948,17 @@
         "current_value": "当前",
         "default_value": "默认",
         "image_call_title": "图像端点调用说明",
-        "image_call_desc": "GPT Image 2、GPT Image 2.5 Flare/Sunburst、GPT Image 2.6 Flare/Sunburst 和已标记为图像模型的 OpenAI 兼容模型走 OpenAI 图像端点，不走聊天补全端点",
+        "image_call_desc":
+"GPT Image 2、GPT Image 2.5 Flare/Sunburst、GPT Image 2.6 Flare/Sunburst 和已标记为图像模型的 OpenAI 兼容模型走 OpenAI 图像端点，不走聊天补全端点",
         "image_call_endpoint_label": "调用端点",
-        "image_call_endpoint_desc": "请求体里的 model 写 gpt-image-2、官方 GPT Image 2.5 或 2.6 Flare/Sunburst ID，或模型管理中配置的图像模型别名",
+        "image_call_endpoint_desc":
+            "请求体里的 model 写 gpt-image-2、官方 GPT Image 2.5 或 2.6 Flare/Sunburst ID，或模型管理中配置的图像模型别名",
         "image_call_token_label": "客户端与上游认证",
-        "image_call_token_desc": "调用 CPA 时，在 Authorization: Bearer 中填写客户端 CPA API Key；GPT Image 2.6 需要使用 OpenAI api-key 上游凭证",
+        "image_call_token_desc":
+            "调用 CPA 时，在 Authorization: Bearer 中填写客户端 CPA API Key；GPT Image 2.6 需要使用 OpenAI api-key 上游凭证",
         "image_call_config_label": "图像模型配置",
-        "image_call_config_desc": "手动添加的 OpenAI 兼容图像模型需要在后端配置 models[] 中设置 image: true；GPT Image 2 和官方 GPT Image 2.5、2.6 Flare/Sunburst ID 已内置",
+        "image_call_config_desc":
+        "手动添加的 OpenAI 兼容图像模型需要在后端配置 models[] 中设置 image: true；GPT Image 2 和官方 GPT Image 2.5、2.6 Flare/Sunburst ID 已内置",
         "source_help": "已保存的模型、价格、别名和启用状态来自后端 models.json；运行时发现结果会追加尚未保存的模型，可请求由启用状态、当前服务支持情况和 API key / 凭证访问规则共同决定",
         "user_created_summary": "用户新增模型",
         "alias_edit_hint": "在「OAuth 模型别名」页面按接入类型编辑别名",

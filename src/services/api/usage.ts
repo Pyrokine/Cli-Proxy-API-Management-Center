@@ -394,6 +394,8 @@ export interface UsageEvent {
     service_tier?: string | null
     speed?: RequestSpeed | null
     request_service_tier?: string | null
+    requested_service_tier?: string | null
+    sent_service_tier?: string | null
     response_service_tier?: string | null
     executor_type?: string | null
     request_speed?: string | null

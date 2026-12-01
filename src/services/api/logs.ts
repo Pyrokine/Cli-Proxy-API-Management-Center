@@ -2,14 +2,14 @@
  * 日志相关 API
  */
 
-import type {ApiError} from '@/types/api'
-import {LOGS_TIMEOUT_MS} from '@/utils/constants'
-import {apiClient} from './client'
-import type {RequestLogState} from './usage'
+import type { ApiError } from '@/types/api'
+import { LOGS_TIMEOUT_MS } from '@/utils/constants'
+import { apiClient } from './client'
+import type { RequestLogState } from './usage'
 
 type LogCursor = number | string
 
-const maxCompleteHomeLogRows         = 10000
+const maxCompleteHomeLogRows = 10000
 const maxCompleteHomeLogPageRequests = 32
 
 export interface LogsQuery {
@@ -69,17 +69,17 @@ export class PendingRequestLogError extends Error {
 type RawLogRecord = Record<string, unknown>
 
 const requestLogStates = new Set<RequestLogState>([
-                                                      'pending',
-                                                      'available',
-                                                      'disabled',
-                                                      'not_captured',
-                                                      'publish_failed',
-                                                      'expired',
-                                                      'legacy_unknown',
-                                                  ])
+    'pending',
+    'available',
+    'disabled',
+    'not_captured',
+    'publish_failed',
+    'expired',
+    'legacy_unknown',
+])
 
 function asRecord(value: unknown): RawLogRecord | null {
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as RawLogRecord : null
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as RawLogRecord) : null
 }
 
 function numberValue(value: unknown): number | undefined {
@@ -99,7 +99,7 @@ function stringValue(value: unknown): string | undefined {
 
 export function parseRequestLogState(value: unknown): RequestLogState | '' {
     const state = stringValue(value)
-    return state && requestLogStates.has(state as RequestLogState) ? state as RequestLogState : ''
+    return state && requestLogStates.has(state as RequestLogState) ? (state as RequestLogState) : ''
 }
 
 function booleanValue(value: unknown): boolean {
@@ -114,7 +114,7 @@ function rawLines(value: unknown): string[] {
 }
 
 function logTimestampValue(record: RawLogRecord): LogCursor | undefined {
-    const value   = record.timestamp ?? record.created_at
+    const value = record.timestamp ?? record.created_at
     const numeric = numberValue(value)
     if (numeric !== undefined) {
         return numeric
@@ -144,9 +144,9 @@ function latestLogTimestamp(records: RawLogRecord[]): LogCursor | undefined {
     let latestRank = 0
     for (const record of records) {
         const value = logTimestampValue(record)
-        const rank  = timestampRank(value)
+        const rank = timestampRank(value)
         if (rank > latestRank) {
-            latest     = value
+            latest = value
             latestRank = rank
         }
     }
@@ -154,10 +154,10 @@ function latestLogTimestamp(records: RawLogRecord[]): LogCursor | undefined {
 }
 
 function normalizeCPALogs(raw: RawLogRecord): LogsResponse {
-    const lines       = rawLines(raw.lines)
-    const lineCount   = numberValue(raw['line-count']) ?? lines.length
+    const lines = rawLines(raw.lines)
+    const lineCount = numberValue(raw['line-count']) ?? lines.length
     const latestAfter = numberValue(raw['latest-timestamp']) ?? stringValue(raw['latest-timestamp'])
-    const nextCursor  = typeof raw['next-cursor'] === 'string' ? raw['next-cursor'] : undefined
+    const nextCursor = typeof raw['next-cursor'] === 'string' ? raw['next-cursor'] : undefined
     return {
         lines,
         lineCount,
@@ -169,18 +169,17 @@ function normalizeCPALogs(raw: RawLogRecord): LogsResponse {
 }
 
 function normalizeHomeLogs(raw: RawLogRecord): LogsResponse {
-    const rawLogs                                      = Array.isArray(raw.logs) ?
-                                                         raw.logs.map(asRecord)
-                                                            .filter((item): item is RawLogRecord => item !== null) :
-        []
-    const records                                      = [...rawLogs].reverse()
-    const lines                                        = records
-        .map((record) => stringValue(record.line))
+    const rawLogs = Array.isArray(raw.logs)
+        ? raw.logs.map(asRecord).filter((item): item is RawLogRecord => item !== null)
+        : []
+    const records = [...rawLogs].reverse()
+    const lines = records
+        .map(record => stringValue(record.line))
         .filter((line): line is string => typeof line === 'string')
     const requestLogHomeIpById: Record<string, string> = {}
     for (const record of rawLogs) {
         const requestId = stringValue(record.request_id ?? record.requestId)
-        const homeIp    = stringValue(record.home_ip ?? record.homeIp)
+        const homeIp = stringValue(record.home_ip ?? record.homeIp)
         if (requestId && homeIp) {
             requestLogHomeIpById[requestId] = homeIp
         }
@@ -231,9 +230,17 @@ function normalizeErrorLogsResponse(raw: unknown): ErrorLogsResponse {
     return {
         files: record.files.map((item: unknown): ErrorLogFile => {
             const file = asRecord(item)
-            if (!file || typeof file.name !== 'string' || !file.name.trim() ||
-                typeof file.size !== 'number' || !Number.isFinite(file.size) || file.size < 0 ||
-                typeof file.modified !== 'number' || !Number.isFinite(file.modified) || file.modified < 0) {
+            if (
+                !file ||
+                typeof file.name !== 'string' ||
+                !file.name.trim() ||
+                typeof file.size !== 'number' ||
+                !Number.isFinite(file.size) ||
+                file.size < 0 ||
+                typeof file.modified !== 'number' ||
+                !Number.isFinite(file.modified) ||
+                file.modified < 0
+            ) {
                 throw new Error('Invalid error log file metadata')
             }
             return { name: file.name, size: file.size, modified: file.modified }
@@ -257,32 +264,37 @@ function logErrorMessage(record: RawLogRecord | null): string | undefined {
 }
 
 async function downloadLog(path: string, options?: { signal?: AbortSignal }, params?: { home_ip: string }) {
-    const response = await apiClient.getRaw(path, {
-        params,
-        responseType: 'blob',
-        timeout: LOGS_TIMEOUT_MS,
-        signal: options?.signal,
-    }).catch(async (error: unknown) => {
-        if (error instanceof Error) {
-            const apiError = error as ApiError
-            const body     = apiError.data instanceof Blob ? apiError.data : apiError.details
-            if (body instanceof Blob) {
-                const record      = await parseLogErrorBody(body)
-                apiError.message  = logErrorMessage(record) ?? apiError.message
-                const backendCode = stringValue(record?.code) ?? stringValue(asRecord(record?.error)?.code)
-                if (backendCode) {
-                    apiError.backendCode = backendCode
+    const response = await apiClient
+        .getRaw(path, {
+            params,
+            responseType: 'blob',
+            timeout: LOGS_TIMEOUT_MS,
+            signal: options?.signal,
+        })
+        .catch(async (error: unknown) => {
+            if (error instanceof Error) {
+                const apiError = error as ApiError
+                const body = apiError.data instanceof Blob ? apiError.data : apiError.details
+                if (body instanceof Blob) {
+                    const record = await parseLogErrorBody(body)
+                    apiError.message = logErrorMessage(record) ?? apiError.message
+                    const backendCode = stringValue(record?.code) ?? stringValue(asRecord(record?.error)?.code)
+                    if (backendCode) {
+                        apiError.backendCode = backendCode
+                    }
                 }
             }
-        }
-        throw error
-    })
+            throw error
+        })
 
-    const fileBody    = response.data instanceof Blob || typeof response.data === 'string'
-    const contentType = String(response.headers?.['content-type'] ??
-                               (response.data instanceof Blob ? response.data.type : '')).split(';')[0].trim()
-    const attachment  = /^attachment(?:\s*;|$)/i.test(String(response.headers?.['content-disposition'] ?? ''))
-    if (response.status === 200 && fileBody && (attachment || !/(?:\/|\+)json$|^text\/html$/i.test(contentType))) {
+    const fileBody = response.data instanceof Blob || typeof response.data === 'string'
+    const contentType = String(
+        response.headers?.['content-type'] ?? (response.data instanceof Blob ? response.data.type : '')
+    )
+        .split(';')[0]
+        .trim()
+    const attachment = /^attachment(?:\s*;|$)/i.test(String(response.headers?.['content-disposition'] ?? ''))
+    if (response.status === 200 && fileBody && (attachment || !/[/+]json$|^text\/html$/i.test(contentType))) {
         return response
     }
 
@@ -297,19 +309,19 @@ async function fetchCompleteHomeLogs(
     firstPage: unknown,
     params: LogsQuery,
     signal: AbortSignal | undefined,
-    ensureActive: () => void,
+    ensureActive: () => void
 ): Promise<unknown> {
     const firstRecord = asRecord(firstPage)
     if (!firstRecord || !Array.isArray(firstRecord.logs)) {
         return firstPage
     }
 
-    const firstLogs         = firstRecord.logs
-    const total             = numberValue(firstRecord.total)
-    const offset            = numberValue(firstRecord.offset) ?? params.offset ?? 0
+    const firstLogs = firstRecord.logs
+    const total = numberValue(firstRecord.total)
+    const offset = numberValue(firstRecord.offset) ?? params.offset ?? 0
     const requestedCountRaw = params.limit && params.limit > 0 ? params.limit : maxCompleteHomeLogRows
-    const requestedCount    = Math.min(requestedCountRaw, maxCompleteHomeLogRows)
-    const targetEnd         = total && requestedCount ? Math.min(total, offset + requestedCount) : total
+    const requestedCount = Math.min(requestedCountRaw, maxCompleteHomeLogRows)
+    const targetEnd = total && requestedCount ? Math.min(total, offset + requestedCount) : total
     if (!total || !targetEnd || firstLogs.length <= 0 || offset + firstLogs.length >= targetEnd) {
         return firstPage
     }
@@ -317,17 +329,19 @@ async function fetchCompleteHomeLogs(
     const pageParamsBase = { ...params }
     delete pageParamsBase.cursor
 
-    const logs       = [...firstLogs]
-    let nextOffset   = offset + firstLogs.length
+    const logs = [...firstLogs]
+    let nextOffset = offset + firstLogs.length
     let pageRequests = 0
     while (nextOffset < targetEnd && pageRequests < maxCompleteHomeLogPageRequests) {
         ensureActive()
         const nextLimit = Math.min(maxCompleteHomeLogRows, targetEnd - nextOffset)
-        const page      = asRecord(await apiClient.get('/logs', {
-            params: { ...pageParamsBase, limit: nextLimit, offset: nextOffset },
-            timeout: LOGS_TIMEOUT_MS,
-            signal,
-        }))
+        const page = asRecord(
+            await apiClient.get('/logs', {
+                params: { ...pageParamsBase, limit: nextLimit, offset: nextOffset },
+                timeout: LOGS_TIMEOUT_MS,
+                signal,
+            })
+        )
         ensureActive()
         if (!Array.isArray(page?.logs)) {
             throw new Error('Invalid supplemental Home logs response')
@@ -352,7 +366,7 @@ export const logsApi = {
 
     fetchLogs: async (params: LogsQuery = {}, options?: { signal?: AbortSignal }): Promise<LogsResponse> => {
         const authGeneration = apiClient.getAuthGeneration()
-        const ensureActive   = () => {
+        const ensureActive = () => {
             if (options?.signal?.aborted || authGeneration !== apiClient.getAuthGeneration()) {
                 throw new DOMException('Log request is no longer active', 'AbortError')
             }
@@ -369,28 +383,24 @@ export const logsApi = {
         return normalizeLogsResponse(complete)
     },
 
-    clearLogs: (options?: { signal?: AbortSignal }) => apiClient.delete(
-        '/logs',
-        {
-            ...({ signal: options?.signal }),
+    clearLogs: (options?: { signal?: AbortSignal }) =>
+        apiClient.delete('/logs', {
+            ...{ signal: options?.signal },
             mutationReadback: () => logsApi.fetchLogs({ limit: 1 }),
-        },
-    ),
+        }),
 
     fetchErrorLogs: async (options?: { signal?: AbortSignal }): Promise<ErrorLogsResponse> =>
-        normalizeErrorLogsResponse(await apiClient.get('/request-error-logs', {
-            timeout: LOGS_TIMEOUT_MS,
-            signal: options?.signal,
-        })),
+        normalizeErrorLogsResponse(
+            await apiClient.get('/request-error-logs', {
+                timeout: LOGS_TIMEOUT_MS,
+                signal: options?.signal,
+            })
+        ),
 
     downloadErrorLog: (filename: string, options?: { signal?: AbortSignal }) =>
         downloadLog(`/request-error-logs/${encodeURIComponent(filename)}`, options),
 
-    previewErrorLog: (
-        filename: string,
-        lines = 200,
-        options?: { signal?: AbortSignal },
-    ): Promise<ErrorLogPreview> =>
+    previewErrorLog: (filename: string, lines = 200, options?: { signal?: AbortSignal }): Promise<ErrorLogPreview> =>
         apiClient.get(`/request-error-logs/${encodeURIComponent(filename)}`, {
             params: { lines },
             timeout: LOGS_TIMEOUT_MS,
@@ -398,16 +408,13 @@ export const logsApi = {
         }),
 
     downloadRequestLogById: (id: string, homeIp?: string, options?: { signal?: AbortSignal }) =>
-        downloadLog(
-            `/request-log-by-id/${encodeURIComponent(id)}`, options,
-            homeIp ? { home_ip: homeIp } : undefined,
-        ),
+        downloadLog(`/request-log-by-id/${encodeURIComponent(id)}`, options, homeIp ? { home_ip: homeIp } : undefined),
 
     previewRequestLogById: async (
         id: string,
         lines = 200,
         homeIp?: string,
-        options?: { signal?: AbortSignal },
+        options?: { signal?: AbortSignal }
     ): Promise<RequestLogPreview> => {
         const raw = await apiClient.get(`/request-log-by-id/${encodeURIComponent(id)}`, {
             params: homeIp ? { lines, home_ip: homeIp } : { lines },

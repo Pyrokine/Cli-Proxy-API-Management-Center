@@ -4,11 +4,13 @@ import {decodeVisualConfigYaml, encodeVisualConfigYaml} from '@/hooks/visualConf
 import {parseLogLine} from '@/pages/hooks/logParsing'
 import type {ParsedLogLine} from '@/pages/hooks/logTypes'
 import {apiClient} from '@/services/api/client'
+import {readCatalogRefreshResults} from '@/services/api/modelCatalog'
 import {buildClaudeConfigPatchPayload} from '@/services/api/providers'
 import {normalizeProviderKeyConfig} from '@/services/api/transformers'
 import type {EventsParams, UsageEvent, UsageSummary} from '@/services/api/usage'
 import {useTimezoneStore} from '@/stores/useTimezoneStore'
 import {formatDateTime, parseLogTimestamp} from '@/utils/format'
+import {getErrorMessage} from '@/utils/helpers'
 import {buildChartDataFromSummary, buildTokenBreakdownChartData, type UsageDetailWithEndpoint} from '@/utils/usage'
 import {summaryToApiKeyStats} from '@/utils/usage/summaryHelpers'
 import axios, {AxiosError, type AxiosInstance} from 'axios'
@@ -30,9 +32,13 @@ test('model catalog refresh produces persistent success and failure notification
             'pages/SystemPage.tsx',
             'handleCatalogRefresh',
             {
-                setCatalogRefreshing: noop,
+                setCatalogRefreshing: noop, catalogInFlight: { current: null }, catalogRequest: { current: 0 },
+                pageLayerStatus: 'current', auth: { connectionStatus: 'connected' }, authGeneration: 1,
+                apiClient: { getAuthGeneration: () => 1 }, getErrorMessage, fetchRuntimeModels: async () => {
+                },
                 setCatalogMeta: noop,
                 setCatalogMetaError: noop,
+                readCatalogRefreshResults, setCatalogRefreshResults: noop,
                 modelCatalogApi: {
                     refresh: async () => {
                         if (fail) {

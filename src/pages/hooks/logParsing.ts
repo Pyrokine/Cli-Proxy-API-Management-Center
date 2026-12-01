@@ -1,9 +1,9 @@
-import {HTTP_METHODS, type HttpMethod, type LogLevel, type LogState, type ParsedLogLine} from './logTypes'
+import { HTTP_METHODS, type HttpMethod, type LogLevel, type LogState, type ParsedLogLine } from './logTypes'
 
 const HTTP_METHOD_REGEX = new RegExp(`\\b(?<method>${HTTP_METHODS.join('|')})\\b`)
 
 const LOG_TIMESTAMP_REGEX =
-          /^\[?(?<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:[Zz]|[+-]\d{2}:?\d{2})?)]?/
+    /^\[?(?<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:[Zz]|[+-]\d{2}:?\d{2})?)]?/
 
 const LOG_LEVEL_REGEX = /^\[?(?<level>trace|debug|info|warn|warning|error|fatal|panic)\s*]?(?=\s|\[|$)\s*/i
 
@@ -21,10 +21,8 @@ const LOG_REQUEST_ID_PREFIX_REGEX = /^\[(?<id>[a-f0-9]{32}|[a-f0-9]{8}|--------)
 
 const LOG_NAMED_REQUEST_ID_REGEX = /\brequest[_-]?id=(?<id>[A-Za-z0-9][A-Za-z0-9._:-]{0,127})\b/i
 
-const LOG_TIME_OF_DAY_REGEX = /^\d{1,2}:\d{2}:\d{2}(?:\.\d{1,3})?$/
-
 const GIN_TIMESTAMP_SEGMENT_REGEX =
-          /^\[GIN]\s+(?<year>\d{4})\/(?<month>\d{2})\/(?<day>\d{2})\s*-\s*(?<time>\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?)\s*$/
+    /^\[GIN]\s+(?<year>\d{4})\/(?<month>\d{2})\/(?<day>\d{2})\s*-\s*(?<time>\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?)\s*$/
 
 const HTTP_STATUS_TEXTS = [
     'OK',
@@ -54,16 +52,9 @@ const HTTP_STATUS_PATTERNS: RegExp[] = [
 
 const detectHttpStatusCode = (text: string): number | undefined => {
     for (const pattern of HTTP_STATUS_PATTERNS) {
-        const match = text.match(pattern)
-        if (!match?.groups) {
-            continue
-        }
-        const code = Number.parseInt(match.groups.code, 10)
-        if (!Number.isFinite(code)) {
-            continue
-        }
-        if (code >= 100 && code <= 599) {
-            return code
+        const code = text.match(pattern)?.groups?.code
+        if (code) {
+            return Number(code)
         }
     }
     return undefined
@@ -82,12 +73,7 @@ const extractIp = (text: string): string | undefined => {
 
     const candidate = ipv6Match[0]
 
-    // Avoid treating time strings like "12:34:56" as IPv6 addresses.
-    if (LOG_TIME_OF_DAY_REGEX.test(candidate)) {
-        return undefined
-    }
-
-    // If no compression marker is present, a valid IPv6 address must contain 8 hextets.
+    // Without compression, require eight hextets to exclude values such as "12:34:56".
     if (!candidate.includes('::') && candidate.split(':').length !== 8) {
         return undefined
     }
@@ -97,7 +83,7 @@ const extractIp = (text: string): string | undefined => {
 
 const normalizeTimestampToSeconds = (value: string): string => {
     const trimmed = value.trim()
-    const match   = trimmed.match(/^(?<date>\d{4}-\d{2}-\d{2})[ T](?<time>\d{2}:\d{2}:\d{2})/)
+    const match = trimmed.match(/^(?<date>\d{4}-\d{2}-\d{2})[ T](?<time>\d{2}:\d{2}:\d{2})/)
     if (!match?.groups) {
         return trimmed
     }
@@ -114,10 +100,7 @@ const extractLatency = (text: string): string | undefined => {
 
 const extractLogLevel = (value: string): LogLevel | undefined => {
     const normalized = value.trim().toLowerCase()
-    if (normalized === 'warning') {
-        return 'warn'
-    }
-    if (normalized === 'warn') {
+    if (normalized === 'warning' || normalized === 'warn') {
         return 'warn'
     }
     if (normalized === 'info') {
@@ -161,19 +144,15 @@ const inferLogLevel = (line: string): LogLevel | undefined => {
     return undefined
 }
 
-const normalizeLogPath = (path: string | undefined): string | undefined => {
-    if (!path) {
-        return undefined
-    }
-    const trimmed = path.trim()
-    if (trimmed.length >= 2) {
-        const first = trimmed[0]
-        const last  = trimmed[trimmed.length - 1]
-        if ((first === '"' && last === '"') || (first === '\'' && last === '\'') || (first === '`' && last === '`')) {
-            return trimmed.slice(1, -1)
+const findClosingDoubleQuote = (text: string, start: number): number => {
+    for (let index = start + 1; index < text.length; ++index) {
+        if (text[index] === '\\') {
+            ++index
+        } else if (text[index] === '"') {
+            return index
         }
     }
-    return trimmed
+    return -1
 }
 
 const extractNamedRequestId = (text: string): string | undefined => {
@@ -181,27 +160,39 @@ const extractNamedRequestId = (text: string): string | undefined => {
     return id && !/^-+$/.test(id) ? id : undefined
 }
 
-const extractHttpMethodAndPath = (text: string): { method?: HttpMethod; path?: string } => {
+const extractHttpMethodAndPath = (text: string) => {
     const match = text.match(HTTP_METHOD_REGEX)
     if (!match) {
-        return {}
+        return undefined
     }
 
-    const after     = text.slice((match.index ?? 0) + match[0].length).trim()
-    const pathMatch = after.match(/^(?<quoted>"[^"]*"|'[^']*'|`[^`]*`)|^(?<absolute>\/\S*)/)
-    const path      = normalizeLogPath(pathMatch?.groups?.quoted ?? pathMatch?.groups?.absolute)
-    return path ? { method: match.groups!.method as HttpMethod, path } : {}
+    const after = text.slice((match.index ?? 0) + match[0].length).trimStart()
+    const closingQuote = after.startsWith('"') ? findClosingDoubleQuote(after, 0) : -1
+    const token = closingQuote >= 0 ? after.slice(0, closingQuote + 1) : after.match(/^(?:'[^']*'|`[^`]*`|\/\S*)/)?.[0]
+    if (!token) {
+        return undefined
+    }
+    const path = token.startsWith('/') ? token : token.slice(1, -1)
+    return path
+        ? {
+              method: match.groups!.method as HttpMethod,
+              path,
+              remainder: match.index === 0 ? after.slice(token.length).trim() : text,
+          }
+        : undefined
 }
 
 const splitLogSegments = (text: string): string[] => {
     const segments: string[] = []
-    let start                = 0
-    let quoted               = false
+    let start = 0
     for (let index = 0; index < text.length; ++index) {
         if (text[index] === '"') {
-            quoted = !quoted
-        }
-        if (text[index] === '|' && !quoted) {
+            const closingQuote = findClosingDoubleQuote(text, index)
+            if (closingQuote < 0) {
+                break
+            }
+            index = closingQuote
+        } else if (text[index] === '|') {
             segments.push(text.slice(start, index).trim())
             start = index + 1
         }
@@ -237,13 +228,13 @@ export const parseLogLine = (raw: string): ParsedLogLine => {
 
         const lvlMatch = remaining.match(LOG_LEVEL_REGEX)
         if (lvlMatch) {
-            level     = extractLogLevel(lvlMatch.groups!.level)
+            level = extractLogLevel(lvlMatch.groups!.level)
             remaining = remaining.slice(lvlMatch[0].length).trim()
         }
 
         const sourceMatch = remaining.match(LOG_SOURCE_REGEX)
         if (sourceMatch) {
-            source    = sourceMatch.groups!.source
+            source = sourceMatch.groups!.source
             remaining = remaining.slice(sourceMatch[0].length).trim()
         }
 
@@ -268,26 +259,21 @@ export const parseLogLine = (raw: string): ParsedLogLine => {
         const segments = splitLogSegments(remaining)
         const consumed = new Set<number>()
 
-        const ginIndex = segments.findIndex((segment) => GIN_TIMESTAMP_SEGMENT_REGEX.test(segment))
+        const ginIndex = segments.findIndex(segment => GIN_TIMESTAMP_SEGMENT_REGEX.test(segment))
         if (ginIndex >= 0) {
             const match = segments[ginIndex].match(GIN_TIMESTAMP_SEGMENT_REGEX)
             if (match?.groups) {
                 const { year, month, day, time } = match.groups
-                const ginTimestamp               = `${year}-${month}-${day} ${time}`
-                const normalizedGin              = normalizeTimestampToSeconds(ginTimestamp)
-                const normalizedParsed           = timestamp ? normalizeTimestampToSeconds(timestamp) : undefined
-
-                if (!timestamp) {
-                    timestamp = ginTimestamp
-                    consumed.add(ginIndex)
-                } else if (normalizedParsed === normalizedGin) {
+                const ginTimestamp = `${year}-${month}-${day} ${time}`
+                timestamp ??= ginTimestamp
+                if (normalizeTimestampToSeconds(timestamp) === normalizeTimestampToSeconds(ginTimestamp)) {
                     consumed.add(ginIndex)
                 }
             }
         }
 
         const requestIdIndex = segments.findIndex(
-            (segment) => LOG_REQUEST_ID_REGEX.test(segment) || Boolean(extractNamedRequestId(segment)),
+            segment => LOG_REQUEST_ID_REGEX.test(segment) || segment.match(LOG_NAMED_REQUEST_ID_REGEX)?.index === 0
         )
         if (requestIdIndex >= 0) {
             const segment = segments[requestIdIndex]
@@ -307,7 +293,7 @@ export const parseLogLine = (raw: string): ParsedLogLine => {
         }
 
         // status code
-        const statusIndex = segments.findIndex((segment) => /^\d{3}$/.test(segment))
+        const statusIndex = segments.findIndex(segment => /^\d{3}$/.test(segment))
         if (statusIndex >= 0) {
             const match = segments[statusIndex].match(/^(?<code>\d{3})$/)
             if (match?.groups) {
@@ -320,7 +306,7 @@ export const parseLogLine = (raw: string): ParsedLogLine => {
         }
 
         // latency
-        const latencyIndex = segments.findIndex((segment) => LOG_LATENCY_REGEX.test(segment))
+        const latencyIndex = segments.findIndex(segment => LOG_LATENCY_REGEX.test(segment))
         if (latencyIndex >= 0) {
             const extracted = extractLatency(segments[latencyIndex])
             if (extracted) {
@@ -332,7 +318,7 @@ export const parseLogLine = (raw: string): ParsedLogLine => {
         }
 
         // ip
-        const ipIndex = segments.findIndex((segment) => Boolean(extractIp(segment)))
+        const ipIndex = segments.findIndex(segment => Boolean(extractIp(segment)))
         if (ipIndex >= 0) {
             const extracted = extractIp(segments[ipIndex])
             if (extracted) {
@@ -344,29 +330,26 @@ export const parseLogLine = (raw: string): ParsedLogLine => {
         }
 
         // method + path
-        const methodIndex = segments.findIndex((segment) => Boolean(extractHttpMethodAndPath(segment).path))
-        if (methodIndex >= 0) {
-            const parsed = extractHttpMethodAndPath(segments[methodIndex])
-            method       = parsed.method
-            path         = parsed.path
-            // noinspection RegExpUnnecessaryNonCapturingGroup
-            const prefix = segments[methodIndex].match(
-                new RegExp(`^(?:${HTTP_METHODS.join('|')})\\s+(?:"[^"]*"|/\\S+)`),
-            )
-            if (prefix) {
-                segments[methodIndex] = segments[methodIndex].slice(prefix[0].length).trim()
-                if (!segments[methodIndex]) {
-                    consumed.add(methodIndex)
-                }
+        for (const [index, segment] of segments.entries()) {
+            const parsed = extractHttpMethodAndPath(segment)
+            if (!parsed) {
+                continue
             }
+            method = parsed.method
+            path = parsed.path
+            segments[index] = parsed.remainder
+            if (!parsed.remainder) {
+                consumed.add(index)
+            }
+            break
         }
 
         // source (e.g. [gin_logger.go:94])
-        const sourceIndex = segments.findIndex((segment) => LOG_SOURCE_REGEX.test(segment))
+        const sourceIndex = segments.findIndex(segment => LOG_SOURCE_REGEX.test(segment))
         if (sourceIndex >= 0) {
             const match = segments[sourceIndex].match(LOG_SOURCE_REGEX)
             if (match?.groups) {
-                source                = match.groups.source
+                source = match.groups.source
                 segments[sourceIndex] = segments[sourceIndex].slice(match[0].length).trim()
                 if (!segments[sourceIndex]) {
                     consumed.add(sourceIndex)
@@ -386,8 +369,8 @@ export const parseLogLine = (raw: string): ParsedLogLine => {
         ip = extractIp(remaining)
 
         const parsed = extractHttpMethodAndPath(remaining)
-        method       = parsed.method
-        path         = parsed.path
+        method = parsed?.method
+        path = parsed?.path
         if (!requestId) {
             requestId = extractNamedRequestId(remaining)
         }
@@ -429,15 +412,15 @@ export function createLogParserCache() {
     type Entry = ParsedLogLine & { id: number }
     let previous = new Map<number, Entry>()
     return (state: LogState): Entry[] => {
-        const next   = new Map<number, Entry>()
+        const next = new Map<number, Entry>()
         const parsed = state.buffer.map((raw, index) => {
-            const id     = state.bufferStart + index
+            const id = state.bufferStart + index
             const cached = previous.get(id)
-            const entry  = cached?.raw === raw ? cached : { ...parseLogLine(raw), id }
+            const entry = cached?.raw === raw ? cached : { ...parseLogLine(raw), id }
             next.set(id, entry)
             return entry
         })
-        previous     = next
+        previous = next
         return parsed
     }
 }

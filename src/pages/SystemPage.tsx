@@ -21,7 +21,14 @@ import {IconBookOpen, IconCode, IconExternalLink, IconGithub} from '@/components
 import {Select} from '@/components/ui/Select'
 import {versionApi} from '@/services/api'
 import {apiClient} from '@/services/api/client'
-import {modelCatalogApi, type ModelCatalogRefreshMeta} from '@/services/api/modelCatalog'
+import {
+    modelCatalogApi,
+    type ModelCatalogRefreshMeta,
+    type ModelCatalogRefreshResponse,
+    type ModelCatalogRefreshResult,
+    type ModelCatalogSource,
+    readCatalogRefreshResults,
+} from '@/services/api/modelCatalog'
 import {
     type BannedIPEntry,
     type RateLimitEventEntry,
@@ -38,7 +45,7 @@ import {compareLooseSemver, parseLooseSemver} from '@/utils/looseSemver'
 import {classifyModels, getLocalizedOtherLabel} from '@/utils/models'
 import {redactSensitiveText} from '@/utils/redaction'
 import {safeExternalUrl} from '@/utils/validation'
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {useCallback, useEffect, useEffectEvent, useMemo, useRef, useState} from 'react'
 import {useTranslation} from 'react-i18next'
 import {Link} from 'react-router'
 import styles from './SystemPage.module.scss'
@@ -55,6 +62,12 @@ const MODEL_CATEGORY_ICONS: Record<string, string | { light: string; dark: strin
     deepseek: iconDeepseek,
     minimax: iconMinimax,
 }
+
+const CATALOG_SOURCE_LABELS = {
+    catalog: ['system_info.catalog_source_general', 'Main model catalog'],
+    'codex-catalog': ['system_info.catalog_source_codex', 'Codex client catalog'],
+    'devin-catalog': ['system_info.catalog_source_devin', 'Devin model catalog'],
+} as const
 
 const DEFAULT_UPDATE_CHECK_INTERVAL_MINUTES = 180
 const MIN_UPDATE_CHECK_INTERVAL_MINUTES     = 30
@@ -108,6 +121,8 @@ export function SystemPage() {
 
     const modelsCache = useModelsStore((state) => state.runtimeCache)
 
+    const displayedModels = modelsError && modelsCache?.apiBase === auth.apiBase ? modelsCache.data : models
+
     const [modelsCachePreference, setModelsCachePreference] = useState(() => {
         try {
             return { value: localStorage.getItem('cpa-models-cache-expiry') || '30000', error: '' }
@@ -142,9 +157,30 @@ export function SystemPage() {
     const [catalogMeta, setCatalogMeta] = useState<ModelCatalogRefreshMeta | null>(
         null)
 
-    const [catalogMetaError, setCatalogMetaError] = useState<string | null>(null)
+    const [catalogMetaError, setCatalogMetaError]           = useState<string | null>(null)
+    const [catalogRefreshResults, setCatalogRefreshResults] = useState<{
+                                                                           generation: number
+                                                                           results: ModelCatalogRefreshResult[]
+                                                                       } | null>(null)
+    const displayedCatalogRefreshResults                    = catalogRefreshResults?.generation === authGeneration
+                                                              ? catalogRefreshResults.results : []
+    const catalogSourceLabel                                = useCallback((source: ModelCatalogSource) => {
+        const [key, defaultValue] = CATALOG_SOURCE_LABELS[source]
+        return t(key, { defaultValue })
+    }, [t])
 
-    const [catalogRefreshing, setCatalogRefreshing] = useState(false)
+    const [catalogRefreshing, setCatalogRefreshing]     = useState(false)
+    const catalogRequest                                = useRef(0)
+    const catalogInFlight                               = useRef<number | null>(null)
+    const [serverIdentity, setServerIdentity]           = useState<{
+                                                                       generation: number
+                                                                       id: string
+                                                                       persistent: boolean
+                                                                   } | null>(null)
+    const [serverIdentityError, setServerIdentityError] = useState<number | null>(null)
+    const displayedServerIdentity                       = serverIdentity?.generation === authGeneration ?
+                                                          serverIdentity :
+                                                          null
 
     const [bannedIPs, setBannedIPs] = useState<BannedIPEntry[]>([])
 
@@ -185,7 +221,10 @@ export function SystemPage() {
 
     const otherLabel = useMemo(() => getLocalizedOtherLabel(t), [t])
 
-    const groupedModels = useMemo(() => classifyModels(models, { otherLabel, t }), [models, otherLabel, t])
+    const groupedModels = useMemo(
+        () => classifyModels(displayedModels, { otherLabel, t }),
+        [displayedModels, otherLabel, t],
+    )
 
     const catalogSources = useMemo(() => {
         if (!catalogMeta) {
@@ -276,9 +315,11 @@ export function SystemPage() {
         return resolvedTheme === 'dark' ? iconEntry.dark : iconEntry.light
     }
 
-    const fetchRuntimeModels = async ({ forceRefresh = false }: { forceRefresh?: boolean } = {}) => {
+    const fetchRuntimeModels = useCallback(async ({ forceRefresh = false }: { forceRefresh?: boolean } = {}) => {
         const requestGeneration = ++modelsRequestGeneration.current
-        if (pageLayerStatus !== 'current') {
+        const isCurrent         = () => requestGeneration === modelsRequestGeneration.current &&
+                                        authGeneration === apiClient.getAuthGeneration()
+        if (pageLayerStatus !== 'current' || !isCurrent()) {
             return
         }
         if (auth.connectionStatus !== 'connected') {
@@ -300,7 +341,7 @@ export function SystemPage() {
         setModelStatus({ type: 'muted', message: t('system_info.models_loading') })
         try {
             const list = await fetchRuntimeModelsFromStore(auth.apiBase, forceRefresh)
-            if (requestGeneration !== modelsRequestGeneration.current) {
+            if (!isCurrent()) {
                 return
             }
             const hasModels = list.length > 0
@@ -318,10 +359,10 @@ export function SystemPage() {
                 )
             }
         } catch (err: unknown) {
-            if (requestGeneration !== modelsRequestGeneration.current) {
+            if (!isCurrent()) {
                 return
             }
-            const message = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+            const message = redactSensitiveText(getErrorMessage(err))
             const suffix  = message ? `: ${message}` : ''
             const text    = `${t('system_info.models_error')}${suffix}`
             setModelStatus({ type: 'error', message: text })
@@ -329,11 +370,20 @@ export function SystemPage() {
                 addPersistentNotification(text, 'error', 'model-update')
             }
         } finally {
-            if (requestGeneration === modelsRequestGeneration.current) {
+            if (isCurrent()) {
                 setModelRequestLoading(false)
             }
         }
-    }
+    }, [
+                                               addPersistentNotification,
+                                               auth.apiBase,
+                                               auth.connectionStatus,
+                                               authGeneration,
+                                               fetchRuntimeModelsFromStore,
+                                               pageLayerStatus,
+                                               showNotification,
+                                               t,
+                                           ])
 
     const fetchRateLimitStatus = useCallback(async (readback?: RateLimitStatusResponse) => {
         const request   = ++rateLimitRequest.current
@@ -582,14 +632,26 @@ export function SystemPage() {
                 }
             }
 
-            const request                        = (async () => {
+            const publishFailure = (detail?: string) => {
+                if (!isCurrent()) {
+                    return
+                }
+                const message = `${t('system_info.version_check_error')}${detail ? `: ${detail}` : ''}`
+                publish({ error: message })
+                if (!silent) {
+                    showNotification(message, 'error')
+                }
+            }
+
+            const request = (async () => {
                 try {
                     let version: string | undefined
                     let publishedAt: string | undefined
                     if (target === 'panel') {
                         const response = await releasesApi.list(1, 1, 'panel', !silent)
                         if (response.target && response.target !== 'panel') {
-                            throw new Error()
+                            publishFailure()
+                            return
                         }
                         const release = response.releases?.find((entry) => !entry.draft)
                         version       = release?.tag_name
@@ -605,7 +667,8 @@ export function SystemPage() {
                         return
                     }
                     if (!version) {
-                        throw new Error()
+                        publishFailure()
+                        return
                     }
                     publish({ version, publishedAt })
                     if (silent) {
@@ -623,14 +686,7 @@ export function SystemPage() {
                         showNotification(t('system_info.version_is_latest'), 'success')
                     }
                 } catch (error: unknown) {
-                    if (isCurrent()) {
-                        const detail  = getErrorMessage(error)
-                        const message = `${t('system_info.version_check_error')}${detail ? `: ${detail}` : ''}`
-                        publish({ error: message })
-                        if (!silent) {
-                            showNotification(message, 'error')
-                        }
-                    }
+                    publishFailure(getErrorMessage(error))
                 } finally {
                     if (versionCheckInFlight.current[target]?.generation === generation) {
                         delete versionCheckInFlight.current[target]
@@ -646,36 +702,103 @@ export function SystemPage() {
         [addPersistentNotification, appVersion, authGeneration, showNotification, t],
     )
 
-    const fetchCatalogMeta = useCallback(async () => {
+    const fetchCatalogMeta = useCallback(async (isCurrent: () => boolean) => {
         try {
             const meta = await modelCatalogApi.getMeta()
-            setCatalogMeta(meta)
-            setCatalogMetaError(null)
+            if (isCurrent()) {
+                setCatalogMeta(meta)
+                setCatalogMetaError(null)
+            }
         } catch (error: unknown) {
-            const message = error instanceof Error ? error.message : String(error ?? '')
-            setCatalogMetaError(message || 'failed')
+            if (isCurrent()) {
+                setCatalogMetaError(getErrorMessage(error) || 'failed')
+            }
         }
     }, [])
 
     const handleCatalogRefresh = useCallback(async () => {
+        if (catalogInFlight.current !== null || pageLayerStatus !== 'current' ||
+            auth.connectionStatus !== 'connected' || authGeneration !== apiClient.getAuthGeneration()) {
+            return
+        }
+        const request           = ++catalogRequest.current
+        const isCurrent         = () => request ===
+                                        catalogRequest.current &&
+                                        authGeneration ===
+                                        apiClient.getAuthGeneration()
+        catalogInFlight.current = request
         setCatalogRefreshing(true)
         try {
-            const meta = await modelCatalogApi.refresh()
-            setCatalogMeta(meta)
-            setCatalogMetaError(null)
-            showNotification(t('system_info.catalog_refresh_success'), 'success')
-            addPersistentNotification(t('system_info.catalog_refresh_success'), 'success', 'model-update')
-        } catch (error: unknown) {
-            const message = error instanceof Error ? error.message : String(error ?? '')
-            setCatalogMetaError(message || 'failed')
-            console.warn('Model catalog refresh failed:', redactSensitiveText(message || 'failed'))
-            showNotification(t('system_info.catalog_refresh_failed'), 'error')
-            addPersistentNotification(t('system_info.catalog_refresh_failed'), 'error', 'model-update')
-            await fetchCatalogMeta()
+            let response: ModelCatalogRefreshResponse | undefined
+            let failure: { message: string; data: unknown } | undefined
+            try {
+                response = await modelCatalogApi.refresh()
+            } catch (error: unknown) {
+                failure = { message: getErrorMessage(error) || 'failed', data: (error as ApiError | null)?.data }
+            }
+            if (!isCurrent()) {
+                return
+            }
+
+            const results       = readCatalogRefreshResults(failure?.data ?? response)
+            const published     = results.some((result) => result.status === 'refreshed')
+            const failedSources = results.filter((result) => result.status === 'failed')
+                                         .map((result) => catalogSourceLabel(result.id))
+            setCatalogRefreshResults(results.length ? { generation: authGeneration, results } : null)
+
+            if (failure) {
+                setCatalogMetaError(failure.message)
+                console.warn('Model catalog refresh failed:', redactSensitiveText(failure.message))
+            } else if (response) {
+                setCatalogMeta(response)
+                setCatalogMetaError(null)
+            }
+
+            let severity: 'success' | 'warning' | 'error' | 'info' = 'success'
+            let message                                            = t('system_info.catalog_refresh_success')
+            if (failedSources.length > 0) {
+                severity      = published && !failure ? 'warning' : 'error'
+                const sources = failedSources.join(', ')
+                message       = published ? t('system_info.catalog_refresh_partial', {
+                    defaultValue: 'Some catalogs refreshed. Failed: {{sources}}', sources,
+                }) : t('system_info.catalog_refresh_sources_failed', {
+                    defaultValue: 'Catalog refresh failed: {{sources}}', sources,
+                })
+            } else if (failure) {
+                severity = 'error'
+                message  = t(published ? 'system_info.catalog_meta_failed' : 'system_info.catalog_refresh_failed')
+            } else if (results.length > 0 && !published) {
+                severity = 'info'
+                message  = t('system_info.catalog_refresh_skipped', { defaultValue: 'Catalog refresh skipped' })
+            }
+            showNotification(message, severity)
+            addPersistentNotification(message, severity, 'model-update')
+
+            if (failure) {
+                await fetchCatalogMeta(isCurrent)
+            }
+            if (isCurrent() && (published || (!failure && results.length === 0))) {
+                await fetchRuntimeModels({ forceRefresh: true })
+            }
         } finally {
-            setCatalogRefreshing(false)
+            if (catalogInFlight.current === request) {
+                catalogInFlight.current = null
+            }
+            if (isCurrent()) {
+                setCatalogRefreshing(false)
+            }
         }
-    }, [addPersistentNotification, fetchCatalogMeta, showNotification, t])
+    }, [
+                                                 addPersistentNotification,
+                                                 auth.connectionStatus,
+                                                 authGeneration,
+                                                 catalogSourceLabel,
+                                                 fetchCatalogMeta,
+                                                 fetchRuntimeModels,
+                                                 pageLayerStatus,
+                                                 showNotification,
+                                                 t,
+                                             ])
 
     useEffect(() => {
         if (pageLayerStatus !== 'current') {
@@ -690,28 +813,69 @@ export function SystemPage() {
         })
     }, [fetchConfig])
 
+    const loadRuntimeModels = useEffectEvent(() => {
+        void fetchRuntimeModels()
+    })
     useEffect(() => {
         let cancelled = false
         queueMicrotask(() => {
             if (!cancelled && pageLayerStatus === 'current') {
-                void fetchRuntimeModels()
+                loadRuntimeModels()
             }
         })
         return () => {
             cancelled = true
             invalidateModelsRequest()
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [auth.connectionStatus, auth.apiBase, pageLayerStatus])
+    }, [pageLayerStatus, authGeneration, auth.apiBase, auth.connectionStatus, invalidateModelsRequest])
 
     useEffect(() => {
-        if (auth.connectionStatus !== 'connected') {
+        const request   = ++catalogRequest.current
+        const isCurrent = () => request === catalogRequest.current && authGeneration === apiClient.getAuthGeneration()
+        queueMicrotask(() => {
+            if (isCurrent()) {
+                setCatalogMeta(null)
+                setCatalogMetaError(null)
+                setCatalogRefreshResults(null)
+                setCatalogRefreshing(false)
+                if (pageLayerStatus === 'current' && auth.connectionStatus === 'connected') {
+                    void fetchCatalogMeta(isCurrent)
+                }
+            }
+        })
+        const catalogOwner    = catalogInFlight
+        const catalogRequests = catalogRequest
+        return () => {
+            ++catalogRequests.current
+            catalogOwner.current = null
+        }
+    }, [auth.connectionStatus, authGeneration, fetchCatalogMeta, pageLayerStatus])
+
+    useEffect(() => {
+        if (pageLayerStatus !== 'current' || auth.connectionStatus !== 'connected') {
             return
         }
-        queueMicrotask(() => {
-            void fetchCatalogMeta()
-        })
-    }, [auth.connectionStatus, fetchCatalogMeta])
+        const controller = new AbortController()
+        const isCurrent  = () => !controller.signal.aborted && authGeneration === apiClient.getAuthGeneration()
+        void apiClient.get<{ 'server-id'?: unknown; persistent?: unknown }>('/server-id', { signal: controller.signal })
+                      .then((result) => {
+                          if (!isCurrent()) {
+                              return
+                          }
+                          const id = result?.['server-id']
+                          if (typeof id !== 'string' || !id.trim() || typeof result.persistent !== 'boolean') {
+                              throw new Error('Invalid server identity response')
+                          }
+                          setServerIdentity({ generation: authGeneration, id, persistent: result.persistent })
+                          setServerIdentityError(null)
+                      })
+                      .catch((error: ApiError) => {
+                          if (isCurrent() && error.status !== 404) {
+                              setServerIdentityError(authGeneration)
+                          }
+                      })
+        return () => controller.abort()
+    }, [auth.connectionStatus, authGeneration, pageLayerStatus])
 
     useEffect(() => {
         if (auth.connectionStatus !== 'connected') {
@@ -847,6 +1011,19 @@ export function SystemPage() {
                             </div>
                             <div className={styles.tileValue}>{apiVersion}</div>
                             <div className={styles.versionMeta}>
+                                {displayedServerIdentity && (
+                                    <div className={styles.metaRow}>
+                                        <span className={styles.metaLabel}>{t('system_info.server_id')}</span>
+                                        <span className={styles.metaValue}>
+                                            {displayedServerIdentity.id}
+                                            {!displayedServerIdentity.persistent &&
+                                             ` (${t('system_info.server_id_ephemeral')})`}
+                                        </span>
+                                    </div>
+                                )}
+                                {serverIdentityError === authGeneration && (
+                                    <span className='hint' role='status'>{t('system_info.server_id_read_failed')}</span>
+                                )}
                                 <div className={styles.metaRow}>
                                     <span className={styles.metaLabel}>{t('system_info.build_time')}</span>
                                     <span className={styles.metaValue}>{serverBuildTime}</span>
@@ -976,6 +1153,7 @@ export function SystemPage() {
                                     size='sm'
                                     onClick={() => fetchRuntimeModels({ forceRefresh: true })}
                                     loading={modelRequestLoading || modelsLoading}
+                                    disabled={catalogRefreshing || auth.connectionStatus !== 'connected'}
                                 >
                                     {t('common.refresh')}
                                 </Button>
@@ -984,6 +1162,7 @@ export function SystemPage() {
                                     size='sm'
                                     onClick={() => void handleCatalogRefresh()}
                                     loading={catalogRefreshing}
+                                    disabled={auth.connectionStatus !== 'connected'}
                                 >
                                     {t('system_info.catalog_refresh_button')}
                                 </Button>
@@ -1035,13 +1214,63 @@ export function SystemPage() {
                              : t('system_info.catalog_refresh_interval_disabled')}
                         </p>
                     </div>
+                    {displayedCatalogRefreshResults.length > 0 && (
+                        <div className={`${styles.versionMeta} ${styles.catalogMetaFooter}`} role='status'>
+                            <p className={styles.sectionDescription}>
+                                {t('system_info.catalog_refresh_results', {
+                                    defaultValue: 'Latest manual catalog refresh',
+                                })}
+                            </p>
+                            {displayedCatalogRefreshResults.map((result) => {
+                                const status          = result.status === 'refreshed'
+                                                        ?
+                                                        t(
+                                                            'system_info.catalog_source_refreshed',
+                                                            { defaultValue: 'Refreshed' },
+                                                        )
+                                                        :
+                                                        result.status === 'skipped'
+                                                        ?
+                                                        t(
+                                                            'system_info.catalog_source_skipped',
+                                                            { defaultValue: 'Skipped' },
+                                                        )
+                                                        :
+                                                        t(
+                                                            'system_info.catalog_source_failed',
+                                                            { defaultValue: 'Refresh failed' },
+                                                        )
+                                const publishedSource = result.status === 'refreshed' ? result.source : undefined
+                                const sourceURL       = safeExternalUrl(publishedSource)
+                                const url             = sourceURL ? new URL(sourceURL) : null
+                                const source          = url ?
+                                                        `${url.origin}${url.pathname}` :
+                                                        publishedSource === 'embed'
+                                                        ? t('system_info.catalog_source_embed') : ''
+                                const summary         = source ? `${status} · ${redactSensitiveText(source)}` : status
+                                return (
+                                    <div className={styles.metaRow} key={result.id}>
+                                        <span className={styles.metaLabel}>{catalogSourceLabel(result.id)}</span>
+                                        <div className={styles.metaValue}>
+                                            {result.error && result.error !== 'refresh_failed' ? (
+                                                <details className={styles.catalogErrorDetails}>
+                                                    <summary>{summary}</summary>
+                                                    <pre>{redactSensitiveText(result.error)}</pre>
+                                                </details>
+                                            ) : summary}
+                                        </div>
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    )}
                     {modelStatus && <div className={`status-badge ${modelStatus.type}`}>{modelStatus.message}</div>}
                     {!modelRequestLoading && !modelsLoading && modelsError && (
-                        <div className='error-box'>{modelsError}</div>
+                        <div className='error-box' role='alert'>{redactSensitiveText(modelsError)}</div>
                     )}
                     {modelRequestLoading || modelsLoading ? (
                         <div className='hint'>{t('common.loading')}</div>
-                    ) : models.length === 0 ? (
+                    ) : displayedModels.length === 0 ? (
                         <div className={styles.emptyStatePanel}>
                             <div className={styles.emptyStateTitle}>{t('system_info.models_empty')}</div>
                             <p className={styles.emptyStateText}>{t('system_info.models_empty_reason')}</p>
@@ -1059,6 +1288,33 @@ export function SystemPage() {
                                                 <div className={styles.groupTitle}>
                                                     {iconSrc &&
                                                      <img src={iconSrc} alt='' className={styles.groupIcon} />}
+                                                    {group.id ===
+                                                     'copilot' &&
+                                                     <IconGithub size={18} className={styles.groupIcon} />}
+                                                    {group.id === 'xiaomi' && (
+                                                        <svg viewBox='0 0 24 24' className={styles.groupIcon}
+                                                             aria-hidden='true'>
+                                                            <rect width={24} height={24} rx={8} fill='#ff6900' />
+                                                            <path
+                                                    d='M6 16.5V8.4h4.7c2.6 0 3.3 1.3 3.3 3.4v4.7M10 11v5.5m8-8.1v8.1'
+                                                                fill='none' stroke='#fff' strokeWidth={2} />
+                                                        </svg>
+                                                    )}
+                                                    {group.id === 'stepfun' && (
+                                                        <svg viewBox='0 0 24 24' className={styles.groupIcon}
+                                                             aria-hidden='true'>
+                                                            <path
+                                                                fill='currentColor'
+                                                                fillRule='evenodd'
+                                                                d={
+                                                                    'M0 12a12 12 0 1 1 24 0 12 12 0 1 1-24 0Z' +
+                                                                    'M4.4 15.2h4.4v4.4H4.4zm5.4 0h4.4v4.4H9.8z' +
+                                                                    'm0-5.4h4.4v4.4H9.8zm0-5.4h4.4v4.4H9.8z' +
+                                                                    'm5.4 0h4.4v4.4h-4.4z'
+                                                                }
+                                                            />
+                                                        </svg>
+                                                    )}
                                                     <span className='item-title'>{group.label}</span>
                                                 </div>
                                                 <div className='item-subtitle'>
@@ -1070,9 +1326,15 @@ export function SystemPage() {
                                                     <span
                                                         key={model.name}
                                                         className={styles.modelTag}
-                                                        title={model.description || ''}
+                                                        title={[model.name, model.description].filter(Boolean).join(
+                                                            ' · ')}
                                                     >
-                                                    <span className={styles.modelName}>{model.name}</span>
+                                                    <span className={styles.modelName}>{model.alias ||
+                                                                                        model.displayName ||
+                                                                                        model.name}</span>
+                                                        {(model.alias || model.displayName) && (
+                                                            <span className={styles.modelAlias}>{model.name}</span>
+                                                        )}
                                                 </span>
                                                 ))}
                                             </div>

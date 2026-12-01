@@ -10,10 +10,12 @@ export interface ModelInfo {
     alias?: string
     displayName?: string
     description?: string
+    provider?: 'copilot'
 }
 
 const MODEL_CATEGORIES = [
     { id: 'gpt', label: 'GPT' },
+    { id: 'copilot', label: 'GitHub Copilot' },
     { id: 'claude', label: 'Claude' },
     { id: 'gemini', label: 'Gemini' },
     { id: 'meta', label: 'Muse' },
@@ -23,6 +25,8 @@ const MODEL_CATEGORIES = [
     { id: 'grok', label: 'Grok' },
     { id: 'deepseek', label: 'DeepSeek' },
     { id: 'minimax', label: 'MiniMax' },
+    { id: 'xiaomi', label: 'Xiaomi' },
+    { id: 'stepfun', label: 'StepFun' },
 ]
 
 type Translator = (key: string, opts: { defaultValue: string }) => string
@@ -32,7 +36,7 @@ function localizeCategoryLabel(id: string, fallback: string, t?: Translator): st
     if (!t) {
         return fallback
     }
-    return t(`models.category_${id}`, { defaultValue: fallback })
+    return t(id === 'copilot' ? 'auth_login.copilot_oauth_title' : `models.category_${id}`, { defaultValue: fallback })
 }
 
 const providerCategoryId = (provider: string) => provider.toLowerCase().replace(/\s+/g, '-')
@@ -46,7 +50,7 @@ const matchCategory = (text: string) => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value)
 
-export function normalizeModelList(payload: unknown, { dedupe = false } = {}): ModelInfo[] {
+export function normalizeModelList(payload: unknown, { dedupe = false, runtime = false } = {}): ModelInfo[] {
     const toModel = (entry: unknown): ModelInfo | null => {
         if (typeof entry === 'string') {
             return { name: entry }
@@ -63,6 +67,9 @@ export function normalizeModelList(payload: unknown, { dedupe = false } = {}): M
         const displayName      = entry.display_name || entry.displayName
         const description      = entry.description || entry.note || entry.comment
         const model: ModelInfo = { name: String(name) }
+        if (runtime && entry.type === 'copilot' && entry.owned_by === 'copilot') {
+            model.provider = 'copilot'
+        }
         if (alias && alias !== name) {
             model.alias = String(alias)
         }
@@ -131,9 +138,7 @@ export function classifyModels(
 
     models.forEach((model) => {
         const name      = (model?.name || '').toString()
-        const alias     = (model?.alias || '').toString()
-        const haystack  = `${name} ${alias}`.toLowerCase()
-        const matchedId = matchCategory(haystack)
+        const matchedId = model.provider ?? matchCategory(name) ?? matchCategory(model.alias || model.displayName || '')
         const target    = matchedId ? groups.find((group) => group.id === matchedId) : null
 
         if (target) {

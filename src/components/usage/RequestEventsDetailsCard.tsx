@@ -65,6 +65,8 @@ const USAGE_EVENT_CSV_HEADER  = [
     'speed_observation_source',
     'service_tier',
     'request_service_tier',
+    'requested_service_tier',
+    'sent_service_tier',
     'response_service_tier',
     'request_speed',
     'response_speed',
@@ -146,6 +148,7 @@ type RequestEventRow = {
     responseProvider: string
     responseProviderSource: string
     requestServiceTier: string
+    sentServiceTier: string
     responseServiceTier: string
     requestSpeed: string
     responseSpeed: string
@@ -514,7 +517,7 @@ function formatPricingReceiptTitle(
         )}`,
         `${t('usage_stats.request_events_pricing_speed_source')}: ${receipt.speed_source
                                                                     ?
-                                                                    t(`usage_stats.request_events_speed_source_${receipt.speed_source}`)
+            t(`usage_stats.request_events_speed_source_${receipt.speed_source}`)
                                                                     :
                                                                     t('usage_stats.request_events_not_recorded')}`,
         `${t('usage_stats.request_events_pricing_speed_multiplier')}: ${typeof receipt.speed_multiplier === 'number'
@@ -664,9 +667,9 @@ function sanitizeUpstreamUrl(value: string | null | undefined): string {
         url.password        = ''
         url.hash            = ''
         const sensitiveName = /authorization|api[-_]?key|token|secret|credential|password|passwd|cookie|signature/i
-        const sensitivePart = /(?:^|[-_])(key|code|state|sig)(?:$|[-_])/i
+        const sensitivePart = /(?:^|[-_])(?:key|code|state|sig)(?:$|[-_])/i
         for (const key of Array.from(url.searchParams.keys())) {
-            const normalized = key.replace(/([a-z])([A-Z])/g, '$1_$2')
+            const normalized = key.replace(/(?<lower>[a-z])(?<upper>[A-Z])/g, '$<lower>_$<upper>')
             if (sensitiveName.test(normalized) || sensitivePart.test(normalized)) {
                 url.searchParams.set(key, '***')
             }
@@ -679,10 +682,8 @@ function sanitizeUpstreamUrl(value: string | null | undefined): string {
 
 function observedRequestSpeed(event: UsageEvent): Pick<RequestEventRow, 'speed' | 'speedSource'> {
     // Match the server's strings.TrimSpace, including U+0085 and excluding U+FEFF.
-    const normalize                            = (value: string | null | undefined) => (value ?? '').replace(
-        /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g,
-        '',
-    ).toLowerCase()
+    const normalize = (value: string | null | undefined) =>
+        (value ?? '').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '').toLowerCase()
     const speeds: Record<string, RequestSpeed> = Object.assign(Object.create(null), {
         standard: 'standard', fast: 'fast', ultrafast: 'ultrafast', flex: 'flex', batch: 'batch',
     })
@@ -715,6 +716,7 @@ const REQUEST_OBSERVATION_GROUPS = [
             ['responseUrlSourceLabel', 'usage_stats.request_events_response_url_source', 'Response URL source'],
             ['upstreamModel', 'usage_stats.request_events_upstream_model', 'Forwarded model'],
             ['requestServiceTier', 'usage_stats.request_events_requested_tier', 'Requested tier'],
+            ['sentServiceTier', 'usage_stats.request_events_sent_tier', 'Forwarded tier'],
             ['requestSpeed', 'usage_stats.request_events_requested_speed', 'Requested speed'],
         ],
     },
@@ -971,7 +973,9 @@ function eventToRow(
         responseModel: event.response_model?.trim() || '',
         responseProvider: event.response_provider?.trim() || '',
         responseProviderSource: event.response_provider_source?.trim() || '',
-        requestServiceTier: event.request_service_tier?.trim() || event.service_tier?.trim() || '',
+        requestServiceTier: event.requested_service_tier?.trim() || event.request_service_tier?.trim() ||
+                            (event.sent_service_tier ? '' : event.service_tier?.trim() || ''),
+        sentServiceTier: event.sent_service_tier?.trim() || '',
         responseServiceTier: event.response_service_tier?.trim() || '',
         requestSpeed: event.request_speed?.trim() || '',
         responseSpeed: event.response_speed?.trim() || '',
@@ -1499,6 +1503,8 @@ export function RequestEventsDetailsCard({
                                                                       row.speedSource,
                                                                       event.service_tier ?? '',
                                                                       row.requestServiceTier,
+                                                                      event.requested_service_tier ?? '',
+                                                                      row.sentServiceTier,
                                                                       row.responseServiceTier,
                                                                       row.requestSpeed,
                                                                       row.responseSpeed,
@@ -1572,11 +1578,21 @@ export function RequestEventsDetailsCard({
                                                                       response_url:
                                                                           sanitizeUpstreamUrl(event.response_url) ||
                                                                           undefined,
-                                                                      thinking: normalizeUsageThinking(event.thinking) ??
+                            thinking: normalizeUsageThinking(event.thinking) ??
                                                                                 undefined,
                                                                   }
                                                               },
-                                                          })
+                                                          }).catch((err: unknown) => {
+                    if (controller.signal.aborted) {
+                        return null
+                    }
+                    if (err instanceof UsageEventExportLimitError) {
+                        throw Object.assign(new Error(t('usage_stats.export_limit_exceeded', {
+                            limit: formatNumber(MAX_USAGE_EVENT_EXPORT_EVENTS, i18n.language),
+                        })), { cause: err })
+                    }
+                    throw err
+                })
                 if (!blob || controller.signal.aborted) {
                     return
                 }
@@ -1590,15 +1606,6 @@ export function RequestEventsDetailsCard({
                                  revokeDelayMs: 60000,
                              })
                 showNotification(t('usage_stats.export_success'), 'success')
-            } catch (err: unknown) {
-                if (!controller.signal.aborted) {
-                    if (err instanceof UsageEventExportLimitError) {
-                        throw Object.assign(new Error(t('usage_stats.export_limit_exceeded', {
-                            limit: formatNumber(MAX_USAGE_EVENT_EXPORT_EVENTS, i18n.language),
-                        })), { cause: err })
-                    }
-                    throw err
-                }
             } finally {
                 if (exportControllerRef.current === controller) {
                     exportControllerRef.current = null
@@ -1626,12 +1633,12 @@ export function RequestEventsDetailsCard({
                                                                                         'usage_stats.export_json'),
                                                                                confirmText: t('usage_stats.export'),
                                                                                message: t(
-                                                                                   'usage_stats.request_events_export_scope',
+            'usage_stats.request_events_export_scope',
                                                                                    {
-                                                                                       defaultValue: 'Exports the displayed time range and all table filters, including result and search',
+                defaultValue: 'Exports the displayed time range and all table filters, including result and search',
                                                                                    },
                                                                                ),
-                                                                               onConfirm: (backupPassword) => exportEvents(
+        onConfirm: (backupPassword) => exportEvents(
                                                                                    format,
                                                                                    backupPassword,
                                                                                ),
@@ -1956,7 +1963,8 @@ export function RequestEventsDetailsCard({
                     <Button variant='ghost' size='sm'
                             aria-expanded={requestDetails?.id === row.id}
                             aria-controls={row.detailsId}
-                            aria-label={`${t('usage_stats.request_events_observation_details')} · ${row.model} · ${row.timestampLabel}`}
+                            aria-label={`${t('usage_stats.request_events_observation_details')} · ${row
+                                .model} · ${row.timestampLabel}`}
                             onClick={() => setRequestDetails((current) => current?.id === row.id ? null : row)}>
                         {t(requestDetails?.id === row.id ? 'common.collapse' : 'common.expand')}
                     </Button>

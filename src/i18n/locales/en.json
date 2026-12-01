@@ -1214,7 +1214,8 @@
         "provider_label": "Provider",
         "provider_auto": "Follow current filter",
         "provider_hint": "Select a provider to edit its model configuration.",
-        "provider_select_to_edit": "Select a provider to edit disabled models; all configured rules are shown before selection.",
+        "provider_select_to_edit":
+            "Select a provider to edit disabled models; all configured rules are shown before selection.",
         "models_label": "Models to disable",
         "models_loading": "Loading models...",
         "models_unsupported": "Current CPA version does not support fetching model lists.",
@@ -1248,9 +1249,11 @@
         "add_title": "Add provider model aliases",
         "provider_label": "Provider",
         "provider_hint": "Select a provider to edit its model configuration.",
-        "provider_select_to_edit": "Select a provider to edit its model aliases; all configured aliases are shown before selection.",
+        "provider_select_to_edit":
+            "Select a provider to edit its model aliases; all configured aliases are shown before selection.",
         "model_source_loading": "Loading models...",
-        "model_source_unsupported": "The current CPA version does not support fetching model lists (manual input still works).",
+        "model_source_unsupported":
+            "The current CPA version does not support fetching model lists (manual input still works).",
         "model_source_loaded": "{{count}} models loaded. Use the dropdown in 'Source model name', or type custom values. Saving an empty list removes that provider. Enable 'Keep original' to keep the original name while adding the alias.",
         "alias_label": "Model aliases",
         "alias_name_placeholder": "Source model name",
@@ -1263,7 +1266,8 @@
         "delete": "Delete Provider",
         "delete_confirm": "Delete model aliases for {{provider}}?",
         "delete_link_title": "Unlink mapping",
-        "delete_link_confirm": "Unlink mapping from <code>{{sourceModel}}</code> ({{provider}}) to alias <code>{{alias}}</code>?",
+        "delete_link_confirm":
+            "Unlink mapping from <code>{{sourceModel}}</code> ({{provider}}) to alias <code>{{alias}}</code>?",
         "delete_alias_title": "Delete Alias",
         "delete_alias_confirm": "Delete alias <code>{{alias}}</code> and unmap all associated models?",
         "delete_success": "Model aliases removed",
@@ -1885,7 +1889,8 @@
         "error_logs_modal_title": "Error Request Logs",
         "error_logs_description": "Select a retained error request log to preview or download.",
         "column_trace_hint": "Opens the route decision and usage-match candidates for supported API requests. Usage matching is a heuristic correlation.",
-        "column_request_id_hint": "Identifies related log entries for the same request. A dash means this line has no recorded request ID.",
+        "column_request_id_hint":
+            "Identifies related log entries for the same request. A dash means this line has no recorded request ID.",
         "column_message_hint": "The summary shows the request path and any additional message. Expand Details for every recorded field and the complete log line. Sensitive values stay masked.",
         "column_path_hint": "HTTP request path, which can include query parameters. A dash means no path was recorded or this is not an HTTP request.",
         "request_log_disabled_guide": "Full request logging is off. Failed API requests, including HTTP 4xx/5xx and forwarding errors, still produce error request logs; preview or download them in Error Request Logs. Use Enable request log on the Log Content tab to capture new successful requests too.",
@@ -1972,10 +1977,12 @@
         "trace_route_invalid": "The route decision in the request log is invalid",
         "trace_route_unavailable": "The request log is unavailable",
         "trace_route_selected_only_notice": "This request was dispatched by Home. The local log contains only the selected candidate, not Home's full candidate set.",
-        "trace_route_log_truncated_ready": "The request-log preview is truncated. The route decision below was parsed from the available trace section.",
+        "trace_route_log_truncated_ready":
+        "The request-log preview is truncated. The route decision below was parsed from the available trace section.",
         "trace_route_candidates_truncated_notice": "Omitted candidates due to the route-trace limit: {{count}}",
         "trace_route_events_omitted_notice": "Omitted route events due to the per-request trace limit: {{count}}",
-        "trace_route_invalid_lines_notice": "Malformed route-trace lines ignored before the latest valid decision: {{count}}",
+        "trace_route_invalid_lines_notice":
+            "Malformed route-trace lines ignored before the latest valid decision: {{count}}",
         "trace_route_strategy": "Strategy",
         "trace_route_request_log_state": "Request Log State",
         "trace_route_attempt": "Attempt Sequence",
@@ -3028,9 +3035,20 @@
         "catalog_refresh_button": "Pull from upstream now",
         "catalog_refresh_success": "Upstream catalog refreshed",
         "catalog_refresh_failed": "Upstream refresh failed",
+        "catalog_refresh_results": "Latest manual catalog refresh",
+        "catalog_source_general": "Main model catalog",
+        "catalog_source_codex": "Codex client catalog",
+        "catalog_source_devin": "Devin model catalog",
+        "catalog_source_refreshed": "Refreshed",
+        "catalog_source_skipped": "Skipped",
+        "catalog_source_failed": "Refresh failed",
+        "catalog_refresh_partial": "Some catalogs refreshed. Failed: {{sources}}",
+        "catalog_refresh_sources_failed": "Catalog refresh failed: {{sources}}",
+        "catalog_refresh_skipped": "Catalog refresh skipped",
         "catalog_meta_hint": "This shows when the backend last pulled models.json from the upstream repository. It is independent of the panel's local cache shown above.",
         "version_check_title": "Update Check",
-        "version_check_desc": "Call the /latest-version endpoint to compare with the server version and see if an update is available.",
+        "version_check_desc":
+            "Call the /latest-version endpoint to compare with the server version and see if an update is available.",
         "version_current_label": "Current version",
         "version_latest_label": "Latest version",
         "version_check_button": "Check for updates",
@@ -3070,7 +3088,8 @@
         "link_docs": "Documentation",
         "link_docs_desc": "Usage tutorials and configuration guides",
         "clear_login_title": "Local Login Data",
-        "clear_login_desc": "Clear locally saved login data and sign out. Usage stats pricing settings will remain untouched.",
+        "clear_login_desc":
+            "Clear locally saved login data and sign out. Usage stats pricing settings will remain untouched.",
         "clear_login_button": "Clear login data",
         "clear_login_confirm": "Clear local login data and sign out now?",
         "panel_update_button": "Update Panel",
@@ -3095,7 +3114,8 @@
         "rate_limit_diagnostics": "Request address diagnostics",
         "rate_limit_client_ip": "Current counting address",
         "rate_limit_client_source": "Address source",
-        "rate_limit_persistence_unavailable": "Persistent history is unavailable. Current data is limited to this process.",
+        "rate_limit_persistence_unavailable":
+            "Persistent history is unavailable. Current data is limited to this process.",
         "rate_limit_event_history": "Restriction event history",
         "rate_limit_no_events": "No restriction events",
         "rate_limit_event_ban_started": "Restriction started",
@@ -3105,7 +3125,10 @@
         "rate_limit_no_unban_history": "No manual unban history",
         "rate_limit_unbanned_at": "Unbanned at",
         "rate_limit_unban_persistence_pending": "Unbanned {{ip}}. The change has not been confirmed across restarts.",
-        "rate_limit_already_unbanned": "No active restriction on {{ip}}"
+        "rate_limit_already_unbanned": "No active restriction on {{ip}}",
+        "server_id": "Server ID",
+        "server_id_ephemeral": "changes on restart",
+        "server_id_read_failed": "Unable to read the server ID"
     },
     "version_switcher": {
         "target_label": "Target version",
@@ -3143,7 +3166,8 @@
         "section_features": "Features",
         "section_fixes": "Fixes",
         "section_other": "Details",
-        "unofficial_warning": "Pointing to non-official repository {{repo}}. Updates have not been reviewed by the official team.",
+        "unofficial_warning":
+            "Pointing to non-official repository {{repo}}. Updates have not been reviewed by the official team.",
         "upgrade": "Upgrade",
         "downgrade": "Downgrade",
         "install": "Install",
@@ -3168,7 +3192,8 @@
         "confirm_compatibility": "Compatibility check",
         "confirm_compatibility_ok": "Compatibility check passed",
         "confirm_compatibility_blocked": "The current version does not meet the target requirements",
-        "confirm_compatibility_unknown": "The current server version could not be confirmed. Make sure the backend meets the target panel requirement.",
+        "confirm_compatibility_unknown":
+        "The current server version could not be confirmed. Make sure the backend meets the target panel requirement.",
         "confirm_requires_restart": "The backend update requires a service restart",
         "confirm_release_notes": "Release notes",
         "downgrade_risk": "The following breaking changes exist between current and target version:",
@@ -3259,7 +3284,8 @@
         "gemini_api_key": "Gemini API key",
         "codex_api_key": "Codex API key",
         "claude_api_key": "Claude API key",
-        "commercial_mode_restart_required": "High performance mode setting changed. Please restart the service for it to take effect",
+        "commercial_mode_restart_required":
+            "High performance mode setting changed. Please restart the service for it to take effect",
         "copy_failed": "Copy failed",
         "link_copied": "Link copied to clipboard",
         "load_failed": "Load failed",
@@ -3790,26 +3816,35 @@
         },
         "security_failed_login_notice": "Login succeeded. There were {{count}} failed management-key attempt(s) from {{sources}} address(es) before this login. Latest failure: {{latest}}.",
         "security_login_failed": "Login failed. Check the management key.",
-        "security_login_rate_limited": "This login source is temporarily restricted. Retry after about {{count}} seconds.",
-        "security_ip_banned_notice": "Management login source {{ip}} has been temporarily restricted after {{count}} limit trigger(s).",
+        "security_login_rate_limited":
+            "This login source is temporarily restricted. Retry after about {{count}} seconds.",
+        "security_ip_banned_notice":
+            "Management login source {{ip}} has been temporarily restricted after {{count}} limit trigger(s).",
         "security_ip_unbanned_notice": "Management login source {{ip}} has been unrestricted.",
         "quota_refresh_completed": "Quota refresh completed: {{succeeded}}/{{total}} succeeded",
-        "quota_refresh_incomplete": "Quota refresh incomplete: {{succeeded}} succeeded, {{failed}} failed, {{total}} total",
+        "quota_refresh_incomplete":
+            "Quota refresh incomplete: {{succeeded}} succeeded, {{failed}} failed, {{total}} total",
         "quota_refresh_failed": "Quota refresh failed",
         "quota_provider_issue_notice": "{{provider}} has {{count}} account(s) with quota polling issues."
     },
     "models": {
         "invalid_discovery_response": "The model discovery response is invalid. Check the endpoint and authentication.",
-        "incomplete_discovery_response": "The model catalog has more pages than can be loaded. No partial catalog was applied.",
-        "category_other": "Other"
+        "incomplete_discovery_response":
+            "The model catalog has more pages than can be loaded. No partial catalog was applied.",
+        "category_other": "Other",
+        "category_xiaomi": "Xiaomi",
+        "category_stepfun": "StepFun"
     },
     "model_management": {
         "rule_any_speed": "All processing modes",
         "coverage_dimension_calendar": "Public holiday calendar",
         "price_rules_count": "Conditional or additional charge rules: {{count}}",
-        "price_rules_not_saved": "The server returned pricing rules that differ from this save. Refresh to check the saved configuration",
+        "price_rules_not_saved":
+            "The server returned pricing rules that differ from this save. Refresh to check the saved configuration",
         "coverage_gaps_invalid": "Choose an uncovered condition and enter a reason",
-        "charge_rates_invalid": "Charges need an item, unit, nonnegative price and positive quantity. Keep one rule for each matching set of conditions",
+        "charge_rates_invalid":
+"Charges need an item, unit, nonnegative price and positive quantity. Keep one rule for each matching set of conditions"
+            ,
         "modality_rates_invalid": "Use one rule per modality and enter at least one nonnegative rate",
         "conditional_rates_invalid": "Check conditional input limits, dates and nonnegative rates. Rule names must be unique; regional multipliers must be positive and in separate rules",
         "coverage_gap_add": "Add uncovered condition",
@@ -3821,7 +3856,8 @@
         "coverage_dimension_cache_write_ttl": "Cache write TTL",
         "coverage_dimension_input_length": "Input length",
         "coverage_dimension": "Uncovered condition",
-        "coverage_gaps_hint": "Record missing pricing or usage information. Affected requests show the reason in their details.",
+        "coverage_gaps_hint":
+            "Record missing pricing or usage information. Affected requests show the reason in their details.",
         "coverage_gaps": "Pricing conditions not yet covered",
         "charge_preset_generated_image": "Image generation (per image)",
         "charge_preset_web_fetch": "Web fetch (per request)",
@@ -3863,8 +3899,10 @@
         "cache_write_30m_price_short": "30m cache write",
         "cache_write_12h_price": "12-hour cache write",
         "cache_write_30m_price": "30-minute cache write",
-        "speed_rates_require_price": "Enter a base price before adding speed rates. Enter 0 explicitly for a free base price.",
-        "speed_rates_not_saved": "The server did not save the requested speed rates. Upgrade the server and retry. Your edits remain open.",
+        "speed_rates_require_price":
+            "Enter a base price before adding speed rates. Enter 0 explicitly for a free base price.",
+        "speed_rates_not_saved":
+            "The server did not save the requested speed rates. Upgrade the server and retry. Your edits remain open.",
         "speed_rates": "Speed rates",
         "speed_rates_hint": "Rules use the returned speed. A provider-specific rule takes precedence over a general rule. An end date includes that day; a timestamp ends at the specified instant.",
         "speed_rates_count": "Speed rules: {{count}}",
@@ -3897,7 +3935,8 @@
         "total_models": "Total models",
         "total_models_hint": "Combined from models.json and runtime-discovered models",
         "recovery_warning_title": "models.json was restored from a valid copy",
-        "recovery_warning_detail": "This page shows the latest validated data from models.previous.json. The backend has rebuilt models.json.",
+        "recovery_warning_detail":
+            "This page shows the latest validated data from models.previous.json. The backend has rebuilt models.json.",
         "recovery_warning_error": "Original file error",
         "provider_count": "Providers",
         "provider_count_hint": "Grouped by model provider",
@@ -3963,11 +4002,13 @@
         "delete_title": "Delete user-added model",
         "delete_message": "Deleting {{model}} also removes its pricing, aliases, and enabled state from models.json",
         "delete_default_title": "Delete default model",
-        "delete_default_message": "Deleting {{model}} removes it from models.json. It can be restored from the default update confirmation.",
+        "delete_default_message":
+            "Deleting {{model}} removes it from models.json. It can be restored from the default update confirmation.",
         "delete_success": "Model deleted",
         "enable_success": "Model enabled",
         "disable_success": "Model disabled",
-        "enable_wildcard_denied": "This model is still disabled by a wildcard rule. Remove the matching wildcard rule first",
+        "enable_wildcard_denied":
+            "This model is still disabled by a wildcard rule. Remove the matching wildcard rule first",
         "source_runtime": "API returned",
         "source_price": "Price record",
         "source_custom": "User added",
@@ -3983,15 +4024,19 @@
         "not_requestable_runtime_unavailable": "Runtime unavailable",
         "not_requestable_not_public": "Not returned by /v1/models",
         "enable_not_applicable": "N/A",
-        "enable_runtime_hint": "Enabled state is saved; the model becomes requestable only when the current service supports it",
-        "enable_not_runtime_hint": "The current service does not support requests for this model yet; you can still save the enabled state",
+        "enable_runtime_hint":
+            "Enabled state is saved; the model becomes requestable only when the current service supports it",
+        "enable_not_runtime_hint":
+            "The current service does not support requests for this model yet; you can still save the enabled state",
         "enable_unavailable_price": "Price records cannot be enabled",
         "enable_unavailable_not_runtime": "The current service does not support requests for this model yet",
         "enable_unavailable_channel_missing": "This model cannot be edited through the enable toggle",
         "enable_channel_missing": "This model cannot be edited through the enable toggle",
-        "matrix_summary": "{{providers}} providers · {{total}} models · {{requestable}} requestable · {{enabled}} enabled",
+        "matrix_summary":
+            "{{providers}} providers · {{total}} models · {{requestable}} requestable · {{enabled}} enabled",
         "price_only_records": "Price records",
-        "price_only_summary": "{{count}} records are used for cost calculation and do not mean the model is currently requestable",
+        "price_only_summary":
+            "{{count}} records are used for cost calculation and do not mean the model is currently requestable",
         "price_only_empty": "No separate price records",
         "price_only_empty_hint": "Every priced model is already shown in the model table",
         "model_tree": "Model tree",
@@ -4031,7 +4076,8 @@
         "model_placeholder": "e.g. gpt-5.5-mini or vendor-model-name",
         "add_model_disabled_hint_title": "New models start disabled",
         "add_model_disabled_hint": "The new model is saved to models.json. After it is enabled, it becomes requestable only when the current service supports it and access rules allow it.",
-        "model_price_apply_defaults_confirm": "Replace the current price table with repository defaults and recalculate historical costs now",
+        "model_price_apply_defaults_confirm":
+            "Replace the current price table with repository defaults and recalculate historical costs now",
         "default_update_button": "Check default updates",
         "default_update_title": "Default model updates",
         "default_update_applied": "Default model updates applied",
@@ -4072,7 +4118,8 @@
         "not_requestable_ambiguous_alias": "Alias ownership unclear",
         "requestable_unknown": "Unknown",
         "refresh_failed_stale": "Refresh failed. Showing the last loaded catalog",
-        "default_update_revision_missing": "This server does not provide preview revisions. Update the server and try again",
+        "default_update_revision_missing":
+            "This server does not provide preview revisions. Update the server and try again",
         "default_update_conflict": "The model catalog changed. Reload the preview before applying changes",
         "default_update_preview_failed": "Could not load the default update preview",
         "default_update_skipped": "Current configuration kept",
