@@ -26,6 +26,19 @@ export interface SummaryCredentialEntry {
     failure: number
 }
 
+export function formatUsageProviderLabel(name: string): string {
+    if (!name) {
+        return ''
+    }
+    if (name === 'gemini-cli' || name === 'aistudio') {
+        return 'Gemini'
+    }
+    if (name === 'antigravity') {
+        return 'Claude'
+    }
+    return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()
+}
+
 function splitCredentialKey(key: string): { provider: string; source: string } {
     if (key.startsWith('t:')) {
         return { provider: '', source: key.slice(2) }

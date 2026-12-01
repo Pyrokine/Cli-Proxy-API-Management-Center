@@ -60,7 +60,7 @@ type Draft = BaseInputs & {
     speedRates: unknown[]; enabled: boolean;
     original: Pick<Draft, 'displayName' | 'provider' | 'channel' | 'group' | 'enabled'>;
 }
-const baseInputs                                                               = scope.priceToInputs as (price: ModelCatalogPrice | null) => BaseInputs
+const baseInputs = scope.priceToInputs as (price: ModelCatalogPrice | null) => BaseInputs
 const parseBase                                                                = scope.parseOptionalPrice as (
     prompt: string,
     completion: string,
@@ -129,7 +129,7 @@ const originalFields                                                           =
     group: '',
     enabled: true,
 }
-const draft                                                                    = (price: ModelCatalogPrice | null = original): Draft => ({
+const draft = (price: ModelCatalogPrice | null = original): Draft => ({
     ...baseInputs(price), ...originalFields,
     original: originalFields,
     originalModel: 'fixture-model',
@@ -137,12 +137,13 @@ const draft                                                                    =
     aliasesText: '',
     originalPrice: price,
     priceRules: priceRulesToInputs(price, !price),
-    speedRates: (scope.speedRatesToInputs as (rules: ModelCatalogPrice['speed_rates']) => unknown[])(price?.speed_rates),
+    speedRates: (
+        scope.speedRatesToInputs as (rules: ModelCatalogPrice['speed_rates']) => unknown[])(price?.speed_rates),
 })
 const wire                                                                     = <T, >(value: T): T => value ===
                                                                                                        undefined ?
                                                                                                        value :
-                                                                                                       JSON.parse(JSON.stringify(
+    JSON.parse(JSON.stringify(
                                                                                                            value))
 
 async function save(
@@ -274,7 +275,7 @@ test(
                                                     {
                                                         prompt: null,
                                                         completion: 0,
-                                                    } as unknown as NonNullable<ModelCatalogPrice['conditional_rates']>[number],
+                    } as unknown as NonNullable<ModelCatalogPrice['conditional_rates']>[number],
                                                 ],
                                             })
         expect(nullable.conditionalRates[0].prompt).toBe('')
@@ -462,7 +463,7 @@ test('modality, charge and coverage consumers reject invalid/duplicate rows and 
                            }).ok).toBe(false)
     expect(parsePriceRules({ ...value, coverageGaps: [{ dimension: 'region', reason: '' }] })).toEqual({
                                                                                                            ok: false,
-                                                                                                           section: 'coverage_gaps',
+        section: 'coverage_gaps',
                                                                                                        })
     expect(parsePriceRules({ ...value, coverageGaps: [{ dimension: 'calendar', reason: 'missing holiday calendar' }] }))
         .toMatchObject({
@@ -627,7 +628,8 @@ test(
 )
 
 test(
-    'each changed structured field requires matching readback; omitted empty arrays and equivalent UTC dates are accepted',
+    ('each changed structured field requires matching readback; omitted empty arrays and equivalent UTC dates ' +
+        'are accepted'),
     async () => {
         const input                    = draft()
         input.priceRules.requestScoped = 'true'
@@ -691,7 +693,8 @@ test(
 )
 
 test(
-    'rule-only pricing and clearing base values preserve metadata while removing all substantive prices clears the price record',
+    ('rule-only pricing and clearing base values preserve metadata while removing all substantive prices clears ' +
+        'the price record'),
     async () => {
         const input = draft()
         for (const field of Object.keys(baseInputs(null)) as (keyof BaseInputs)[]) {
@@ -856,15 +859,20 @@ test('both actual dialogs initialize and consume the shared structured editor an
             expect(input[field as keyof Draft]).toBe('0')
         }
     }
-    const openAdd = sourceExpression<() => void>(file, (node, tree) => ts.isArrowFunction(node) &&
-                                                                       node.getText(tree).startsWith(
-                                                                           '() => setAddDraft({') &&
-                                                                       node.getText(tree).includes(
-                                                                           'priceRulesToInputs(null, true)'), {
-                                                     ...scope, setAddDraft: (value: Draft) => {
-            input = value
-        },
-                                                 })
+    const openAdd = sourceExpression<() => void>(
+        file,
+        (node, tree) =>
+            ts.isArrowFunction(node) &&
+            ts.isCallExpression(node.body) &&
+            node.body.expression.getText(tree) === 'setAddDraft' &&
+            /\bpriceRulesToInputs\(\s*null\s*,\s*true\s*\)/.test(node.body.getText(tree)),
+        {
+            ...scope,
+            setAddDraft: (value: Draft) => {
+                input = value
+            },
+        }
+    )
     openAdd()
     expect(input.priceRules.requestScoped).toBe('true')
     expect(input.cacheWrite30m).toBe('')

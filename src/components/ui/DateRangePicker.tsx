@@ -89,43 +89,48 @@ export function DateRangePicker({ from, to, onChange, presets, activePreset }: D
     const displayFrom = asDateTimeInputValue(from)
     const displayTo   = asDateTimeInputValue(to)
 
-    return (
-        <div className={styles.container}>
-            <div className={styles.dateInputs}>
-                <input
-                    type='datetime-local'
-                    className={styles.dateInput}
-                    value={displayFrom}
-                    step={1}
-                    onChange={handleFromChange}
-                    aria-label={t('usage_stats.range_from')}
-                />
-                <span className={styles.separator}>–</span>
-                <input
-                    type='datetime-local'
-                    className={styles.dateInput}
-                    value={displayTo}
-                    step={1}
-                    onChange={handleToChange}
-                    aria-label={t('usage_stats.range_to')}
-                />
-            </div>
-            <div className={styles.presets}>
-                {effectivePresets.map((preset) => (
-                    <button
-                        key={preset.key}
-                        type='button'
-                        className={activePreset === preset.key ? styles.presetActive : styles.preset}
-                        onClick={() => handlePreset(preset)}
-                        title={activePreset === preset.key
-                               ? displayFrom ? `${displayFrom} ~ ${displayTo}` : preset.label :
-                               preset.key === 'all' ? preset.label :
-                               `${toLocalDateTimeSecondsString(preset.from)} ~ ${toLocalDateTimeSecondsString(preset.to)}`}
-                    >
-                        {preset.label}
-                    </button>
-                ))}
-            </div>
-        </div>
-    )
+  return (
+    <div className={styles.container}>
+      <div className={styles.dateInputs}>
+        <input
+          type="datetime-local"
+          className={styles.dateInput}
+          value={displayFrom}
+          step={1}
+          onChange={handleFromChange}
+          aria-label={t('usage_stats.range_from')}
+        />
+        <span className={styles.separator}>–</span>
+        <input
+          type="datetime-local"
+          className={styles.dateInput}
+          value={displayTo}
+          step={1}
+          onChange={handleToChange}
+          aria-label={t('usage_stats.range_to')}
+        />
+      </div>
+      <div className={styles.presets}>
+        {effectivePresets.map((preset) => (
+          <button
+            key={preset.key}
+            type="button"
+            className={activePreset === preset.key ? styles.presetActive : styles.preset}
+            onClick={() => handlePreset(preset)}
+            title={
+              activePreset === preset.key
+                ? displayFrom
+                  ? `${displayFrom} ~ ${displayTo}`
+                  : preset.label
+                : preset.key === 'all'
+                  ? preset.label
+                  : `${toLocalDateTimeSecondsString(preset.from)} ~ ${toLocalDateTimeSecondsString(preset.to)}`
+            }
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }

@@ -415,7 +415,7 @@ export function selectionState(node: ModelTreeNode, selected: Set<string>): 'non
     return selectedCount === leaves.length ? 'all' : 'partial'
 }
 
-function modelKeyCandidates(model: string): string[] {
+export function modelKeyCandidates(model: string): string[] {
     const key = model.trim().toLowerCase()
     if (!key) {
         return []

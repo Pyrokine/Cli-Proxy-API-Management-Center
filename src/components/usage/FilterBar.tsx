@@ -1,36 +1,25 @@
-import {Button} from '@/components/ui/Button'
-import {DateRangePicker} from '@/components/ui/DateRangePicker'
-import {MultiSelect} from '@/components/ui/MultiSelect'
-import {Select} from '@/components/ui/Select'
-import {formatAuthFileDisplayName, inferProviderFromAuthFileName} from '@/features/authFiles/constants'
-import {REQUEST_SPEEDS, type RequestSpeed, type UsageSummary} from '@/services/api/usage'
-import type {CredentialInfo} from '@/types/sourceInfo'
-import {formatDateTime} from '@/utils/format'
-import {getCredentialSourcesFromUsage, getModelNamesFromUsage} from '@/utils/usage'
-import {summaryToApiKeyStats, summaryToCredentialEntries} from '@/utils/usage/summaryHelpers'
-import {useMemo} from 'react'
-import {useTranslation} from 'react-i18next'
+import { Button } from '@/components/ui/Button'
+import { DateRangePicker } from '@/components/ui/DateRangePicker'
+import { MultiSelect } from '@/components/ui/MultiSelect'
+import { Select } from '@/components/ui/Select'
+import { formatAuthFileDisplayName, inferProviderFromAuthFileName } from '@/features/authFiles/constants'
+import { REQUEST_SPEEDS, type RequestSpeed, type UsageSummary } from '@/services/api/usage'
+import type { CredentialInfo } from '@/types/sourceInfo'
+import { formatDateTime } from '@/utils/format'
+import { getCredentialSourcesFromUsage, getModelNamesFromUsage } from '@/utils/usage'
+import {
+    formatUsageProviderLabel as capitalizeProvider,
+    summaryToApiKeyStats,
+    summaryToCredentialEntries,
+} from '@/utils/usage/summaryHelpers'
+import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import styles from './FilterBar.module.scss'
-import type {UsagePayload} from './hooks/useUsageData'
+import type { UsagePayload } from './hooks/useUsageData'
 
 function formatTime(date: Date): string {
     const full = formatDateTime(date)
     return full ? (full.split(' ')[1] ?? full) : ''
-}
-
-// capitalizeProvider keeps credential vendor tags consistent across the
-// filter dropdown and stats cards.
-function capitalizeProvider(name: string): string {
-    if (!name) {
-        return ''
-    }
-    if (name === 'gemini-cli' || name === 'aistudio') {
-        return 'Gemini'
-    }
-    if (name === 'antigravity') {
-        return 'Claude'
-    }
-    return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()
 }
 
 function formatCredentialOptionLabel(
@@ -38,11 +27,11 @@ function formatCredentialOptionLabel(
     source: string,
     sourceKind: 'api_key' | 'identity' | '',
     aliases?: Record<string, string>,
-    aliasKey = source,
+    aliasKey = source
 ): string {
     const aliasOrMasked = aliases?.[aliasKey]?.trim() || aliases?.[source]?.trim() || maskSensitiveKey(source)
-    const kindLabel     = sourceKind === 'api_key' ? 'API key' : sourceKind === 'identity' ? 'Identity' : ''
-    const display       = kindLabel ? `${aliasOrMasked} · ${kindLabel}` : aliasOrMasked
+    const kindLabel = sourceKind === 'api_key' ? 'API key' : sourceKind === 'identity' ? 'Identity' : ''
+    const display = kindLabel ? `${aliasOrMasked} · ${kindLabel}` : aliasOrMasked
     if (provider) {
         return `[${capitalizeProvider(provider)}] ${display}`
     }
@@ -56,12 +45,12 @@ function normalizeCredentialOption(
         source: string
         sourceKind: 'api_key' | 'identity' | ''
     },
-    aliases?: Record<string, string>,
+    aliases?: Record<string, string>
 ): { value: string; label: string } {
     const inferredProvider = entry.provider || inferProviderFromAuthFileName(entry.source)
     const normalizedSource = entry.source.toLowerCase().endsWith('.json')
-                             ? formatAuthFileDisplayName(entry.source) || entry.source
-                             : entry.source
+        ? formatAuthFileDisplayName(entry.source) || entry.source
+        : entry.source
     return {
         value: entry.filterKey,
         label: formatCredentialOptionLabel(inferredProvider, normalizedSource, entry.sourceKind, aliases, entry.source),
@@ -79,15 +68,15 @@ function buildCredentialOptionDisplayKey(provider: string, source: string, alias
 
 function buildCredentialOptionsFromSummary(
     sourceSummary: UsageSummary | null | undefined,
-    aliases?: Record<string, string>,
+    aliases?: Record<string, string>
 ): Array<{ value: string; label: string }> {
     if (!sourceSummary?.by_credential) {
         return []
     }
 
     const deduped = new Map<string, { value: string; label: string; sortKey: string }>()
-    summaryToCredentialEntries(sourceSummary.by_credential).forEach((entry) => {
-        const option    = normalizeCredentialOption(entry, aliases)
+    summaryToCredentialEntries(sourceSummary.by_credential).forEach(entry => {
+        const option = normalizeCredentialOption(entry, aliases)
         const dedupeKey = entry.filterKey || buildCredentialOptionDisplayKey(entry.provider, entry.source, aliases)
         if (!deduped.has(dedupeKey)) {
             deduped.set(dedupeKey, { ...option, sortKey: option.label.toLowerCase() })
@@ -95,8 +84,8 @@ function buildCredentialOptionsFromSummary(
     })
 
     return Array.from(deduped.values())
-                .sort((a, b) => a.sortKey.localeCompare(b.sortKey))
-                .map(({ value, label }) => ({ value, label }))
+        .sort((a, b) => a.sortKey.localeCompare(b.sortKey))
+        .map(({ value, label }) => ({ value, label }))
 }
 
 // alias 缺失时的脱敏:保留可识别前缀 + 后 8 位指纹,既不泄露完整 secret,
@@ -116,9 +105,9 @@ function maskSensitiveKey(key: string): string {
 // 里专门支持 IS NULL 分支(internal/usage/sqlite_query.go),这里把它从
 // 排除名单挪到展示名单，
 const NONE_API_KEY_SENTINEL = '(none)'
-const STATUS_ALL            = ''
-const STATUS_SUCCESS        = 'success'
-const STATUS_FAILURE        = 'failure'
+const STATUS_ALL = ''
+const STATUS_SUCCESS = 'success'
+const STATUS_FAILURE = 'failure'
 
 interface FilterBarProps {
     usage: UsagePayload | null
@@ -154,58 +143,58 @@ interface FilterBarProps {
 }
 
 export function FilterBar({
-                              usage,
-                              dateFrom,
-                              dateTo,
-                              activePreset,
-                              onDateRangeChange,
-                              selectedModels,
-                              onSelectedModelsChange,
-                              selectedCredentials,
-                              onSelectedCredentialsChange,
-                              selectedApiKeys,
-                              onSelectedApiKeysChange,
-                              selectedStatus,
-                              onSelectedStatusChange,
-                              selectedSpeed,
-                              onSelectedSpeedChange,
-                              summary,
-                              optionsSummary,
-                              aliases,
-                              authFileMap,
-                              onExport,
-                              exportDisabled,
-                              onClearFilters,
-                              onImport,
-                              onRefresh,
-                              loading,
-                              exporting,
-                              importing,
-                              lastRefreshedAt,
-                          }: FilterBarProps) {
+    usage,
+    dateFrom,
+    dateTo,
+    activePreset,
+    onDateRangeChange,
+    selectedModels,
+    onSelectedModelsChange,
+    selectedCredentials,
+    onSelectedCredentialsChange,
+    selectedApiKeys,
+    onSelectedApiKeysChange,
+    selectedStatus,
+    onSelectedStatusChange,
+    selectedSpeed,
+    onSelectedSpeedChange,
+    summary,
+    optionsSummary,
+    aliases,
+    authFileMap,
+    onExport,
+    exportDisabled,
+    onClearFilters,
+    onImport,
+    onRefresh,
+    loading,
+    exporting,
+    importing,
+    lastRefreshedAt,
+}: FilterBarProps) {
     const { t } = useTranslation()
 
     const modelOptions = useMemo(() => {
         const sourceSummary = optionsSummary ?? summary
         if (sourceSummary?.by_model) {
-            const names = Object.keys(sourceSummary.by_model).filter((name) => name.trim().length > 0)
+            const names = Object.keys(sourceSummary.by_model).filter(name => name.trim().length > 0)
             if (names.length > 0) {
-                return names.sort().map((name) => ({ value: name, label: name }))
+                return names.sort().map(name => ({ value: name, label: name }))
             }
         }
         const names = getModelNamesFromUsage(usage)
-        return names.map((name) => ({ value: name, label: name }))
+        return names.map(name => ({ value: name, label: name }))
     }, [usage, optionsSummary, summary])
 
     const credentialOptions = useMemo(() => {
-        const sourceSummary  = optionsSummary ?? summary
+        const sourceSummary = optionsSummary ?? summary
         const summaryOptions = buildCredentialOptionsFromSummary(sourceSummary, aliases)
         if (summaryOptions.length > 0) {
             return summaryOptions
         }
 
         if (authFileMap && authFileMap.size > 0) {
-            const seen    = new Set<string>()
+            const seen = new Set<string>()
             const options = Array.from(authFileMap.values()).reduce<
                 Array<{ value: string; label: string; sortKey: string }>
             >((result, info) => {
@@ -215,12 +204,12 @@ export function FilterBar({
                 }
                 seen.add(rawName)
                 const provider = info.type || inferProviderFromAuthFileName(rawName)
-                const source   = formatAuthFileDisplayName(rawName) || info.name
+                const source = formatAuthFileDisplayName(rawName) || info.name
                 result.push({
-                                value: rawName,
-                                label: formatCredentialOptionLabel(provider, source, '', aliases, rawName),
-                                sortKey: `${normalizeCredentialProviderForDisplay(provider)}::${source.toLowerCase()}`,
-                            })
+                    value: rawName,
+                    label: formatCredentialOptionLabel(provider, source, '', aliases, rawName),
+                    sortKey: `${normalizeCredentialProviderForDisplay(provider)}::${source.toLowerCase()}`,
+                })
                 return result
             }, [])
             return options
@@ -229,7 +218,7 @@ export function FilterBar({
         }
 
         const sources = getCredentialSourcesFromUsage(usage)
-        return sources.sort().map((source) => ({ value: source, label: source }))
+        return sources.sort().map(source => ({ value: source, label: source }))
     }, [usage, optionsSummary, summary, aliases, authFileMap])
 
     const apiKeyOptions = useMemo(() => {
@@ -241,13 +230,14 @@ export function FilterBar({
         // 守恒等于 totals，允许用户选它来定向看 OAuth 流量,后端 inClause
         // 已支持 NULL 分支(IS NULL OR IN ...)，
         return summaryToApiKeyStats(sourceSummary.by_api_key, aliases)
-            .filter((row) => row.key?.trim())
+            .filter(row => row.key?.trim())
             .sort((a, b) => a.model.localeCompare(b.model) || a.key!.localeCompare(b.key!))
-            .map((row) => ({
+            .map(row => ({
                 value: row.key!,
-                label: row.key === NONE_API_KEY_SENTINEL
-                       ? t('usage_stats.filter_api_key_none', { defaultValue: '(无 API Key / OAuth)' })
-                       : row.model,
+                label:
+                    row.key === NONE_API_KEY_SENTINEL
+                        ? t('usage_stats.filter_api_key_none', { defaultValue: '(无 API Key / OAuth)' })
+                        : row.model,
             }))
     }, [optionsSummary, summary, aliases, t])
 
@@ -257,7 +247,7 @@ export function FilterBar({
             { value: STATUS_SUCCESS, label: t('stats.success') },
             { value: STATUS_FAILURE, label: t('stats.failure') },
         ],
-        [t],
+        [t]
     )
 
     return (
@@ -310,7 +300,7 @@ export function FilterBar({
                                 onChange={onSelectedApiKeysChange}
                                 allLabel={t('usage_stats.filter_all')}
                                 fullWidth={false}
-                                ariaLabel='API Key'
+                                ariaLabel="API Key"
                                 className={styles.filterSelect}
                             />
                         </div>
@@ -322,12 +312,12 @@ export function FilterBar({
                                 value={selectedSpeed}
                                 options={[
                                     { value: '', label: t('usage_stats.filter_all') },
-                                    ...REQUEST_SPEEDS.map((speed) => ({
+                                    ...REQUEST_SPEEDS.map(speed => ({
                                         value: speed,
                                         label: t(`usage_stats.request_events_speed_${speed}`),
                                     })),
                                 ]}
-                                onChange={(speed) => onSelectedSpeedChange(speed as RequestSpeed | '')}
+                                onChange={speed => onSelectedSpeedChange(speed as RequestSpeed | '')}
                                 fullWidth={false}
                                 ariaLabel={t('usage_stats.request_events_actual_speed')}
                                 className={styles.statusSelect}
@@ -350,12 +340,14 @@ export function FilterBar({
                 </div>
             </div>
             <div className={styles.actions}>
-                {onClearFilters && <Button variant='ghost' size='sm' onClick={onClearFilters}>
-                    {t('usage_stats.clear_filters')}
-                </Button>}
+                {onClearFilters && (
+                    <Button variant="ghost" size="sm" onClick={onClearFilters}>
+                        {t('usage_stats.clear_filters')}
+                    </Button>
+                )}
                 <Button
-                    variant='secondary'
-                    size='sm'
+                    variant="secondary"
+                    size="sm"
                     onClick={onExport}
                     loading={exporting}
                     disabled={loading || importing || exportDisabled}
@@ -363,8 +355,8 @@ export function FilterBar({
                     {t('usage_stats.export_backup', { defaultValue: 'Export backup' })}
                 </Button>
                 <Button
-                    variant='secondary'
-                    size='sm'
+                    variant="secondary"
+                    size="sm"
                     onClick={onImport}
                     loading={importing}
                     disabled={loading || exporting}
@@ -372,8 +364,8 @@ export function FilterBar({
                     {t('usage_stats.import')}
                 </Button>
                 <Button
-                    variant='secondary'
-                    size='sm'
+                    variant="secondary"
+                    size="sm"
                     onClick={onRefresh}
                     loading={loading}
                     disabled={exporting || importing}

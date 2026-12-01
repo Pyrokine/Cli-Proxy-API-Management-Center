@@ -70,8 +70,8 @@ for (const name of
     ]) {
     scope[name] = sourceCallback(file, name, scope)
 }
-const toInputs                                                             = scope.speedRatesToInputs as (rules?: ModelCatalogSpeedRate[]) => RateDraft[]
-const parse                                                                = scope.parseSpeedRates as (rules: RateDraft[]) => ModelCatalogSpeedRate[] | null
+const toInputs = scope.speedRatesToInputs as (rules?: ModelCatalogSpeedRate[]) => RateDraft[]
+const parse = scope.parseSpeedRates as (rules: RateDraft[]) => ModelCatalogSpeedRate[] | null
 const original: ModelCatalogPrice & { future_metadata: { keep: boolean } } = {
     prompt: 1, completion: 2, cache: 0.1, cache_read: 0.1, cache_write: 0.2, cache_write_5m: 0.3, cache_write_1h: 0.4,
     status: 'partial', auto_apply: false, currency: 'USD', source: 'synthetic-base-source',
@@ -106,13 +106,14 @@ const originalFields                                                       = {
     group: '',
     enabled: true,
 }
-const draft                                                                = (price: ModelCatalogPrice | null = original): Draft => ({
+const draft = (price: ModelCatalogPrice | null = original): Draft => ({
     originalModel: 'fixture-model',
     model: 'fixture-model',
     ...originalFields,
     original: originalFields,
     aliasesText: '', ...((scope.priceToInputs as (price: ModelCatalogPrice | null) => Pick<Draft,
-        'prompt' | 'completion' | 'cacheRead' | 'cacheWrite' | 'cacheWrite5m' | 'cacheWrite1h' | 'cacheWrite30m' | 'cacheWrite12h'>)(
+        'prompt' | 'completion' |
+            'cacheRead' | 'cacheWrite' | 'cacheWrite5m' | 'cacheWrite1h' | 'cacheWrite30m' | 'cacheWrite12h'>)(
         price)),
     originalPrice: price,
     priceRules: priceRulesToInputs(price, !price),
@@ -145,7 +146,7 @@ async function save(input: Draft, error?: Error, readbackPrice?: ModelCatalogPri
         models: [{ name: 'fixture-model' }], recalculation_pending: true,
     }
     let recalculations                                                                                        = 0
-    const action                                                                                              = sourceCallback<() => Promise<void>>(
+    const action = sourceCallback<() => Promise<void>>(
         file,
         'saveEdit',
         {
@@ -403,9 +404,9 @@ test('the actual rule controls add, edit and remove rules without mutating the o
     const find     = (type: unknown, label: string) => elements(editor(rules, onChange)).find((element) =>
                                                                                                   element.type ===
                                                                                                   type &&
-                                                                                                  (element.props.label ===
+        (element.props.label ===
                                                                                                    label ||
-                                                                                                   element.props.children ===
+        element.props.children ===
                                                                                                    label))!
     ;(find(Button, 'model_management.speed_rate_add').props.onClick as () => void)()
     expect(rules).toHaveLength(2)

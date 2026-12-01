@@ -2827,6 +2827,7 @@
         "request_events_upstream_url": "CPA 請求目標",
         "request_events_upstream_model": "實際轉發模型",
         "request_events_requested_tier": "申請檔位",
+        "request_events_sent_tier": "送出檔位",
         "request_events_requested_speed": "申請速度",
         "request_events_upstream_reported": "上游自報",
         "request_events_response_model": "返回模型",
@@ -3081,7 +3082,8 @@
         "request_events_log_disabled": "request-log 關閉",
         "request_events_log_enable_hint_short": "在日誌查看或設定面板開啟",
         "request_events_log_enabled_guide": "新請求已開啟完整請求日誌，每列狀態反映該請求的實際日誌記錄情況，提供查看日誌或下載操作時可讀取對應日誌；日誌開關位於記錄檢視",
-        "request_events_log_disabled_guide": "目前關閉完整請求日誌，API 失敗請求（包括 HTTP 4xx/5xx 和轉送錯誤）仍會保留錯誤請求記錄，可在記錄檢視的錯誤請求記錄中預覽或下載；在記錄檢視的記錄內容頁點擊開啟請求日誌後，新成功請求也會記錄；既有列保留各自的日誌狀態",
+        "request_events_log_disabled_guide":
+"目前關閉完整請求日誌，API 失敗請求（包括 HTTP 4xx/5xx 和轉送錯誤）仍會保留錯誤請求記錄，可在記錄檢視的錯誤請求記錄中預覽或下載；在記錄檢視的記錄內容頁點擊開啟請求日誌後，新成功請求也會記錄；既有列保留各自的日誌狀態",
         "request_events_metric_guide": "總耗時是代理記錄的整次請求時長，記錄耗時來自舊用量記錄；記錄檢視中的耗時來自代理存取記錄，單次上游嘗試的耗時請查看請求日誌；輸入 Tokens 是請求回報的輸入用量；快取命中 = 快取讀取 Tokens / 輸入 Tokens，舊記錄使用快取 Tokens，快取寫入不計入命中；推理設定顯示已記錄的強度、模式或預算，思考 Tokens 的實際用量顯示在 Token 欄；缺失欄位顯示未記錄；請求 ID 用於尋找對應的請求日誌",
         "request_events_field_guide_title": "欄位含義",
         "request_events_cost_guide": "費用按模型管理中的單價與請求用量計算；請求時費用保留當次結果，重新計算只更新目前費用",

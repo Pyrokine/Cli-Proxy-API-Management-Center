@@ -1541,7 +1541,8 @@
         "request_events_response_url_source_connection": "Из рукопожатия установленного соединения",
         "request_events_response_url_source_websocket": "Из этого рукопожатия WebSocket",
         "request_events_response_url_source_http": "Из этого HTTP-ответа",
-        "request_events_response_url_connection_reused": "У повторно используемого соединения не записан URL рукопожатия",
+        "request_events_response_url_connection_reused":
+            "У повторно используемого соединения не записан URL рукопожатия",
         "request_events_response_url_not_provided": "Провайдер не вернул конечный URL",
         "request_events_response_url_unavailable": "В ответе нет доступного URL",
         "request_events_response_url_no_response": "Ответ провайдера не получен",
@@ -1551,7 +1552,8 @@
         "request_events_usage_cost": "Токены и стоимость",
         "request_events_result_duration": "Результат и время",
         "request_events_request_summary": "Запрос",
-        "request_events_speed_filter_unsupported": "Сервер не подтвердил фильтрацию по скорости. Обновите сервер и повторите попытку.",
+        "request_events_speed_filter_unsupported":
+            "Сервер не подтвердил фильтрацию по скорости. Обновите сервер и повторите попытку.",
         "request_events_actual_speed": "Фактический режим обработки",
         "request_events_speed_standard": "Стандартный",
         "request_events_speed_fast": "Быстрый",
@@ -1578,6 +1580,7 @@
         "request_events_upstream_url": "Цель запроса CPA",
         "request_events_upstream_model": "Переданная модель",
         "request_events_requested_tier": "Запрошенный уровень",
+        "request_events_sent_tier": "Отправленный уровень",
         "request_events_requested_speed": "Запрошенная скорость",
         "request_events_upstream_reported": "Сообщено upstream-сервером",
         "request_events_response_model": "Модель в ответе",
@@ -1625,7 +1628,8 @@
         "export_json": "Экспорт JSON",
         "export_success": "Экспорт использования скачан",
         "export_limit_exceeded": "Экспорт содержит более {{limit}} событий. Сузьте диапазон времени или фильтры.",
-        "import_success": "Импорт завершён: добавлено {{added}}, пропущено {{skipped}}, всего {{total}}, ошибок {{failed}}",
+        "import_success":
+            "Импорт завершён: добавлено {{added}}, пропущено {{skipped}}, всего {{total}}, ошибок {{failed}}",
         "import_invalid": "Недопустимый файл экспорта использования",
         "dimension_label": "Измерение графика",
         "dimension_total": "Итого",
@@ -1657,9 +1661,11 @@
         "model_price_saved": "Цена модели сохранена",
         "model_price_saved_local": "Цена модели сохранена в локальном кэше, сервер недоступен",
         "model_price_apply_defaults": "Применить значения из репозитория",
-        "model_price_apply_defaults_confirm": "Заменить текущую таблицу цен значениями из репозитория и сразу пересчитать исторические расходы",
+        "model_price_apply_defaults_confirm":
+            "Заменить текущую таблицу цен значениями из репозитория и сразу пересчитать исторические расходы",
         "model_price_model_required": "Выберите модель для задания цены",
-        "unknown_model_hint": "Модели, отсутствующие в списке доступных, все равно будут учитываться при расчёте стоимости.",
+        "unknown_model_hint":
+            "Модели, отсутствующие в списке доступных, все равно будут учитываться при расчёте стоимости.",
         "cost_trend": "Обзор стоимости",
         "cost_axis_label": "Стоимость ($)",
         "cost_need_price": "Задайте стоимость модели, чтобы увидеть статистику затрат",
@@ -1700,7 +1706,8 @@
         "storage_upgrade_complete": "Обновление исторических данных завершено",
         "storage_upgrade_error": "Ошибка обновления исторических данных",
         "storage_upgrade_events": "Обновлено {{done}} / {{total}} событий",
-        "storage_upgrade_unsupported": "Сервер не поддерживает отображение прогресса обновления исторических данных (HTTP {{status}})",
+        "storage_upgrade_unsupported":
+            "Сервер не поддерживает отображение прогресса обновления исторических данных (HTTP {{status}})",
         "credential_stats": "Статистика учётных данных",
         "credential_name": "Учётные данные",
         "filter_api_key": "Ключ API",
@@ -1712,7 +1719,8 @@
         "request_events_filter_source": "Источник",
         "request_events_filter_auth_index": "Индекс авторизации",
         "request_events_search_placeholder": "Поиск по модели, источнику...",
-        "request_events_alias_load_failed": "Не удалось загрузить псевдонимы моделей. В списке показаны только исходные имена моделей",
+        "request_events_alias_load_failed":
+            "Не удалось загрузить псевдонимы моделей. В списке показаны только исходные имена моделей",
         "request_events_timestamp": "Время",
         "request_events_source": "Источник",
         "request_events_auth_index": "Индекс авторизации",
@@ -1768,7 +1776,8 @@
         "avg_time": "Средняя задержка",
         "thinking_intensity": "Интенсивность размышления",
         "request_events_thinking_column": "Настройки рассуждения",
-        "latency_unit_hint": "Длительность берётся из поля {{field}} и интерпретируется как {{unit}} перед форматированием.",
+        "latency_unit_hint":
+            "Длительность берётся из поля {{field}} и интерпретируется как {{unit}} перед форматированием.",
         "input_tokens": "Входные токены",
         "output_tokens": "Выходные токены",
         "request_events_input_short": "Ввод",
@@ -1797,13 +1806,15 @@
         "retention_max_db_size": "Лимит размера базы данных",
         "retention_max_db_size_hint": "Ограничивает общий размер events.db, WAL и SHM. 0 отключает лимит.",
         "retention_warning_threshold": "Порог предупреждения (%)",
-        "retention_warning_threshold_hint": "Введите число от 1 до 100. Предупреждение появится, когда размер базы достигнет этого процента от лимита.",
+        "retention_warning_threshold_hint":
+            "Введите число от 1 до 100. Предупреждение появится, когда размер базы достигнет этого процента от лимита.",
         "retention_db_size_warning": "Размер базы данных приближается к лимиту.",
         "retention_db_size_capped": "Лимит размера базы данных достигнут. Новые записи и импорт отклоняются.",
         "trim_success": "Очистка завершена",
         "trim_failed": "Ошибка очистки",
         "trim_confirm_title": "Подтвердить очистку",
-        "trim_confirm_message": "Безвозвратно удалить записи? Дат: {{count}}, оценка объёма: {{size}}, период: {{from}}–{{to}}",
+        "trim_confirm_message":
+            "Безвозвратно удалить записи? Дат: {{count}}, оценка объёма: {{size}}, период: {{from}}–{{to}}",
         "trim_confirm_empty": "Нет данных, соответствующих текущим правилам хранения.",
         "trim_preview_failed": "Не удалось загрузить предварительный просмотр очистки",
         "import_confirm_title": "Подтвердить импорт",
@@ -1842,15 +1853,20 @@
         "request_events_recorded_latency": "Записано",
         "request_events_request_log": "Журнал запроса",
         "request_events_missing_metadata_hint": "В исторических событиях нет этих метаданных",
-        "request_events_log_disabled_hint": "Включите request-log в журналах или настройках; журналы появятся только для новых запросов",
-        "model_price_migrated_hint": "Цены моделей перенесены в управление моделями вместе с псевдонимами и глобальным включением",
+        "request_events_log_disabled_hint":
+            "Включите request-log в журналах или настройках; журналы появятся только для новых запросов",
+        "model_price_migrated_hint":
+            "Цены моделей перенесены в управление моделями вместе с псевдонимами и глобальным включением",
         "no_thinking": "Без thinking",
         "range_start_unavailable": "Не удалось определить время первого запроса",
         "previous_results_shown": "Показаны последние загруженные результаты",
         "export_backup": "Экспорт резервной копии",
-        "request_events_export_scope": "Экспорт учитывает показанный период и все фильтры таблицы, включая результат и поиск",
-        "request_events_page_load_failed": "Не удалось загрузить страницу {{requested}}. Показана последняя загруженная страница ({{shown}})",
-        "request_events_paging_limit": "Доступны страницы 1–{{maxPage}}. Сузьте период или уточните фильтры, чтобы увидеть другие записи",
+        "request_events_export_scope":
+            "Экспорт учитывает показанный период и все фильтры таблицы, включая результат и поиск",
+        "request_events_page_load_failed":
+            "Не удалось загрузить страницу {{requested}}. Показана последняя загруженная страница ({{shown}})",
+        "request_events_paging_limit":
+            "Доступны страницы 1–{{maxPage}}. Сузьте период или уточните фильтры, чтобы увидеть другие записи",
         "backup_password": "Пароль резервной копии",
         "backup_password_repeat": "Повторите пароль резервной копии",
         "backup_password_required": "Введите пароль резервной копии",

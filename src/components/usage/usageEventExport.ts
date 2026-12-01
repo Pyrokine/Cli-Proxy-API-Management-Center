@@ -1,6 +1,6 @@
-import type {EventsResponse, UsageEvent} from '@/services/api/usage'
+import type { EventsResponse, UsageEvent } from '@/services/api/usage'
 
-export const USAGE_EVENT_EXPORT_PAGE_SIZE  = 500
+export const USAGE_EVENT_EXPORT_PAGE_SIZE = 500
 export const MAX_USAGE_EVENT_EXPORT_EVENTS = 10000
 
 export class UsageEventExportLimitError extends Error {
@@ -20,17 +20,17 @@ interface CreateUsageEventExportOptions {
 }
 
 export async function createUsageEventExport({
-                                                 format,
-                                                 signal,
-                                                 csvHeader,
-                                                 fetchPage,
-                                                 formatCsvRow,
-                                                 formatJsonEvent,
-                                             }: CreateUsageEventExportOptions): Promise<Blob | null> {
+    format,
+    signal,
+    csvHeader,
+    fetchPage,
+    formatCsvRow,
+    formatJsonEvent,
+}: CreateUsageEventExportOptions): Promise<Blob | null> {
     const parts: BlobPart[] = format === 'csv' ? [`${csvHeader.join(',')}\n`] : ['[']
-    let currentPage         = 1
-    let exportedCount       = 0
-    let firstJsonEvent      = true
+    let currentPage = 1
+    let exportedCount = 0
+    let firstJsonEvent = true
 
     while (true) {
         if (signal.aborted) {
@@ -49,7 +49,7 @@ export async function createUsageEventExport({
             parts.push(`${pageRows.join('\n')}\n`)
         } else {
             const pageEvents = data.events.map((event, index) =>
-                                                   JSON.stringify(formatJsonEvent(event, exportedCount + index)),
+                JSON.stringify(formatJsonEvent(event, exportedCount + index))
             )
             if (pageEvents.length) {
                 parts.push(`${firstJsonEvent ? '' : ','}${pageEvents.join(',')}`)

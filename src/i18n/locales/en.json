@@ -1535,7 +1535,8 @@
         "request_events_usage_cost": "Usage / cost",
         "request_events_result_duration": "Result / duration",
         "request_events_request_summary": "Request",
-        "request_events_speed_filter_unsupported": "The server did not confirm speed filtering. Upgrade the server and retry.",
+        "request_events_speed_filter_unsupported":
+            "The server did not confirm speed filtering. Upgrade the server and retry.",
         "request_events_actual_speed": "Actual processing mode",
         "request_events_speed_standard": "Standard",
         "request_events_speed_fast": "Fast",
@@ -1562,6 +1563,7 @@
         "request_events_upstream_url": "CPA request target",
         "request_events_upstream_model": "Forwarded model",
         "request_events_requested_tier": "Requested tier",
+        "request_events_sent_tier": "Forwarded tier",
         "request_events_requested_speed": "Requested speed",
         "request_events_upstream_reported": "Reported by upstream",
         "request_events_response_model": "Returned model",
@@ -1641,7 +1643,8 @@
         "model_price_saved": "Model price saved",
         "model_price_saved_local": "Model price saved to local cache, server is unavailable",
         "model_price_apply_defaults": "Apply repository defaults",
-        "model_price_apply_defaults_confirm": "Replace the current price table with repository defaults and recalculate historical costs now",
+        "model_price_apply_defaults_confirm":
+            "Replace the current price table with repository defaults and recalculate historical costs now",
         "model_price_model_required": "Please choose a model to set pricing",
         "unknown_model_hint": "This list also includes models seen in historical usage even if the current /models response no longer returns them, and you can still maintain their prices.",
         "cost_trend": "Cost Overview",
@@ -1684,7 +1687,8 @@
         "storage_upgrade_complete": "Historical data upgrade complete",
         "storage_upgrade_error": "Historical data upgrade failed",
         "storage_upgrade_events": "Upgraded {{done}} / {{total}} events",
-        "storage_upgrade_unsupported": "This server does not support historical data upgrade progress (HTTP {{status}})",
+        "storage_upgrade_unsupported":
+            "This server does not support historical data upgrade progress (HTTP {{status}})",
         "credential_stats": "Credential Statistics",
         "credential_name": "Credential",
         "filter_api_key": "API Key",
@@ -1781,13 +1785,15 @@
         "retention_max_db_size": "Database size cap",
         "retention_max_db_size_hint": "Limit the combined size of events.db, WAL, and SHM. Use 0 to disable.",
         "retention_warning_threshold": "Warning threshold (%)",
-        "retention_warning_threshold_hint": "Enter 1–100. Show a warning when database size reaches this percentage of its limit.",
+        "retention_warning_threshold_hint":
+            "Enter 1–100. Show a warning when database size reaches this percentage of its limit.",
         "retention_db_size_warning": "Database size is approaching the configured cap.",
         "retention_db_size_capped": "Database size cap reached. New writes and imports are refused.",
         "trim_success": "Trim complete",
         "trim_failed": "Trim failed",
         "trim_confirm_title": "Confirm Trim",
-        "trim_confirm_message": "Permanently delete records for {{count}} dates (estimated {{size}}), covering {{from}} to {{to}}?",
+        "trim_confirm_message":
+            "Permanently delete records for {{count}} dates (estimated {{size}}), covering {{from}} to {{to}}?",
         "trim_confirm_empty": "No data matches the current retention rules.",
         "trim_preview_failed": "Failed to load trim preview",
         "import_confirm_title": "Confirm Import",
@@ -1826,15 +1832,20 @@
         "request_events_recorded_latency": "Recorded",
         "request_events_request_log": "Request log",
         "request_events_missing_metadata_hint": "Historical events do not contain this metadata",
-        "request_events_log_disabled_hint": "Enable request-log in Logs or Config; only new requests will generate request logs",
-        "model_price_migrated_hint": "Model pricing has moved to Model Management, together with aliases and global enablement",
+        "request_events_log_disabled_hint":
+            "Enable request-log in Logs or Config; only new requests will generate request logs",
+        "model_price_migrated_hint":
+            "Model pricing has moved to Model Management, together with aliases and global enablement",
         "no_thinking": "No thinking",
         "range_start_unavailable": "Could not find the first request time",
         "previous_results_shown": "Showing the last loaded results",
         "export_backup": "Export backup",
-        "request_events_export_scope": "Exports the displayed time range and all table filters, including result and search",
-        "request_events_page_load_failed": "Could not load page {{requested}}; showing the last loaded results (page {{shown}})",
-        "request_events_paging_limit": "Pages 1–{{maxPage}} are available; narrow the time range or filters to see more matches",
+        "request_events_export_scope":
+            "Exports the displayed time range and all table filters, including result and search",
+        "request_events_page_load_failed":
+            "Could not load page {{requested}}; showing the last loaded results (page {{shown}})",
+        "request_events_paging_limit":
+            "Pages 1–{{maxPage}} are available; narrow the time range or filters to see more matches",
         "backup_password": "Backup password",
         "backup_password_repeat": "Repeat backup password",
         "backup_password_required": "Enter a backup password",

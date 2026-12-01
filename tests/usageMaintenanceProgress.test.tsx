@@ -153,7 +153,8 @@ describe('usage maintenance progress', () => {
         })
         const children = React.Children.toArray(Settings().props.children) as React.ReactElement[]
         expect(children[0].type).toBe(Card)
-        const tasks = React.Children.toArray((children[0].props as React.PropsWithChildren).children) as React.ReactElement<{
+        const tasks = React.Children.toArray(
+            (children[0].props as React.PropsWithChildren).children) as React.ReactElement<{
             embedded: boolean
         }>[]
         expect(tasks[0].type).toBe(UsageStorageUpgradeCard)

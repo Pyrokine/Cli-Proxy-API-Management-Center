@@ -1,22 +1,26 @@
-import {Sheet, type SheetColumn} from '@/components/common/Sheet'
-import {Card} from '@/components/ui/Card'
-import {formatAuthFileDisplayName, inferProviderFromAuthFileName} from '@/features/authFiles/constants'
-import {useDataStatus} from '@/hooks/useDataStatus'
+import { Sheet, type SheetColumn } from '@/components/common/Sheet'
+import { Card } from '@/components/ui/Card'
+import { formatAuthFileDisplayName, inferProviderFromAuthFileName } from '@/features/authFiles/constants'
+import { useDataStatus } from '@/hooks/useDataStatus'
 import styles from '@/pages/UsagePage.module.scss'
-import type {UsageSummary} from '@/services/api/usage'
-import type {GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig} from '@/types'
-import type {CredentialInfo} from '@/types/sourceInfo'
+import type { UsageSummary } from '@/services/api/usage'
+import type { GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types'
+import type { CredentialInfo } from '@/types/sourceInfo'
 import {
     buildCandidateUsageSourceIds,
     collectUsageDetails,
     formatCompactNumber,
     normalizeAuthIndex,
 } from '@/utils/usage'
-import {type SummaryCredentialEntry, summaryToCredentialEntries} from '@/utils/usage/summaryHelpers'
-import {useMemo} from 'react'
-import {useTranslation} from 'react-i18next'
-import type {UsagePayload} from './hooks/useUsageData'
-import {SuccessRateCell} from './SuccessRateCell'
+import {
+    formatUsageProviderLabel as capitalizeProvider,
+    type SummaryCredentialEntry,
+    summaryToCredentialEntries,
+} from '@/utils/usage/summaryHelpers'
+import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { UsagePayload } from './hooks/useUsageData'
+import { SuccessRateCell } from './SuccessRateCell'
 
 interface CredentialStatsCardProps {
     usage: UsagePayload | null
@@ -34,21 +38,11 @@ interface CredentialStatsCardProps {
     aliases?: Record<string, string>
 }
 
-function capitalizeProvider(name: string): string {
-    if (!name) {
-        return ''
-    }
-    if (name === 'gemini-cli' || name === 'aistudio') {
-        return 'Gemini'
-    }
-    if (name === 'antigravity') {
-        return 'Claude'
-    }
-    return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()
-}
-
 function formatCredentialDisplay(
-    provider: string, source: string, aliases?: Record<string, string>, aliasKey = source,
+    provider: string,
+    source: string,
+    aliases?: Record<string, string>,
+    aliasKey = source
 ): string {
     const aliasOrSource = aliases?.[aliasKey]?.trim() || aliases?.[source]?.trim() || source
     if (provider) {
@@ -60,14 +54,14 @@ function formatCredentialDisplay(
 function formatCredentialDisplayFromAuthFile(
     file: CredentialInfo | undefined,
     fallbackSource: string,
-    aliases?: Record<string, string>,
+    aliases?: Record<string, string>
 ): string {
     if (!file) {
         return formatCredentialDisplay('', fallbackSource, aliases)
     }
 
     const provider = file.type || inferProviderFromAuthFileName(file.name)
-    const source   = formatAuthFileDisplayName(file.name) || fallbackSource
+    const source = formatAuthFileDisplayName(file.name) || fallbackSource
     return formatCredentialDisplay(provider, source, aliases, file.rawName || file.name)
 }
 
@@ -89,17 +83,17 @@ interface CredentialBucket {
 }
 
 export function CredentialStatsCard({
-                                        usage,
-                                        loading,
-                                        geminiKeys,
-                                        claudeConfigs,
-                                        codexConfigs,
-                                        vertexConfigs,
-                                        openaiProviders,
-                                        authFileMap,
-                                        summary,
-                                        aliases,
-                                    }: CredentialStatsCardProps) {
+    usage,
+    loading,
+    geminiKeys,
+    claudeConfigs,
+    codexConfigs,
+    vertexConfigs,
+    openaiProviders,
+    authFileMap,
+    summary,
+    aliases,
+}: CredentialStatsCardProps) {
     const { t } = useTranslation()
 
     // Aggregate rows: all from bySource only (no separate byAuthIndex rows to avoid duplicates).
@@ -107,25 +101,25 @@ export function CredentialStatsCard({
     const rows = useMemo((): CredentialRow[] => {
         // Build bySource map: prefer summary.by_credential (covers all history),
         // fall back to collectUsageDetails(usage) (today only)
-        const bySource: Record<string, CredentialBucket>             = {}
+        const bySource: Record<string, CredentialBucket> = {}
         const summarySourceBuckets: Record<string, CredentialBucket> = {}
-        const summaryEntriesByMatchKey                               = new Map<string, SummaryCredentialEntry[]>()
-        const result: CredentialRow[]                                = []
-        const consumedSourceIds                                      = new Set<string>()
-        const consumedSummaryFilterKeys                              = new Set<string>()
-        const authIndexToRowIndex                                    = new Map<string, number>()
-        const sourceToAuthIndex                                      = new Map<string, string>()
-        const sourceToAuthFile                                       = new Map<string, CredentialInfo>()
-        const fallbackByAuthIndex                                    = new Map<string, CredentialBucket>()
+        const summaryEntriesByMatchKey = new Map<string, SummaryCredentialEntry[]>()
+        const result: CredentialRow[] = []
+        const consumedSourceIds = new Set<string>()
+        const consumedSummaryFilterKeys = new Set<string>()
+        const authIndexToRowIndex = new Map<string, number>()
+        const sourceToAuthIndex = new Map<string, string>()
+        const sourceToAuthFile = new Map<string, CredentialInfo>()
+        const fallbackByAuthIndex = new Map<string, CredentialBucket>()
 
         const summaryCredentials: SummaryCredentialEntry[] = summary?.by_credential
-                                                             ? summaryToCredentialEntries(summary.by_credential)
-                                                             : []
+            ? summaryToCredentialEntries(summary.by_credential)
+            : []
 
         if (summaryCredentials.length > 0) {
-            summaryCredentials.forEach((entry) => {
-                const matchKey                 = entry.provider ? entry.filterKey : entry.normalizedSourceId
-                const bucket                   = summarySourceBuckets[matchKey] ?? { success: 0, failure: 0 }
+            summaryCredentials.forEach(entry => {
+                const matchKey = entry.provider ? entry.filterKey : entry.normalizedSourceId
+                const bucket = summarySourceBuckets[matchKey] ?? { success: 0, failure: 0 }
                 bucket.success += entry.success
                 bucket.failure += entry.failure
                 summarySourceBuckets[matchKey] = bucket
@@ -137,9 +131,9 @@ export function CredentialStatsCard({
         } else if (usage) {
             // Fall back to client-side aggregation from today's data
             const details = collectUsageDetails(usage)
-            details.forEach((detail) => {
-                const authIdx  = normalizeAuthIndex(detail.auth_index)
-                const source   = detail.source
+            details.forEach(detail => {
+                const authIdx = normalizeAuthIndex(detail.auth_index)
+                const source = detail.source
                 const isFailed = detail.failed
 
                 if (!source) {
@@ -185,7 +179,7 @@ export function CredentialStatsCard({
             }
             target.success += bucket.success
             target.failure += bucket.failure
-            target.total       = target.success + target.failure
+            target.total = target.success + target.failure
             target.successRate = target.total > 0 ? (target.success / target.total) * 100 : 100
         }
 
@@ -202,7 +196,7 @@ export function CredentialStatsCard({
                 }
 
                 const summaryKeys = provider ? [`${provider}:${id}`, id] : [id]
-                summaryKeys.forEach((summaryKey) => {
+                summaryKeys.forEach(summaryKey => {
                     const summaryBucket = summarySourceBuckets[summaryKey]
                     if (!summaryBucket) {
                         return
@@ -210,7 +204,7 @@ export function CredentialStatsCard({
                     success += summaryBucket.success
                     failure += summaryBucket.failure
                     const entries = summaryEntriesByMatchKey.get(summaryKey) ?? []
-                    entries.forEach((entry) => consumedSummaryFilterKeys.add(entry.filterKey))
+                    entries.forEach(entry => consumedSummaryFilterKeys.add(entry.filterKey))
                 })
             }
             return { success, failure }
@@ -220,14 +214,14 @@ export function CredentialStatsCard({
             const total = bucket.success + bucket.failure
             if (total > 0) {
                 result.push({
-                                key,
-                                displayName,
-                                type,
-                                success: bucket.success,
-                                failure: bucket.failure,
-                                total,
-                                successRate: (bucket.success / total) * 100,
-                            })
+                    key,
+                    displayName,
+                    type,
+                    success: bucket.success,
+                    failure: bucket.failure,
+                    total,
+                    successRate: (bucket.success / total) * 100,
+                })
             }
         }
 
@@ -237,44 +231,26 @@ export function CredentialStatsCard({
             prefix: string | undefined,
             name: string,
             type: string,
-            rowKey: string,
+            rowKey: string
         ) => {
             const bucket = sumCandidates(buildCandidateUsageSourceIds({ apiKey, prefix }), type)
             pushRowIfNonEmpty(
                 bucket,
                 rowKey,
                 aliases?.[apiKey]?.trim() || aliases?.[prefix ?? '']?.trim() || name,
-                type,
+                type
             )
         }
 
         // Provider rows — one row per config, stats merged across all its candidate source IDs
         geminiKeys.forEach((c, i) =>
-                               addConfigRow(
-                                   c.apiKey,
-                                   c.prefix,
-                                   c.prefix?.trim() || `Gemini #${i + 1}`,
-                                   'gemini',
-                                   `gemini:${i}`,
-                               ),
+            addConfigRow(c.apiKey, c.prefix, c.prefix?.trim() || `Gemini #${i + 1}`, 'gemini', `gemini:${i}`)
         )
         claudeConfigs.forEach((c, i) =>
-                                  addConfigRow(
-                                      c.apiKey,
-                                      c.prefix,
-                                      c.prefix?.trim() || `Claude #${i + 1}`,
-                                      'claude',
-                                      `claude:${i}`,
-                                  ),
+            addConfigRow(c.apiKey, c.prefix, c.prefix?.trim() || `Claude #${i + 1}`, 'claude', `claude:${i}`)
         )
         codexConfigs.forEach((c, i) =>
-                                 addConfigRow(
-                                     c.apiKey,
-                                     c.prefix,
-                                     c.prefix?.trim() || `Codex #${i + 1}`,
-                                     'codex',
-                                     `codex:${i}`,
-                                 ),
+            addConfigRow(c.apiKey, c.prefix, c.prefix?.trim() || `Codex #${i + 1}`, 'codex', `codex:${i}`)
         )
         vertexConfigs.forEach((c, i) => {
             addConfigRow(c.apiKey, c.prefix, c.prefix?.trim() || `Vertex #${i + 1}`, 'vertex', `vertex:${i}`)
@@ -282,13 +258,13 @@ export function CredentialStatsCard({
         // OpenAI compatibility providers — one row per provider,
         // merged across all apiKey entries (prefix counted once).
         openaiProviders.forEach((provider, providerIndex) => {
-            const prefix      = provider.prefix
+            const prefix = provider.prefix
             const displayName = prefix?.trim() || provider.name || `OpenAI #${providerIndex + 1}`
 
             const candidates = new Set<string>()
-            buildCandidateUsageSourceIds({ prefix }).forEach((id) => candidates.add(id))
-            ;(provider.apiKeyEntries || []).forEach((entry) => {
-                buildCandidateUsageSourceIds({ apiKey: entry.apiKey }).forEach((id) => candidates.add(id))
+            buildCandidateUsageSourceIds({ prefix }).forEach(id => candidates.add(id))
+            ;(provider.apiKeyEntries || []).forEach(entry => {
+                buildCandidateUsageSourceIds({ apiKey: entry.apiKey }).forEach(id => candidates.add(id))
             })
 
             pushRowIfNonEmpty(sumCandidates(candidates, 'openai'), `openai:${providerIndex}`, displayName, 'openai')
@@ -299,28 +275,28 @@ export function CredentialStatsCard({
             if (consumedSourceIds.has(key)) {
                 return
             }
-            const total         = bucket.success + bucket.failure
-            const authFile      = sourceToAuthFile.get(key)
+            const total = bucket.success + bucket.failure
+            const authFile = sourceToAuthFile.get(key)
             const displaySource = bucket.source || key
-            const row           = {
+            const row = {
                 key,
                 displayName: authFile
-                             ? formatCredentialDisplayFromAuthFile(authFile, displaySource, aliases)
-                             : formatCredentialDisplay(bucket.provider ?? '', displaySource, aliases),
+                    ? formatCredentialDisplayFromAuthFile(authFile, displaySource, aliases)
+                    : formatCredentialDisplay(bucket.provider ?? '', displaySource, aliases),
                 type: authFile?.type || '',
                 success: bucket.success,
                 failure: bucket.failure,
                 total,
                 successRate: total > 0 ? (bucket.success / total) * 100 : 100,
             }
-            const rowIndex      = result.push(row) - 1
-            const authIdx       = sourceToAuthIndex.get(key)
+            const rowIndex = result.push(row) - 1
+            const authIdx = sourceToAuthIndex.get(key)
             if (authIdx && !authIndexToRowIndex.has(authIdx)) {
                 authIndexToRowIndex.set(authIdx, rowIndex)
             }
         })
 
-        summaryCredentials.forEach((entry) => {
+        summaryCredentials.forEach(entry => {
             if (consumedSummaryFilterKeys.has(entry.filterKey)) {
                 return
             }
@@ -330,22 +306,17 @@ export function CredentialStatsCard({
             }
             const inferredProvider = entry.provider || inferProviderFromAuthFileName(entry.source)
             const normalizedSource = entry.source.toLowerCase().endsWith('.json')
-                                     ? formatAuthFileDisplayName(entry.source) || entry.source
-                                     : entry.source
+                ? formatAuthFileDisplayName(entry.source) || entry.source
+                : entry.source
             result.push({
-                            key: entry.filterKey,
-                            displayName: formatCredentialDisplay(
-                                inferredProvider,
-                                normalizedSource,
-                                aliases,
-                                entry.source,
-                            ),
-                            type: '',
-                            success: entry.success,
-                            failure: entry.failure,
-                            total,
-                            successRate: (entry.success / total) * 100,
-                        })
+                key: entry.filterKey,
+                displayName: formatCredentialDisplay(inferredProvider, normalizedSource, aliases, entry.source),
+                type: '',
+                success: entry.success,
+                failure: entry.failure,
+                total,
+                successRate: (entry.success / total) * 100,
+            })
         })
 
         // Include requests that have auth_index but missing source.
@@ -354,11 +325,11 @@ export function CredentialStatsCard({
                 return
             }
 
-            const mapped       = authFileMap.get(authIdx)
+            const mapped = authFileMap.get(authIdx)
             let targetRowIndex = authIndexToRowIndex.get(authIdx)
             if (targetRowIndex === undefined && mapped) {
                 const matchedIndex = result.findIndex(
-                    (row) => row.displayName === mapped.name && row.type === mapped.type,
+                    row => row.displayName === mapped.name && row.type === mapped.type
                 )
                 if (matchedIndex >= 0) {
                     targetRowIndex = matchedIndex
@@ -371,19 +342,17 @@ export function CredentialStatsCard({
                 return
             }
 
-            const total    = bucket.success + bucket.failure
+            const total = bucket.success + bucket.failure
             const rowIndex =
-                      result.push({
-                                      key: `auth:${authIdx}`,
-                                      displayName: mapped ?
-                                                   formatCredentialDisplayFromAuthFile(mapped, authIdx, aliases) :
-                                                   authIdx,
-                                      type: mapped?.type || '',
-                                      success: bucket.success,
-                                      failure: bucket.failure,
-                                      total,
-                                      successRate: (bucket.success / total) * 100,
-                                  }) - 1
+                result.push({
+                    key: `auth:${authIdx}`,
+                    displayName: mapped ? formatCredentialDisplayFromAuthFile(mapped, authIdx, aliases) : authIdx,
+                    type: mapped?.type || '',
+                    success: bucket.success,
+                    failure: bucket.failure,
+                    total,
+                    successRate: (bucket.success / total) * 100,
+                }) - 1
             authIndexToRowIndex.set(authIdx, rowIndex)
         })
 
@@ -391,10 +360,10 @@ export function CredentialStatsCard({
     }, [usage, summary, geminiKeys, claudeConfigs, codexConfigs, vertexConfigs, openaiProviders, authFileMap, aliases])
 
     const { status } = useDataStatus({
-                                         loading,
-                                         data: rows,
-                                         isEmpty: (data) => data.length === 0,
-                                     })
+        loading,
+        data: rows,
+        isEmpty: data => data.length === 0,
+    })
 
     const columns = useMemo<SheetColumn<CredentialRow>[]>(
         () => [
@@ -402,8 +371,8 @@ export function CredentialStatsCard({
                 key: 'displayName',
                 header: t('usage_stats.credential_name'),
                 sortable: true,
-                sortValue: (row) => row.displayName,
-                cell: (row) => (
+                sortValue: row => row.displayName,
+                cell: row => (
                     <span className={styles.modelCell}>
                         <span>{row.displayName}</span>
                         {row.type && <span className={styles.credentialType}>{row.type}</span>}
@@ -414,8 +383,8 @@ export function CredentialStatsCard({
                 key: 'total',
                 header: t('usage_stats.requests_count'),
                 sortable: true,
-                sortValue: (row) => row.total,
-                cell: (row) => (
+                sortValue: row => row.total,
+                cell: row => (
                     <span className={styles.requestCountCell}>
                         <span>{formatCompactNumber(row.total)}</span>
                         <span className={styles.requestBreakdown}>
@@ -429,31 +398,35 @@ export function CredentialStatsCard({
                 key: 'successRate',
                 header: t('usage_stats.success_rate'),
                 sortable: true,
-                sortValue: (row) => row.successRate,
-                cell: (row) => <SuccessRateCell value={row.successRate} />,
+                sortValue: row => row.successRate,
+                cell: row => <SuccessRateCell value={row.successRate} />,
             },
         ],
-        [t],
+        [t]
     )
 
     return (
         <Card
             title={t('usage_stats.credential_stats')}
             className={styles.detailsFixedCard}
-            extra={loading && rows.length > 0 ? (
-                <span className={styles.refreshingHint} role='status'>{t('common.loading')}</span>
-            ) : undefined}
+            extra={
+                loading && rows.length > 0 ? (
+                    <span className={styles.refreshingHint} role="status">
+                        {t('common.loading')}
+                    </span>
+                ) : undefined
+            }
         >
             <Sheet
                 rows={rows}
                 columns={columns}
-                rowKey={(row) => row.key}
+                rowKey={row => row.key}
                 tableWrapClassName={styles.statsTableWrapper}
                 status={status}
                 emptyText={t('usage_stats.no_data')}
                 loadingText={t('common.loading')}
-                defaultSortKey='total'
-                defaultSortDir='desc'
+                defaultSortKey="total"
+                defaultSortDir="desc"
             />
         </Card>
     )

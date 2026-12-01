@@ -1,12 +1,12 @@
-import {Sheet, type SheetColumn} from '@/components/common/Sheet'
-import {Card} from '@/components/ui/Card'
-import {useDataStatus} from '@/hooks/useDataStatus'
+import { Sheet, type SheetColumn } from '@/components/common/Sheet'
+import { Card } from '@/components/ui/Card'
+import { useDataStatus } from '@/hooks/useDataStatus'
 import styles from '@/pages/UsagePage.module.scss'
-import {formatCompactNumber, formatDurationMs, formatUsd, LATENCY_SOURCE_FIELD} from '@/utils/usage'
-import type {ModelStat} from '@/utils/usage/summaryHelpers'
-import {useMemo} from 'react'
-import {useTranslation} from 'react-i18next'
-import {SuccessRateCell} from './SuccessRateCell'
+import { formatCompactNumber, formatDurationMs, formatUsd, LATENCY_SOURCE_FIELD } from '@/utils/usage'
+import type { ModelStat } from '@/utils/usage/summaryHelpers'
+import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { SuccessRateCell } from './SuccessRateCell'
 
 interface ModelStatsCardProps {
     modelStats: ModelStat[]
@@ -32,26 +32,31 @@ export function ModelStatsCard({ modelStats, loading, hasPrices, nameHeader, car
 
     const rows = useMemo(
         (): ModelStatWithRate[] =>
-            modelStats.map((stat) => ({
+            modelStats.map(stat => ({
                 ...stat,
                 successRate: stat.requests > 0 ? (stat.successCount / stat.requests) * 100 : 100,
             })),
-        [modelStats],
+        [modelStats]
     )
 
-    const { status }       = useDataStatus({
-                                               loading,
-                                               data: rows,
-                                               isEmpty: (data) => data.length === 0,
-                                           })
-    const measuredRows     = rows.filter((row) => row.latencySampleCount > 0 && row.averageLatencyMs !== null)
-    const latencySamples   = measuredRows.reduce((sum, row) => sum + row.latencySampleCount, 0)
-    const totalLatencyMs   = measuredRows.length > 0 && measuredRows.every((row) => row.totalLatencyMs != null)
-                             ? measuredRows.reduce((sum, row) => sum + row.totalLatencyMs!, 0) : null
-    const averageLatencyMs = latencySamples > 0 ? (totalLatencyMs ?? measuredRows.reduce(
-        (sum, row) => sum + row.averageLatencyMs! * row.latencySampleCount, 0,
-    )) / latencySamples : null
-    const hasLatencyData   = latencySamples > 0
+    const { status } = useDataStatus({
+        loading,
+        data: rows,
+        isEmpty: data => data.length === 0,
+    })
+    const measuredRows = rows.filter(row => row.latencySampleCount > 0 && row.averageLatencyMs !== null)
+    const latencySamples = measuredRows.reduce((sum, row) => sum + row.latencySampleCount, 0)
+    const totalLatencyMs =
+        measuredRows.length > 0 && measuredRows.every(row => row.totalLatencyMs != null)
+            ? measuredRows.reduce((sum, row) => sum + row.totalLatencyMs!, 0)
+            : null
+    const averageLatencyMs =
+        latencySamples > 0
+            ? (totalLatencyMs ??
+                  measuredRows.reduce((sum, row) => sum + row.averageLatencyMs! * row.latencySampleCount, 0)) /
+              latencySamples
+            : null
+    const hasLatencyData = latencySamples > 0
 
     const columns = useMemo<SheetColumn<ModelStatWithRate>[]>(() => {
         const items: SheetColumn<ModelStatWithRate>[] = [
@@ -59,17 +64,17 @@ export function ModelStatsCard({ modelStats, loading, hasPrices, nameHeader, car
                 key: 'model',
                 header: nameHeader || t('usage_stats.model_name'),
                 sortable: true,
-                sortValue: (row) => row.model,
-                cell: (row) => <span className={styles.modelCell}>{row.model}</span>,
+                sortValue: row => row.model,
+                cell: row => <span className={styles.modelCell}>{row.model}</span>,
             },
             {
                 key: 'requests',
                 header: t('usage_stats.requests_count'),
                 sortable: true,
-                sortValue: (row) => row.requests,
+                sortValue: row => row.requests,
                 className: styles.requestCountColumn,
                 headerClassName: styles.requestCountColumn,
-                cell: (row) => (
+                cell: row => (
                     <span className={styles.requestCountCell}>
                         <span>{row.requests.toLocaleString()}</span>
                         <span className={styles.requestBreakdown}>
@@ -84,34 +89,34 @@ export function ModelStatsCard({ modelStats, loading, hasPrices, nameHeader, car
                 key: 'tokens',
                 header: t('usage_stats.tokens_count'),
                 sortable: true,
-                sortValue: (row) => row.tokens,
-                cell: (row) => formatCompactNumber(row.tokens),
+                sortValue: row => row.tokens,
+                cell: row => formatCompactNumber(row.tokens),
             },
             {
                 key: 'averageLatencyMs',
                 header: <span title={latencyHint}>{t('usage_stats.avg_time')}</span>,
                 sortable: true,
-                sortValue: (row) => row.averageLatencyMs ?? -1,
-                cell: (row) => formatDurationMs(row.averageLatencyMs, { locale: i18n.language }),
+                sortValue: row => row.averageLatencyMs ?? -1,
+                cell: row => formatDurationMs(row.averageLatencyMs, { locale: i18n.language }),
             },
             {
                 key: 'successRate',
                 header: t('usage_stats.success_rate'),
                 sortable: true,
-                sortValue: (row) => row.successRate,
-                cell: (row) => <SuccessRateCell value={row.successRate} />,
+                sortValue: row => row.successRate,
+                cell: row => <SuccessRateCell value={row.successRate} />,
             },
         ]
         if (hasPrices) {
             items.push({
-                           key: 'cost',
-                           header: t('usage_stats.total_cost'),
-                           sortable: true,
-                           sortValue: (row) => row.cost,
-                           className: styles.numericColumn,
-                           headerClassName: styles.numericColumn,
-                           cell: (row) => (row.cost > 0 ? formatUsd(row.cost) : '--'),
-                       })
+                key: 'cost',
+                header: t('usage_stats.total_cost'),
+                sortable: true,
+                sortValue: row => row.cost,
+                className: styles.numericColumn,
+                headerClassName: styles.numericColumn,
+                cell: row => (row.cost > 0 ? formatUsd(row.cost) : '--'),
+            })
         }
         return items
     }, [hasPrices, i18n.language, latencyHint, nameHeader, t])
@@ -120,29 +125,33 @@ export function ModelStatsCard({ modelStats, loading, hasPrices, nameHeader, car
         <Card
             title={cardTitle ?? t('usage_stats.models')}
             className={styles.detailsFixedCard}
-            extra={loading && rows.length > 0 ? (
-                <span className={styles.refreshingHint} role='status'>{t('common.loading')}</span>
-            ) : undefined}
+            extra={
+                loading && rows.length > 0 ? (
+                    <span className={styles.refreshingHint} role="status">
+                        {t('common.loading')}
+                    </span>
+                ) : undefined
+            }
         >
             <Sheet
                 rows={rows}
                 columns={columns}
-                rowKey={(row) => row.key ?? row.model}
+                rowKey={row => row.key ?? row.model}
                 tableWrapClassName={styles.statsTableWrapper}
                 status={status}
                 emptyText={t('usage_stats.no_data')}
                 loadingText={t('common.loading')}
-                defaultSortKey='requests'
-                defaultSortDir='desc'
-                summaryContent={hasLatencyData ?
-                                <span title={latencyHint}>{t('usage_stats.avg_time')}: {formatDurationMs(
-                                    averageLatencyMs,
-                                    { locale: i18n.language },
-                                )} · {t('usage_stats.total_time')}: {formatDurationMs(
-                                    totalLatencyMs,
-                                    { locale: i18n.language },
-                                )}</span> :
-                                null}
+                defaultSortKey="requests"
+                defaultSortDir="desc"
+                summaryContent={
+                    hasLatencyData ? (
+                        <span title={latencyHint}>
+                            {t('usage_stats.avg_time')}: {formatDurationMs(averageLatencyMs, { locale: i18n.language })}
+                            {' · '}
+                            {t('usage_stats.total_time')}: {formatDurationMs(totalLatencyMs, { locale: i18n.language })}
+                        </span>
+                    ) : null
+                }
             />
         </Card>
     )

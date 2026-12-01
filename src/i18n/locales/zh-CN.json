@@ -1508,6 +1508,7 @@
         "request_events_upstream_url": "CPA 请求目标",
         "request_events_upstream_model": "实际转发模型",
         "request_events_requested_tier": "申请档位",
+        "request_events_sent_tier": "出站档位",
         "request_events_requested_speed": "申请速度",
         "request_events_upstream_reported": "上游自报",
         "request_events_response_model": "返回模型",
@@ -1762,7 +1763,8 @@
         "request_events_log_disabled": "request-log 关闭",
         "request_events_log_enable_hint_short": "在日志查看或配置面板开启",
         "request_events_log_enabled_guide": "新请求已开启完整请求日志，每行状态反映该请求的实际日志记录情况，提供查看日志或下载操作时可读取对应日志；日志开关位于日志查看",
-        "request_events_log_disabled_guide": "当前关闭完整请求日志，API 失败请求（包括 HTTP 4xx/5xx 和转发错误）仍会保留错误请求日志，可在日志查看的错误请求日志中预览或下载；在日志查看的日志内容页点击开启请求日志后，新成功请求也会记录；已有行保留各自的日志状态",
+        "request_events_log_disabled_guide":
+"当前关闭完整请求日志，API 失败请求（包括 HTTP 4xx/5xx 和转发错误）仍会保留错误请求日志，可在日志查看的错误请求日志中预览或下载；在日志查看的日志内容页点击开启请求日志后，新成功请求也会记录；已有行保留各自的日志状态",
         "request_events_metric_guide": "总耗时是代理记录的整次请求时长，记录耗时来自旧用量记录；日志查看中的耗时来自代理访问日志，单次上游尝试的耗时请查看请求日志；输入 Tokens 是请求回报的输入用量；缓存命中 = 缓存读取 Tokens / 输入 Tokens，旧记录使用缓存 Tokens，缓存写入不计入命中；推理设置显示已记录的强度、模式或预算，思考 Tokens 的实际用量显示在 Token 列；缺失字段显示未记录；请求 ID 用于查找对应的请求日志",
         "request_events_field_guide_title": "字段含义",
         "request_events_cost_guide": "费用按模型管理中的单价与请求用量计算；请求时费用保留当次结果，重算只更新当前费用",
