@@ -1,39 +1,39 @@
-import {usePageTransitionLayer} from '@/components/common/PageTransitionLayer'
-import {type ConfigFieldSearchEntry, findConfigFieldById} from '@/components/config/configSearchIndex'
-import {DiffModal} from '@/components/config/DiffModal'
-import {VisualConfigEditor} from '@/components/config/VisualConfigEditor'
-import {ConfigYamlFieldCatalog} from '@/components/config/YamlConfigFields'
-import {Button} from '@/components/ui/Button'
-import {IconCheck, IconChevronDown, IconChevronUp, IconRefreshCw, IconSearch, IconX} from '@/components/ui/icons'
-import {Input} from '@/components/ui/Input'
-import {Tabs} from '@/components/ui/Tabs'
-import {useHeaderRefresh} from '@/hooks/useHeaderRefresh'
-import {useUnsavedChangesGuard} from '@/hooks/useUnsavedChangesGuard'
-import {useVisualConfig} from '@/hooks/useVisualConfig'
-import {getConfigRestartFields} from '@/hooks/visualConfigCodec'
-import type {YamlConfigField} from '@/hooks/visualConfigFields'
-import {artifactsApi} from '@/services/api/artifacts'
-import {oauthModelAliasEditorApi} from '@/services/api/authFiles'
-import {apiClient, mutationReceiptError} from '@/services/api/client'
-import {configFileApi as fullConfigFileApi, type ConfigValidationError} from '@/services/api/configFile'
-import {logsApi} from '@/services/api/logs'
-import {usageApi} from '@/services/api/usage'
-import {useAuthStore, useConfigStore, useNotificationStore, useThemeStore} from '@/stores'
-import type {ApiError} from '@/types/api'
-import type {VisualConfigRuntimeInfo, VisualConfigValues} from '@/types/visualConfig'
-import {yaml} from '@codemirror/lang-yaml'
-import {highlightSelectionMatches, search, searchKeymap} from '@codemirror/search'
-import {type EditorView, keymap} from '@codemirror/view'
-import CodeMirror, {ReactCodeMirrorRef} from '@uiw/react-codemirror'
-import type {KeyboardEvent as ReactKeyboardEvent} from 'react'
-import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
-import {createPortal} from 'react-dom'
-import {useTranslation} from 'react-i18next'
-import {useLocation, useNavigate} from 'react-router'
-import {parseDocument} from 'yaml'
-import {ConfigEditorRevisionState, type ConfigRevisionSnapshot} from './configEditorRevision'
+import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer'
+import { type ConfigFieldSearchEntry, findConfigFieldById } from '@/components/config/configSearchIndex'
+import { DiffModal } from '@/components/config/DiffModal'
+import { VisualConfigEditor } from '@/components/config/VisualConfigEditor'
+import { ConfigYamlFieldCatalog } from '@/components/config/YamlConfigFields'
+import { Button } from '@/components/ui/Button'
+import { IconCheck, IconChevronDown, IconChevronUp, IconRefreshCw, IconSearch, IconX } from '@/components/ui/icons'
+import { Input } from '@/components/ui/Input'
+import { Tabs } from '@/components/ui/Tabs'
+import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
+import { useVisualConfig } from '@/hooks/useVisualConfig'
+import { getConfigRestartFields } from '@/hooks/visualConfigCodec'
+import { isYamlConfigFieldAvailable, type YamlConfigField, yamlConfigField } from '@/hooks/visualConfigFields'
+import { artifactsApi } from '@/services/api/artifacts'
+import { oauthModelAliasEditorApi } from '@/services/api/authFiles'
+import { apiClient, mutationReceiptError } from '@/services/api/client'
+import { configFileApi as fullConfigFileApi, type ConfigValidationError } from '@/services/api/configFile'
+import { logsApi } from '@/services/api/logs'
+import { usageApi } from '@/services/api/usage'
+import { useAuthStore, useConfigStore, useNotificationStore, useThemeStore } from '@/stores'
+import type { ApiError } from '@/types/api'
+import type { VisualConfigRuntimeInfo, VisualConfigValues } from '@/types/visualConfig'
+import { yaml } from '@codemirror/lang-yaml'
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
+import { type EditorView, keymap } from '@codemirror/view'
+import CodeMirror, { ReactCodeMirrorRef } from '@uiw/react-codemirror'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
+import { parseDocument } from 'yaml'
+import { ConfigEditorRevisionState, type ConfigRevisionSnapshot } from './configEditorRevision'
 import styles from './ConfigPage.module.scss'
-import {findYamlFieldRange, findYamlSearchMatch} from './configYamlSearch'
+import { findYamlFieldRange, findYamlSearchMatch } from './configYamlSearch'
 
 type ConfigEditorTab = 'visual' | 'source'
 
@@ -44,8 +44,11 @@ type ConfigFieldJumpRequest = Readonly<{
 
 type ConfigEditorApi = Omit<typeof fullConfigFileApi, 'saveConfigYaml'> & {
     scopedToAliases?: true
-    saveConfigYaml: (content: string, etag: string, baseline?: string) =>
-        ReturnType<typeof fullConfigFileApi.saveConfigYaml>
+    saveConfigYaml: (
+        content: string,
+        etag: string,
+        baseline?: string
+    ) => ReturnType<typeof fullConfigFileApi.saveConfigYaml>
 }
 
 type PreparedConfigSave = Readonly<{
@@ -68,46 +71,56 @@ function apiErrorStatus(error: unknown): number | undefined {
 
 export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}) {
     const configFileApi: ConfigEditorApi = scope === 'model-aliases' ? oauthModelAliasEditorApi : fullConfigFileApi
-    const { t }                          = useTranslation()
-    const location                       = useLocation()
-    const navigate                       = useNavigate()
-    const showNotification               = useNotificationStore((state) => state.showNotification)
-    const showConfirmation               = useNotificationStore((state) => state.showConfirmation)
-    const connectionStatus               = useAuthStore((state) => state.connectionStatus)
-    const pluginsAvailable               = useAuthStore((state) => state.serverFeatures.plugins === true)
-    const apiBase                        = useAuthStore((state) => state.apiBase)
-    const authGeneration                 = useAuthStore(() => apiClient.getAuthGeneration())
-    const mountedRef                     = useRef(true)
-    const pageLayer                      = usePageTransitionLayer()
-    const pageActiveRef                  = useRef(true)
-    pageActiveRef.current                = !pageLayer || pageLayer.status === 'current'
-    const isCurrentConnection            = useCallback(
+    const { t } = useTranslation()
+    const location = useLocation()
+    const navigate = useNavigate()
+    const showNotification = useNotificationStore(state => state.showNotification)
+    const showConfirmation = useNotificationStore(state => state.showConfirmation)
+    const connectionStatus = useAuthStore(state => state.connectionStatus)
+    const pluginsAvailable = useAuthStore(state => state.serverFeatures.plugins === true)
+    const payloadReplaceAvailable = useAuthStore(state => state.serverFeatures.payload_replace === true)
+    const serverFeatures = useAuthStore(state => state.serverFeatures)
+    const deploymentSettingsAvailable = serverFeatures.deployment_config_settings === true
+    const apiBase = useAuthStore(state => state.apiBase)
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
+    const mountedRef = useRef(true)
+    const pageLayer = usePageTransitionLayer()
+    const pageActiveRef = useRef(true)
+    pageActiveRef.current = !pageLayer || pageLayer.status === 'current'
+    const isCurrentConnection = useCallback(
         () => mountedRef.current && pageActiveRef.current && authGeneration === apiClient.getAuthGeneration(),
-        [authGeneration],
+        [authGeneration]
     )
 
-    const clearConfigCache = useConfigStore((state) => state.clearCache)
+    const clearConfigCache = useConfigStore(state => state.clearCache)
 
-    const fetchConfig = useConfigStore((state) => state.fetchConfig)
+    const fetchConfig = useConfigStore(state => state.fetchConfig)
 
-    const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
+    const resolvedTheme = useThemeStore(state => state.resolvedTheme)
 
-    const requestedField = useMemo(
-        () => findConfigFieldById(new URLSearchParams(location.search).get('field')),
-        [location.search],
-    )
+    const requestedField = useMemo(() => {
+        const field = new URLSearchParams(location.search).get('field')
+        if (
+            !field ||
+            (field === 'payloadReplaceRules' && !payloadReplaceAvailable) ||
+            !isYamlConfigFieldAvailable(yamlConfigField(field), serverFeatures)
+        ) {
+            return undefined
+        }
+        return findConfigFieldById(field)
+    }, [location.search, payloadReplaceAvailable, serverFeatures])
 
     const {
-              visualValues,
-              baselineValues,
-              visualDirty,
-              visualParseError,
-              validationErrors: visualValidationErrors,
-              visualHasPayloadValidationErrors,
-              loadVisualValuesFromYaml,
-              applyVisualChangesToYaml,
-              setVisualValues,
-          } = useVisualConfig()
+        visualValues,
+        baselineValues,
+        visualDirty,
+        visualParseError,
+        validationErrors: visualValidationErrors,
+        visualHasPayloadValidationErrors,
+        loadVisualValuesFromYaml,
+        applyVisualChangesToYaml,
+        setVisualValues,
+    } = useVisualConfig()
 
     const [activeTab, setActiveTab] = useState<ConfigEditorTab>(() => {
         if (scope || requestedField) {
@@ -144,34 +157,35 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
 
     const previewWarnings = useMemo(() => {
         const fields = diffModalOpen ? getConfigRestartFields(diffOriginalYaml, mergedYaml).join(', ') : ''
-        return fields ? [
-            ...validationWarnings, t('config_management.restart_preview', {
-                fields, defaultValue: 'These settings take effect after restarting the service: {{fields}}',
-            }),
-        ] : validationWarnings
+        return fields
+            ? [
+                  ...validationWarnings,
+                  t('config_management.restart_preview', {
+                      fields,
+                      defaultValue: 'These settings take effect after restarting the service: {{fields}}',
+                  }),
+              ]
+            : validationWarnings
     }, [diffModalOpen, diffOriginalYaml, mergedYaml, t, validationWarnings])
 
-    const [runtimeInfo, setRuntimeInfo] = useState<VisualConfigRuntimeInfo>(
-        {
-            logSize: { status: 'loading' },
-            usageDbSize: { status: 'loading' },
-            imageArtifactCacheSize: { status: 'loading' },
-        })
+    const [runtimeInfo, setRuntimeInfo] = useState<VisualConfigRuntimeInfo>({
+        logSize: { status: 'loading' },
+        usageDbSize: { status: 'loading' },
+        imageArtifactCacheSize: { status: 'loading' },
+    })
 
     // Search state
     const [searchQuery, setSearchQuery] = useState('')
 
     const [lastSearch, setLastSearch] = useState<{
-                                                     query: string;
-                                                     content: string;
-                                                     current: number;
-                                                     total: number
-                                                 } | null>(null)
-    const searchResults               = lastSearch?.query === searchQuery && lastSearch.content === content ?
-                                        lastSearch :
-                                        null
+        query: string
+        content: string
+        current: number
+        total: number
+    } | null>(null)
+    const searchResults = lastSearch?.query === searchQuery && lastSearch.content === content ? lastSearch : null
 
-    const editorRef      = useRef<ReactCodeMirrorRef>(null)
+    const editorRef = useRef<ReactCodeMirrorRef>(null)
     const sourceFieldRef = useRef<YamlConfigField | null>(null)
 
     const floatingActionsRef = useRef<HTMLDivElement>(null)
@@ -191,87 +205,94 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
     const pendingFieldRequestRef = useRef('')
 
     const [fieldJumpRequest, setFieldJumpRequest] = useState<ConfigFieldJumpRequest | null>(null)
+    const validationJumpSequenceRef = useRef(0)
 
-    const disableControls = connectionStatus !== 'connected' ||
-                            revisionStateRef.current.snapshot().authGeneration !== authGeneration
+    const editorRevision = revisionStateRef.current.snapshot()
+    const disableControls = connectionStatus !== 'connected' || editorRevision.authGeneration !== authGeneration
 
-    const isDirty                   = dirty || visualDirty
-    isDirtyRef.current              = isDirty
-    const { allowNextNavigation }   = useUnsavedChangesGuard({
-                                                                 enabled: isDirty && !disableControls,
-                                                                 shouldBlock: isDirty,
-                                                                 dialog: {
-                                                                     title: t('common.unsaved_changes_title'),
-                                                                     message: t('common.unsaved_changes_message'),
-                                                                     confirmText: t('common.leave'),
-                                                                     cancelText: t('common.stay'),
-                                                                     variant: 'danger',
-                                                                 },
-                                                             })
-    const hasVisualModeError        = !!visualParseError && (activeTab === 'visual' || !dirty)
+    const isDirty = dirty || visualDirty
+    isDirtyRef.current = isDirty
+    const { allowNextNavigation } = useUnsavedChangesGuard({
+        enabled: isDirty && !disableControls,
+        shouldBlock: isDirty,
+        dialog: {
+            title: t('common.unsaved_changes_title'),
+            message: t('common.unsaved_changes_message'),
+            confirmText: t('common.leave'),
+            cancelText: t('common.stay'),
+            variant: 'danger',
+        },
+    })
+    const hasVisualModeError = !!visualParseError && (activeTab === 'visual' || !dirty)
     const hasVisualValidationErrors =
-              activeTab === 'visual' &&
-              (Object.values(visualValidationErrors).some(Boolean) || visualHasPayloadValidationErrors)
-    const loadRuntimeInfo           = useCallback(async (reportFailure = false) => {
-        if (!isCurrentConnection() || configFileApi.scopedToAliases) {
-            return
-        }
-        const sequence   = ++runtimeRequestSequenceRef.current
-        const generation = apiClient.getAuthGeneration()
-        setRuntimeInfo({
-                           logSize: { status: 'loading' },
-                           usageDbSize: { status: 'loading' },
-                           imageArtifactCacheSize: { status: 'loading' },
-                       })
+        activeTab === 'visual' &&
+        (Object.values(visualValidationErrors).some(Boolean) || visualHasPayloadValidationErrors)
+    const loadRuntimeInfo = useCallback(
+        async (reportFailure = false) => {
+            if (!isCurrentConnection() || configFileApi.scopedToAliases) {
+                return
+            }
+            const sequence = ++runtimeRequestSequenceRef.current
+            const generation = apiClient.getAuthGeneration()
+            setRuntimeInfo({
+                logSize: { status: 'loading' },
+                usageDbSize: { status: 'loading' },
+                imageArtifactCacheSize: { status: 'loading' },
+            })
 
-        const [logSizeResult, usageDbSizeResult, imageArtifactCacheSizeResult] = await Promise.allSettled(
-            [
+            const [logSizeResult, usageDbSizeResult, imageArtifactCacheSizeResult] = await Promise.allSettled([
                 logsApi.fetchLogSize(),
                 usageApi.getDBSize(),
                 artifactsApi.fetchImageArtifactCacheSize(),
             ])
-        if (!isCurrentConnection() || sequence !== runtimeRequestSequenceRef.current ||
-            generation !== apiClient.getAuthGeneration()) {
-            return
-        }
-
-        setRuntimeInfo({
-                           logSize:
-                               logSizeResult.status === 'fulfilled'
-                               ? {
-                                       status: 'ready',
-                                       totalBytes: logSizeResult.value.total_bytes ?? 0,
-                                       fileCount: logSizeResult.value.file_count ?? 0,
-                                   }
-                               : { status: 'error' },
-                           usageDbSize:
-                               usageDbSizeResult.status === 'fulfilled'
-                               ? {
-                                       status: 'ready',
-                                       sizeBytes: usageDbSizeResult.value.size_bytes ?? 0,
-                                       maxSizeBytes: usageDbSizeResult.value.max_size_bytes ?? undefined,
-                                       warningThresholdPct: usageDbSizeResult.value.warning_threshold_pct ?? undefined,
-                                       warning: Boolean(usageDbSizeResult.value.warning),
-                                       capped: Boolean(usageDbSizeResult.value.capped),
-                                   }
-                               : { status: 'error' },
-                           imageArtifactCacheSize:
-                               imageArtifactCacheSizeResult.status === 'fulfilled'
-                               ? {
-                                       status: 'ready',
-                                       totalBytes: imageArtifactCacheSizeResult.value.total_bytes ?? 0,
-                                       fileCount: imageArtifactCacheSizeResult.value.file_count ?? 0,
-                                   }
-                               : { status: 'error' },
-                       })
-        if (reportFailure) {
-            const failed = [logSizeResult, usageDbSizeResult, imageArtifactCacheSizeResult]
-                .find((result) => result.status === 'rejected')
-            if (failed?.status === 'rejected') {
-                throw failed.reason
+            if (
+                !isCurrentConnection() ||
+                sequence !== runtimeRequestSequenceRef.current ||
+                generation !== apiClient.getAuthGeneration()
+            ) {
+                return
             }
-        }
-    }, [configFileApi.scopedToAliases, isCurrentConnection])
+
+            setRuntimeInfo({
+                logSize:
+                    logSizeResult.status === 'fulfilled'
+                        ? {
+                              status: 'ready',
+                              totalBytes: logSizeResult.value.total_bytes ?? 0,
+                              fileCount: logSizeResult.value.file_count ?? 0,
+                          }
+                        : { status: 'error' },
+                usageDbSize:
+                    usageDbSizeResult.status === 'fulfilled'
+                        ? {
+                              status: 'ready',
+                              sizeBytes: usageDbSizeResult.value.size_bytes ?? 0,
+                              maxSizeBytes: usageDbSizeResult.value.max_size_bytes ?? undefined,
+                              warningThresholdPct: usageDbSizeResult.value.warning_threshold_pct ?? undefined,
+                              warning: Boolean(usageDbSizeResult.value.warning),
+                              capped: Boolean(usageDbSizeResult.value.capped),
+                          }
+                        : { status: 'error' },
+                imageArtifactCacheSize:
+                    imageArtifactCacheSizeResult.status === 'fulfilled'
+                        ? {
+                              status: 'ready',
+                              totalBytes: imageArtifactCacheSizeResult.value.total_bytes ?? 0,
+                              fileCount: imageArtifactCacheSizeResult.value.file_count ?? 0,
+                          }
+                        : { status: 'error' },
+            })
+            if (reportFailure) {
+                const failed = [logSizeResult, usageDbSizeResult, imageArtifactCacheSizeResult].find(
+                    result => result.status === 'rejected'
+                )
+                if (failed?.status === 'rejected') {
+                    throw failed.reason
+                }
+            }
+        },
+        [configFileApi.scopedToAliases, isCurrentConnection]
+    )
 
     const clearPreparedSave = useCallback(() => {
         if (!isCurrentConnection()) {
@@ -280,6 +301,29 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         preparedSaveRef.current = null
         setDiffModalOpen(false)
     }, [isCurrentConnection])
+
+    const getValidationErrorAction = (field: string) => {
+        if (
+            scope ||
+            activeTab !== 'visual' ||
+            disableControls ||
+            !payloadReplaceAvailable ||
+            !/^payload\.replace(?:$|\[\d+\](?:$|\.))/u.test(field)
+        ) {
+            return undefined
+        }
+        const entry = findConfigFieldById('payloadReplaceRules')
+        if (!entry) {
+            return undefined
+        }
+        return () => {
+            if (!isCurrentConnection() || saving || !preparedSaveRef.current) {
+                return
+            }
+            clearPreparedSave()
+            setFieldJumpRequest({ key: `validation:${++validationJumpSequenceRef.current}`, entry })
+        }
+    }
 
     const markDraftChanged = useCallback(() => {
         if (!isCurrentConnection()) {
@@ -290,77 +334,88 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         clearPreparedSave()
     }, [clearPreparedSave, isCurrentConnection])
 
-    const handleVisualChange = useCallback((values: Partial<VisualConfigValues>) => {
-        if (!isCurrentConnection() || saveNeedsReload) {
-            return
-        }
-        markDraftChanged()
-        setVisualValues(values)
-    }, [isCurrentConnection, markDraftChanged, saveNeedsReload, setVisualValues])
-
-    const loadConfig = useCallback(async (discardDraft = false, reportFailure = false) => {
-        if (!isCurrentConnection()) {
-            return
-        }
-        const request = revisionStateRef.current.beginLoad()
-        if (!revisionStateRef.current.isCurrentGeneration(request)) {
-            return
-        }
-        setLoading(true)
-        setError('')
-        try {
-            const snapshot = await configFileApi.fetchConfigYaml()
-            const merged   = snapshot.content
-            if (!isCurrentConnection() || !revisionStateRef.current.isCurrentRequest(request)) {
+    const handleVisualChange = useCallback(
+        (values: Partial<VisualConfigValues>) => {
+            if (!isCurrentConnection() || saveNeedsReload) {
                 return
             }
+            markDraftChanged()
+            setVisualValues(values)
+        },
+        [isCurrentConnection, markDraftChanged, saveNeedsReload, setVisualValues]
+    )
 
-            preparedSaveRef.current = null
-            setDiffModalOpen(false)
-            setDiffOriginalYaml(snapshot.content)
-            if (isDirtyRef.current && !discardDraft) {
-                revisionStateRef.current.observeServerRevision()
+    const loadConfig = useCallback(
+        async (discardDraft = false, reportFailure = false) => {
+            if (!isCurrentConnection()) {
                 return
             }
-
-            revisionStateRef.current.acceptServerRevision()
-            if (configFileApi.scopedToAliases) {
-                aliasRevisionRef.current = snapshot.etag
-            }
-            isDirtyRef.current = false
-            revisionStateRef.current.resetSource(snapshot.content)
-            setSaveNeedsReload(false)
-            setContent(merged)
-            setDirty(false)
-            setMergedYaml(merged)
-            setValidationWarnings([])
-            setValidationErrors([])
-            loadVisualValuesFromYaml(merged, snapshot.content)
-        } catch (err: unknown) {
-            if (!isCurrentConnection() || !revisionStateRef.current.isCurrentRequest(request)) {
+            const request = revisionStateRef.current.beginLoad()
+            if (!revisionStateRef.current.isCurrentGeneration(request)) {
                 return
             }
-            const message = err instanceof Error ? err.message : t('notification.refresh_failed')
-            setError(message)
-            if (configFileApi.scopedToAliases) {
-                setSaveNeedsReload(true)
+            setLoading(true)
+            setError('')
+            try {
+                const snapshot = await configFileApi.fetchConfigYaml()
+                const merged = snapshot.content
+                if (!isCurrentConnection() || !revisionStateRef.current.isCurrentRequest(request)) {
+                    return
+                }
+
+                preparedSaveRef.current = null
+                setDiffModalOpen(false)
+                setDiffOriginalYaml(snapshot.content)
+                if (isDirtyRef.current && !discardDraft) {
+                    revisionStateRef.current.observeServerRevision()
+                    return
+                }
+
+                revisionStateRef.current.acceptServerRevision()
+                if (configFileApi.scopedToAliases) {
+                    aliasRevisionRef.current = snapshot.etag
+                }
+                isDirtyRef.current = false
+                revisionStateRef.current.resetSource(snapshot.content)
+                setSaveNeedsReload(false)
+                setContent(merged)
+                setDirty(false)
+                setMergedYaml(merged)
+                setValidationWarnings([])
+                setValidationErrors([])
+                loadVisualValuesFromYaml(merged, snapshot.content)
+            } catch (err: unknown) {
+                if (!isCurrentConnection() || !revisionStateRef.current.isCurrentRequest(request)) {
+                    return
+                }
+                const message =
+                    configFileApi.scopedToAliases && apiErrorStatus(err) === 404
+                        ? t('oauth_model_alias.upgrade_required_desc')
+                        : err instanceof Error
+                          ? err.message
+                          : t('notification.refresh_failed')
+                setError(message)
+                if (configFileApi.scopedToAliases || (scope === 'oauth' && request.draftBaseRevision === 0)) {
+                    setSaveNeedsReload(true)
+                }
+                if (reportFailure) {
+                    throw err
+                }
+            } finally {
+                if (revisionStateRef.current.isCurrentGeneration(request)) {
+                    setLoading(false)
+                }
             }
-            if (reportFailure) {
-                throw err
-            }
-        } finally {
-            if (revisionStateRef.current.isCurrentGeneration(request)) {
-                setLoading(false)
-            }
-        }
-    }, [configFileApi, isCurrentConnection, loadVisualValuesFromYaml, t])
+        },
+        [configFileApi, isCurrentConnection, loadVisualValuesFromYaml, scope, t]
+    )
 
     const handleHeaderRefresh = useCallback(async () => {
         const results = await Promise.allSettled([
-                                                     isDirtyRef.current || saving ? undefined : loadConfig(false, true),
-                                                     loadRuntimeInfo(true),
-                                                 ])
-        const failed  = results.find((result) => result.status === 'rejected')
+            isDirtyRef.current || saving ? undefined : loadConfig(false, true),
+            loadRuntimeInfo(true),
+        ])
+        const failed = results.find(result => result.status === 'rejected')
         if (failed?.status === 'rejected') {
             throw failed.reason
         }
@@ -374,55 +429,45 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         }
     }, [])
 
-    useEffect(
-        () => {
-            const revisions       = revisionStateRef
-            const preparedSaves   = preparedSaveRef
-            const runtimeRequests = runtimeRequestSequenceRef
-            let cancelled         = false
-            queueMicrotask(() => {
-                if (cancelled || authGeneration !== apiClient.getAuthGeneration()) {
-                    return
-                }
-                if (revisions.current.snapshot().authGeneration !== authGeneration) {
-                    revisions.current.invalidate()
-                    revisions.current     = new ConfigEditorRevisionState(() => apiClient.getAuthGeneration())
-                    preparedSaves.current = null
-                    isDirtyRef.current    = false
-                    setContent('')
-                    setDirty(false)
-                    setSaving(false)
-                    setSaveNeedsReload(false)
-                    setDiffModalOpen(false)
-                    setDiffOriginalYaml('')
-                    setMergedYaml('')
-                    setValidationWarnings([])
-                    setValidationErrors([])
-                    loadVisualValuesFromYaml('')
-                }
-                if (connectionStatus !== 'connected') {
-                    setLoading(false)
-                    return
-                }
-                void loadConfig()
-                void loadRuntimeInfo()
-            })
-            return () => {
-                cancelled = true
-                revisions.current.invalidate()
-                preparedSaves.current = null
-                ++runtimeRequests.current
+    useEffect(() => {
+        const revisions = revisionStateRef
+        const preparedSaves = preparedSaveRef
+        const runtimeRequests = runtimeRequestSequenceRef
+        let cancelled = false
+        queueMicrotask(() => {
+            if (cancelled || authGeneration !== apiClient.getAuthGeneration()) {
+                return
             }
-        },
-        [
-            apiBase,
-            authGeneration,
-            connectionStatus,
-            loadConfig,
-            loadRuntimeInfo,
-            loadVisualValuesFromYaml,
-        ],
-    )
+            if (revisions.current.snapshot().authGeneration !== authGeneration) {
+                revisions.current.invalidate()
+                revisions.current = new ConfigEditorRevisionState(() => apiClient.getAuthGeneration())
+                preparedSaves.current = null
+                isDirtyRef.current = false
+                setContent('')
+                setDirty(false)
+                setSaving(false)
+                setSaveNeedsReload(false)
+                setDiffModalOpen(false)
+                setDiffOriginalYaml('')
+                setMergedYaml('')
+                setValidationWarnings([])
+                setValidationErrors([])
+                loadVisualValuesFromYaml('')
+            }
+            if (connectionStatus !== 'connected') {
+                setLoading(false)
+                return
+            }
+            void loadConfig()
+            void loadRuntimeInfo()
+        })
+        return () => {
+            cancelled = true
+            revisions.current.invalidate()
+            preparedSaves.current = null
+            ++runtimeRequests.current
+        }
+    }, [apiBase, authGeneration, connectionStatus, loadConfig, loadRuntimeInfo, loadVisualValuesFromYaml])
 
     useEffect(() => {
         if (activeTab !== 'visual' || !visualParseError) {
@@ -437,7 +482,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             localStorage.setItem('config-management:tab', 'source')
             showNotification(
                 t('config_management.visual_mode_unavailable_detail', { message: visualParseError }),
-                'error',
+                'error'
             )
         })
     }, [activeTab, isCurrentConnection, showNotification, t, visualParseError])
@@ -445,9 +490,11 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
     const requireAliasReload = () => {
         setDiffModalOpen(false)
         setSaveNeedsReload(true)
-        setError(t('config_management.oauth_aliases_changed', {
-            defaultValue: 'OAuth model aliases changed. Your draft is retained. Reload before saving again.',
-        }))
+        setError(
+            t('config_management.oauth_aliases_changed', {
+                defaultValue: 'OAuth model aliases changed. Your draft is retained. Reload before saving again.',
+            })
+        )
     }
 
     const handleConfirmSave = async () => {
@@ -455,12 +502,13 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             return
         }
         const prepared = preparedSaveRef.current
-        if (disableControls ||
+        if (
+            disableControls ||
             saveNeedsReload ||
             !prepared ||
-            prepared.validationPassed ===
-            false ||
-            !revisionStateRef.current.matches(prepared.revision)) {
+            prepared.validationPassed === false ||
+            !revisionStateRef.current.matches(prepared.revision)
+        ) {
             clearPreparedSave()
             return
         }
@@ -468,11 +516,9 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         const request = revisionStateRef.current.beginSave()
         setSaving(true)
         try {
-            const restartFields       = getConfigRestartFields(prepared.serverYaml, prepared.content)
+            const restartFields = getConfigRestartFields(prepared.serverYaml, prepared.content)
             const baseline: [string?] = configFileApi.scopedToAliases ? [prepared.serverYaml] : []
-            const saveResult          = await configFileApi.saveConfigYaml(
-                prepared.content, prepared.serverEtag, ...baseline,
-            )
+            const saveResult = await configFileApi.saveConfigYaml(prepared.content, prepared.serverEtag, ...baseline)
             if (!revisionStateRef.current.isCurrentRequest(request)) {
                 return
             }
@@ -495,7 +541,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     aliasRevisionRef.current = readback.etag
                 }
             }
-            const confirmedContent  = readback?.content ?? prepared.content
+            const confirmedContent = readback?.content ?? prepared.content
             preparedSaveRef.current = null
             revisionStateRef.current.acceptServerRevision()
             isDirtyRef.current = false
@@ -516,18 +562,32 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             if (saveResult.cleanupError) {
                 showNotification(
                     t('config_management.cleanup_warning', { message: saveResult.cleanupError }),
-                    'warning',
+                    'warning'
                 )
             }
             if (restartFields.length === 1 && restartFields[0] === 'commercial-mode') {
                 showNotification(t('notification.commercial_mode_restart_required'), 'warning')
             } else if (restartFields.length) {
-                showNotification(t('config_management.restart_saved', {
-                    fields: restartFields.join(', '),
-                    defaultValue: 'Saved. Restart the service to apply: {{fields}}',
-                }), 'warning')
+                showNotification(
+                    t('config_management.restart_saved', {
+                        fields: restartFields.join(', '),
+                        defaultValue: 'Saved. Restart the service to apply: {{fields}}',
+                    }),
+                    'warning'
+                )
             }
             void loadRuntimeInfo()
+            if (!scope && deploymentSettingsAvailable) {
+                void useAuthStore
+                    .getState()
+                    .refreshServerVersion()
+                    .catch((error: unknown) => {
+                        if (isCurrentConnection()) {
+                            const detail = error instanceof Error ? error.message : String(error)
+                            showNotification(`${t('notification.refresh_failed')}: ${detail}`, 'warning')
+                        }
+                    })
+            }
 
             const refreshRequest = revisionStateRef.current.beginLoad()
             try {
@@ -537,8 +597,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     return
                 }
 
-                const latestSnapshot = readback ?? await configFileApi.fetchConfigYaml()
-                const latestMerged   = latestSnapshot.content
+                const latestSnapshot = readback ?? (await configFileApi.fetchConfigYaml())
+                const latestMerged = latestSnapshot.content
                 if (!revisionStateRef.current.isCurrentRequest(refreshRequest)) {
                     return
                 }
@@ -575,7 +635,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
 
                     setDiffOriginalYaml(latestSnapshot.content)
                     let nextMergedYaml = prepared.content
-                    let diffOriginal   = latestSnapshot.content
+                    let diffOriginal = latestSnapshot.content
                     if (prepared.origin !== 'source') {
                         const latestDocument = parseDocument(latestSnapshot.content)
                         if (latestDocument.errors.length > 0) {
@@ -595,7 +655,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                             return
                         }
                         nextMergedYaml = applyVisualChangesToYaml(latestSnapshot.content)
-                        diffOriginal   = latestDocument.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 })
+                        diffOriginal = latestDocument.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 })
                     }
 
                     let validation
@@ -605,9 +665,10 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                         if (!revisionStateRef.current.isCurrentRequest(request)) {
                             return
                         }
-                        const detail  = validationError instanceof Error ?
-                                        validationError.message :
-                                        t('config_management.validation_unavailable')
+                        const detail =
+                            validationError instanceof Error
+                                ? validationError.message
+                                : t('config_management.validation_unavailable')
                         const message = t('config_management.validation_unavailable_message', { message: detail })
                         revisionStateRef.current.observeServerRevision()
                         preparedSaveRef.current = null
@@ -624,7 +685,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                         return
                     }
 
-                    const revision                         = revisionStateRef.current.observeServerRevision()
+                    const revision = revisionStateRef.current.observeServerRevision()
                     const nextPrepared: PreparedConfigSave = {
                         revision,
                         origin: prepared.origin,
@@ -634,7 +695,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                         serverEtag: latestSnapshot.etag,
                         validationPassed: validation.valid,
                     }
-                    preparedSaveRef.current                = nextPrepared
+                    preparedSaveRef.current = nextPrepared
                     setDiffOriginalYaml(nextPrepared.diffOriginalYaml)
                     setMergedYaml(nextPrepared.content)
                     setValidationErrors(validation.valid ? [] : (validation.errors ?? []))
@@ -655,14 +716,16 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     return
                 }
             }
-            const status       = apiErrorStatus(err)
-            const mutation     = (err as ApiError | null)?.mutation
+            const status = apiErrorStatus(err)
+            const mutation = (err as ApiError | null)?.mutation
             const cleanupError = (err as { data?: { cleanup_error?: unknown } } | null)?.data?.cleanup_error
             if (typeof cleanupError === 'string' && cleanupError.trim()) {
                 showNotification(t('config_management.cleanup_warning', { message: cleanupError.trim() }), 'warning')
             }
-            if (mutation?.result?.outcome !== 'rejected' &&
-                (mutation || status === undefined || status >= 500 || status === 408)) {
+            if (
+                mutation?.result?.outcome !== 'rejected' &&
+                (mutation || status === undefined || status >= 500 || status === 408)
+            ) {
                 clearPreparedSave()
                 setSaveNeedsReload(true)
                 try {
@@ -704,10 +767,9 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     const message = reloadError instanceof Error ? reloadError.message : ''
                     showNotification(`${t('notification.refresh_failed')}: ${message}`, 'error')
                 }
-                const message = mutation ?
-                                `${t('config_management.save_result_uncertain')} ${
-                                    mutationReceiptError(mutation).message}` :
-                                t('config_management.save_result_uncertain')
+                const message = mutation
+                    ? `${t('config_management.save_result_uncertain')} ${mutationReceiptError(mutation).message}`
+                    : t('config_management.save_result_uncertain')
                 setError(message)
                 showNotification(message, 'error')
                 return
@@ -742,16 +804,16 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             return
         }
 
-        const mode                    = activeTab
-        const origin: ConfigEditorTab = revisionStateRef.current.sourceDirty ||
-                                        revisionStateRef.current.sourceNeedsReload ? 'source' : 'visual'
-        const request                 = revisionStateRef.current.beginSave()
-        preparedSaveRef.current       = null
+        const mode = activeTab
+        const origin: ConfigEditorTab =
+            revisionStateRef.current.sourceDirty || revisionStateRef.current.sourceNeedsReload ? 'source' : 'visual'
+        const request = revisionStateRef.current.beginSave()
+        preparedSaveRef.current = null
         setDiffModalOpen(false)
         setLoading(false)
         setSaving(true)
         try {
-            const latestSnapshot   = await configFileApi.fetchConfigYaml()
+            const latestSnapshot = await configFileApi.fetchConfigYaml()
             const latestServerYaml = latestSnapshot.content
             if (!revisionStateRef.current.isCurrentRequest(request)) {
                 return
@@ -772,7 +834,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                             message:
                                 latestDocument.errors[0]?.message ?? t('config_management.visual_mode_save_blocked'),
                         }),
-                        'error',
+                        'error'
                     )
                     return
                 }
@@ -781,7 +843,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             const nextMergedYaml = revisionStateRef.current.buildSaveDraft(
                 latestServerYaml,
                 mode,
-                applyVisualChangesToYaml,
+                applyVisualChangesToYaml
             )
 
             let validation
@@ -791,19 +853,17 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 if (!revisionStateRef.current.isCurrentRequest(request)) {
                     return
                 }
-                const message = validationError instanceof Error ?
-                                validationError.message :
-                                t('config_management.validation_unavailable')
+                const message =
+                    validationError instanceof Error
+                        ? validationError.message
+                        : t('config_management.validation_unavailable')
                 revisionStateRef.current.observeServerRevision()
                 setDiffOriginalYaml(
-                    latestDocument ?
-                    latestDocument.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 }) :
-                    latestServerYaml,
+                    latestDocument
+                        ? latestDocument.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 })
+                        : latestServerYaml
                 )
-                showNotification(
-                    t('config_management.validation_unavailable_message', { message }),
-                    'error',
-                )
+                showNotification(t('config_management.validation_unavailable_message', { message }), 'error')
                 return
             }
             if (!revisionStateRef.current.isCurrentRequest(request)) {
@@ -814,9 +874,9 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             setValidationWarnings(validation.warnings ?? [])
 
             // Normalize the visual diff without replacing the raw server snapshot.
-            const diffOriginal = latestDocument ?
-                                 latestDocument.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 }) :
-                                 latestServerYaml
+            const diffOriginal = latestDocument
+                ? latestDocument.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 })
+                : latestServerYaml
 
             if (diffOriginal === nextMergedYaml) {
                 revisionStateRef.current.acceptServerRevision()
@@ -831,7 +891,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 return
             }
 
-            const revision                     = revisionStateRef.current.observeServerRevision()
+            const revision = revisionStateRef.current.observeServerRevision()
             const prepared: PreparedConfigSave = {
                 revision,
                 origin,
@@ -841,7 +901,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 serverEtag: latestSnapshot.etag,
                 validationPassed: validation.valid,
             }
-            preparedSaveRef.current            = prepared
+            preparedSaveRef.current = prepared
             setDiffOriginalYaml(prepared.diffOriginalYaml)
             setMergedYaml(prepared.content)
             setDiffModalOpen(true)
@@ -858,69 +918,65 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         }
     }
 
-    const handleChange = useCallback((value: string) => {
-        if (!isCurrentConnection() || saveNeedsReload) {
-            return
-        }
-        const revisions = revisionStateRef.current
-        if (!revisions.editSource(value)) {
-            return
-        }
-        markDraftChanged()
-        setContent(value)
-        setDirty(revisions.sourceDirty)
-        if (!revisions.sourceDirty && revisions.sourceNeedsReload) {
-            const result = loadVisualValuesFromYaml(value, value)
-            if (result.ok) {
-                revisions.acceptVisualSource()
+    const handleChange = useCallback(
+        (value: string) => {
+            if (!isCurrentConnection() || saveNeedsReload) {
+                return
             }
-        }
-    }, [isCurrentConnection, loadVisualValuesFromYaml, markDraftChanged, saveNeedsReload])
+            const revisions = revisionStateRef.current
+            if (!revisions.editSource(value)) {
+                return
+            }
+            markDraftChanged()
+            setContent(value)
+            setDirty(revisions.sourceDirty)
+            if (!revisions.sourceDirty && revisions.sourceNeedsReload) {
+                const result = loadVisualValuesFromYaml(value, value)
+                if (result.ok) {
+                    revisions.acceptVisualSource()
+                }
+            }
+        },
+        [isCurrentConnection, loadVisualValuesFromYaml, markDraftChanged, saveNeedsReload]
+    )
 
     const handleTabChange = useCallback(
-        (tab: ConfigEditorTab) => {
+        (tab: ConfigEditorTab): boolean => {
             if (!isCurrentConnection() || tab === activeTab) {
-                return
+                return false
             }
             if (tab === 'visual' && revisionStateRef.current.sourceDirty) {
                 showNotification(t('config_management.source_changes_before_visual'), 'warning')
-                return
+                return false
             }
 
             clearPreparedSave()
             if (tab === 'source') {
                 if (visualDirty && hasVisualValidationErrors) {
                     showNotification(t('config_management.visual.validation.validation_blocked'), 'error')
-                    return
+                    return false
                 }
 
                 // Only rewrite YAML when there are pending visual changes; otherwise preserve raw YAML + comments.
-                {
-                    let nextContent: string
-                    try {
-                        nextContent = revisionStateRef.current.materializeSource(applyVisualChangesToYaml)
-                    } catch (err: unknown) {
-                        const message = err instanceof Error ?
-                                        err.message :
-                                        t('config_management.visual_mode_save_blocked')
-                        showNotification(
-                            t('config_management.visual_mode_unavailable_detail', { message }),
-                            'error',
-                        )
-                        return
-                    }
-                    if (nextContent !== content) {
-                        setContent(nextContent)
-                    }
+                let nextContent: string
+                try {
+                    nextContent = revisionStateRef.current.materializeSource(applyVisualChangesToYaml)
+                } catch (err: unknown) {
+                    const message = err instanceof Error ? err.message : t('config_management.visual_mode_save_blocked')
+                    showNotification(t('config_management.visual_mode_unavailable_detail', { message }), 'error')
+                    return false
+                }
+                if (nextContent !== content) {
+                    setContent(nextContent)
                 }
             } else if (revisionStateRef.current.sourceNeedsReload || visualParseError) {
                 const result = loadVisualValuesFromYaml(content, content)
                 if (!result.ok) {
                     showNotification(
                         t('config_management.visual_mode_unavailable_detail', { message: result.error }),
-                        'error',
+                        'error'
                     )
-                    return
+                    return false
                 }
                 revisionStateRef.current.acceptVisualSource()
             }
@@ -941,24 +997,27 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             t,
             visualDirty,
             visualParseError,
-        ],
+        ]
     )
 
-    const focusYamlSourceField = useCallback((view: EditorView) => {
-        const field = sourceFieldRef.current
-        if (!field || !isCurrentConnection()) {
-            return
-        }
-        sourceFieldRef.current    = null
-        const { from, to, exact } = findYamlFieldRange(view.state.doc.toString(), field)
-        setLastSearch(null)
-        view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
-        view.dom.scrollIntoView({ block: 'nearest' })
-        view.focus()
-        if (!exact) {
-            showNotification(t('config_management.yaml_fields.source_path_context', { path: field.id }), 'info')
-        }
-    }, [isCurrentConnection, showNotification, t])
+    const focusYamlSourceField = useCallback(
+        (view: EditorView) => {
+            const field = sourceFieldRef.current
+            if (!field || !isCurrentConnection()) {
+                return
+            }
+            sourceFieldRef.current = null
+            const { from, to, exact } = findYamlFieldRange(view.state.doc.toString(), field)
+            setLastSearch(null)
+            view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
+            view.dom.scrollIntoView({ block: 'nearest' })
+            view.focus()
+            if (!exact) {
+                showNotification(t('config_management.yaml_fields.source_path_context', { path: field.id }), 'info')
+            }
+        },
+        [isCurrentConnection, showNotification, t]
+    )
 
     const openYamlSourceField = useCallback(
         (field: YamlConfigField) => {
@@ -986,31 +1045,39 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             loading,
             saving,
             saveNeedsReload,
-        ],
+        ]
     )
 
-    const handleFieldNavigation = useCallback((entry: ConfigFieldSearchEntry) => {
-        if (scope !== 'model-aliases' && entry.sourceField) {
-            openYamlSourceField(entry.sourceField)
-            return
-        }
-        if (!scope && activeTab === 'source' && !entry.destination && !entry.path) {
-            if (handleTabChange('visual')) {
-                setFieldJumpRequest({ key: 'yaml-directory', entry })
+    const handleFieldNavigation = useCallback(
+        (entry: ConfigFieldSearchEntry) => {
+            if (scope !== 'model-aliases' && entry.sourceField) {
+                openYamlSourceField(entry.sourceField)
+                return
             }
-            return
-        }
-        void navigate(entry.destination ?? {
-            pathname: entry.path ?? '/config', search: `?field=${encodeURIComponent(entry.fieldId)}`,
-        })
-    }, [activeTab, handleTabChange, navigate, openYamlSourceField, scope])
+            if (!scope && activeTab === 'source' && !entry.destination && !entry.path) {
+                if (handleTabChange('visual')) {
+                    setFieldJumpRequest({ key: 'yaml-directory', entry })
+                }
+                return
+            }
+            void navigate(
+                entry.destination ?? {
+                    pathname: entry.path ?? '/config',
+                    search: `?field=${encodeURIComponent(entry.fieldId)}`,
+                }
+            )
+        },
+        [activeTab, handleTabChange, navigate, openYamlSourceField, scope]
+    )
 
     useEffect(() => {
-        if (!isCurrentConnection() ||
+        if (
+            !isCurrentConnection() ||
             !requestedField ||
             loading ||
             saving ||
-            (activeTab === 'visual' && visualParseError)) {
+            (activeTab === 'visual' && visualParseError)
+        ) {
             return
         }
 
@@ -1056,28 +1123,31 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             params.delete('field')
             const search = params.toString()
             allowNextNavigation()
-            void navigate({
-                              pathname: location.pathname,
-                              search: search ? `?${search}` : '',
-                              hash: location.hash,
-                          }, { replace: true })
+            void navigate(
+                {
+                    pathname: location.pathname,
+                    search: search ? `?${search}` : '',
+                    hash: location.hash,
+                },
+                { replace: true }
+            )
         })
     }, [
-                  activeTab,
-                  allowNextNavigation,
-                  handleTabChange,
-                  isCurrentConnection,
-                  loading,
-                  location.hash,
-                  location.key,
-                  location.pathname,
-                  location.search,
-                  navigate,
-                  openYamlSourceField,
-                  requestedField,
-                  saving,
-                  visualParseError,
-              ])
+        activeTab,
+        allowNextNavigation,
+        handleTabChange,
+        isCurrentConnection,
+        loading,
+        location.hash,
+        location.key,
+        location.pathname,
+        location.search,
+        navigate,
+        openYamlSourceField,
+        requestedField,
+        saving,
+        visualParseError,
+    ])
 
     const handleSearchChange = (value: string) => {
         setSearchQuery(value)
@@ -1146,9 +1216,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             return t(`config_management.status_loading${suffix}`)
         }
         if (saveNeedsReload) {
-            return t(
-                compact ? 'config_management.status_load_failed_short' : 'config_management.status_save_failed',
-            )
+            return t(compact ? 'config_management.status_load_failed_short' : 'config_management.status_save_failed')
         }
         if (error) {
             return t(`config_management.status_load_failed${suffix}`)
@@ -1157,8 +1225,11 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             return t(`config_management.visual_mode_unavailable${suffix}`)
         }
         if (hasVisualValidationErrors) {
-            return t(compact ? 'config_management.validation_blocked_short' :
-                     'config_management.visual.validation.validation_blocked')
+            return t(
+                compact
+                    ? 'config_management.validation_blocked_short'
+                    : 'config_management.visual.validation.validation_blocked'
+            )
         }
         if (saving) {
             return t(`config_management.status_saving${suffix}`)
@@ -1186,37 +1257,38 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         if (!isCurrentConnection() || loading || saving || saveNeedsReload || !isDirty) {
             return
         }
-        const revision        = revisionStateRef.current.snapshot()
+        const revision = revisionStateRef.current.snapshot()
         const requestRevision = revisionStateRef.current.requestRevision
         showConfirmation({
-                             title: t('common.unsaved_changes_title'),
-                             message: t('config_management.discard_confirm'),
-                             confirmText: t('config_management.discard'),
-                             cancelText: t('common.cancel'),
-                             variant: 'danger',
-                             onConfirm: () => {
-                                 if (!isCurrentConnection()) {
-                                     throw new Error(t('common.connection_changed'))
-                                 }
-                                 if (!revisionStateRef.current.matches(revision) ||
-                                     revisionStateRef.current.requestRevision !==
-                                     requestRevision) {
-                                     throw new Error(t('config_management.confirmation_changed'))
-                                 }
-                                 const baseline          = revisionStateRef.current.discardSource()
-                                 preparedSaveRef.current = null
-                                 isDirtyRef.current      = false
-                                 setDiffModalOpen(false)
-                                 setDiffOriginalYaml(baseline)
-                                 setContent(baseline)
-                                 setDirty(false)
-                                 setMergedYaml(baseline)
-                                 setError('')
-                                 setValidationWarnings([])
-                                 setValidationErrors([])
-                                 loadVisualValuesFromYaml(baseline, baseline)
-                             },
-                         })
+            title: t('common.unsaved_changes_title'),
+            message: t('config_management.discard_confirm'),
+            confirmText: t('config_management.discard'),
+            cancelText: t('common.cancel'),
+            variant: 'danger',
+            onConfirm: () => {
+                if (!isCurrentConnection()) {
+                    throw new Error(t('common.connection_changed'))
+                }
+                if (
+                    !revisionStateRef.current.matches(revision) ||
+                    revisionStateRef.current.requestRevision !== requestRevision
+                ) {
+                    throw new Error(t('config_management.confirmation_changed'))
+                }
+                const baseline = revisionStateRef.current.discardSource()
+                preparedSaveRef.current = null
+                isDirtyRef.current = false
+                setDiffModalOpen(false)
+                setDiffOriginalYaml(baseline)
+                setContent(baseline)
+                setDirty(false)
+                setMergedYaml(baseline)
+                setError('')
+                setValidationWarnings([])
+                setValidationErrors([])
+                loadVisualValuesFromYaml(baseline, baseline)
+            },
+        })
     }, [isCurrentConnection, loading, saving, saveNeedsReload, isDirty, showConfirmation, t, loadVisualValuesFromYaml])
 
     const handleReload = useCallback(() => {
@@ -1229,29 +1301,34 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         }
 
         showConfirmation({
-                             title: t('common.unsaved_changes_title'),
-                             message: t('config_management.reload_confirm_message'),
-                             confirmText: t('config_management.reload'),
-                             cancelText: t('common.cancel'),
-                             variant: 'danger',
-                             onConfirm: () => {
-                                 void Promise.all([loadConfig(true), loadRuntimeInfo()])
-                             },
-                         })
+            title: t('common.unsaved_changes_title'),
+            message: t('config_management.reload_confirm_message'),
+            confirmText: t('config_management.reload'),
+            cancelText: t('common.cancel'),
+            variant: 'danger',
+            onConfirm: () => {
+                void Promise.all([loadConfig(true), loadRuntimeInfo()])
+            },
+        })
     }, [isCurrentConnection, isDirty, loadConfig, loadRuntimeInfo, showConfirmation, t])
 
     const shouldShowFloatingActions =
-              isDirty || saving || loading || saveNeedsReload || Boolean(error) ||
-              hasVisualModeError || hasVisualValidationErrors
+        isDirty ||
+        saving ||
+        loading ||
+        saveNeedsReload ||
+        Boolean(error) ||
+        hasVisualModeError ||
+        hasVisualValidationErrors
 
     const floatingActions = shouldShowFloatingActions ? (
         <div className={styles.floatingActionContainer} ref={floatingActionsRef}>
             <div className={styles.floatingActionList}>
-                <div className={`${styles.floatingStatus} ${getStatusClass()}`} role='status'>
+                <div className={`${styles.floatingStatus} ${getStatusClass()}`} role="status">
                     {getStatusText(true)}
                 </div>
                 <button
-                    type='button'
+                    type="button"
                     className={styles.floatingActionButton}
                     onClick={handleDiscard}
                     disabled={disableControls || loading || saving || saveNeedsReload || !isDirty}
@@ -1261,7 +1338,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     <IconX size={16} />
                 </button>
                 <button
-                    type='button'
+                    type="button"
                     className={styles.floatingActionButton}
                     onClick={handleReload}
                     disabled={loading || saving}
@@ -1271,7 +1348,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     <IconRefreshCw size={16} />
                 </button>
                 <button
-                    type='button'
+                    type="button"
                     className={styles.floatingActionButton}
                     onClick={handleSave}
                     disabled={
@@ -1288,40 +1365,49 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     aria-label={t('config_management.save')}
                 >
                     <IconCheck size={16} />
-                    {isDirty && <span className={styles.dirtyDot} aria-hidden='true' />}
+                    {isDirty && <span className={styles.dirtyDot} aria-hidden="true" />}
                 </button>
             </div>
         </div>
     ) : null
 
-    const pageEyebrow     =
-              activeTab === 'visual'
-              ? t('config_management.tabs.visual', { defaultValue: '可视化编辑' })
-              : t('config_management.tabs.source', { defaultValue: '源文件编辑' })
-    const pageDescription = scope === 'model-aliases' ? t('config_management.oauth_aliases_description') :
-                            activeTab === 'source' ? t('config_management.description') :
-                            t(scope === 'oauth' ?
-                              'config_management.oauth_config_description' :
-                              'config_management.visual.notice')
+    const pageEyebrow =
+        activeTab === 'visual'
+            ? t('config_management.tabs.visual', { defaultValue: '可视化编辑' })
+            : t('config_management.tabs.source', { defaultValue: '源文件编辑' })
+    const pageDescription =
+        scope === 'model-aliases'
+            ? t('config_management.oauth_aliases_description')
+            : activeTab === 'source'
+              ? t('config_management.description')
+              : t(scope === 'oauth' ? 'config_management.oauth_config_description' : 'config_management.visual.notice')
 
     return (
         <div className={styles.container}>
             <div className={styles.pageHeader}>
                 <div className={styles.pageHeaderCopy}>
                     <span className={styles.pageEyebrow}>{pageEyebrow}</span>
-                    <h1 className={styles.pageTitle}>{t(scope === 'oauth' ?
-                                                        'config_management.oauth_config_title' :
-                                                        scope === 'model-aliases' ?
-                                                        'config_management.oauth_aliases_title' :
-                                                        'config_management.title')}</h1>
+                    <h1 className={styles.pageTitle}>
+                        {t(
+                            scope === 'oauth'
+                                ? 'config_management.oauth_config_title'
+                                : scope === 'model-aliases'
+                                  ? 'config_management.oauth_aliases_title'
+                                  : 'config_management.title'
+                        )}
+                    </h1>
                     <p className={styles.description}>{pageDescription}</p>
                 </div>
 
                 <div className={styles.pageMeta}>
-                    {scope &&
-                     <Button variant='secondary'
-                             onClick={() => void navigate(scope === 'oauth' ? '/credentials' : '/models')}>{t(
-                         'common.back')}</Button>}
+                    {scope && (
+                        <Button
+                            variant="secondary"
+                            onClick={() => void navigate(scope === 'oauth' ? '/credentials' : '/models')}
+                        >
+                            {t('common.back')}
+                        </Button>
+                    )}
                     <div className={`${styles.statusBadge} ${getStatusClass()}`}>{getStatusText()}</div>
                 </div>
             </div>
@@ -1348,9 +1434,9 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
 
             <div className={styles.workspaceShell}>
                 <div className={styles.content}>
-                    {error && <div className='error-box'>{error}</div>}
+                    {error && <div className="error-box">{error}</div>}
                     {!error && hasVisualModeError && (
-                        <div className='error-box'>
+                        <div className="error-box">
                             {t('config_management.visual_mode_unavailable_detail', { message: visualParseError })}
                         </div>
                     )}
@@ -1359,11 +1445,22 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                         <VisualConfigEditor
                             values={visualValues}
                             scope={scope}
+                            aliasDraft={
+                                scope === 'model-aliases'
+                                    ? {
+                                          key: `${authGeneration}:${editorRevision.draftBaseRevision}`,
+                                          isCurrent: () =>
+                                              isCurrentConnection() && revisionStateRef.current.matches(editorRevision),
+                                      }
+                                    : undefined
+                            }
                             pluginsAvailable={pluginsAvailable}
                             onNavigateField={handleFieldNavigation}
                             baselineValues={baselineValues}
                             validationErrors={visualValidationErrors}
                             hasPayloadValidationErrors={visualHasPayloadValidationErrors}
+                            payloadReplaceAvailable={payloadReplaceAvailable}
+                            serverFeatures={serverFeatures}
                             disabled={disableControls || loading || saving || saveNeedsReload}
                             runtimeInfo={runtimeInfo}
                             requestedField={fieldJumpRequest?.entry}
@@ -1371,116 +1468,119 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                             onChange={handleVisualChange}
                         />
                     ) : (
-                         <div className={styles.sourceWorkspace}>
-                             <div className={styles.sourceToolbar}>
-                                 <div className={styles.searchInputWrapper}>
-                                     <Input
-                                         value={searchQuery}
-                                         onChange={(e) => handleSearchChange(e.target.value)}
-                                         onKeyDown={handleSearchKeyDown}
-                                         placeholder={t('config_management.search_placeholder', {
-                                             defaultValue: '搜索配置内容...',
-                                         })}
-                                         disabled={disableControls || loading || saving}
-                                         className={styles.searchInput}
-                                         rightElement={
-                                             <div className={styles.searchRight}>
-                                                 {searchResults && (
-                                                     <span className={styles.searchCount}>
+                        <div className={styles.sourceWorkspace}>
+                            <div className={styles.sourceToolbar}>
+                                <div className={styles.searchInputWrapper}>
+                                    <Input
+                                        value={searchQuery}
+                                        onChange={e => handleSearchChange(e.target.value)}
+                                        onKeyDown={handleSearchKeyDown}
+                                        placeholder={t('config_management.search_placeholder', {
+                                            defaultValue: '搜索配置内容...',
+                                        })}
+                                        disabled={disableControls || loading || saving}
+                                        className={styles.searchInput}
+                                        rightElement={
+                                            <div className={styles.searchRight}>
+                                                {searchResults && (
+                                                    <span className={styles.searchCount}>
                                                         {searchResults.total > 0
-                                                         ? `${searchResults.current} / ${searchResults.total}`
-                                                         : t('config_management.search_no_results', {
-                                                                defaultValue: '无结果',
-                                                            })}
+                                                            ? `${searchResults.current} / ${searchResults.total}`
+                                                            : t('config_management.search_no_results', {
+                                                                  defaultValue: '无结果',
+                                                              })}
                                                     </span>
-                                                 )}
-                                                 <button
-                                                     type='button'
-                                                     className={styles.searchButton}
-                                                     onClick={() => executeSearch('next')}
-                                                     disabled={!searchQuery || disableControls || loading || saving}
-                                                     title={t('config_management.search_button', {
-                                                         defaultValue: '搜索',
-                                                     })}
-                                                 >
-                                                     <IconSearch size={16} />
-                                                 </button>
-                                             </div>
-                                         }
-                                     />
-                                 </div>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    className={styles.searchButton}
+                                                    onClick={() => executeSearch('next')}
+                                                    disabled={!searchQuery || disableControls || loading || saving}
+                                                    title={t('config_management.search_button', {
+                                                        defaultValue: '搜索',
+                                                    })}
+                                                >
+                                                    <IconSearch size={16} />
+                                                </button>
+                                            </div>
+                                        }
+                                    />
+                                </div>
 
-                                 <div className={styles.searchActions}>
-                                     <Button
-                                         variant='secondary'
-                                         size='sm'
-                                         onClick={() => executeSearch('prev')}
-                                         disabled={!searchResults?.total || disableControls || loading || saving}
-                                         title={t('config_management.search_prev', { defaultValue: '上一个' })}
-                                     >
-                                         <IconChevronUp size={16} />
-                                     </Button>
-                                     <Button
-                                         variant='secondary'
-                                         size='sm'
-                                         onClick={() => executeSearch('next')}
-                                         disabled={!searchResults?.total || disableControls || loading || saving}
-                                         title={t('config_management.search_next', { defaultValue: '下一个' })}
-                                     >
-                                         <IconChevronDown size={16} />
-                                     </Button>
-                                 </div>
-                             </div>
+                                <div className={styles.searchActions}>
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() => executeSearch('prev')}
+                                        disabled={!searchResults?.total || disableControls || loading || saving}
+                                        title={t('config_management.search_prev', { defaultValue: '上一个' })}
+                                    >
+                                        <IconChevronUp size={16} />
+                                    </Button>
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() => executeSearch('next')}
+                                        disabled={!searchResults?.total || disableControls || loading || saving}
+                                        title={t('config_management.search_next', { defaultValue: '下一个' })}
+                                    >
+                                        <IconChevronDown size={16} />
+                                    </Button>
+                                </div>
+                            </div>
 
-                             {!scope && <ConfigYamlFieldCatalog yaml={content} onSelect={handleFieldNavigation}
-                                                                disabled={disableControls ||
-                                                                          loading ||
-                                                                          saving ||
-                                                                          saveNeedsReload}
-                                                                pluginsAvailable={pluginsAvailable} />}
-                             <div className={styles.editorWrapper}>
-                                 <CodeMirror
-                                     ref={editorRef}
-                                     value={content}
-                                     onChange={handleChange}
-                                     onCreateEditor={focusYamlSourceField}
-                                     extensions={extensions}
-                                     theme={resolvedTheme}
-                                     editable={!disableControls && !loading && !saving && !saveNeedsReload}
-                                     readOnly={saveNeedsReload}
-                                     placeholder={t('config_management.editor_placeholder')}
-                                     height='100%'
-                                     style={{ height: '100%' }}
-                                     basicSetup={{
-                                         lineNumbers: true,
-                                         highlightActiveLineGutter: true,
-                                         highlightActiveLine: true,
-                                         foldGutter: true,
-                                         dropCursor: true,
-                                         allowMultipleSelections: true,
-                                         indentOnInput: true,
-                                         bracketMatching: true,
-                                         closeBrackets: true,
-                                         autocompletion: false,
-                                         rectangularSelection: true,
-                                         crosshairCursor: false,
-                                         highlightSelectionMatches: true,
-                                         closeBracketsKeymap: true,
-                                         searchKeymap: true,
-                                         foldKeymap: true,
-                                         completionKeymap: false,
-                                         lintKeymap: true,
-                                     }}
-                                 />
-                             </div>
-                         </div>
-                     )}
+                            {!scope && (
+                                <ConfigYamlFieldCatalog
+                                    yaml={content}
+                                    onSelect={handleFieldNavigation}
+                                    disabled={disableControls || loading || saving || saveNeedsReload}
+                                    pluginsAvailable={pluginsAvailable}
+                                    serverFeatures={serverFeatures}
+                                />
+                            )}
+                            <div className={styles.editorWrapper}>
+                                <CodeMirror
+                                    ref={editorRef}
+                                    value={content}
+                                    onChange={handleChange}
+                                    onCreateEditor={focusYamlSourceField}
+                                    extensions={extensions}
+                                    theme={resolvedTheme}
+                                    editable={!disableControls && !loading && !saving && !saveNeedsReload}
+                                    readOnly={saveNeedsReload}
+                                    placeholder={t('config_management.editor_placeholder')}
+                                    height="100%"
+                                    style={{ height: '100%' }}
+                                    basicSetup={{
+                                        lineNumbers: true,
+                                        highlightActiveLineGutter: true,
+                                        highlightActiveLine: true,
+                                        foldGutter: true,
+                                        dropCursor: true,
+                                        allowMultipleSelections: true,
+                                        indentOnInput: true,
+                                        bracketMatching: true,
+                                        closeBrackets: true,
+                                        autocompletion: false,
+                                        rectangularSelection: true,
+                                        crosshairCursor: false,
+                                        highlightSelectionMatches: true,
+                                        closeBracketsKeymap: true,
+                                        searchKeymap: true,
+                                        foldKeymap: true,
+                                        completionKeymap: false,
+                                        lintKeymap: true,
+                                    }}
+                                />
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
 
-            {pageActiveRef.current && typeof document !== 'undefined' ?
-             createPortal(floatingActions, document.body) :
-             null}
+            {pageActiveRef.current && typeof document !== 'undefined'
+                ? createPortal(floatingActions, document.body)
+                : null}
             <DiffModal
                 open={diffModalOpen && pageActiveRef.current}
                 original={diffOriginalYaml}
@@ -1490,6 +1590,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 loading={saving}
                 warnings={previewWarnings}
                 errors={validationErrors}
+                getErrorAction={getValidationErrorAction}
             />
         </div>
     )

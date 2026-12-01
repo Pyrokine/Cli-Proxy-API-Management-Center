@@ -48,7 +48,8 @@ describe('remaining frontend remediation contracts', () => {
             'startPolling',
             {
                 oauthApi: {}, setPhase: (value: string) => phases.push(value), setStatus: noop, setError: noop,
-                setOauthState: noop, setUserCode: noop, nonceRef: { current: 'synthetic' }, onSuccess: () => {
+                setOauthState: noop, setUserCode: noop, nonceRef: { current: 'synthetic' },
+                scopedSession: { current: null }, onSuccess: () => {
                     successes++
                 },
                 t: translate, POLL_INTERVAL: 2000, shouldFinalizeOAuthAttempt,
@@ -237,14 +238,15 @@ describe('remaining frontend remediation contracts', () => {
     })
 
     test(
-        'maps controls to their sections, directs quota refresh to inspection, and keeps snapshots out of dirty sections',
+        ('maps controls to their sections, directs quota refresh to inspection, and keeps snapshots out of dirty ' +
+            'sections'),
         () => {
             expect(Object.keys(DEFAULT_VISUAL_VALUES).filter((field) => !getVisualConfigSectionId(field)))
-                .toEqual(['yamlFields'])
+                .toEqual(['yamlFields', 'yamlFieldEdits'])
             for (const field of ['quotaRefreshEnabled', 'quotaRefreshInterval', 'quotaRefreshMaxInterval']) {
                 expect(findConfigFieldById(field)).toMatchObject({
                                                                      sectionId: 'quota',
-                                                                     destination: '/credentials?tab=inspection#quota-refresh-settings',
+                    destination: '/credentials?tab=inspection#quota-refresh-settings',
                                                                  })
             }
             const dirtySections = sourceCallback<() => Set<string>>(
@@ -647,6 +649,7 @@ describe('remaining frontend remediation contracts', () => {
             {
                 file: 'pages/PluginManagementPage.tsx',
                 loader: 'fetchPlugins',
+                registration: 'refreshPlugins',
                 scope: {
                     ...common,
                     requestSequence: { current: 0 },
@@ -663,16 +666,21 @@ describe('remaining frontend remediation contracts', () => {
             {
                 file: 'pages/PluginStorePage.tsx',
                 loader: 'loadStore',
+                registration: 'refreshStore',
                 scope: {
                     ...common, loadAbortRef: { current: null }, pluginStoreApi: {
-                        list: async () => {
+                        list: async (config: { params: { refresh: boolean } }) => {
+                            expect(config.params).toEqual({ refresh: true })
                             requests.push('store');
                             return { plugins: [] }
                         },
                     }, isAbortError: () => false,
                 },
             },
-            { file: 'pages/PluginResourcePage.tsx', loader: 'loadResource', scope: resourceScope },
+            {
+                file: 'pages/PluginResourcePage.tsx', loader: 'loadResource', registration: 'loadResource',
+                scope: resourceScope,
+            },
         ]
         try {
             const trigger = sourceInitializer<() => Promise<void>>(
@@ -681,7 +689,12 @@ describe('remaining frontend remediation contracts', () => {
                 {},
             )
             for (const page of pages) {
-                const handler = sourceCallback<() => Promise<void>>(page.file, page.loader, page.scope)
+                const load    = sourceCallback<() => Promise<void>>(page.file, page.loader, page.scope)
+                const handler = page.registration === page.loader ? load :
+                                sourceCallback<() => Promise<void>>(page.file, page.registration, {
+                                    ...common, [page.loader]: load, startPluginOperation: () => noop,
+                                    beginPluginOperation: () => noop, showNotification: noop,
+                                })
                 let cleanup: (() => void) | undefined
                 sourceExpression(
                     page.file,
@@ -689,7 +702,7 @@ describe('remaining frontend remediation contracts', () => {
                                     node.expression.getText(tree) ===
                                     'useHeaderRefresh',
                     {
-                        [page.loader]: handler,
+                        [page.registration]: handler,
                         useHeaderRefresh: (registered: typeof handler) => {
                             cleanup =
                                 sourceCallback<() => () => void>(
@@ -717,3 +730,4 @@ describe('remaining frontend remediation contracts', () => {
         }
     })
 })
+

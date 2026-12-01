@@ -7,6 +7,7 @@ import {
 } from '@/features/authFiles/constants'
 import type {PrefixProxyEditorState} from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
 import {buildSafeAuthFileDisplayInfo} from '@/features/authFiles/identity'
+import i18n from '@/i18n'
 import type {AuthFileItem} from '@/types/authFile'
 import {describe, expect, mock, spyOn, test} from 'bun:test'
 import {readFileSync} from 'node:fs'
@@ -611,6 +612,9 @@ describe('auth-file override hook lifecycle', () => {
                                                                     saving: phase === 'saving',
                                                                     supportsWebsockets: true,
                                                                     supportsUsingApi: true,
+                                                                    headersText: '{"X-Fixture":"fixture"}',
+                                                                    modelAliasesText: '[]',
+                                                                    requestRulesText: '[{"status":429}]',
                                                                 },
                                                             ),
                                                             dirty: true,
@@ -635,6 +639,27 @@ describe('auth-file override hook lifecycle', () => {
             expect(controls.length).toBeGreaterThanOrEqual(8)
             for (const [control] of controls) {
                 expect(control).toContain('disabled=""')
+            }
+            const textareas = [...html.matchAll(/<textarea\b(?<attributes>[^>]*)>(?<content>[\s\S]*?)<\/textarea>/g)]
+            for (const [value, label, hint] of [
+                ['&quot;X-Fixture&quot;', 'auth_files.headers_label', 'auth_files.headers_hint'],
+                ['[]', 'auth_files.model_aliases_label', 'auth_files.policy_array_hint'],
+                ['&quot;status&quot;:429', 'auth_files.request_rules_label', 'auth_files.policy_array_hint'],
+            ] as const) {
+                const field       = textareas.find(({ groups }) => groups?.content.includes(value))
+                const attributes  = field?.groups?.attributes
+                const id          = attributes?.match(/\bid="(?<id>[^"]+)"/)?.groups?.id
+                const description = attributes?.match(/\baria-describedby="(?<id>[^"]+)"/)?.groups?.id
+                expect(id).toBeTruthy()
+                expect(description).toBe(`${id}-hint`)
+                expect(html).toContain(renderToStaticMarkup(React.createElement(
+                    'label',
+                    { htmlFor: id },
+                    i18n.t(label),
+                )))
+                expect(html).toContain(renderToStaticMarkup(React.createElement('div', {
+                    id: description, className: 'hint',
+                }, i18n.t(hint))))
             }
             const footer = modal.props.footer as React.ReactElement<{ children: React.ReactNode }>
             const save   = React.Children.toArray(footer.props.children)[1] as React.ReactElement<{ disabled: boolean }>

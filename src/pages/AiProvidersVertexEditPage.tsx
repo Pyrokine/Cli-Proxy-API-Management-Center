@@ -1,21 +1,23 @@
-import type {VertexFormState} from '@/components/providers'
-import {excludedModelsToText, parseTextList} from '@/components/providers/utils'
-import {ModelInputList} from '@/components/ui/ModelInputList'
-import {entriesToModels, modelsToEntries} from '@/components/ui/modelInputListUtils'
-import {Select} from '@/components/ui/Select'
+import type { VertexFormState } from '@/components/providers'
+import { excludedModelsToText, parseTextList } from '@/components/providers/utils'
+import { Input } from '@/components/ui/Input'
+import { ModelInputList } from '@/components/ui/ModelInputList'
+import { entriesToModels, modelsToEntries } from '@/components/ui/modelInputListUtils'
+import { Select } from '@/components/ui/Select'
 import {
     buildBaseSignatureFields,
     normalizeModelEntriesForSignature,
     type ProviderEditFormConfig,
     useProviderEditForm,
 } from '@/hooks/useProviderEditForm'
-import {providersApi} from '@/services/api'
-import type {ProviderKeyConfig} from '@/types'
-import {getCredentialWeightValidationKey} from '@/utils/credentialWeight'
-import {buildHeaderObject, headersToEntries} from '@/utils/headers'
-import {useTranslation} from 'react-i18next'
-import {ProviderEditShell} from './ProviderEditShell'
-import {ExcludedModelsField, ProviderConnectionFields} from './ProviderFormFields'
+import { providersApi } from '@/services/api'
+import { useAuthStore } from '@/stores/useAuthStore'
+import type { ProviderKeyConfig } from '@/types'
+import { getCredentialWeightValidationKey } from '@/utils/credentialWeight'
+import { buildHeaderObject, headersToEntries } from '@/utils/headers'
+import { useTranslation } from 'react-i18next'
+import { ProviderEditShell } from './ProviderEditShell'
+import { ExcludedModelsField, ProviderConnectionFields } from './ProviderFormFields'
 
 // ---- Form helpers ----
 
@@ -34,30 +36,34 @@ const buildEmptyForm = (): VertexFormState => ({
 
 const buildSignature = (form: VertexFormState) =>
     JSON.stringify({
-                       ...buildBaseSignatureFields(form),
-                       models: normalizeModelEntriesForSignature(form.modelEntries),
-                       interactions: form.interactions ?? null,
-                       excludedModels: parseTextList(form.excludedText, /\r?\n/),
-                   })
+        ...buildBaseSignatureFields(form),
+        models: normalizeModelEntriesForSignature(form.modelEntries),
+        interactions: form.interactions ?? null,
+        openAPI: form.openAPI ?? null,
+        openAPILocation: form.openAPILocation?.trim() ?? '',
+        excludedModels: parseTextList(form.excludedText, /\r?\n/),
+    })
 
 // ---- Page component ----
 
 export function AiProvidersVertexEditPage() {
     const { t } = useTranslation()
+    const vertexOpenAPIAvailable = useAuthStore(state => state.serverFeatures.vertex_openapi === true)
 
     const editOptions: ProviderEditFormConfig<VertexFormState, ProviderKeyConfig> = {
         configKey: 'vertex-api-key',
         buildEmptyForm,
         buildSignature,
         loadConfigs: () => providersApi.getVertexConfigs(),
-        configToForm: (config) => ({
+        configToForm: config => ({
             ...config,
             headers: headersToEntries(config.headers),
             modelEntries: modelsToEntries(config.models),
             excludedText: excludedModelsToText(config.excludedModels),
         }),
-        formToPayload: (form) => ({
+        formToPayload: form => ({
             apiKey: form.apiKey.trim(),
+            connectionPool: form.connectionPool,
             priority:
                 form.priority !== undefined && Number.isFinite(form.priority) ? Math.trunc(form.priority) : undefined,
             weight: form.weight,
@@ -68,12 +74,14 @@ export function AiProvidersVertexEditPage() {
             proxyUrl: form.proxyUrl?.trim() || undefined,
             headers: buildHeaderObject(form.headers),
             interactions: form.interactions,
+            openAPI: form.openAPI,
+            openAPILocation: form.openAPILocation?.trim() || undefined,
             excludedModels: parseTextList(form.excludedText, /\r?\n/),
             models: entriesToModels(form.modelEntries),
         }),
-        createConfig: (config) => providersApi.createVertexConfig(config),
+        createConfig: config => providersApi.createVertexConfig(config),
         updateConfig: (index, config, original) => providersApi.patchVertexConfig(index, config, original),
-        validateBeforeSave: (form) =>
+        validateBeforeSave: form =>
             !form.apiKey.trim() ? 'ai_providers.api_key_required' : getCredentialWeightValidationKey(form.weight),
         i18n: {
             editTitle: 'ai_providers.vertex_edit_modal_title',
@@ -84,20 +92,20 @@ export function AiProvidersVertexEditPage() {
     }
 
     const {
-              form,
-              setForm,
-              loading,
-              saving,
-              error,
-              invalidIndexParam,
-              invalidIndex,
-              canSave,
-              disabled,
-              title,
-              handleSave,
-              handleBack,
-              swipeRef,
-          } = useProviderEditForm<VertexFormState, ProviderKeyConfig>(editOptions)
+        form,
+        setForm,
+        loading,
+        saving,
+        error,
+        invalidIndexParam,
+        invalidIndex,
+        canSave,
+        disabled,
+        title,
+        handleSave,
+        handleBack,
+        swipeRef,
+    } = useProviderEditForm<VertexFormState, ProviderKeyConfig>(editOptions)
 
     return (
         <ProviderEditShell
@@ -124,10 +132,10 @@ export function AiProvidersVertexEditPage() {
                 proxyUrlLabel={t('ai_providers.vertex_add_modal_proxy_label')}
                 proxyUrlPlaceholder={t('ai_providers.vertex_add_modal_proxy_placeholder')}
             />
-            <div className='form-group'>
-                <label id='vertex-interactions-label'>{t('ai_providers.vertex_interactions_label')}</label>
+            <div className="form-group">
+                <label id="vertex-interactions-label">{t('ai_providers.vertex_interactions_label')}</label>
                 <Select
-                    ariaLabelledBy='vertex-interactions-label'
+                    ariaLabelledBy="vertex-interactions-label"
                     disabled={disabled}
                     value={form.interactions === undefined ? 'default' : String(form.interactions)}
                     options={[
@@ -135,21 +143,54 @@ export function AiProvidersVertexEditPage() {
                         { value: 'true', label: t('common.enabled') },
                         { value: 'false', label: t('common.disabled') },
                     ]}
-                    onChange={(value) => setForm((prev) => ({
-                        ...prev, interactions: value === 'default' ? undefined : value === 'true',
-                    }))}
+                    onChange={value =>
+                        setForm(prev => ({
+                            ...prev,
+                            interactions: value === 'default' ? undefined : value === 'true',
+                        }))
+                    }
                 />
             </div>
+            {vertexOpenAPIAvailable && (
+                <>
+                    <div className="form-group">
+                        <label id="vertex-openapi-label">{t('ai_providers.vertex_openapi_label')}</label>
+                        <Select
+                            ariaLabelledBy="vertex-openapi-label"
+                            disabled={disabled}
+                            value={form.openAPI === undefined ? 'default' : String(form.openAPI)}
+                            options={[
+                                { value: 'default', label: t('ai_providers.vertex_openapi_auto') },
+                                { value: 'true', label: t('common.enabled') },
+                                { value: 'false', label: t('common.disabled') },
+                            ]}
+                            onChange={value =>
+                                setForm(prev => ({
+                                    ...prev,
+                                    openAPI: value === 'default' ? undefined : value === 'true',
+                                }))
+                            }
+                        />
+                    </div>
+                    <Input
+                        label={t('ai_providers.vertex_openapi_location_label')}
+                        hint={t('ai_providers.vertex_openapi_location_hint')}
+                        disabled={disabled}
+                        value={form.openAPILocation ?? ''}
+                        onChange={event => setForm(prev => ({ ...prev, openAPILocation: event.target.value }))}
+                    />
+                </>
+            )}
             <ExcludedModelsField
                 value={form.excludedText}
                 disabled={disabled}
-                onChange={(excludedText) => setForm((prev) => ({ ...prev, excludedText }))}
+                onChange={excludedText => setForm(prev => ({ ...prev, excludedText }))}
             />
-            <div className='form-group'>
+            <div className="form-group">
                 <label>{t('ai_providers.vertex_models_label')}</label>
                 <ModelInputList
                     entries={form.modelEntries}
-                    onChange={(entries) => setForm((prev) => ({ ...prev, modelEntries: entries }))}
+                    onChange={entries => setForm(prev => ({ ...prev, modelEntries: entries }))}
                     addLabel={t('ai_providers.vertex_models_add_btn')}
                     namePlaceholder={t('common.model_name_placeholder')}
                     aliasPlaceholder={t('common.model_alias_placeholder')}
@@ -157,9 +198,10 @@ export function AiProvidersVertexEditPage() {
                     removeButtonAriaLabel={t('common.delete')}
                     disabled={disabled}
                     metadataEditing
-                    provider='vertex'
+                    vertexOpenAPIAvailable={vertexOpenAPIAvailable}
+                    provider="vertex"
                 />
-                <div className='hint'>{t('ai_providers.vertex_models_hint')}</div>
+                <div className="hint">{t('ai_providers.vertex_models_hint')}</div>
             </div>
         </ProviderEditShell>
     )

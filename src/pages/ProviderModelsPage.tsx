@@ -1,18 +1,22 @@
-import {Button} from '@/components/ui/Button'
-import {Card} from '@/components/ui/Card'
-import type {ModelEntry} from '@/components/ui/modelInputListUtils'
-import {useEdgeSwipeBack} from '@/hooks/useEdgeSwipeBack'
-import {useProviderEditPresentation} from '@/hooks/useProviderEditPresentation'
-import {apiClient} from '@/services/api/client'
-import {useAuthStore} from '@/stores'
-import type {ModelInfo} from '@/utils/models'
-import {canApplyDiscoveredModels, findMissingProviderModelNames} from '@/utils/providerModels'
-import {type ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {useNavigate} from 'react-router'
-import {ProviderModelSelectionContent} from './ModelDiscoveryModal'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import type { ModelEntry } from '@/components/ui/modelInputListUtils'
+import { useEdgeSwipeBack } from '@/hooks/useEdgeSwipeBack'
+import { useProviderEditPresentation } from '@/hooks/useProviderEditPresentation'
+import { apiClient } from '@/services/api/client'
+import { useAuthStore } from '@/stores'
+import type { ModelInfo } from '@/utils/models'
+import {
+    canApplyDiscoveredModels,
+    filterProviderDiscoveryModels,
+    findMissingProviderModelNames,
+} from '@/utils/providerModels'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+import { ProviderModelSelectionContent } from './ModelDiscoveryModal'
 import layoutStyles from './ProviderEditLayout.module.scss'
-import {ProviderPresentationShell} from './ProviderEditShell'
+import { ProviderPresentationShell } from './ProviderEditShell'
 
 export type ProviderModelsPageProps = {
     /** i18n key prefix, e.g. "claude_models" or "openai_models" */
@@ -43,59 +47,50 @@ export type ProviderModelsPageProps = {
 }
 
 export function ProviderModelsPage({
-                                       i18nPrefix,
-                                       disableControls,
-                                       initialLoading,
-                                       saving,
-                                       configuredModelEntries,
-                                       mergeDiscoveredModels,
-                                       buildEndpoint,
-                                       fetchModels,
-                                       fetchDeps,
-                                       canAutoFetch,
-                                       buildAutoFetchSignature,
-                                       buildErrorDiagnostic,
-                                       controls,
-                                       fetchTitle,
-                                       fetchHint,
-                                       fetchLoadingLabel,
-                                       fetchEmptyLabel,
-                                       fetchErrorLabel,
-                                   }: ProviderModelsPageProps) {
-    const { t }                                         = useTranslation()
-    const navigate                                      = useNavigate()
-    const presentation                                  = useProviderEditPresentation()
-    const authGeneration                                = useAuthStore(() => apiClient.getAuthGeneration())
+    i18nPrefix,
+    disableControls,
+    initialLoading,
+    saving,
+    configuredModelEntries,
+    mergeDiscoveredModels,
+    buildEndpoint,
+    fetchModels,
+    fetchDeps,
+    canAutoFetch,
+    buildAutoFetchSignature,
+    buildErrorDiagnostic,
+    controls,
+    fetchTitle,
+    fetchHint,
+    fetchLoadingLabel,
+    fetchEmptyLabel,
+    fetchErrorLabel,
+}: ProviderModelsPageProps) {
+    const { t } = useTranslation()
+    const navigate = useNavigate()
+    const presentation = useProviderEditPresentation()
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const [discoveryGeneration, setDiscoveryGeneration] = useState(authGeneration)
-    const sourceLoaded                                  = discoveryGeneration === authGeneration
+    const sourceLoaded = discoveryGeneration === authGeneration
 
     const [endpoint, setEndpoint] = useState('')
-    const [models, setModels]     = useState<ModelInfo[]>([])
+    const [models, setModels] = useState<ModelInfo[]>([])
     const [fetching, setFetching] = useState(false)
-    const [error, setError]       = useState('')
-    const [search, setSearch]     = useState('')
+    const [error, setError] = useState('')
+    const [search, setSearch] = useState('')
     const [selected, setSelected] = useState<Set<string>>(new Set())
-    const autoFetchSignatureRef   = useRef('')
-    const requestGenerationRef    = useRef(0)
-    const requestControllerRef    = useRef<AbortController | null>(null)
+    const autoFetchSignatureRef = useRef('')
+    const requestGenerationRef = useRef(0)
+    const requestControllerRef = useRef<AbortController | null>(null)
 
     const filteredModels = useMemo(() => {
-        const filter = search.trim().toLowerCase()
         const sorted = [...models].sort((a, b) => (a.name || '').localeCompare(b.name || ''))
-        if (!filter) {
-            return sorted
-        }
-        return sorted.filter((model) => {
-            const name  = (model.name || '').toLowerCase()
-            const alias = (model.alias || '').toLowerCase()
-            const desc  = (model.description || '').toLowerCase()
-            return name.includes(filter) || alias.includes(filter) || desc.includes(filter)
-        })
+        return filterProviderDiscoveryModels(sorted, search)
     }, [models, search])
 
     const missingModelNames = useMemo(
         () => findMissingProviderModelNames(configuredModelEntries, models),
-        [configuredModelEntries, models],
+        [configuredModelEntries, models]
     )
 
     const doFetch = useCallback(async () => {
@@ -103,9 +98,9 @@ export function ProviderModelsPage({
             return
         }
         requestControllerRef.current?.abort()
-        const controller             = new AbortController()
+        const controller = new AbortController()
         requestControllerRef.current = controller
-        const generation             = ++requestGenerationRef.current
+        const generation = ++requestGenerationRef.current
         setModels([])
         setSelected(new Set())
         setDiscoveryGeneration(authGeneration)
@@ -113,26 +108,35 @@ export function ProviderModelsPage({
         setError('')
         try {
             const list = await fetchModels(controller.signal)
-            if (authGeneration !== apiClient.getAuthGeneration() || requestGenerationRef.current !== generation ||
-                controller.signal.aborted) {
+            if (
+                authGeneration !== apiClient.getAuthGeneration() ||
+                requestGenerationRef.current !== generation ||
+                controller.signal.aborted
+            ) {
                 return
             }
             setModels(list)
         } catch (err: unknown) {
-            if (authGeneration !== apiClient.getAuthGeneration() || requestGenerationRef.current !== generation ||
-                controller.signal.aborted) {
+            if (
+                authGeneration !== apiClient.getAuthGeneration() ||
+                requestGenerationRef.current !== generation ||
+                controller.signal.aborted
+            ) {
                 return
             }
             setModels([])
             const message = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
-            const diag    = buildErrorDiagnostic?.(message) ?? ''
+            const diag = buildErrorDiagnostic?.(message) ?? ''
             setError(`${fetchErrorLabel ?? t(`ai_providers.${i18nPrefix}_fetch_error`)}: ${message}${diag}`)
         } finally {
             if (requestControllerRef.current === controller) {
                 requestControllerRef.current = null
             }
-            if (authGeneration === apiClient.getAuthGeneration() && requestGenerationRef.current === generation &&
-                !controller.signal.aborted) {
+            if (
+                authGeneration === apiClient.getAuthGeneration() &&
+                requestGenerationRef.current === generation &&
+                !controller.signal.aborted
+            ) {
                 setFetching(false)
             }
         }
@@ -149,9 +153,9 @@ export function ProviderModelsPage({
                 return
             }
             const shouldFetch = canAutoFetch()
-            const signature   = buildAutoFetchSignature ?
-                                JSON.stringify([authGeneration, buildAutoFetchSignature()]) :
-                                null
+            const signature = buildAutoFetchSignature
+                ? JSON.stringify([authGeneration, buildAutoFetchSignature()])
+                : null
             if (shouldFetch && signature !== null && autoFetchSignatureRef.current === signature) {
                 return
             }
@@ -165,7 +169,7 @@ export function ProviderModelsPage({
             setSelected(new Set())
             setError('')
             setDiscoveryGeneration(authGeneration)
-            autoFetchSignatureRef.current = shouldFetch ? signature ?? '' : ''
+            autoFetchSignatureRef.current = shouldFetch ? (signature ?? '') : ''
 
             if (shouldFetch) {
                 void doFetch()
@@ -183,7 +187,7 @@ export function ProviderModelsPage({
             requestControllerRef.current = null
             ++requestGenerationRef.current
         },
-        [],
+        []
     )
 
     const handleBack = useCallback(() => {
@@ -210,7 +214,7 @@ export function ProviderModelsPage({
     }, [handleBack, presentation])
 
     const toggleSelection = (name: string) => {
-        setSelected((prev) => {
+        setSelected(prev => {
             const next = new Set(prev)
             if (next.has(name)) {
                 next.delete(name)
@@ -225,7 +229,7 @@ export function ProviderModelsPage({
         if (!sourceLoaded || authGeneration !== apiClient.getAuthGeneration()) {
             return
         }
-        const selectedModels = models.filter((model) => selected.has(model.name))
+        const selectedModels = models.filter(model => selected.has(model.name))
         if (selectedModels.length) {
             mergeDiscoveredModels(selectedModels)
         }
@@ -234,20 +238,14 @@ export function ProviderModelsPage({
 
     const canApply = sourceLoaded && canApplyDiscoveredModels(selected.size, disableControls, saving, fetching)
 
-    const title             = fetchTitle ?? t(`ai_providers.${i18nPrefix}_fetch_title`)
+    const title = fetchTitle ?? t(`ai_providers.${i18nPrefix}_fetch_title`)
     const renderApplyAction = () => (
-        <Button
-            size='sm'
-            onClick={handleApply}
-            disabled={!canApply}
-            className={layoutStyles.floatingSaveButton}
-        >
-            {t(`ai_providers.${i18nPrefix}_fetch_apply`)}{sourceLoaded && selected.size > 0 ?
-                                                          ` (${selected.size})` :
-                                                          ''}
+        <Button size="sm" onClick={handleApply} disabled={!canApply} className={layoutStyles.floatingSaveButton}>
+            {t(`ai_providers.${i18nPrefix}_fetch_apply`)}
+            {sourceLoaded && selected.size > 0 ? ` (${selected.size})` : ''}
         </Button>
     )
-    const content           = (
+    const content = (
         <Card>
             {controls}
             <ProviderModelSelectionContent

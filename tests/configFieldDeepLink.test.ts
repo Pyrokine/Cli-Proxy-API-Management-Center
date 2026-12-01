@@ -3,6 +3,7 @@ import {
     findConfigFieldById,
     searchConfigFields,
 } from '@/components/config/configSearchIndex'
+import {isYamlConfigFieldAvailable, yamlConfigField} from '@/hooks/visualConfigFields'
 import i18n from '@/i18n'
 import {describe, expect, mock, test} from 'bun:test'
 import {readFileSync} from 'node:fs'
@@ -91,6 +92,10 @@ describe('config field deep link', () => {
                 useMemo: (callback: () => unknown) => callback(),
                 // noinspection JSUnusedGlobalSymbols
                 'findConfigFieldById': findConfigFieldById,
+                yamlConfigField,
+                isYamlConfigFieldAvailable,
+                payloadReplaceAvailable: false,
+                serverFeatures: {},
                 location,
             },
         )

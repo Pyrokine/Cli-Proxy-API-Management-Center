@@ -3,8 +3,8 @@ import {
     buildInteractionsProbePayload,
     INTERACTIONS_API_REVISION,
 } from '@/components/providers/utils'
-import {API_CALL_TOKEN, prepareApiCallAuth} from '@/services/api/apiCall'
-import {apiClient} from '@/services/api/client'
+import { API_CALL_TOKEN, prepareApiCallAuth } from '@/services/api/apiCall'
+import { apiClient } from '@/services/api/client'
 import {
     buildClaudeConfigPatchRequest,
     buildCodexConfigPatchRequest,
@@ -19,15 +19,16 @@ import {
     normalizeOpenAIProvider,
     normalizeProviderKeyConfig,
 } from '@/services/api/transformers'
-import {describe, expect, spyOn, test} from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
 
 describe('api-call token contract', () => {
     test('uses a draft token with the required placeholder', () => {
         const prepared = prepareApiCallAuth({
-                                                apiKey: 'draft-secret',
-                                                preferredHeader: 'Authorization',
-                                                authorizationScheme: 'Bearer',
-                                            })
+            apiKey: 'draft-secret',
+            preferredHeader: 'Authorization',
+            authorizationScheme: 'Bearer',
+        })
 
         expect(prepared.headers.Authorization).toBe(`Bearer ${API_CALL_TOKEN}`)
         expect(prepared.draftToken).toBe('draft-secret')
@@ -35,10 +36,10 @@ describe('api-call token contract', () => {
 
     test('uses auth-index for a persisted masked credential', () => {
         const prepared = prepareApiCallAuth({
-                                                apiKey: 'sk-pro...tail',
-                                                authIndex: 'auth-123',
-                                                preferredHeader: 'x-api-key',
-                                            })
+            apiKey: 'sk-pro...tail',
+            authIndex: 'auth-123',
+            preferredHeader: 'x-api-key',
+        })
 
         expect(prepared.headers['x-api-key']).toBe(API_CALL_TOKEN)
         expect(prepared.draftToken).toBeUndefined()
@@ -46,45 +47,49 @@ describe('api-call token contract', () => {
 
     test('treats four-star redaction as a persisted credential mask', () => {
         const prepared = prepareApiCallAuth({
-                                                apiKey: '****',
-                                                authIndex: 'auth-short-key',
-                                                preferredHeader: 'x-api-key',
-                                            })
+            apiKey: '****',
+            authIndex: 'auth-short-key',
+            preferredHeader: 'x-api-key',
+        })
 
         expect(prepared.headers['x-api-key']).toBe(API_CALL_TOKEN)
         expect(prepared.draftToken).toBeUndefined()
     })
 
     test('rejects a stored credential header mixed with an explicit credential header', () => {
-        expect(() => prepareApiCallAuth({
-                                            headers: {
-                                                'x-api-key': '****',
-                                                Authorization: 'Bearer token-b',
-                                            },
-                                            authIndex: 'auth-123',
-                                            preferredHeader: 'x-api-key',
-                                            headerNames: ['Authorization'],
-                                        })).toThrow('Multiple credential headers require different tokens')
+        expect(() =>
+            prepareApiCallAuth({
+                headers: {
+                    'x-api-key': '****',
+                    Authorization: 'Bearer token-b',
+                },
+                authIndex: 'auth-123',
+                preferredHeader: 'x-api-key',
+                headerNames: ['Authorization'],
+            })
+        ).toThrow('Multiple credential headers require different tokens')
     })
 
     test('rejects different credentials in multiple protected headers', () => {
-        expect(() => prepareApiCallAuth({
-                                            headers: {
-                                                'x-api-key': 'key-a',
-                                                Authorization: 'Bearer token-b',
-                                            },
-                                            preferredHeader: 'x-api-key',
-                                            headerNames: ['Authorization'],
-                                        })).toThrow('Multiple credential headers require different tokens')
+        expect(() =>
+            prepareApiCallAuth({
+                headers: {
+                    'x-api-key': 'key-a',
+                    Authorization: 'Bearer token-b',
+                },
+                preferredHeader: 'x-api-key',
+                headerNames: ['Authorization'],
+            })
+        ).toThrow('Multiple credential headers require different tokens')
     })
 
     test('converts a custom restricted header to the placeholder contract', () => {
         const prepared = prepareApiCallAuth({
-                                                headers: { 'x-goog-api-key': 'custom-secret' },
-                                                apiKey: 'field-secret',
-                                                preferredHeader: 'x-goog-api-key',
-                                                headerNames: ['Authorization'],
-                                            })
+            headers: { 'x-goog-api-key': 'custom-secret' },
+            apiKey: 'field-secret',
+            preferredHeader: 'x-goog-api-key',
+            headerNames: ['Authorization'],
+        })
 
         expect(prepared.headers['x-goog-api-key']).toBe(API_CALL_TOKEN)
         expect(prepared.draftToken).toBe('custom-secret')
@@ -99,10 +104,10 @@ describe('provider mutation contract', () => {
             priority: 1,
             prefix: 'old',
         }
-        const request  = buildGeminiConfigPatchRequest(
+        const request = buildGeminiConfigPatchRequest(
             3,
             { ...original, priority: 9, weight: 0, prefix: '', models: [], excludedModels: [] },
-            original,
+            original
         )
 
         expect(request.index).toBe(3)
@@ -120,13 +125,13 @@ describe('provider mutation contract', () => {
         }
 
         expect(() => buildClaudeConfigPatchRequest(0, { ...original, priority: 2 }, original)).toThrow(
-            'Claude credential identity is unavailable',
+            'Claude credential identity is unavailable'
         )
 
         const request = buildClaudeConfigPatchRequest(
             0,
             { ...original, priority: 2 },
-            { ...original, authIndex: 'claude-auth', weight: 4 },
+            { ...original, authIndex: 'claude-auth', weight: 4 }
         )
         expect(request['auth-index']).toBe('claude-auth')
         expect(request.value.weight).toBeNull()
@@ -138,7 +143,7 @@ describe('provider mutation contract', () => {
             authIndex: 'codex-auth',
             baseUrl: 'https://api.openai.com',
         }
-        const request  = buildCodexConfigPatchRequest(
+        const request = buildCodexConfigPatchRequest(
             1,
             {
                 apiKey: 'new-secret',
@@ -149,7 +154,7 @@ describe('provider mutation contract', () => {
                 models: [{ name: 'gpt-upstream', alias: 'gpt-alias' }],
                 excludedModels: ['gpt-old'],
             },
-            original,
+            original
         )
 
         expect(request['auth-index']).toBe('codex-auth')
@@ -166,7 +171,7 @@ describe('provider mutation contract', () => {
             baseUrl: 'https://api.openai.com',
             apiKeyEntries: [{ apiKey: 'old...tail' }],
         }
-        const request  = buildOpenAIProviderPatchRequest(
+        const request = buildOpenAIProviderPatchRequest(
             2,
             {
                 name: 'new-provider',
@@ -174,7 +179,7 @@ describe('provider mutation contract', () => {
                 apiKeyEntries: [{ ...original.apiKeyEntries[0]!, authIndex: 'openai:entry', weight: 2 }],
                 priority: 5,
             },
-            original,
+            original
         )
 
         expect(request.index).toBe(2)
@@ -186,31 +191,28 @@ describe('provider mutation contract', () => {
 
     test('keeps OpenAI entry positions and never inherits a provider auth-index', () => {
         const provider = normalizeOpenAIProvider({
-                                                     name: 'multi-key',
-                                                     'base-url': 'https://example.com/v1',
-                                                     'auth-index': 'openai:provider',
-                                                     'api-key-entries': [
-                                                         {},
-                                                         { 'api-key': 'masked-key' },
-                                                     ],
-                                                 })
+            name: 'multi-key',
+            'base-url': 'https://example.com/v1',
+            'auth-index': 'openai:provider',
+            'api-key-entries': [{}, { 'api-key': 'masked-key' }],
+        })
 
         expect(provider?.apiKeyEntries).toEqual([
-                                                    {
-                                                        apiKey: '',
-                                                        proxyUrl: undefined,
-                                                        headers: undefined,
-                                                        authIndex: undefined,
-                                                        weight: undefined,
-                                                    },
-                                                    {
-                                                        apiKey: 'masked-key',
-                                                        proxyUrl: undefined,
-                                                        headers: undefined,
-                                                        authIndex: undefined,
-                                                        weight: undefined,
-                                                    },
-                                                ])
+            {
+                apiKey: '',
+                proxyUrl: undefined,
+                headers: undefined,
+                authIndex: undefined,
+                weight: undefined,
+            },
+            {
+                apiKey: 'masked-key',
+                proxyUrl: undefined,
+                headers: undefined,
+                authIndex: undefined,
+                weight: undefined,
+            },
+        ])
     })
 
     test('uses the xAI stable identity for provider updates', () => {
@@ -219,51 +221,48 @@ describe('provider mutation contract', () => {
             authIndex: 'xai:auth',
             baseUrl: 'https://api.x.ai/v1',
         }
-        const request  = buildXAIConfigPatchRequest(
+        const request = buildXAIConfigPatchRequest(
             1,
             { ...original, weight: 3, websockets: true, disableCooling: true },
-            original,
+            original
         )
 
         expect(request).toMatchObject({
-                                          index: 1,
-                                          'auth-index': 'xai:auth',
-                                          value: { weight: 3, websockets: true, 'disable-cooling': true },
-                                      })
+            index: 1,
+            'auth-index': 'xai:auth',
+            value: { weight: 3, websockets: true, 'disable-cooling': true },
+        })
         expect(request.value).not.toHaveProperty('api-key')
     })
 
     test('builds the native Interactions probe contract', () => {
-        expect(buildInteractionsEndpoint('')).toBe(
-            'https://generativelanguage.googleapis.com/v1beta/interactions',
-        )
+        expect(buildInteractionsEndpoint('')).toBe('https://generativelanguage.googleapis.com/v1beta/interactions')
         expect(buildInteractionsEndpoint('https://generativelanguage.googleapis.com')).toBe(
-            'https://generativelanguage.googleapis.com/v1beta/interactions',
+            'https://generativelanguage.googleapis.com/v1beta/interactions'
         )
-        expect(buildInteractionsEndpoint('https://example.com/v1beta')).toBe(
-            'https://example.com/v1beta/interactions',
-        )
+        expect(buildInteractionsEndpoint('https://example.com/v1beta')).toBe('https://example.com/v1beta/interactions')
         expect(buildInteractionsEndpoint('https://example.com/v1beta/interactions')).toBe(
-            'https://example.com/v1beta/interactions',
+            'https://example.com/v1beta/interactions'
         )
         expect(INTERACTIONS_API_REVISION).toBe('2026-05-20')
         expect(buildInteractionsProbePayload('gemini-3.6-flash')).toEqual({
-                                                                              model: 'gemini-3.6-flash',
-                                                                              input: 'Hi',
-                                                                          })
+            model: 'gemini-3.6-flash',
+            input: 'Hi',
+        })
     })
 
     test('uses the dedicated Interactions endpoint and Gemini-compatible contract', async () => {
-        const get   = spyOn(apiClient, 'get').mockResolvedValue({
-                                                                    'interactions-api-key': [
-                                                                        {
-                                                                            'api-key': 'masked-key',
-                                                                            'auth-index': 'interactions-auth',
-                                                                            weight: 0,
-                                                                        },
-                                                                    ],
-                                                                })
-        const patch = spyOn(apiClient, 'patch').mockResolvedValue({ status: 'ok' })
+        const get = spyOn(apiClient, 'get').mockResolvedValue({
+            'interactions-api-key': [
+                {
+                    'api-key': 'masked-key',
+                    'auth-index': 'interactions-auth',
+                    weight: 0,
+                },
+            ],
+        })
+        const restoreTransport = mockProviderWriteTransport()
+        const patch = spyOn(apiClient, 'patch')
 
         try {
             const keys = await providersApi.getInteractionsKeys()
@@ -271,13 +270,18 @@ describe('provider mutation contract', () => {
             expect(keys[0]).toMatchObject({ apiKey: 'masked-key', authIndex: 'interactions-auth', weight: 0 })
 
             await providersApi.patchInteractionsKey(0, { ...keys[0]!, weight: 3 }, keys[0]!)
-            expect(patch).toHaveBeenCalledWith('/interactions-api-key', {
-                index: 0,
-                'keep-entry': true,
-                'auth-index': 'interactions-auth',
-                value: expect.objectContaining({ weight: 3 }),
-            }, { ...({ __authGeneration: apiClient.getAuthGeneration() }), mutationReadback: expect.any(Function) })
+            expect(patch).toHaveBeenCalledWith(
+                '/interactions-api-key',
+                {
+                    index: 0,
+                    'keep-entry': true,
+                    'auth-index': 'interactions-auth',
+                    value: expect.objectContaining({ weight: 3 }),
+                },
+                { ...{ __authGeneration: apiClient.getAuthGeneration() }, mutationReadback: expect.any(Function) }
+            )
         } finally {
+            restoreTransport()
             get.mockRestore()
             patch.mockRestore()
         }
@@ -287,59 +291,56 @@ describe('provider mutation contract', () => {
         expect(normalizeGeminiKeyConfig({ 'api-key': 'gemini-key', weight: 0 })?.weight).toBe(0)
         expect(normalizeProviderKeyConfig({ 'api-key': 'codex-key', weight: '7' })?.weight).toBe(7)
         expect(normalizeProviderKeyConfig({ 'api-key': 'codex-key', weight: 1.5 })?.weight).toBeUndefined()
-        expect(normalizeProviderKeyConfig({
-                                              'api-key': 'xai-key',
-                                              'disable-cooling': true,
-                                          })?.disableCooling).toBe(true)
-        expect(normalizeOpenAIProvider({
-                                           name: 'openai',
-                                           'base-url': 'https://api.openai.com',
-                                           'api-key-entries': [{ 'api-key': 'openai-key', weight: 4 }],
-                                       })?.apiKeyEntries[0]?.weight).toBe(4)
+        expect(
+            normalizeProviderKeyConfig({
+                'api-key': 'xai-key',
+                'disable-cooling': true,
+            })?.disableCooling
+        ).toBe(true)
+        expect(
+            normalizeOpenAIProvider({
+                name: 'openai',
+                'base-url': 'https://api.openai.com',
+                'api-key-entries': [{ 'api-key': 'openai-key', weight: 4 }],
+            })?.apiKeyEntries[0]?.weight
+        ).toBe(4)
     })
 
     test('merges the compact config auth-index view by provider and API-key entry', () => {
         const config = normalizeConfigResponse({
-                                                   'claude-api-key': [
-                                                       { 'api-key': 'claude-a' },
-                                                       { 'api-key': 'claude-b', 'auth-index': 'claude:embedded' },
-                                                   ],
-                                                   'xai-api-key': [{ 'api-key': 'xai-a' }],
-                                                   'openai-compatibility': [
-                                                       {
-                                                           name: 'multi-key',
-                                                           'base-url': 'https://example.com/v1',
-                                                           'api-key-entries': [
-                                                               {},
-                                                               { 'api-key': 'openai-b' },
-                                                           ],
-                                                       },
-                                                       {
-                                                           name: 'without-keys',
-                                                           'base-url': 'https://empty.example.com/v1',
-                                                           'api-key-entries': [],
-                                                       },
-                                                   ],
-                                                   'auth-indexes': {
-                                                       claude: ['claude:a', ''],
-                                                       xai: ['xai:a'],
-                                                       'openai-entries': [['openai:a', 'openai:b'], []],
-                                                       'openai-fallback': ['', 'openai:fallback'],
-                                                   },
-                                               })
+            'claude-api-key': [{ 'api-key': 'claude-a' }, { 'api-key': 'claude-b', 'auth-index': 'claude:embedded' }],
+            'xai-api-key': [{ 'api-key': 'xai-a' }],
+            'openai-compatibility': [
+                {
+                    name: 'multi-key',
+                    'base-url': 'https://example.com/v1',
+                    'api-key-entries': [{}, { 'api-key': 'openai-b' }],
+                },
+                {
+                    name: 'without-keys',
+                    'base-url': 'https://empty.example.com/v1',
+                    'api-key-entries': [],
+                },
+            ],
+            'auth-indexes': {
+                claude: ['claude:a', ''],
+                xai: ['xai:a'],
+                'openai-entries': [['openai:a', 'openai:b'], []],
+                'openai-fallback': ['', 'openai:fallback'],
+            },
+        })
 
-        expect(config.claudeApiKeys?.map((item) => item.authIndex)).toEqual([
-                                                                                'claude:a',
-                                                                                'claude:embedded',
-                                                                            ])
+        expect(config.claudeApiKeys?.map(item => item.authIndex)).toEqual(['claude:a', 'claude:embedded'])
         expect(config.xaiApiKeys?.[0]?.authIndex).toBe('xai:a')
-        expect(config.openaiCompatibility?.[0]?.apiKeyEntries.map((entry) => ({
-            apiKey: entry.apiKey,
-            authIndex: entry.authIndex,
-        }))).toEqual([
-                         { apiKey: '', authIndex: 'openai:a' },
-                         { apiKey: 'openai-b', authIndex: 'openai:b' },
-                     ])
+        expect(
+            config.openaiCompatibility?.[0]?.apiKeyEntries.map(entry => ({
+                apiKey: entry.apiKey,
+                authIndex: entry.authIndex,
+            }))
+        ).toEqual([
+            { apiKey: '', authIndex: 'openai:a' },
+            { apiKey: 'openai-b', authIndex: 'openai:b' },
+        ])
         expect(config.openaiCompatibility?.[0]?.authIndex).toBeUndefined()
         expect(config.openaiCompatibility?.[1]?.authIndex).toBe('openai:fallback')
     })

@@ -167,7 +167,7 @@ test('live-summary failure exposes retry and preserves range totals until an aut
                                                                                          usageStatsTabActive: true,
                                                                                          effectiveRangeReady: true,
                                                                                          reuseSummaryForLive: false,
-                                                                                         summaryRefreshToken: refreshToken,
+                summaryRefreshToken: refreshToken,
                                                                                          liveSummaryParams: {},
                                                                                          useUsageSummary: (
                                                                                              _params: unknown,
@@ -336,7 +336,6 @@ test('event rows and expanded pricing details retain amounts and cost explanatio
         // noinspection JSUnusedGlobalSymbols
         'resolveUsageTokenMetrics': resolveUsageTokenMetrics,
         resolveSourceDisplay: () => ({ displayName: 'Fixture credential', type: 'codex' }),
-        resolveApiKeyAlias: () => '',
         displayApiKey: () => 'masked',
         channelLabel: (value: string) => value,
         normalizeRequestLogState: () => 'not_recorded',

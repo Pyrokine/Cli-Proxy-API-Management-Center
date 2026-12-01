@@ -1,5 +1,5 @@
-import {ModelTestPanel} from '@/components/common/ModelTestPanel'
-import type {GeminiFormState} from '@/components/providers'
+import { ModelTestPanel } from '@/components/common/ModelTestPanel'
+import type { GeminiFormState } from '@/components/providers'
 import {
     buildEmptyGeminiForm,
     buildInteractionsEndpoint,
@@ -8,8 +8,8 @@ import {
     INTERACTIONS_API_REVISION,
     parseTextList,
 } from '@/components/providers/utils'
-import {entriesToModels, modelsToEntries} from '@/components/ui/modelInputListUtils'
-import {useModelDiscovery} from '@/hooks/useModelDiscovery'
+import { entriesToModels, modelsToEntries } from '@/components/ui/modelInputListUtils'
+import { useModelDiscovery } from '@/hooks/useModelDiscovery'
 import {
     useProviderConnectivityTestModel,
     useProviderConnectivityTestState,
@@ -20,25 +20,26 @@ import {
     type ProviderEditFormConfig,
     useProviderEditForm,
 } from '@/hooks/useProviderEditForm'
-import {apiCallApi, modelsApi, prepareApiCallAuth, providersApi} from '@/services/api'
-import type {GeminiKeyConfig} from '@/types'
-import {getRequestScopedErrorsValidationKey} from '@/utils/credentialOverrides'
-import {getCredentialWeightValidationKey} from '@/utils/credentialWeight'
-import {buildHeaderObject, hasHeader, headersToEntries} from '@/utils/headers'
-import {getErrorMessage} from '@/utils/helpers'
-import {useTranslation} from 'react-i18next'
-import {ProviderEditShell} from './ProviderEditShell'
-import {ProviderConnectionFields, ProviderModelSection} from './ProviderFormFields'
+import { apiCallApi, modelsApi, prepareApiCallAuth, providersApi } from '@/services/api'
+import { resolveProviderProbeProxy } from '@/services/api/providers'
+import type { GeminiKeyConfig } from '@/types'
+import { getRequestScopedErrorsValidationKey } from '@/utils/credentialOverrides'
+import { getCredentialWeightValidationKey } from '@/utils/credentialWeight'
+import { buildHeaderObject, hasHeader, headersToEntries } from '@/utils/headers'
+import { getErrorMessage } from '@/utils/helpers'
+import { useTranslation } from 'react-i18next'
+import { ProviderEditShell } from './ProviderEditShell'
+import { ProviderConnectionFields, ProviderModelSection } from './ProviderFormFields'
 
-const INTERACTIONS_TEST_TIMEOUT_MS    = 30_000
+const INTERACTIONS_TEST_TIMEOUT_MS = 30_000
 const DEFAULT_INTERACTIONS_TEST_MODEL = 'gemini-3.6-flash'
 
 const buildSignature = (form: GeminiFormState) =>
     JSON.stringify({
-                       ...buildBaseSignatureFields(form),
-                       models: normalizeModelEntriesForSignature(form.modelEntries),
-                       excludedModels: parseTextList(form.excludedText, /\r?\n/),
-                   })
+        ...buildBaseSignatureFields(form),
+        models: normalizeModelEntriesForSignature(form.modelEntries),
+        excludedModels: parseTextList(form.excludedText, /\r?\n/),
+    })
 
 export function AiProvidersInteractionsEditPage() {
     const { t } = useTranslation()
@@ -48,14 +49,16 @@ export function AiProvidersInteractionsEditPage() {
         buildEmptyForm: buildEmptyGeminiForm,
         buildSignature,
         loadConfigs: () => providersApi.getInteractionsKeys(),
-        configToForm: (config) => ({
+        configToForm: config => ({
             ...config,
+            originalProxyUrl: config.proxyUrl,
             headers: headersToEntries(config.headers),
             modelEntries: modelsToEntries(config.models),
             excludedText: excludedModelsToText(config.excludedModels),
         }),
-        formToPayload: (form) => ({
+        formToPayload: form => ({
             apiKey: form.apiKey.trim(),
+            connectionPool: form.connectionPool,
             priority: form.priority !== undefined ? Math.trunc(form.priority) : undefined,
             weight: form.weight,
             disableCooling: form.disableCooling,
@@ -68,12 +71,13 @@ export function AiProvidersInteractionsEditPage() {
             models: entriesToModels(form.modelEntries),
             excludedModels: parseTextList(form.excludedText, /\r?\n/),
         }),
-        createConfig: (config) => providersApi.createInteractionsKey(config),
+        createConfig: config => providersApi.createInteractionsKey(config),
         updateConfig: (index, config, original) => providersApi.patchInteractionsKey(index, config, original),
         validateBeforeSave: (form, original) =>
-            !form.apiKey.trim() ? 'ai_providers.api_key_required' :
-            getCredentialWeightValidationKey(form.weight) ??
-            getRequestScopedErrorsValidationKey(form.requestScopedErrors, original?.requestScopedErrors),
+            !form.apiKey.trim()
+                ? 'ai_providers.api_key_required'
+                : (getCredentialWeightValidationKey(form.weight) ??
+                  getRequestScopedErrorsValidationKey(form.requestScopedErrors, original?.requestScopedErrors)),
         i18n: {
             editTitle: 'ai_providers.interactions_edit_modal_title',
             addTitle: 'ai_providers.interactions_add_modal_title',
@@ -83,47 +87,35 @@ export function AiProvidersInteractionsEditPage() {
     }
 
     const {
-              form,
-              setForm,
-              loading,
-              saving,
-              error,
-              invalidIndexParam,
-              invalidIndex,
-              disableControls,
-              canSave,
-              disabled,
-              title,
-              handleSave,
-              handleBack,
-              swipeRef,
-          } = useProviderEditForm<GeminiFormState, GeminiKeyConfig>(editOptions)
+        form,
+        setForm,
+        loading,
+        saving,
+        error,
+        invalidIndexParam,
+        invalidIndex,
+        disableControls,
+        canSave,
+        disabled,
+        title,
+        handleSave,
+        handleBack,
+        swipeRef,
+    } = useProviderEditForm<GeminiFormState, GeminiKeyConfig>(editOptions)
 
-    const {
-              testModel,
-              setTestModel,
-              modelSelectOptions,
-              availableModels,
-              resolvedTestModel,
-          } = useProviderConnectivityTestModel(form.modelEntries)
+    const { testModel, setTestModel, modelSelectOptions, availableModels, resolvedTestModel } =
+        useProviderConnectivityTestModel(form.modelEntries)
 
-    const {
-              testStatus,
-              setTestStatus,
-              testMessage,
-              setTestMessage,
-              isTesting,
-              runConnectivityTest,
-              showTestError,
-          }                = useProviderConnectivityTestState({
-                                                                  authIndex: form.authIndex,
-                                                                  apiKey: form.apiKey,
-                                                                  baseUrl: form.baseUrl,
-                                                                  proxyUrl: form.proxyUrl,
-                                                                  testModel: resolvedTestModel,
-                                                                  headers: form.headers,
-                                                                  modelEntries: form.modelEntries,
-                                                              })
+    const { testStatus, setTestStatus, testMessage, setTestMessage, isTesting, runConnectivityTest, showTestError } =
+        useProviderConnectivityTestState({
+            authIndex: form.authIndex,
+            apiKey: form.apiKey,
+            baseUrl: form.baseUrl,
+            proxyUrl: form.proxyUrl,
+            testModel: resolvedTestModel,
+            headers: form.headers,
+            modelEntries: form.modelEntries,
+        })
     const controlsDisabled = disabled || isTesting
 
     const runInteractionsConnectivityTest = async () => {
@@ -131,11 +123,11 @@ export function AiProvidersInteractionsEditPage() {
             return
         }
 
-        const modelName        = resolvedTestModel || availableModels[0] || DEFAULT_INTERACTIONS_TEST_MODEL
-        const customHeaders    = buildHeaderObject(form.headers)
-        const apiKey           = form.apiKey.trim()
-        const authIndex        = form.authIndex?.trim() || undefined
-        const hasGeminiKey     = hasHeader(customHeaders, 'x-goog-api-key')
+        const modelName = resolvedTestModel || availableModels[0] || DEFAULT_INTERACTIONS_TEST_MODEL
+        const customHeaders = buildHeaderObject(form.headers)
+        const apiKey = form.apiKey.trim()
+        const authIndex = form.authIndex?.trim() || undefined
+        const hasGeminiKey = hasHeader(customHeaders, 'x-goog-api-key')
         const hasAuthorization = hasHeader(customHeaders, 'authorization')
 
         if (!apiKey && !authIndex && !hasGeminiKey && !hasAuthorization) {
@@ -152,12 +144,12 @@ export function AiProvidersInteractionsEditPage() {
         let preparedAuth: ReturnType<typeof prepareApiCallAuth>
         try {
             preparedAuth = prepareApiCallAuth({
-                                                  headers: customHeaders,
-                                                  apiKey,
-                                                  authIndex,
-                                                  preferredHeader: 'x-goog-api-key',
-                                                  headerNames: ['Authorization'],
-                                              })
+                headers: customHeaders,
+                apiKey,
+                authIndex,
+                preferredHeader: 'x-goog-api-key',
+                headerNames: ['Authorization'],
+            })
         } catch (err: unknown) {
             showTestError(`${t('ai_providers.interactions_test_failed')}: ${getErrorMessage(err)}`)
             return
@@ -172,18 +164,21 @@ export function AiProvidersInteractionsEditPage() {
         }
 
         await runConnectivityTest(
-            () => apiCallApi.request(
-                {
-                    authIndex,
-                    method: 'POST',
-                    url: endpoint,
-                    header: headers,
-                    data: JSON.stringify(buildInteractionsProbePayload(modelName)),
-                    proxyUrl: form.proxyUrl?.trim() || undefined,
-                    draftToken: preparedAuth.draftToken,
-                },
-                { timeout: INTERACTIONS_TEST_TIMEOUT_MS },
-            ),
+            async () =>
+                apiCallApi.request(
+                    {
+                        authIndex,
+                        method: 'POST',
+                        url: endpoint,
+                        header: headers,
+                        data: JSON.stringify(buildInteractionsProbePayload(modelName)),
+                        proxyUrl: form.originalProxyUrl
+                            ? await resolveProviderProbeProxy(form.proxyUrl, form.originalProxyUrl)
+                            : form.proxyUrl?.trim() || undefined,
+                        draftToken: preparedAuth.draftToken,
+                    },
+                    { timeout: INTERACTIONS_TEST_TIMEOUT_MS }
+                ),
             {
                 running: t('ai_providers.interactions_test_running'),
                 success: t('ai_providers.interactions_test_success'),
@@ -192,7 +187,7 @@ export function AiProvidersInteractionsEditPage() {
                     seconds: INTERACTIONS_TEST_TIMEOUT_MS / 1000,
                 }),
                 unknownError: t('common.unknown_error'),
-            },
+            }
         )
     }
 
@@ -201,15 +196,14 @@ export function AiProvidersInteractionsEditPage() {
         setForm,
         { disableControls, saving, loading, invalidIndexParam, invalidIndex },
         {
-            buildEndpoint: (baseUrl) => modelsApi.buildGeminiModelsEndpoint(baseUrl),
+            buildEndpoint: baseUrl => modelsApi.buildGeminiModelsEndpoint(baseUrl),
             fetchModels: (baseUrl, apiKey, headers, proxyUrl, signal) =>
                 modelsApi.fetchGeminiModelsViaApiCall(baseUrl, apiKey, headers, proxyUrl, form.authIndex, signal),
             canAutoFetch: (apiKey, headers) =>
                 Boolean(apiKey) || hasHeader(headers, 'x-goog-api-key') || hasHeader(headers, 'authorization'),
-            buildErrorMessage: (err) =>
-                `${t('ai_providers.interactions_models_fetch_error')}: ${getErrorMessage(err)}`,
+            buildErrorMessage: err => `${t('ai_providers.interactions_models_fetch_error')}: ${getErrorMessage(err)}`,
             i18nPrefix: 'interactions',
-        },
+        }
     )
 
     return (
@@ -241,7 +235,7 @@ export function AiProvidersInteractionsEditPage() {
                 setForm={setForm}
                 disabled={controlsDisabled}
                 discovery={discovery}
-                i18nPrefix='interactions'
+                i18nPrefix="interactions"
             >
                 <ModelTestPanel
                     testModel={testModel}
@@ -254,7 +248,7 @@ export function AiProvidersInteractionsEditPage() {
                     availableModels={availableModels}
                     isTesting={isTesting}
                     disabled={controlsDisabled}
-                    i18nPrefix='ai_providers.interactions'
+                    i18nPrefix="ai_providers.interactions"
                     onTest={() => void runInteractionsConnectivityTest()}
                     allowEmptyModelTest
                 />

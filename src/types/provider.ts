@@ -40,6 +40,8 @@ export interface ApiKeyEntry {
     headers?: Record<string, string>
     authIndex?: string
     weight?: number
+    // Keep imported values available for repair, including malformed server data.
+    connectionPool?: unknown
 }
 
 export interface CloakConfig {
@@ -63,6 +65,7 @@ export interface RequestScopedErrorRule {
 
 export interface GeminiKeyConfig extends CredentialOverrides {
     requestScopedErrors?: RequestScopedErrorRule[]
+    connectionPool?: unknown
     apiKey: string
     aliasRef?: string
     entryRef?: string
@@ -79,6 +82,7 @@ export interface GeminiKeyConfig extends CredentialOverrides {
 
 export interface ProviderKeyConfig extends CredentialOverrides {
     requestScopedErrors?: RequestScopedErrorRule[]
+    connectionPool?: unknown
     apiKey: string
     aliasRef?: string
     entryRef?: string
@@ -90,8 +94,11 @@ export interface ProviderKeyConfig extends CredentialOverrides {
     websockets?: boolean
     alphaSearch?: boolean
     interactions?: boolean
+    openAPI?: boolean
+    openAPILocation?: string
     disableCodexCloaking?: boolean
     rebuildMidSystemMessage?: boolean
+    nativeToolSearch?: boolean | null
     proxyUrl?: string
     headers?: Record<string, string>
     models?: ModelAlias[]
@@ -106,6 +113,7 @@ export interface OpenAIProviderConfig extends CredentialOverrides {
     prefix?: string
     baseUrl: string
     apiKeyEntries: ApiKeyEntry[]
+    connectionPool?: unknown
     headers?: Record<string, string>
     models?: ModelAlias[]
     priority?: number

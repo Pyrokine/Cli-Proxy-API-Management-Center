@@ -1,10 +1,12 @@
 import type {ModelEntry} from '@/components/ui/modelInputListUtils'
 import {apiClient} from '@/services/api/client'
+import {resolveProviderProbeProxy} from '@/services/api/providers'
 import {useAuthStore, useNotificationStore} from '@/stores'
 import {buildHeaderObject} from '@/utils/headers'
 import type {ModelInfo} from '@/utils/models'
 import {
     canApplyDiscoveredModels,
+    filterProviderDiscoveryModels,
     findMissingProviderModelNames,
     mergeProviderModelEntries,
 } from '@/utils/providerModels'
@@ -82,6 +84,7 @@ interface DiscoveryFormState {
     apiKey: string
     baseUrl?: string
     proxyUrl?: string
+    originalProxyUrl?: string
     headers: HeaderEntry[]
     modelEntries: ModelEntry[]
 }
@@ -131,18 +134,10 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
 
     // ---- Filtered models ----
 
-    const filteredModels = useMemo(() => {
-        const filter = search.trim().toLowerCase()
-        if (!filter) {
-            return discoveredModels
-        }
-        return discoveredModels.filter((model) => {
-            const name        = (model.name || '').toLowerCase()
-            const alias       = (model.alias || '').toLowerCase()
-            const description = (model.description || '').toLowerCase()
-            return name.includes(filter) || alias.includes(filter) || description.includes(filter)
-        })
-    }, [discoveredModels, search])
+    const filteredModels = useMemo(
+        () => filterProviderDiscoveryModels(discoveredModels, search),
+        [discoveredModels, search],
+    )
 
     const missingModelNames = useMemo(
         () => findMissingProviderModelNames(formState.modelEntries, discoveredModels, normalizeName),
@@ -199,8 +194,13 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
                 const config       = discoveryConfigRef.current
                 const headerObject = buildHeaderObject(formState.headers)
                 const apiKey       = formState.apiKey.trim() || undefined
-                const proxyUrl     = formState.proxyUrl?.trim() || undefined
-                const list         = await config.fetchModels(
+                const proxyUrl     = formState.originalProxyUrl ? await resolveProviderProbeProxy(
+                    formState.proxyUrl, formState.originalProxyUrl, controller.signal,
+                ) : formState.proxyUrl?.trim() || undefined
+                if (controller.signal.aborted || authGeneration !== apiClient.getAuthGeneration()) {
+                    return
+                }
+                const list = await config.fetchModels(
                     formState.baseUrl ?? '',
                     apiKey,
                     headerObject,
@@ -240,6 +240,7 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
             formState.apiKey,
             formState.baseUrl,
             formState.headers,
+            formState.originalProxyUrl,
             formState.proxyUrl,
         ],
     )
@@ -279,6 +280,7 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
                                                            nextEndpoint,
                                                            formState.apiKey.trim(),
                                                            formState.proxyUrl?.trim() ?? '',
+                                                           formState.originalProxyUrl?.trim() ?? '',
                                                            headerSignature,
                                                        ])
                 if (autoFetchSignatureRef.current === signature) {
@@ -312,6 +314,7 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
             formState.authIndex,
             formState.baseUrl,
             formState.headers,
+            formState.originalProxyUrl,
             formState.proxyUrl,
             open,
         ],

@@ -1,29 +1,30 @@
-import {ModelTestPanel} from '@/components/common/ModelTestPanel'
-import type {ProviderFormState} from '@/components/providers'
-import {excludedModelsToText, parseTextList} from '@/components/providers/utils'
-import {entriesToModels, modelsToEntries} from '@/components/ui/modelInputListUtils'
-import {useModelDiscovery} from '@/hooks/useModelDiscovery'
-import {useModelSelectOptions} from '@/hooks/useModelSelectOptions'
-import {useProviderConnectivityTestState} from '@/hooks/useProviderConnectivityTestState'
+import { ModelTestPanel } from '@/components/common/ModelTestPanel'
+import type { ProviderFormState } from '@/components/providers'
+import { excludedModelsToText, parseTextList } from '@/components/providers/utils'
+import { entriesToModels, modelsToEntries } from '@/components/ui/modelInputListUtils'
+import { useModelDiscovery } from '@/hooks/useModelDiscovery'
+import { useModelSelectOptions } from '@/hooks/useModelSelectOptions'
+import { useProviderConnectivityTestState } from '@/hooks/useProviderConnectivityTestState'
 import {
     buildBaseSignatureFields,
     normalizeModelEntriesForSignature,
     type ProviderEditFormConfig,
     useProviderEditForm,
 } from '@/hooks/useProviderEditForm'
-import {apiCallApi, modelsApi, prepareApiCallAuth, providersApi} from '@/services/api'
-import type {ProviderKeyConfig} from '@/types'
-import {getRequestScopedErrorsValidationKey} from '@/utils/credentialOverrides'
-import {getCredentialWeightValidationKey} from '@/utils/credentialWeight'
-import {buildHeaderObject, hasHeader, headersToEntries} from '@/utils/headers'
-import {getErrorMessage} from '@/utils/helpers'
-import {useMemo, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {ProviderEditShell} from './ProviderEditShell'
-import {ProviderConnectionFields, ProviderModelSection} from './ProviderFormFields'
+import { apiCallApi, modelsApi, prepareApiCallAuth, providersApi } from '@/services/api'
+import { resolveProviderProbeProxy } from '@/services/api/providers'
+import type { ProviderKeyConfig } from '@/types'
+import { getRequestScopedErrorsValidationKey } from '@/utils/credentialOverrides'
+import { getCredentialWeightValidationKey } from '@/utils/credentialWeight'
+import { buildHeaderObject, hasHeader, headersToEntries } from '@/utils/headers'
+import { getErrorMessage } from '@/utils/helpers'
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ProviderEditShell } from './ProviderEditShell'
+import { ProviderConnectionFields, ProviderModelSection } from './ProviderFormFields'
 
 const DEFAULT_META_BASE_URL = 'https://api.meta.ai/v1'
-const META_TEST_TIMEOUT_MS  = 30000
+const META_TEST_TIMEOUT_MS = 30000
 
 const buildMetaResponsesEndpoint = (baseUrl: string) =>
     modelsApi.buildV1ModelsEndpoint(baseUrl).replace(/\/models$/i, '/responses')
@@ -44,26 +45,28 @@ const buildEmptyForm = (): ProviderFormState => ({
 
 const buildSignature = (form: ProviderFormState) =>
     JSON.stringify({
-                       ...buildBaseSignatureFields(form),
-                       models: normalizeModelEntriesForSignature(form.modelEntries),
-                       excludedModels: parseTextList(form.excludedText, /\r?\n/),
-                   })
+        ...buildBaseSignatureFields(form),
+        models: normalizeModelEntriesForSignature(form.modelEntries),
+        excludedModels: parseTextList(form.excludedText, /\r?\n/),
+    })
 
 export function AiProvidersMetaEditPage() {
-    const { t }                                                                     = useTranslation()
+    const { t } = useTranslation()
     const editOptions: ProviderEditFormConfig<ProviderFormState, ProviderKeyConfig> = {
         configKey: 'meta-api-key',
         buildEmptyForm,
         buildSignature,
         loadConfigs: () => providersApi.getMetaConfigs(),
-        configToForm: (config) => ({
+        configToForm: config => ({
             ...config,
+            originalProxyUrl: config.proxyUrl,
             headers: headersToEntries(config.headers),
             modelEntries: modelsToEntries(config.models),
             excludedText: excludedModelsToText(config.excludedModels),
         }),
-        formToPayload: (form) => ({
+        formToPayload: form => ({
             apiKey: form.apiKey.trim(),
+            connectionPool: form.connectionPool,
             priority: form.priority !== undefined ? Math.trunc(form.priority) : undefined,
             weight: form.weight,
             prefix: form.prefix?.trim() || undefined,
@@ -76,14 +79,12 @@ export function AiProvidersMetaEditPage() {
             models: entriesToModels(form.modelEntries),
             excludedModels: parseTextList(form.excludedText, /\r?\n/),
         }),
-        createConfig: (config) => providersApi.createMetaConfig(config),
+        createConfig: config => providersApi.createMetaConfig(config),
         updateConfig: (index, config, original) => providersApi.patchMetaConfig(index, config, original),
         validateBeforeSave: (form, original) => {
-            const validationError = getCredentialWeightValidationKey(form.weight) ??
-                                    getRequestScopedErrorsValidationKey(
-                                        form.requestScopedErrors,
-                                        original?.requestScopedErrors,
-                                    )
+            const validationError =
+                getCredentialWeightValidationKey(form.weight) ??
+                getRequestScopedErrorsValidationKey(form.requestScopedErrors, original?.requestScopedErrors)
             if (validationError) {
                 return validationError
             }
@@ -101,29 +102,29 @@ export function AiProvidersMetaEditPage() {
     }
 
     const {
-              form,
-              setForm,
-              loading,
-              saving,
-              error,
-              invalidIndexParam,
-              invalidIndex,
-              disableControls,
-              canSave,
-              disabled,
-              title,
-              handleSave,
-              handleBack,
-              swipeRef,
-          } = useProviderEditForm<ProviderFormState, ProviderKeyConfig>(editOptions)
+        form,
+        setForm,
+        loading,
+        saving,
+        error,
+        invalidIndexParam,
+        invalidIndex,
+        disableControls,
+        canSave,
+        disabled,
+        title,
+        handleSave,
+        handleBack,
+        swipeRef,
+    } = useProviderEditForm<ProviderFormState, ProviderKeyConfig>(editOptions)
 
-    const baseUrl   = form.baseUrl?.trim() || DEFAULT_META_BASE_URL
+    const baseUrl = form.baseUrl?.trim() || DEFAULT_META_BASE_URL
     const discovery = useModelDiscovery(
         { ...form, baseUrl },
         setForm,
         { disableControls, saving, loading, invalidIndexParam, invalidIndex },
         {
-            buildEndpoint: (url) => modelsApi.buildV1ModelsEndpoint(url),
+            buildEndpoint: url => modelsApi.buildV1ModelsEndpoint(url),
             fetchModels: (url, apiKey, headers, proxyUrl, signal) =>
                 modelsApi.fetchV1ModelsViaApiCall(
                     url,
@@ -131,38 +132,28 @@ export function AiProvidersMetaEditPage() {
                     headers,
                     proxyUrl,
                     form.authIndex,
-                    signal,
+                    signal
                 ),
             canAutoFetch: (apiKey, headers) => Boolean(apiKey) || hasHeader(headers, 'authorization'),
-            buildErrorMessage: (err) => `${t('ai_providers.meta_models_fetch_error')}: ${getErrorMessage(err)}`,
+            buildErrorMessage: err => `${t('ai_providers.meta_models_fetch_error')}: ${getErrorMessage(err)}`,
             i18nPrefix: 'meta',
-        },
+        }
     )
 
     const [testModel, setTestModel] = useState('')
-    const modelSelectOptions        = useModelSelectOptions(form.modelEntries)
-    const availableModels           = useMemo(
-        () => modelSelectOptions.map((option) => option.value),
-        [modelSelectOptions],
-    )
-    const {
-              testStatus,
-              setTestStatus,
-              testMessage,
-              setTestMessage,
-              isTesting,
-              runConnectivityTest,
-              showTestError,
-          }                         = useProviderConnectivityTestState({
-                                                                           authIndex: form.authIndex,
-                                                                           apiKey: form.apiKey,
-                                                                           baseUrl,
-                                                                           proxyUrl: form.proxyUrl,
-                                                                           testModel,
-                                                                           headers: form.headers,
-                                                                           modelEntries: form.modelEntries,
-                                                                       })
-    const controlsDisabled          = disabled || isTesting
+    const modelSelectOptions = useModelSelectOptions(form.modelEntries)
+    const availableModels = useMemo(() => modelSelectOptions.map(option => option.value), [modelSelectOptions])
+    const { testStatus, setTestStatus, testMessage, setTestMessage, isTesting, runConnectivityTest, showTestError } =
+        useProviderConnectivityTestState({
+            authIndex: form.authIndex,
+            apiKey: form.apiKey,
+            baseUrl,
+            proxyUrl: form.proxyUrl,
+            testModel,
+            headers: form.headers,
+            modelEntries: form.modelEntries,
+        })
+    const controlsDisabled = disabled || isTesting
 
     const runMetaConnectivityTest = async () => {
         if (isTesting) {
@@ -176,7 +167,7 @@ export function AiProvidersMetaEditPage() {
         }
 
         const customHeaders = buildHeaderObject(form.headers)
-        const apiKey        = form.apiKey.trim()
+        const apiKey = form.apiKey.trim()
         if ((!apiKey && !hasHeader(customHeaders, 'authorization')) || apiKey.toLowerCase().startsWith('dca:')) {
             showTestError(t('ai_providers.meta_test_key_required'))
             return
@@ -189,25 +180,27 @@ export function AiProvidersMetaEditPage() {
         }
 
         await runConnectivityTest(
-            () => {
+            async () => {
                 const preparedAuth = prepareApiCallAuth({
-                                                            headers: customHeaders,
-                                                            apiKey,
-                                                            authIndex: form.authIndex,
-                                                            preferredHeader: 'Authorization',
-                                                            authorizationScheme: 'Bearer',
-                                                        })
+                    headers: customHeaders,
+                    apiKey,
+                    authIndex: form.authIndex,
+                    preferredHeader: 'Authorization',
+                    authorizationScheme: 'Bearer',
+                })
                 return apiCallApi.request(
                     {
                         method: 'POST',
                         url: endpoint,
                         header: { 'Content-Type': 'application/json', ...preparedAuth.headers },
                         data: JSON.stringify({ model: modelName, input: 'Hi', stream: false }),
-                        proxyUrl: form.proxyUrl?.trim() || undefined,
+                        proxyUrl: form.originalProxyUrl
+                            ? await resolveProviderProbeProxy(form.proxyUrl, form.originalProxyUrl)
+                            : form.proxyUrl?.trim() || undefined,
                         authIndex: form.authIndex?.trim() || undefined,
                         draftToken: preparedAuth.draftToken,
                     },
-                    { timeout: META_TEST_TIMEOUT_MS },
+                    { timeout: META_TEST_TIMEOUT_MS }
                 )
             },
             {
@@ -216,7 +209,7 @@ export function AiProvidersMetaEditPage() {
                 failed: t('ai_providers.meta_test_failed'),
                 timeout: t('ai_providers.meta_test_timeout', { seconds: META_TEST_TIMEOUT_MS / 1000 }),
                 unknownError: t('common.unknown_error'),
-            },
+            }
         )
     }
 
@@ -249,7 +242,7 @@ export function AiProvidersMetaEditPage() {
                 disabled={controlsDisabled}
                 discovery={discovery}
                 discoveryDisabled={isTesting || !discovery.canOpen}
-                i18nPrefix='meta'
+                i18nPrefix="meta"
             >
                 <ModelTestPanel
                     testModel={testModel}
@@ -262,7 +255,7 @@ export function AiProvidersMetaEditPage() {
                     availableModels={availableModels}
                     isTesting={isTesting}
                     disabled={controlsDisabled}
-                    i18nPrefix='ai_providers.meta'
+                    i18nPrefix="ai_providers.meta"
                     onTest={() => void runMetaConnectivityTest()}
                 />
             </ProviderModelSection>

@@ -1,10 +1,12 @@
 import {
+    isYamlConfigFieldAvailable,
     listYamlConfigFields,
     VISUAL_YAML_FIELDS,
     type YamlConfigField,
     yamlConfigField,
 } from '@/hooks/visualConfigFields'
-import type {YamlConfigFieldState, YamlConfigFieldStates} from '@/types/visualConfig'
+import type { ServerFeatureFlags } from '@/services/api/version'
+import type { YamlConfigFieldState, YamlConfigFieldStates } from '@/types/visualConfig'
 
 export type VisualSectionId = 'connectivity' | 'network' | 'logging' | 'quota' | 'streaming' | 'advanced' | 'payload'
 
@@ -28,6 +30,13 @@ export const configFieldDomId = (fieldId: string) => `cfg-field-${fieldId}`
 type Translate = (key: string) => string
 
 const L = (key: string) => `config_management.visual.${key}`
+const yamlFieldLabel = (field: YamlConfigField) =>
+    field.deploymentSetting
+        ? {
+              labelKey: `config_management.yaml_fields.${field.deploymentSetting}_label`,
+              hintKey: `config_management.yaml_fields.${field.deploymentSetting}_hint`,
+          }
+        : { labelKey: '', label: field.id }
 
 const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
     {
@@ -104,16 +113,20 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         hintKey: L('sections.remote.secret_key_hint'),
         yamlKeys: ['remote-management', 'secret-key'],
     },
-    ...([
-        ['rmDisableControlPanel', 'disable-control-panel', 'disable_panel'],
-        ['rmAutoUpdatePanel', 'auto-update-panel', 'auto_update_panel'],
-        ['rmAutoUpdateCPA', 'auto-update-cpa', 'auto_update_cpa'],
-        ['rmAutoCheckUpdate', 'auto-check-update', 'auto_check_update'],
-        ['rmCheckInterval', 'check-interval', 'check_interval'],
-        ['rmPanelRepo', 'panel-github-repository', 'panel_repo'],
-        ['rmCpaRepo', 'cpa-github-repository', 'cpa_repo'],
-    ] as const).map(([fieldId, key, label]) => ({
-        fieldId, sectionId: 'connectivity' as const, labelKey: L(`sections.remote.${label}`),
+    ...(
+        [
+            ['rmDisableControlPanel', 'disable-control-panel', 'disable_panel'],
+            ['rmAutoUpdatePanel', 'auto-update-panel', 'auto_update_panel'],
+            ['rmAutoUpdateCPA', 'auto-update-cpa', 'auto_update_cpa'],
+            ['rmAutoCheckUpdate', 'auto-check-update', 'auto_check_update'],
+            ['rmCheckInterval', 'check-interval', 'check_interval'],
+            ['rmPanelRepo', 'panel-github-repository', 'panel_repo'],
+            ['rmCpaRepo', 'cpa-github-repository', 'cpa_repo'],
+        ] as const
+    ).map(([fieldId, key, label]) => ({
+        fieldId,
+        sectionId: 'connectivity' as const,
+        labelKey: L(`sections.remote.${label}`),
         yamlKeys: ['remote-management', key],
         keywords: fieldId === 'rmAutoUpdatePanel' ? ['remote-management.disable-auto-update-panel'] : undefined,
     })),
@@ -232,19 +245,25 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         yamlKeys: ['routing', 'session-affinity-subagents'],
     },
     {
-        fieldId: 'routingSessionAffinityTTL', sectionId: 'network',
-        labelKey: L('sections.network.session_affinity_ttl'), hintKey: L('sections.network.session_affinity_ttl_hint'),
+        fieldId: 'routingSessionAffinityTTL',
+        sectionId: 'network',
+        labelKey: L('sections.network.session_affinity_ttl'),
+        hintKey: L('sections.network.session_affinity_ttl_hint'),
         yamlKeys: ['routing', 'session-affinity-ttl'],
     },
     {
-        fieldId: 'enableGeminiCliEndpoint', sectionId: 'network',
+        fieldId: 'enableGeminiCliEndpoint',
+        sectionId: 'network',
         labelKey: L('sections.network.enable_gemini_cli_endpoint'),
-        hintKey: L('sections.network.enable_gemini_cli_endpoint_desc'), yamlKeys: ['enable-gemini-cli-endpoint'],
+        hintKey: L('sections.network.enable_gemini_cli_endpoint_desc'),
+        yamlKeys: ['enable-gemini-cli-endpoint'],
     },
     {
-        fieldId: 'passthroughHeaders', sectionId: 'network',
+        fieldId: 'passthroughHeaders',
+        sectionId: 'network',
         labelKey: L('sections.network.passthrough_headers'),
-        hintKey: L('sections.network.passthrough_headers_desc'), yamlKeys: ['passthrough-headers'],
+        hintKey: L('sections.network.passthrough_headers_desc'),
+        yamlKeys: ['passthrough-headers'],
     },
     {
         fieldId: 'wsAuth',
@@ -355,18 +374,22 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         yamlKeys: ['usage-retention', 'days'],
         keywords: ['usage-retention-days'],
     },
-    ...([
-        ['pprofAddr', ['pprof', 'addr'], 'pprof_addr'],
-        ['usageStatisticsFile', ['usage-statistics-file'], 'usage_statistics_file'],
-        ['usageRetentionMaxDbSizeMb', ['usage-retention', 'max-db-size-mb'], 'usage_retention_max_db_size'],
+    ...(
         [
-            'usageRetentionWarningThresholdPct',
-            ['usage-retention', 'warning-threshold-pct'],
-            'usage_retention_warning_threshold',
-        ],
-        ['modelRefreshInterval', ['model-refresh-interval'], 'model_refresh_interval'],
-    ] as const).map(([fieldId, yamlKeys, label]) => ({
-        fieldId, sectionId: 'logging' as const, yamlKeys: [...yamlKeys],
+            ['pprofAddr', ['pprof', 'addr'], 'pprof_addr'],
+            ['usageStatisticsFile', ['usage-statistics-file'], 'usage_statistics_file'],
+            ['usageRetentionMaxDbSizeMb', ['usage-retention', 'max-db-size-mb'], 'usage_retention_max_db_size'],
+            [
+                'usageRetentionWarningThresholdPct',
+                ['usage-retention', 'warning-threshold-pct'],
+                'usage_retention_warning_threshold',
+            ],
+            ['modelRefreshInterval', ['model-refresh-interval'], 'model_refresh_interval'],
+        ] as const
+    ).map(([fieldId, yamlKeys, label]) => ({
+        fieldId,
+        sectionId: 'logging' as const,
+        yamlKeys: [...yamlKeys],
         labelKey: L(`sections.system.${label}`),
     })),
     {
@@ -393,14 +416,19 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         qualifierKey: 'config_management.yaml_fields.legacy',
         yamlKeys: ['quota-exceeded', 'switch-preview-model'],
     },
-    ...([
-        ['quotaRefreshEnabled', 'enabled', 'credentials.quota_auto_refresh'],
-        ['quotaRefreshInterval', 'interval', 'credentials.quota_interval_minutes'],
-        ['quotaRefreshMaxInterval', 'max-interval', 'credentials.quota_max_interval_minutes'],
-    ] as const).map(([fieldId, yamlKey, labelKey]) => ({
-        fieldId, sectionId: 'quota' as const, path: '/credentials',
+    ...(
+        [
+            ['quotaRefreshEnabled', 'enabled', 'credentials.quota_auto_refresh'],
+            ['quotaRefreshInterval', 'interval', 'credentials.quota_interval_minutes'],
+            ['quotaRefreshMaxInterval', 'max-interval', 'credentials.quota_max_interval_minutes'],
+        ] as const
+    ).map(([fieldId, yamlKey, labelKey]) => ({
+        fieldId,
+        sectionId: 'quota' as const,
+        path: '/credentials',
         destination: '/credentials?tab=inspection#quota-refresh-settings',
-        labelKey, yamlKeys: ['quota-refresh', yamlKey],
+        labelKey,
+        yamlKeys: ['quota-refresh', yamlKey],
     })),
     {
         fieldId: 'quotaAntigravityCredits',
@@ -497,17 +525,20 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         keywords: ['antigravity', 'obfuscate', 'zero-width'],
     },
     {
-        fieldId: 'antigravityConnectionPoolEnabled', sectionId: 'advanced',
+        fieldId: 'antigravityConnectionPoolEnabled',
+        sectionId: 'advanced',
         labelKey: L('sections.advanced.pool_enabled'),
         yamlKeys: ['antigravity', 'connection-pool', 'enabled'],
     },
     {
-        fieldId: 'antigravityConnectionPoolIdleTimeout', sectionId: 'advanced',
+        fieldId: 'antigravityConnectionPoolIdleTimeout',
+        sectionId: 'advanced',
         labelKey: L('sections.advanced.pool_idle_timeout'),
         yamlKeys: ['antigravity', 'connection-pool', 'idle-conn-timeout'],
     },
     {
-        fieldId: 'antigravityConnectionPoolMaxIdleConnsPerHost', sectionId: 'advanced',
+        fieldId: 'antigravityConnectionPoolMaxIdleConnsPerHost',
+        sectionId: 'advanced',
         labelKey: L('sections.advanced.pool_max_idle_conns'),
         yamlKeys: ['antigravity', 'connection-pool', 'max-idle-conns-per-host'],
     },
@@ -536,20 +567,27 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         keywords: ['use-max-completion-tokens', 'max_completion_tokens', 'max_tokens'],
     },
     {
-        fieldId: 'clientCodexEnableApplyPatch', sectionId: 'advanced',
-        labelKey: L('sections.advanced.client_apply_patch'), hintKey: L('sections.advanced.client_apply_patch_hint'),
-        yamlKeys: ['client', 'codex', 'enable-apply-patch'], keywords: ['apply_patch', 'freeform'],
+        fieldId: 'clientCodexEnableApplyPatch',
+        sectionId: 'advanced',
+        labelKey: L('sections.advanced.client_apply_patch'),
+        hintKey: L('sections.advanced.client_apply_patch_hint'),
+        yamlKeys: ['client', 'codex', 'enable-apply-patch'],
+        keywords: ['apply_patch', 'freeform'],
     },
     {
         fieldId: 'oauthSettings',
-        path: '/credentials/oauth-config', sectionId: 'advanced',
-        labelKey: L('sections.advanced.oauth_settings_title'), hintKey: L('sections.advanced.oauth_settings_hint'),
+        path: '/credentials/oauth-config',
+        sectionId: 'advanced',
+        labelKey: L('sections.advanced.oauth_settings_title'),
+        hintKey: L('sections.advanced.oauth_settings_hint'),
         yamlKeys: ['oauth-settings', 'name', 'alias', 'max-context-length'],
     },
     {
         fieldId: 'oauthRequestScopedErrors',
-        path: '/credentials/oauth-config', sectionId: 'advanced',
-        labelKey: L('sections.advanced.oauth_errors_title'), hintKey: L('sections.advanced.oauth_errors_hint'),
+        path: '/credentials/oauth-config',
+        sectionId: 'advanced',
+        labelKey: L('sections.advanced.oauth_errors_title'),
+        hintKey: L('sections.advanced.oauth_errors_hint'),
         yamlKeys: ['oauth-request-scoped-errors', 'status', 'match', 'match-regexr', 'action'],
     },
     {
@@ -625,37 +663,44 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         yamlKeys: ['xai', 'inject-x-search'],
     },
     {
-        fieldId: 'codexLiveMediaRelayEnabled', sectionId: 'advanced',
+        fieldId: 'codexLiveMediaRelayEnabled',
+        sectionId: 'advanced',
         labelKey: L('sections.advanced.relay_enabled'),
         yamlKeys: ['codex', 'live-media-relay', 'enabled'],
     },
     {
-        fieldId: 'codexLiveMediaRelayMaxSessions', sectionId: 'advanced',
+        fieldId: 'codexLiveMediaRelayMaxSessions',
+        sectionId: 'advanced',
         labelKey: L('sections.advanced.relay_max_sessions'),
         yamlKeys: ['codex', 'live-media-relay', 'max-sessions'],
     },
     {
-        fieldId: 'codexLiveMediaRelayDisablePrivateRemoteIPs', sectionId: 'advanced',
+        fieldId: 'codexLiveMediaRelayDisablePrivateRemoteIPs',
+        sectionId: 'advanced',
         labelKey: L('sections.advanced.relay_block_private_ips'),
         yamlKeys: ['codex', 'live-media-relay', 'disable-private-remote-ips'],
     },
     {
-        fieldId: 'codexLiveMediaRelayPublicIP', sectionId: 'advanced',
+        fieldId: 'codexLiveMediaRelayPublicIP',
+        sectionId: 'advanced',
         labelKey: L('sections.advanced.relay_public_ip'),
         yamlKeys: ['codex', 'live-media-relay', 'public-ip'],
     },
     {
-        fieldId: 'codexLiveMediaRelayUDPPortMin', sectionId: 'advanced',
+        fieldId: 'codexLiveMediaRelayUDPPortMin',
+        sectionId: 'advanced',
         labelKey: L('sections.advanced.relay_udp_min'),
         yamlKeys: ['codex', 'live-media-relay', 'udp-port-min'],
     },
     {
-        fieldId: 'codexLiveMediaRelayUDPPortMax', sectionId: 'advanced',
+        fieldId: 'codexLiveMediaRelayUDPPortMax',
+        sectionId: 'advanced',
         labelKey: L('sections.advanced.relay_udp_max'),
         yamlKeys: ['codex', 'live-media-relay', 'udp-port-max'],
     },
     {
-        fieldId: 'codexLiveMediaRelayICEServers', sectionId: 'advanced',
+        fieldId: 'codexLiveMediaRelayICEServers',
+        sectionId: 'advanced',
         labelKey: L('sections.advanced.ice_servers'),
         yamlKeys: ['codex', 'live-media-relay', 'ice-servers'],
         keywords: ['stun', 'turn'],
@@ -673,11 +718,14 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         yamlKeys: ['claude-header-defaults'],
     },
 
-    ...VISUAL_YAML_FIELDS.filter((field) => field.editable || field.owner === 'home')
-                         .map((field) => ({
-                             fieldId: field.id, sectionId: 'advanced' as const, labelKey: '', label: field.id,
-                             yamlKeys: field.path.map(String),
-                         })),
+    ...VISUAL_YAML_FIELDS.filter(field => field.editable || field.owner === 'home').map(
+        (field): ConfigFieldSearchEntry => ({
+            ...yamlFieldLabel(field),
+            fieldId: field.id,
+            sectionId: field.path[0] === 'remote-management' ? 'connectivity' : 'advanced',
+            yamlKeys: field.path.map(String),
+        })
+    ),
     {
         fieldId: 'payloadDefaultRules',
         sectionId: 'payload',
@@ -711,6 +759,14 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         keywords: ['payload', 'rule', 'json'],
     },
     {
+        fieldId: 'payloadReplaceRules',
+        sectionId: 'payload',
+        labelKey: L('payload_replace.title'),
+        hintKey: L('payload_replace.ordered_hint'),
+        yamlKeys: ['payload', 'replace'],
+        keywords: ['payload', 'replace', 'regex', 'role', 'positions', 'paths'],
+    },
+    {
         fieldId: 'payloadFilterRules',
         sectionId: 'payload',
         labelKey: L('sections.payload.filter_rules'),
@@ -722,29 +778,40 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
 
 const MAX_RESULTS = 8
 
-const SEARCH_BY_ID   = new Map(CONFIG_FIELD_SEARCH_INDEX.map((entry) => [entry.fieldId, entry]))
-const SEARCH_BY_PATH = new Map(CONFIG_FIELD_SEARCH_INDEX.filter((entry) => entry.yamlKeys)
-                                                        .map((entry) => [entry.yamlKeys!.join('.'), entry]))
+const SEARCH_BY_ID = new Map(CONFIG_FIELD_SEARCH_INDEX.map(entry => [entry.fieldId, entry]))
+const SEARCH_BY_PATH = new Map(
+    CONFIG_FIELD_SEARCH_INDEX.filter(entry => entry.yamlKeys).map(entry => [entry.yamlKeys!.join('.'), entry])
+)
 
-export function getYamlConfigFieldEntry(field: YamlConfigField, state?: YamlConfigFieldState, pluginsAvailable = false):
-    ConfigFieldSearchEntry | undefined {
+export function getYamlConfigFieldEntry(
+    field: YamlConfigField,
+    state?: YamlConfigFieldState,
+    pluginsAvailable = false
+): ConfigFieldSearchEntry | undefined {
     if (field.owner === 'runtime') {
         return undefined
     }
-    const direct     = SEARCH_BY_PATH.get(field.id)
-    const target     = (field.target && SEARCH_BY_ID.get(field.target)) || direct
-    const sourceOnly = field.owner !== 'home' && field.owner !== 'catalog' && field.owner !== 'ignored' &&
-                       (state?.source === 'inherited' || state?.shared || state?.source === 'unsupported' ||
-                        (state?.source === 'redacted' && field.editable))
-    const label      = { yamlPath: field.id, labelKey: '', label: field.id, yamlKeys: field.path.map(String) }
-    const fallback   = { ...label, fieldId: field.id, sectionId: target?.sectionId ?? 'advanced' as const }
-    if (sourceOnly || (field.destination === '/plugins' && (!pluginsAvailable || field.path.length > 2)) ||
-        (field.destination === '/credentials' && field.path.length > 1)) {
+    const direct = SEARCH_BY_PATH.get(field.id)
+    const target = (field.target && SEARCH_BY_ID.get(field.target)) || direct
+    const sourceOnly =
+        field.owner !== 'home' &&
+        field.owner !== 'catalog' &&
+        field.owner !== 'ignored' &&
+        (state?.source === 'inherited' ||
+            state?.shared ||
+            state?.source === 'unsupported' ||
+            (state?.source === 'redacted' && field.editable))
+    const label = { ...yamlFieldLabel(field), yamlPath: field.id, yamlKeys: field.path.map(String) }
+    const fallback = { ...label, fieldId: field.id, sectionId: target?.sectionId ?? ('advanced' as const) }
+    if (
+        sourceOnly ||
+        (field.destination === '/plugins' && (!pluginsAvailable || field.path.length > 2)) ||
+        (field.destination === '/credentials' && field.path.length > 1)
+    ) {
         return { ...fallback, sourceField: field }
     }
     if (field.destination) {
-        return direct?.destination === field.destination ? direct :
-            { ...fallback, destination: field.destination }
+        return direct?.destination === field.destination ? direct : { ...fallback, destination: field.destination }
     }
     if (target) {
         return target === direct ? target : { ...target, ...label }
@@ -764,7 +831,7 @@ export function findConfigFieldById(fieldId: string | null | undefined): ConfigF
     return entry ?? (field && getYamlConfigFieldEntry(field))
 }
 
-const withoutSelectors = (path: string) => path.replace(/\[(?:\d*)\]|\{\*\}/g, '')
+const withoutSelectors = (path: string) => path.replace(/\[\d*\]|\{\*\}/gu, '')
 
 export function matchesYamlConfigField(path: string, query: string): boolean {
     const lower = path.toLowerCase()
@@ -773,19 +840,19 @@ export function matchesYamlConfigField(path: string, query: string): boolean {
 }
 
 const buildYamlSearchText = (yamlKeys: string[] = []) => {
-    const normalized = yamlKeys.map((key) => key.toLowerCase())
-    return [
-        ...normalized,
-        normalized.join(' '),
-        normalized.join('.'),
-        normalized.join('-'),
-        normalized.join('_'),
-    ].join(' ')
+    const normalized = yamlKeys.map(key => key.toLowerCase())
+    return [...normalized, normalized.join(' '), normalized.join('.'), normalized.join('-'), normalized.join('_')].join(
+        ' '
+    )
 }
 
 export function searchConfigFields(
-    query: string, t: Translate, states: YamlConfigFieldStates = {},
-    pluginsAvailable                                           = false,
+    query: string,
+    t: Translate,
+    states: YamlConfigFieldStates = {},
+    pluginsAvailable = false,
+    payloadReplaceAvailable = false,
+    serverFeatures?: ServerFeatureFlags
 ): ConfigFieldSearchEntry[] {
     const q = query.trim().toLowerCase()
     if (!q) {
@@ -794,14 +861,20 @@ export function searchConfigFields(
 
     const candidates = new Map<string, ConfigFieldSearchEntry>()
     for (const entry of CONFIG_FIELD_SEARCH_INDEX) {
+        if (entry.fieldId === 'payloadReplaceRules' && !payloadReplaceAvailable) {
+            continue
+        }
         const field = yamlConfigField(entry.yamlKeys?.join('.') ?? '')
         if (!field) {
             candidates.set(entry.fieldId, entry)
         }
     }
     for (const field of listYamlConfigFields(states)) {
+        if (!isYamlConfigFieldAvailable(field, serverFeatures)) {
+            continue
+        }
         const entry = getYamlConfigFieldEntry(field, states[field.id], pluginsAvailable)
-        if (!entry) {
+        if (!entry || (entry.fieldId === 'payloadReplaceRules' && !payloadReplaceAvailable)) {
             continue
         }
         candidates.set(entry.yamlPath ?? entry.fieldId, entry)
@@ -809,16 +882,16 @@ export function searchConfigFields(
 
     const scored: Array<{ entry: ConfigFieldSearchEntry; score: number }> = []
     for (const entry of candidates.values()) {
-        const label     = (entry.label ?? t(entry.labelKey)).toLowerCase()
+        const label = (entry.label ?? t(entry.labelKey)).toLowerCase()
         const qualifier = entry.qualifierKey ? t(entry.qualifierKey).toLowerCase() : ''
-        const hint      = entry.hintKey ? t(entry.hintKey).toLowerCase() : ''
-        const path      = (entry.yamlPath ?? entry.yamlKeys?.join('.') ?? '').toLowerCase()
-        const keywords  = (entry.keywords ?? []).join(' ').toLowerCase()
+        const hint = entry.hintKey ? t(entry.hintKey).toLowerCase() : ''
+        const path = (entry.yamlPath ?? entry.yamlKeys?.join('.') ?? '').toLowerCase()
+        const keywords = (entry.keywords ?? []).join(' ').toLowerCase()
 
         let score = Number.POSITIVE_INFINITY
         if (path === q) {
             score = -2
-        } else if (withoutSelectors(path) === q || entry.yamlKeys?.some((key) => key.toLowerCase() === q)) {
+        } else if (withoutSelectors(path) === q || entry.yamlKeys?.some(key => key.toLowerCase() === q)) {
             score = -1
         } else if (label.startsWith(q)) {
             score = 0
@@ -837,11 +910,10 @@ export function searchConfigFields(
         }
     }
 
-    scored.sort((a, b) => a.score -
-                          b.score ||
-                          Number(Boolean(a.entry.sourceField)) -
-                          Number(Boolean(b.entry.sourceField)))
-    return scored.slice(0, MAX_RESULTS).map((item) => item.entry)
+    scored.sort(
+        (a, b) => a.score - b.score || Number(Boolean(a.entry.sourceField)) - Number(Boolean(b.entry.sourceField))
+    )
+    return scored.slice(0, MAX_RESULTS).map(item => item.entry)
 }
 
 export function getVisualConfigSectionId(field: string): VisualSectionId | undefined {
@@ -871,7 +943,6 @@ export function getVisualConfigSectionId(field: string): VisualSectionId | undef
         oauthSettingsText: 'advanced',
         oauthRequestScopedErrorsText: 'advanced',
         oauthModelAliasText: 'advanced',
-        yamlFieldEdits: 'advanced',
         streaming: 'streaming',
     }
     return groups[field] ?? findConfigFieldById(field)?.sectionId

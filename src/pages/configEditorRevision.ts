@@ -5,24 +5,30 @@ export type ConfigRevisionSnapshot = Readonly<{
     draftBaseRevision: number
 }>
 
-type ConfigRequestRevision = ConfigRevisionSnapshot & Readonly<{
-    kind: 'load' | 'save'
-    generation: number
-}>
+type ConfigRequestRevision = ConfigRevisionSnapshot &
+    Readonly<{
+        kind: 'load' | 'save'
+        generation: number
+    }>
+
+function restoreSourceLineEndings(source: string, baseline: string): string {
+    const usesCRLF = baseline.includes('\r\n') && !/[\r\n]/.test(baseline.replace(/\r\n/g, ''))
+    return usesCRLF ? source.replace(/\r?\n/g, '\r\n') : source
+}
 
 export class ConfigEditorRevisionState {
-    sourceDirty                       = false
-    sourceNeedsReload                 = false
-    private loadGeneration: number    = 0
-    private saveGeneration: number    = 0
-    private serverRevision: number    = 0
-    private draftRevision: number     = 0
+    sourceDirty = false
+    sourceNeedsReload = false
+    private loadGeneration: number = 0
+    private saveGeneration: number = 0
+    private serverRevision: number = 0
+    private draftRevision: number = 0
     private draftBaseRevision: number = 0
-    private sourceBaseYaml            = ''
-    private sourceText                = ''
-    private cleanSourceYaml           = ''
-    private sourceViewBaseline        = ''
-    private sourceDirtyBeforeView     = false
+    private sourceBaseYaml = ''
+    private sourceText = ''
+    private cleanSourceYaml = ''
+    private sourceViewBaseline = ''
+    private sourceDirtyBeforeView = false
     private readonly authGeneration: number
 
     constructor(private readonly getAuthGeneration: () => number = () => 0) {
@@ -34,13 +40,13 @@ export class ConfigEditorRevisionState {
     }
 
     resetSource(yaml: string): void {
-        this.sourceBaseYaml        = yaml
-        this.sourceText            = yaml
-        this.cleanSourceYaml       = yaml
-        this.sourceViewBaseline    = yaml
+        this.sourceBaseYaml = yaml
+        this.sourceText = yaml
+        this.cleanSourceYaml = yaml
+        this.sourceViewBaseline = yaml
         this.sourceDirtyBeforeView = false
-        this.sourceDirty           = false
-        this.sourceNeedsReload     = false
+        this.sourceDirty = false
+        this.sourceNeedsReload = false
     }
 
     discardSource(): string {
@@ -52,45 +58,46 @@ export class ConfigEditorRevisionState {
     }
 
     materializeSource(applyVisualChanges: (yaml: string) => string): string {
-        const yaml                 = applyVisualChanges(this.sourceBaseYaml)
-        this.sourceText            = yaml
-        this.sourceViewBaseline    = yaml
+        const yaml = applyVisualChanges(this.sourceBaseYaml)
+        this.sourceText = yaml
+        this.sourceViewBaseline = yaml
         this.sourceDirtyBeforeView = this.sourceDirty
-        this.sourceNeedsReload     = false
+        this.sourceNeedsReload = false
         return yaml
     }
 
-    editSource(yaml: string): boolean {
+    editSource(source: string): boolean {
+        const yaml = restoreSourceLineEndings(source, this.sourceViewBaseline)
         if (yaml === this.sourceText) {
             return false
         }
-        this.sourceText        = yaml
-        this.sourceDirty       =
+        this.sourceText = yaml
+        this.sourceDirty =
             yaml !== this.cleanSourceYaml && (this.sourceDirtyBeforeView || yaml !== this.sourceViewBaseline)
         this.sourceNeedsReload = yaml !== this.sourceViewBaseline
         return true
     }
 
     acceptVisualSource(): void {
-        this.sourceBaseYaml        = this.sourceText
-        this.sourceViewBaseline    = this.sourceText
+        this.sourceBaseYaml = this.sourceText
+        this.sourceViewBaseline = this.sourceText
         this.sourceDirtyBeforeView = this.sourceDirty
-        this.sourceNeedsReload     = false
+        this.sourceNeedsReload = false
     }
 
     buildSaveDraft(
         latestServerYaml: string,
         mode: 'visual' | 'source',
-        applyVisualChanges: (yaml: string) => string,
+        applyVisualChanges: (yaml: string) => string
     ): string {
         if (this.sourceDirty) {
             if (mode !== 'source') {
                 throw new Error('Unsaved source edits must be saved or discarded before visual editing')
             }
-            return this.sourceText
+            return restoreSourceLineEndings(this.sourceText, latestServerYaml)
         }
         if (mode === 'source' && this.sourceNeedsReload) {
-            return this.sourceText
+            return restoreSourceLineEndings(this.sourceText, latestServerYaml)
         }
         return applyVisualChanges(latestServerYaml)
     }
@@ -128,19 +135,21 @@ export class ConfigEditorRevisionState {
     }
 
     isCurrentGeneration(request: ConfigRequestRevision): boolean {
-        return request.authGeneration === this.authGeneration &&
-               this.authGeneration === this.getAuthGeneration() &&
-               request.generation === (
-                   request.kind === 'load' ? this.loadGeneration : this.saveGeneration
-               )
+        return (
+            request.authGeneration === this.authGeneration &&
+            this.authGeneration === this.getAuthGeneration() &&
+            request.generation === (request.kind === 'load' ? this.loadGeneration : this.saveGeneration)
+        )
     }
 
     matches(revision: ConfigRevisionSnapshot): boolean {
-        return revision.authGeneration === this.authGeneration &&
-               this.authGeneration === this.getAuthGeneration() &&
-               revision.serverRevision === this.serverRevision &&
-               revision.draftRevision === this.draftRevision &&
-               revision.draftBaseRevision === this.draftBaseRevision
+        return (
+            revision.authGeneration === this.authGeneration &&
+            this.authGeneration === this.getAuthGeneration() &&
+            revision.serverRevision === this.serverRevision &&
+            revision.draftRevision === this.draftRevision &&
+            revision.draftBaseRevision === this.draftBaseRevision
+        )
     }
 
     markDraftChanged(): void {

@@ -50,6 +50,8 @@ function editorScope(serverYaml = 'debug: false\n', draft = 'debug: true\n') {
         serverYaml, diffOriginalYaml: serverYaml, serverEtag: 'fixture-etag',
     }
     const scope                          = {
+        scope: undefined as 'oauth' | 'model-aliases' | undefined,
+        deploymentSettingsAvailable: false,
         authGeneration,
         mountedRef,
         pageActiveRef: { current: true },
@@ -127,6 +129,86 @@ const confirm = (scope: Record<string, unknown>) => sourceInitializer<() => Prom
 )
 const prepare = (scope: Record<string, unknown>) => sourceInitializer<() => Promise<void>>(PAGE, 'handleSave', scope)
 
+test('R-640 refreshes runtime capabilities after saving on a supporting server', async () => {
+    const draft = 'codex-siwc-client-id: oaiapp_fixture\n'
+    for (const supported of [false, true]) {
+        const { scope, state }            = editorScope('port: 8317\n', draft)
+        const refreshServerVersion        = mock(async () => {
+            expect(scope.configFileApi.saveConfigYaml).toHaveBeenCalledWith(draft, 'fixture-etag')
+        })
+        scope.deploymentSettingsAvailable = supported
+        scope.configFileApi.fetchConfigYaml.mockResolvedValue({ content: draft, etag: 'next' })
+        await confirm({ ...scope, useAuthStore: { getState: () => ({ refreshServerVersion }) } })()
+        expect(refreshServerVersion).toHaveBeenCalledTimes(supported ? 1 : 0)
+        expect(state.content).toBe(draft)
+        expect(state.dirty).toBe(false)
+    }
+})
+
+test('management session lifetime uses ConfigPage validation, conflict preview and readback', async () => {
+    const path      = 'remote-management.session-ttl-seconds'
+    const original  =
+        'remote-management:\n  allow-remote: false # remote access\n  session-ttl-seconds: 120 # lifetime\n'
+    const fixture   = editorScope(original, original)
+    const { state } = fixture
+    const scope     = Object.assign(fixture.scope, {
+        configFileApi, setVisualValues: fixture.setVisualValues,
+        markDraftChanged: sourceCallback<() => void>(PAGE, 'markDraftChanged', fixture.scope),
+    })
+    const change    = sourceCallback<(values: Partial<VisualConfigValues>) => void>(PAGE, 'handleVisualChange', scope)
+    let current     = original
+    let etag        = '"initial-ttl"'
+    const get       = spyOn(apiClient, 'getRaw').mockImplementation(async () => ({
+        data: current, headers: { etag }, status: 200, statusText: 'OK', config: { headers: new AxiosHeaders() },
+    }))
+    const validate  = spyOn(apiClient, 'post').mockResolvedValue({ valid: true, errors: [], warnings: [] })
+    const put       = spyOn(apiClient, 'put').mockImplementation(async (_route, yaml, options) => {
+        expect(options?.headers).toMatchObject({ 'If-Match': etag })
+        if (etag === '"initial-ttl"') {
+            current = original.replace('allow-remote: false', 'allow-remote: true')
+            etag    = '"concurrent-ttl"'
+            throw Object.assign(new Error('config changed'), { status: 412 })
+        }
+        current = `${String(yaml)}# server readback\n`
+        etag    = '"saved-ttl"'
+        return { ok: true } as never
+    })
+    try {
+        change({ yamlFieldEdits: { [path]: '-' } })
+        await prepare(scope)()
+        expect(scope.showNotification).toHaveBeenCalledWith(
+            expect.stringContaining(`${path} must be an integer`), 'error',
+        )
+        expect(validate).not.toHaveBeenCalled()
+        expect(put).not.toHaveBeenCalled()
+        expect(state.dirty).toBe(true)
+
+        change({ yamlFieldEdits: { [path]: '3600' } })
+        await prepare(scope)()
+        expect(state.mergedYaml).toContain('session-ttl-seconds: 3600 # lifetime')
+        expect(validate).toHaveBeenCalledTimes(1)
+        expect(put).not.toHaveBeenCalled()
+        await confirm(scope)()
+        expect(put).toHaveBeenCalledTimes(1)
+        expect(validate).toHaveBeenCalledTimes(2)
+        expect(state.diffModalOpen).toBe(true)
+        expect(state.mergedYaml).toContain('allow-remote: true # remote access')
+        expect(state.mergedYaml).toContain('session-ttl-seconds: 3600 # lifetime')
+        await confirm(scope)()
+        expect(put).toHaveBeenCalledTimes(2)
+        expect(state.content).toContain('# server readback')
+        expect(decodeVisualConfigYaml(String(state.content)).values.yamlFields[path]).toEqual({
+                                                                                                  source: 'yaml',
+                                                                                                  value: '3600',
+                                                                                              })
+        expect(state.dirty).toBe(false)
+    } finally {
+        put.mockRestore()
+        validate.mockRestore()
+        get.mockRestore()
+    }
+})
+
 function oauthAliasScope() {
     const fixture = editorScope()
     const scope   = Object.assign(
@@ -143,7 +225,8 @@ function oauthAliasScope() {
 }
 
 test(
-    'a concrete directory result opens source, keeps the visual draft, and validates before conditional save and readback',
+    ('a concrete directory result opens source, keeps the visual draft, and validates before conditional save ' +
+        'and readback'),
     async () => {
         const original  = `debug: false # retain comment
 openai-compatibility:
@@ -286,6 +369,59 @@ openai-compatibility:
     },
 )
 
+test('OAuth rule drafts block invalid preview and keep the local row after a conditional save conflict', async () => {
+    const original = 'oauth-request-scoped-errors:\n  codex: [{status: 429, match: [001, retry], action: continue}]\n'
+    const draft                             = original.replace('429', '503')
+    const { scope, state, setVisualValues } = editorScope(original, draft)
+    const editor                            = { ...scope, configFileApi }
+    let content                             = original
+    let etag                                = '"initial-oauth-rules"'
+    const get                               = spyOn(apiClient, 'getRaw').mockImplementation(async () => ({
+        data: content, headers: { etag }, status: 200, statusText: 'OK', config: { headers: new AxiosHeaders() },
+    }))
+    const validate                          = spyOn(apiClient, 'post').mockResolvedValue({
+                                                                                             valid: true,
+                                                                                             errors: [],
+                                                                                             warnings: [],
+                                                                                         })
+    const put                               = spyOn(apiClient, 'put').mockImplementation(async () => {
+        content = original.replace('action: continue', 'action: stop')
+        etag    = '"concurrent-oauth-rules"'
+        throw Object.assign(new Error('config changed'), { status: 412 })
+    })
+    try {
+        const value = decodeVisualConfigYaml(draft).values.oauthRequestScopedErrorsText
+        setVisualValues({ oauthRequestScopedErrorsText: value.replace('retry', '""') })
+        await prepare(editor)()
+        expect(validate).not.toHaveBeenCalled()
+        expect(put).not.toHaveBeenCalled()
+        expect(state.dirty).toBe(true)
+        setVisualValues({ oauthRequestScopedErrorsText: value })
+        await prepare(editor)()
+        const preview = state.mergedYaml
+        expect(preview).toContain('001')
+        expect(validate.mock.calls[0]?.slice(0, 2)).toEqual(['/config.yaml/validate', preview])
+        expect(put).not.toHaveBeenCalled()
+        await confirm(editor)()
+        expect(put.mock.calls[0]).toMatchObject([
+                                                    '/config.yaml',
+                                                    preview,
+                                                    { headers: { 'If-Match': '"initial-oauth-rules"' } },
+                                                ])
+        expect(state.mergedYaml).toBe(preview)
+        expect(state.dirty).toBe(true)
+        expect(state.validationErrors)
+            .toMatchObject([{ message: expect.stringContaining('oauth-request-scoped-errors') }])
+        expect(editor.preparedSaveRef.current).toBeNull()
+        await confirm(editor)()
+        expect(put).toHaveBeenCalledTimes(1)
+    } finally {
+        put.mockRestore()
+        validate.mockRestore()
+        get.mockRestore()
+    }
+})
+
 const originalAliases = {
     codex: [{ name: 'upstream', alias: 'original', 'display-name': 'Original name', 'force-mapping': true }],
     claude: [{ name: 'claude-upstream', alias: 'claude-public' }],
@@ -327,8 +463,10 @@ for (const mode of ['visual', 'source'] as const) {
                 expect(parse(decodeVisualConfigYaml(String(state.content)).values.oauthModelAliasText)).toEqual(
                     originalAliases)
                 scope.activeTab = mode
-                const text      = `codex: [{name: upstream, alias: changed, display-name: Shown name, force-mapping: true}]\n` +
-                                  'claude: []\nfuture-channel: [{name: unknown-upstream, alias: unknown-public, future: {retain: true}}]\n'
+                const text      =
+                    `codex: [{name: upstream, alias: changed, display-name: Shown name, force-mapping: true}]\n` +
+                                  ('claude: []\nfuture-channel: [{name: unknown-upstream, alias: unknown-public, ' +
+                                      'future: {retain: true}}]\n')
                 if (mode === 'visual') {
                     const edit = sourceCallback<(values: Partial<VisualConfigValues>) => void>(
                         PAGE,
@@ -437,6 +575,144 @@ test('OAuth alias source blocks writes after an incomplete load, invalid YAML, o
         get.mockRestore()
     }
 })
+
+test(
+    'OAuth alias load and validation failures lock writes; a rejected atomic patch retains every changed channel',
+    async () => {
+        const { scope, state } = oauthAliasScope()
+        const load             = sourceCallback<(discard: boolean) => Promise<void>>(PAGE, 'loadConfig', scope)
+        const get              = spyOn(apiClient, 'getRaw').mockRejectedValueOnce(Object.assign(new Error(
+            'missing endpoint'), { status: 404 }))
+                                                           .mockResolvedValue(aliasResponse(originalAliases))
+        const patch            = spyOn(apiClient, 'patch').mockRejectedValue(Object.assign(new Error(
+            'transaction rejected'), { status: 422 }))
+        try {
+            await load(true)
+            expect(state.loading).toBe(false)
+            expect(state.error).toBe('oauth_model_alias.upgrade_required_desc')
+            expect(state.saveNeedsReload).toBe(true)
+            await prepare(scope)()
+            await confirm(scope)()
+            expect(patch).not.toHaveBeenCalled()
+
+            await load(true)
+            expect(state.saveNeedsReload).toBe(false)
+            scope.activeTab = 'source'
+            const edit      = sourceCallback<(value: string) => void>(PAGE, 'handleChange', scope)
+            const draft     = String(state.content).replace('alias: original', 'alias: codex-pending')
+                                                   .replace('alias: claude-public', 'alias: claude-pending')
+            edit(draft.replace('name: claude-upstream', 'name: \'\''))
+            await prepare(scope)()
+            expect(state.validationErrors).toMatchObject([
+                                                             {
+                                                                 field: 'oauth-model-alias',
+                                                                 message: expect.stringMatching(/claude.*1/),
+                                                             },
+                                                         ])
+            await confirm(scope)()
+            expect(patch).not.toHaveBeenCalled()
+
+            edit(draft)
+            await prepare(scope)()
+            await confirm(scope)()
+            expect(patch).toHaveBeenCalledTimes(1)
+            expect(patch.mock.calls[0]).toMatchObject([
+                                                          '/oauth-model-alias', {
+                    channels: {
+                        codex: [{ ...originalAliases.codex[0], alias: 'codex-pending' }],
+                        claude: [{ ...originalAliases.claude[0], alias: 'claude-pending' }],
+                    },
+                }, { headers: { 'If-Match': '"initial-aliases"' } },
+                                                      ])
+            expect(state.content).toBe(draft)
+            expect(state.dirty).toBe(true)
+            expect(state.saveNeedsReload).toBe(false)
+            expect(scope.aliasRevisionRef.current).toBe('"initial-aliases"')
+            expect(scope.showNotification).not.toHaveBeenCalledWith('config_management.save_success', 'success')
+        } finally {
+            patch.mockRestore()
+            get.mockRestore()
+        }
+    },
+)
+
+test(
+    'OAuth exclusions wait for a successful first load and retain raw drafts on conditional save rejection',
+    async () => {
+        const baseline = 'oauth-excluded-models:\n  codex: [old-codex]\n  claude: [old-claude]\nfuture-field: keep\n'
+        const draft = '# review exclusions\ncodex:\n  - codex-* # keep wildcard note\nclaude: []\n'
+        const fixture                       = editorScope(baseline, baseline)
+        const { scope, state }              = fixture
+        const oauthScope                    = Object.assign(
+            scope,
+            {
+                scope: 'oauth',
+                configFileApi,
+                setVisualValues: fixture.setVisualValues,
+            },
+        )
+        oauthScope.revisionStateRef.current = new ConfigEditorRevisionState(oauthScope.apiClient.getAuthGeneration)
+        oauthScope.isDirtyRef.current       = false
+        Object.assign(oauthScope, { markDraftChanged: sourceCallback(PAGE, 'markDraftChanged', oauthScope) })
+        const get      = spyOn(apiClient, 'getRaw')
+            .mockRejectedValueOnce(new Error('initial read failed'))
+            .mockResolvedValue({
+                                   data: baseline, headers: { etag: '"exclusions-v1"' }, status: 200, statusText: 'OK',
+                                   config: { headers: new AxiosHeaders() },
+                               })
+        const validate = spyOn(apiClient, 'post').mockResolvedValue({ valid: true, errors: [], warnings: [] })
+        const put      = spyOn(apiClient, 'put').mockRejectedValue(Object.assign(
+            new Error('rejected config'),
+            { status: 422 },
+        ))
+        try {
+            const load = sourceCallback<(discard?: boolean) => Promise<void>>(PAGE, 'loadConfig', oauthScope)
+            const edit = (text: string) => sourceCallback<(values: Partial<VisualConfigValues>) => void>(
+                PAGE, 'handleVisualChange', oauthScope,
+            )({ oauthExcludedModelsText: text })
+            await load()
+            expect(state.error).toBe('initial read failed')
+            expect(state.saveNeedsReload).toBe(true)
+            edit(draft)
+            expect(oauthScope.isDirtyRef.current).toBe(false)
+            await prepare(oauthScope)()
+            await confirm(oauthScope)()
+            expect(put).not.toHaveBeenCalled()
+
+            await load()
+            expect(state.error).toBe('')
+            expect(state.saveNeedsReload).toBe(false)
+            edit(draft)
+            get.mockRejectedValueOnce(new Error('refresh failed after load'))
+            await load()
+            expect(state.error).toBe('refresh failed after load')
+            expect(state.saveNeedsReload).toBe(false)
+            await prepare(oauthScope)()
+            const preview = String(state.mergedYaml)
+            expect(parse(preview)).toEqual({
+                                               'oauth-excluded-models': { codex: ['codex-*'], claude: [] },
+                                               'future-field': 'keep',
+                                           })
+            expect(preview).toContain('# review exclusions')
+            expect(preview).toContain('# keep wildcard note')
+            await confirm(oauthScope)()
+            expect(put).toHaveBeenCalledTimes(1)
+            expect(put.mock.calls[0]).toMatchObject([
+                                                        '/config.yaml',
+                                                        preview,
+                                                        { headers: { 'If-Match': '"exclusions-v1"' } },
+                                                    ])
+            expect(state.content).toBe(baseline)
+            expect(oauthScope.applyVisualChangesToYaml(baseline)).toBe(preview)
+            expect(oauthScope.isDirtyRef.current).toBe(true)
+            expect(oauthScope.showNotification).not.toHaveBeenCalledWith('config_management.save_success', 'success')
+        } finally {
+            put.mockRestore()
+            validate.mockRestore()
+            get.mockRestore()
+        }
+    },
+)
 
 describe('config connection ownership', () => {
     test('binds snapshots, request generations and previews to A through A-B-A transitions', () => {

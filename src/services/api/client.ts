@@ -695,3 +695,13 @@ class ApiClient {
 
 // 导出单例
 export const apiClient = new ApiClient()
+
+export async function reconcileMutationFailure(error: unknown): Promise<void> {
+    const failure = error as ApiError
+    if (failure?.mutation) {
+        const receipt = await apiClient.reconcileMutation(failure.mutation)
+        failure.mutation = receipt
+        failure.requestId = receipt.request_id
+        failure.message = `${failure.message} ${mutationReceiptError(receipt).message}`
+    }
+}

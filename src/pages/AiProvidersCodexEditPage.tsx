@@ -1,33 +1,34 @@
-import {ModelTestPanel} from '@/components/common/ModelTestPanel'
-import type {ProviderFormState} from '@/components/providers'
-import {excludedModelsToText, parseTextList} from '@/components/providers/utils'
-import {entriesToModels, modelsToEntries} from '@/components/ui/modelInputListUtils'
-import {Select} from '@/components/ui/Select'
-import {ToggleSwitch} from '@/components/ui/ToggleSwitch'
-import {useModelDiscovery} from '@/hooks/useModelDiscovery'
-import {useModelSelectOptions} from '@/hooks/useModelSelectOptions'
-import {useProviderConnectivityTestState} from '@/hooks/useProviderConnectivityTestState'
+import { ModelTestPanel } from '@/components/common/ModelTestPanel'
+import type { ProviderFormState } from '@/components/providers'
+import { excludedModelsToText, parseTextList } from '@/components/providers/utils'
+import { entriesToModels, modelsToEntries } from '@/components/ui/modelInputListUtils'
+import { Select } from '@/components/ui/Select'
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
+import { useModelDiscovery } from '@/hooks/useModelDiscovery'
+import { useModelSelectOptions } from '@/hooks/useModelSelectOptions'
+import { useProviderConnectivityTestState } from '@/hooks/useProviderConnectivityTestState'
 import {
     buildBaseSignatureFields,
     normalizeModelEntriesForSignature,
     type ProviderEditFormConfig,
     useProviderEditForm,
 } from '@/hooks/useProviderEditForm'
-import {apiCallApi, modelsApi, prepareApiCallAuth, providersApi} from '@/services/api'
-import type {ProviderKeyConfig} from '@/types'
-import {getRequestScopedErrorsValidationKey} from '@/utils/credentialOverrides'
-import {getCredentialWeightValidationKey} from '@/utils/credentialWeight'
-import {buildHeaderObject, hasHeader, headersToEntries} from '@/utils/headers'
-import {getErrorMessage} from '@/utils/helpers'
-import {useMemo, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {ProviderEditShell} from './ProviderEditShell'
-import {ProviderConnectionFields, ProviderModelSection, QuickFillField} from './ProviderFormFields'
-import {CODEX_QUICK_FILL_PRESETS} from './providerQuickFill'
+import { apiCallApi, modelsApi, prepareApiCallAuth, providersApi } from '@/services/api'
+import { resolveProviderProbeProxy } from '@/services/api/providers'
+import type { ProviderKeyConfig } from '@/types'
+import { getRequestScopedErrorsValidationKey } from '@/utils/credentialOverrides'
+import { getCredentialWeightValidationKey } from '@/utils/credentialWeight'
+import { buildHeaderObject, hasHeader, headersToEntries } from '@/utils/headers'
+import { getErrorMessage } from '@/utils/helpers'
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ProviderEditShell } from './ProviderEditShell'
+import { ProviderConnectionFields, ProviderModelSection, QuickFillField } from './ProviderFormFields'
+import { CODEX_QUICK_FILL_PRESETS } from './providerQuickFill'
 
 // ---- Form helpers ----
 
-const CODEX_TEST_TIMEOUT_MS    = 30000
+const CODEX_TEST_TIMEOUT_MS = 30000
 const DEFAULT_CODEX_TEST_MODEL = 'gpt-5.4-mini'
 
 const buildCodexResponsesEndpoint = (baseUrl: string) => `${baseUrl.replace(/\/$/, '')}/responses`
@@ -39,9 +40,13 @@ const validateCodexProbeResponse = (result: CodexProbeResult, unfinishedMessage:
         return result
     }
     if (result.body && typeof result.body === 'object') {
-        if ('error' in result.body && result.body.error ||
-            'object' in result.body && result.body.object === 'response' &&
-            'status' in result.body && result.body.status === 'completed') {
+        if (
+            ('error' in result.body && result.body.error) ||
+            ('object' in result.body &&
+                result.body.object === 'response' &&
+                'status' in result.body &&
+                result.body.status === 'completed')
+        ) {
             return result
         }
     }
@@ -87,13 +92,13 @@ const buildEmptyForm = (): ProviderFormState => ({
 
 const buildSignature = (form: ProviderFormState) =>
     JSON.stringify({
-                       ...buildBaseSignatureFields(form),
-                       websockets: Boolean(form.websockets),
-                       alphaSearch: Boolean(form.alphaSearch),
-                       disableCodexCloaking: form.disableCodexCloaking ?? null,
-                       models: normalizeModelEntriesForSignature(form.modelEntries),
-                       excludedModels: parseTextList(form.excludedText ?? '', /\r?\n/),
-                   })
+        ...buildBaseSignatureFields(form),
+        websockets: Boolean(form.websockets),
+        alphaSearch: Boolean(form.alphaSearch),
+        disableCodexCloaking: form.disableCodexCloaking ?? null,
+        models: normalizeModelEntriesForSignature(form.modelEntries),
+        excludedModels: parseTextList(form.excludedText ?? '', /\r?\n/),
+    })
 
 // ---- Page component ----
 
@@ -105,16 +110,18 @@ export function AiProvidersCodexEditPage() {
         buildEmptyForm,
         buildSignature,
         loadConfigs: () => providersApi.getCodexConfigs(),
-        configToForm: (config) => ({
+        configToForm: config => ({
             ...config,
+            originalProxyUrl: config.proxyUrl,
             websockets: Boolean(config.websockets),
             alphaSearch: Boolean(config.alphaSearch),
             headers: headersToEntries(config.headers),
             modelEntries: modelsToEntries(config.models),
             excludedText: excludedModelsToText(config.excludedModels),
         }),
-        formToPayload: (form) => ({
+        formToPayload: form => ({
             apiKey: form.apiKey.trim(),
+            connectionPool: form.connectionPool,
             priority: form.priority !== undefined ? Math.trunc(form.priority) : undefined,
             weight: form.weight,
             disableCooling: form.disableCooling,
@@ -130,14 +137,12 @@ export function AiProvidersCodexEditPage() {
             models: entriesToModels(form.modelEntries),
             excludedModels: parseTextList(form.excludedText, /\r?\n/),
         }),
-        createConfig: (config) => providersApi.createCodexConfig(config),
+        createConfig: config => providersApi.createCodexConfig(config),
         updateConfig: (index, config, original) => providersApi.patchCodexConfig(index, config, original),
         validateBeforeSave: (form, original) => {
-            const validationError = getCredentialWeightValidationKey(form.weight) ??
-                                    getRequestScopedErrorsValidationKey(
-                                        form.requestScopedErrors,
-                                        original?.requestScopedErrors,
-                                    )
+            const validationError =
+                getCredentialWeightValidationKey(form.weight) ??
+                getRequestScopedErrorsValidationKey(form.requestScopedErrors, original?.requestScopedErrors)
             if (validationError) {
                 return validationError
             }
@@ -155,21 +160,21 @@ export function AiProvidersCodexEditPage() {
     }
 
     const {
-              form,
-              setForm,
-              loading,
-              saving,
-              error,
-              invalidIndexParam,
-              invalidIndex,
-              disableControls,
-              canSave,
-              disabled,
-              title,
-              handleSave,
-              handleBack,
-              swipeRef,
-          } = useProviderEditForm<ProviderFormState, ProviderKeyConfig>(editOptions)
+        form,
+        setForm,
+        loading,
+        saving,
+        error,
+        invalidIndexParam,
+        invalidIndex,
+        disableControls,
+        canSave,
+        disabled,
+        title,
+        handleSave,
+        handleBack,
+        swipeRef,
+    } = useProviderEditForm<ProviderFormState, ProviderKeyConfig>(editOptions)
 
     // ---- Model discovery ----
 
@@ -178,50 +183,43 @@ export function AiProvidersCodexEditPage() {
         setForm,
         { disableControls, saving, loading, invalidIndexParam, invalidIndex },
         {
-            buildEndpoint: (baseUrl) => modelsApi.buildV1ModelsEndpoint(baseUrl),
+            buildEndpoint: baseUrl => modelsApi.buildV1ModelsEndpoint(baseUrl),
             fetchModels: (baseUrl, apiKey, headers, proxyUrl, signal) => {
-                const hasCustomAuthorization = Object.keys(headers).some((key) => key.toLowerCase() === 'authorization')
+                const hasCustomAuthorization = Object.keys(headers).some(key => key.toLowerCase() === 'authorization')
                 return modelsApi.fetchV1ModelsViaApiCall(
                     baseUrl,
                     hasCustomAuthorization ? undefined : apiKey,
                     headers,
                     proxyUrl,
                     form.authIndex,
-                    signal,
+                    signal
                 )
             },
             canAutoFetch: (apiKey, headers) => {
-                const hasCustomAuthorization = Object.keys(headers).some((key) => key.toLowerCase() === 'authorization')
+                const hasCustomAuthorization = Object.keys(headers).some(key => key.toLowerCase() === 'authorization')
                 return Boolean(apiKey) || hasCustomAuthorization
             },
-            buildErrorMessage: (err) => `${t('ai_providers.codex_models_fetch_error')}: ${getErrorMessage(err)}`,
+            buildErrorMessage: err => `${t('ai_providers.codex_models_fetch_error')}: ${getErrorMessage(err)}`,
             i18nPrefix: 'codex',
-        },
+        }
     )
 
     const [testModel, setTestModel] = useState('')
 
     const modelSelectOptions = useModelSelectOptions(form.modelEntries)
-    const availableModels    = useMemo(() => modelSelectOptions.map((option) => option.value), [modelSelectOptions])
-    const canOpenDiscovery   = discovery.canOpen && Boolean((form.baseUrl ?? '').trim())
+    const availableModels = useMemo(() => modelSelectOptions.map(option => option.value), [modelSelectOptions])
+    const canOpenDiscovery = discovery.canOpen && Boolean((form.baseUrl ?? '').trim())
 
-    const {
-              testStatus,
-              setTestStatus,
-              testMessage,
-              setTestMessage,
-              isTesting,
-              runConnectivityTest,
-              showTestError,
-          }                = useProviderConnectivityTestState({
-                                                                  authIndex: form.authIndex,
-                                                                  apiKey: form.apiKey,
-                                                                  baseUrl: form.baseUrl,
-                                                                  proxyUrl: form.proxyUrl,
-                                                                  testModel,
-                                                                  headers: form.headers,
-                                                                  modelEntries: form.modelEntries,
-                                                              })
+    const { testStatus, setTestStatus, testMessage, setTestMessage, isTesting, runConnectivityTest, showTestError } =
+        useProviderConnectivityTestState({
+            authIndex: form.authIndex,
+            apiKey: form.apiKey,
+            baseUrl: form.baseUrl,
+            proxyUrl: form.proxyUrl,
+            testModel,
+            headers: form.headers,
+            modelEntries: form.modelEntries,
+        })
     const controlsDisabled = disabled || isTesting
 
     const runCodexConnectivityTest = async () => {
@@ -236,23 +234,23 @@ export function AiProvidersCodexEditPage() {
         }
 
         try {
-            const modelName     = testModel.trim() || availableModels[0] || DEFAULT_CODEX_TEST_MODEL
+            const modelName = testModel.trim() || availableModels[0] || DEFAULT_CODEX_TEST_MODEL
             const customHeaders = buildHeaderObject(form.headers)
-            const apiKey        = form.apiKey.trim()
-            const hasAuth       = hasHeader(customHeaders, 'authorization')
+            const apiKey = form.apiKey.trim()
+            const hasAuth = hasHeader(customHeaders, 'authorization')
             if (!apiKey && !hasAuth) {
                 showTestError(t('ai_providers.codex_test_key_required'))
                 return
             }
 
-            const endpoint                        = buildCodexResponsesEndpoint(baseUrl)
-            const preparedAuth                    = prepareApiCallAuth({
-                                                                           headers: customHeaders,
-                                                                           apiKey,
-                                                                           authIndex: form.authIndex,
-                                                                           preferredHeader: 'Authorization',
-                                                                           authorizationScheme: 'Bearer',
-                                                                       })
+            const endpoint = buildCodexResponsesEndpoint(baseUrl)
+            const preparedAuth = prepareApiCallAuth({
+                headers: customHeaders,
+                apiKey,
+                authIndex: form.authIndex,
+                preferredHeader: 'Authorization',
+                authorizationScheme: 'Bearer',
+            })
             const headers: Record<string, string> = {
                 'Content-Type': 'application/json',
                 ...(hasHeader(preparedAuth.headers, 'accept') ? {} : { Accept: 'text/event-stream' }),
@@ -267,27 +265,32 @@ export function AiProvidersCodexEditPage() {
                             url: endpoint,
                             header: headers,
                             data: JSON.stringify({
-                                                     model: modelName,
-                                                     instructions: 'Reply with OK.',
-                                                     input: [
-                                                         {
-                                                             type: 'message',
-                                                             role: 'user',
-                                                             content: [{ type: 'input_text', text: 'Hi' }],
-                                                         },
-                                                     ],
-                                                     stream: true,
-                                                     store: false,
-                                                 }),
-                            proxyUrl: form.proxyUrl?.trim() || undefined,
+                                model: modelName,
+                                instructions: 'Reply with OK.',
+                                input: [
+                                    {
+                                        type: 'message',
+                                        role: 'user',
+                                        content: [{ type: 'input_text', text: 'Hi' }],
+                                    },
+                                ],
+                                stream: true,
+                                store: false,
+                            }),
+                            proxyUrl: form.originalProxyUrl
+                                ? await resolveProviderProbeProxy(form.proxyUrl, form.originalProxyUrl)
+                                : form.proxyUrl?.trim() || undefined,
                             authIndex: form.authIndex?.trim() || undefined,
                             draftToken: preparedAuth.draftToken,
                         },
-                        { timeout: CODEX_TEST_TIMEOUT_MS },
+                        { timeout: CODEX_TEST_TIMEOUT_MS }
                     )
-                    return validateCodexProbeResponse(result, t('ai_providers.codex_test_unfinished', {
-                        defaultValue: 'The upstream did not complete the Responses request',
-                    }))
+                    return validateCodexProbeResponse(
+                        result,
+                        t('ai_providers.codex_test_unfinished', {
+                            defaultValue: 'The upstream did not complete the Responses request',
+                        })
+                    )
                 },
                 {
                     running: t('ai_providers.codex_test_running'),
@@ -295,7 +298,7 @@ export function AiProvidersCodexEditPage() {
                     failed: t('ai_providers.codex_test_failed'),
                     timeout: t('ai_providers.codex_test_timeout', { seconds: CODEX_TEST_TIMEOUT_MS / 1000 }),
                     unknownError: t('common.unknown_error'),
-                },
+                }
             )
         } catch (error: unknown) {
             showTestError(getErrorMessage(error) || t('common.unknown_error'))
@@ -318,7 +321,7 @@ export function AiProvidersCodexEditPage() {
             <QuickFillField
                 presets={CODEX_QUICK_FILL_PRESETS}
                 disabled={controlsDisabled}
-                onApply={(preset) => setForm((prev) => ({ ...prev, baseUrl: preset.baseUrl }))}
+                onApply={preset => setForm(prev => ({ ...prev, baseUrl: preset.baseUrl }))}
             />
             <ProviderConnectionFields
                 form={form}
@@ -328,47 +331,54 @@ export function AiProvidersCodexEditPage() {
                 baseUrlLabel={t('ai_providers.codex_add_modal_url_label')}
                 proxyUrlLabel={t('ai_providers.codex_add_modal_proxy_label')}
                 afterBaseUrl={
-                    <div className='form-group'>
+                    <div className="form-group">
                         <label>{t('ai_providers.codex_websockets_label')}</label>
                         <ToggleSwitch
                             checked={Boolean(form.websockets)}
-                            onChange={(value) => setForm((prev) => ({ ...prev, websockets: value }))}
+                            onChange={value => setForm(prev => ({ ...prev, websockets: value }))}
                             disabled={controlsDisabled}
                             ariaLabel={t('ai_providers.codex_websockets_label')}
                         />
-                        <div className='hint'>{t('ai_providers.codex_websockets_hint')}</div>
+                        <div className="hint">{t('ai_providers.codex_websockets_hint')}</div>
                     </div>
                 }
             />
-            <div className='form-group'>
+            <div className="form-group">
                 <ToggleSwitch
                     label={t('ai_providers.codex_alpha_search_label')}
                     checked={Boolean(form.alphaSearch)}
-                    onChange={(value) => setForm((prev) => ({ ...prev, alphaSearch: value }))}
+                    onChange={value => setForm(prev => ({ ...prev, alphaSearch: value }))}
                     disabled={controlsDisabled}
                 />
-                <div className='hint'>{t('ai_providers.codex_alpha_search_hint')}</div>
+                <div className="hint">{t('ai_providers.codex_alpha_search_hint')}</div>
             </div>
-            <div className='form-group'>
-                <label htmlFor='codex-credential-cloaking'>{t('ai_providers.codex_cloaking_label')}</label>
+            <div className="form-group">
+                <label htmlFor="codex-credential-cloaking">{t('ai_providers.codex_cloaking_label')}</label>
                 <Select
-                    id='codex-credential-cloaking'
+                    id="codex-credential-cloaking"
                     ariaLabel={t('ai_providers.codex_cloaking_label')}
-                    ariaDescribedBy='codex-credential-cloaking-hint'
-                    value={form.disableCodexCloaking === undefined ? 'inherit' :
-                           form.disableCodexCloaking ? 'disabled' : 'enabled'}
+                    ariaDescribedBy="codex-credential-cloaking-hint"
+                    value={
+                        form.disableCodexCloaking === undefined
+                            ? 'inherit'
+                            : form.disableCodexCloaking
+                              ? 'disabled'
+                              : 'enabled'
+                    }
                     options={[
                         { value: 'inherit', label: t('ai_providers.codex_cloaking_inherit') },
                         { value: 'enabled', label: t('ai_providers.codex_cloaking_enabled') },
                         { value: 'disabled', label: t('ai_providers.codex_cloaking_disabled') },
                     ]}
-                    onChange={(value) => setForm((prev) => ({
-                        ...prev,
-                        disableCodexCloaking: value === 'inherit' ? undefined : value === 'disabled',
-                    }))}
+                    onChange={value =>
+                        setForm(prev => ({
+                            ...prev,
+                            disableCodexCloaking: value === 'inherit' ? undefined : value === 'disabled',
+                        }))
+                    }
                     disabled={controlsDisabled}
                 />
-                <div className='hint' id='codex-credential-cloaking-hint'>
+                <div className="hint" id="codex-credential-cloaking-hint">
                     {t('ai_providers.codex_cloaking_hint')}
                 </div>
             </div>
@@ -378,7 +388,7 @@ export function AiProvidersCodexEditPage() {
                 disabled={controlsDisabled}
                 discovery={discovery}
                 discoveryDisabled={!canOpenDiscovery}
-                i18nPrefix='codex'
+                i18nPrefix="codex"
             >
                 <ModelTestPanel
                     testModel={testModel}
@@ -391,7 +401,7 @@ export function AiProvidersCodexEditPage() {
                     availableModels={availableModels}
                     isTesting={isTesting}
                     disabled={controlsDisabled}
-                    i18nPrefix='ai_providers.codex'
+                    i18nPrefix="ai_providers.codex"
                     onTest={() => void runCodexConnectivityTest()}
                     allowEmptyModelTest
                 />

@@ -17,8 +17,10 @@ import {
 import {Input} from '@/components/ui/Input'
 import {Select} from '@/components/ui/Select'
 import {ToggleSwitch} from '@/components/ui/ToggleSwitch'
-import {VISUAL_YAML_FIELDS, yamlConfigField} from '@/hooks/visualConfigFields'
+import {hasPayloadParamValidationErrors} from '@/hooks/useVisualConfig'
+import {isYamlConfigFieldAvailable, VISUAL_YAML_FIELDS, yamlConfigField} from '@/hooks/visualConfigFields'
 import {apiClient} from '@/services/api/client'
+import type {ServerFeatureFlags} from '@/services/api/version'
 import {TIMEZONE_OPTIONS, useTimezoneStore} from '@/stores/useTimezoneStore'
 import type {
     PayloadFilterRule,
@@ -49,6 +51,7 @@ import {
     ApiKeysCardEditor,
     CodexLiveICEServersEditor,
     PayloadFilterRulesEditor,
+    PayloadReplaceRulesEditor,
     PayloadRulesEditor,
     PluginStoreAuthEditor,
     StringListEditor,
@@ -69,6 +72,7 @@ const HOME_OBSERVATIONS    = [
 }))
 const CLAUDE_HEADER_FIELDS = VISUAL_YAML_FIELDS.filter((field) => field.path[0] === 'claude-header-defaults')
 const CODEX_HEADER_FIELDS  = VISUAL_YAML_FIELDS.filter((field) => field.path[0] === 'codex-header-defaults')
+const DEPLOYMENT_FIELDS    = VISUAL_YAML_FIELDS.filter((field) => field.deploymentSetting)
 
 const EDITOR_MODE_STORAGE_KEY = 'config-management:editor-mode'
 
@@ -83,7 +87,10 @@ type VisualSection = {
 interface VisualConfigEditorProps {
     values: VisualConfigValues
     scope?: 'oauth' | 'model-aliases'
+    aliasDraft?: { key: string; isCurrent: () => boolean }
     pluginsAvailable?: boolean
+    payloadReplaceAvailable?: boolean
+    serverFeatures?: ServerFeatureFlags
     onNavigateField?: (entry: ConfigFieldSearchEntry) => void
     baselineValues?: VisualConfigValues
     validationErrors?: VisualConfigValidationErrors
@@ -269,7 +276,10 @@ function FieldMeta({ children, tone = 'default' }: { children: ReactNode; tone?:
 export function VisualConfigEditor({
                                        values,
                                        scope,
+                                       aliasDraft,
                                        pluginsAvailable,
+                                       payloadReplaceAvailable,
+                                       serverFeatures,
                                        onNavigateField,
                                        baselineValues,
                                        validationErrors,
@@ -350,9 +360,15 @@ export function VisualConfigEditor({
                                  '/credentials/oauth-config' :
                                  scope === 'model-aliases' ? '/models/oauth-aliases' : '/config'
     const searchResults        = useMemo(
-        () => searchConfigFields(searchQuery, t, values.yamlFields, pluginsAvailable),
-        [searchQuery, t, values.yamlFields, pluginsAvailable],
+        () => searchConfigFields(
+            searchQuery, t, values.yamlFields, pluginsAvailable, payloadReplaceAvailable,
+            serverFeatures,
+        ),
+        [searchQuery, t, values.yamlFields, pluginsAvailable, payloadReplaceAvailable, serverFeatures],
     )
+    const availableSettings    = DEPLOYMENT_FIELDS.filter((field) => isYamlConfigFieldAvailable(field, serverFeatures))
+    const remoteSettings       = availableSettings.filter((field) => field.path[0] === 'remote-management')
+    const deploymentFields     = availableSettings.filter((field) => field.path[0] !== 'remote-management')
     const isResultsOpen        = searchOpen && Boolean(searchQuery.trim())
     const effectiveActiveIndex = searchResults.length > 0
                                  ? Math.min(Math.max(activeResultIndex, 0), searchResults.length - 1)
@@ -660,7 +676,7 @@ export function VisualConfigEditor({
                 title: sectionT('payload.title'),
                 description: sectionT('payload.description'),
                 icon: IconCode,
-                errorCount: hasPayloadValidationErrors ? 1 : 0,
+                errorCount: (hasPayloadValidationErrors ? 1 : 0) + countErrors(['payloadReplaceRules']),
             },
         ],
         [countErrors, hasPayloadValidationErrors, sectionT],
@@ -671,9 +687,12 @@ export function VisualConfigEditor({
         if (baselineValues) {
             for (const field of Object.keys(values) as Array<keyof VisualConfigValues>) {
                 if (JSON.stringify(values[field]) !== JSON.stringify(baselineValues[field])) {
-                    const section = getVisualConfigSectionId(field)
-                    if (section) {
-                        dirty.add(section)
+                    const changedFields = field === 'yamlFieldEdits' ? Object.keys(values.yamlFieldEdits) : [field]
+                    for (const changedField of changedFields) {
+                        const section = getVisualConfigSectionId(changedField)
+                        if (section) {
+                            dirty.add(section)
+                        }
                     }
                 }
             }
@@ -1114,6 +1133,7 @@ export function VisualConfigEditor({
                 <SectionSubsection title={sectionT('advanced.oauth_errors_title')}
                                    description={sectionT('advanced.oauth_errors_hint')}>
                     <OAuthConfigFields kind='errors' value={values.oauthRequestScopedErrorsText} disabled={disabled}
+                                       baselineValue={baselineValues?.oauthRequestScopedErrorsText}
                                        error={getValidationMessage(t, validationErrors?.oauthRequestScopedErrorsText)}
                                        onChange={(oauthRequestScopedErrorsText) => onChange(
                                            {
@@ -1156,7 +1176,8 @@ export function VisualConfigEditor({
                                 'network.oauth_model_alias_hint',
                                 { defaultValue: '按 Provider 管理 OAuth 的 name、alias 与 fork 关系' },
                             )}>
-                    <OAuthConfigFields kind='aliases' value={values.oauthModelAliasText} disabled={disabled}
+                    <OAuthConfigFields key={aliasDraft?.key} kind='aliases' value={values.oauthModelAliasText}
+                                       disabled={disabled} isDraftCurrent={aliasDraft?.isCurrent}
                                        error={getValidationMessage(t, validationErrors?.oauthModelAliasText)}
                                        onChange={(oauthModelAliasText) => onChange({ oauthModelAliasText })} />
                 </FieldShell>
@@ -1335,7 +1356,8 @@ export function VisualConfigEditor({
 
                 {searchControls}
                 <ConfigYamlFieldCatalog snapshot={values.yamlFields} onSelect={handleResultJump}
-                                        disabled={disabled} pluginsAvailable={pluginsAvailable} />
+                                        disabled={disabled} pluginsAvailable={pluginsAvailable}
+                                        serverFeatures={serverFeatures} />
             </div>
 
             {
@@ -1524,6 +1546,11 @@ export function VisualConfigEditor({
                                                 </FieldAnchor>
                                                 {remoteSwitches}
                                             </SectionGrid>
+                                            {remoteSettings.length > 0 && <YamlConfigFieldRows
+                                                fields={remoteSettings} states={values.yamlFields} translate={t}
+                                                edits={values.yamlFieldEdits} disabled={disabled} anchored
+                                                onSelect={handleResultJump}
+                                                onChange={(yamlFieldEdits) => onChange({ yamlFieldEdits })} />}
                                             {checkInterval}
                                             <SectionGrid>
                                                 <FieldAnchor fieldId='rmSecretKey'>
@@ -1690,7 +1717,7 @@ export function VisualConfigEditor({
                                                 label={sectionT('network.session_affinity_ttl')}
                                                 placeholder='1h'
                                                 value={values.routingSessionAffinityTTL}
-                                                onChange={(e) => onChange({ routingSessionAffinityTTL: e.target.value })}
+                                        onChange={(e) => onChange({ routingSessionAffinityTTL: e.target.value })}
                                                 disabled={disabled}
                                                 hint={[
                                                     sectionT('network.session_affinity_ttl_hint'), ignoredSpellingHint(
@@ -2204,7 +2231,7 @@ export function VisualConfigEditor({
                                                 disabled={disabled}
                                                 hint={<>
                                                     {sectionT('system.usage_retention_warning_threshold_default_hint', {
-                                                        defaultValue: 'Enter 1–100%. Leave blank or use 0 for the default of 80%.',
+                                            defaultValue: 'Enter 1–100%. Leave blank or use 0 for the default of 80%.',
                                                     })}
                                                     {usageThresholdPct !==
                                                      undefined &&
@@ -2451,6 +2478,16 @@ export function VisualConfigEditor({
                                 description={sectionT('advanced.description')}
                             >
                                 <SectionStack>
+                                    {deploymentFields.length > 0 && (
+                                        <Collapsible label={t('config_management.yaml_fields.deployment_settings')}>
+                                            <YamlConfigFieldRows
+                                                fields={deploymentFields} states={values.yamlFields} translate={t}
+                                                edits={values.yamlFieldEdits} disabled={disabled} anchored
+                                                onSelect={handleResultJump}
+                                                onChange={(yamlFieldEdits) => onChange({ yamlFieldEdits })}
+                                            />
+                                        </Collapsible>
+                                    )}
                                     <FieldAnchor fieldId='pluginsEnabled'>
                                         <Collapsible
                                             label={sectionT('advanced.plugins_title')}
@@ -2929,7 +2966,7 @@ export function VisualConfigEditor({
                                         <Collapsible
                                             label={sectionT('payload.default_rules')}
                                             hint={sectionT('payload.default_rules_desc')}
-                                            defaultOpen={hasPayloadValidationErrors}
+                                            defaultOpen={hasPayloadParamValidationErrors(values.payloadDefaultRules)}
                                         >
                                             <PayloadRulesEditor
                                                 value={values.payloadDefaultRules}
@@ -2943,7 +2980,7 @@ export function VisualConfigEditor({
                                         <Collapsible
                                             label={sectionT('payload.default_raw_rules')}
                                             hint={sectionT('payload.default_raw_rules_desc')}
-                                            defaultOpen={hasPayloadValidationErrors}
+                                            defaultOpen={hasPayloadParamValidationErrors(values.payloadDefaultRawRules)}
                                         >
                                             <PayloadRulesEditor
                                                 value={values.payloadDefaultRawRules}
@@ -2958,7 +2995,7 @@ export function VisualConfigEditor({
                                         <Collapsible
                                             label={sectionT('payload.override_rules')}
                                             hint={sectionT('payload.override_rules_desc')}
-                                            defaultOpen={hasPayloadValidationErrors}
+                                            defaultOpen={hasPayloadParamValidationErrors(values.payloadOverrideRules)}
                                         >
                                             <PayloadRulesEditor
                                                 value={values.payloadOverrideRules}
@@ -2973,7 +3010,7 @@ export function VisualConfigEditor({
                                         <Collapsible
                                             label={sectionT('payload.override_raw_rules')}
                                             hint={sectionT('payload.override_raw_rules_desc')}
-                                            defaultOpen={hasPayloadValidationErrors}
+                                    defaultOpen={hasPayloadParamValidationErrors(values.payloadOverrideRawRules)}
                                         >
                                             <PayloadRulesEditor
                                                 value={values.payloadOverrideRawRules}
@@ -2985,11 +3022,27 @@ export function VisualConfigEditor({
                                         </Collapsible>
                                     </FieldAnchor>
 
+                                    {payloadReplaceAvailable && (
+                                        <FieldAnchor fieldId='payloadReplaceRules'>
+                                            <Collapsible
+                                                label={t('config_management.visual.payload_replace.title')}
+                                                hint={t('config_management.visual.payload_replace.ordered_hint')}
+                                                defaultOpen={Boolean(validationErrors?.payloadReplaceRules)}
+                                            >
+                                                <PayloadReplaceRulesEditor
+                                                    value={values.payloadReplaceRules}
+                                                    disabled={disabled}
+                                        onChange={(payloadReplaceRules) => onChange({ payloadReplaceRules })}
+                                                />
+                                            </Collapsible>
+                                        </FieldAnchor>
+                                    )}
+
                                     <FieldAnchor fieldId='payloadFilterRules'>
                                         <Collapsible
                                             label={sectionT('payload.filter_rules')}
                                             hint={sectionT('payload.filter_rules_desc')}
-                                            defaultOpen={hasPayloadValidationErrors}
+                                            defaultOpen={hasPayloadParamValidationErrors(values.payloadFilterRules)}
                                         >
                                             <PayloadFilterRulesEditor
                                                 value={values.payloadFilterRules}

@@ -4,10 +4,7 @@ export type PayloadParamValueType = 'string' | 'number' | 'boolean' | 'json'
 export type PluginStoreAuthType = 'none' | 'bearer' | 'basic' | 'header' | 'github-token'
 export type PluginStoreAuthApplyTo = 'registry' | 'metadata' | 'artifact'
 export type PayloadParamValidationErrorCode =
-    | 'payload_invalid_number'
-    | 'payload_invalid_boolean'
-    | 'payload_invalid_json'
-    | 'payload_invalid_headers'
+    'payload_invalid_number' | 'payload_invalid_boolean' | 'payload_invalid_json' | 'payload_invalid_headers'
 
 export type VisualConfigFieldPath =
     | 'port'
@@ -42,6 +39,7 @@ export type VisualConfigFieldPath =
     | 'oauthRequestScopedErrorsText'
     | 'oauthExcludedModelsText'
     | 'pluginStoreAuth'
+    | 'payloadReplaceRules'
     | 'transientErrorCooldownSeconds'
     | 'streaming.keepaliveSeconds'
     | 'streaming.bootstrapRetries'
@@ -72,13 +70,12 @@ export type VisualConfigValidationErrorCode =
     | 'oauth_settings_integer'
     | 'oauth_error_rules_invalid'
     | 'store_auth_match_required'
+    | 'payload_replace_invalid'
 
 export type VisualConfigValidationErrors = Partial<Record<VisualConfigFieldPath, VisualConfigValidationErrorCode>>
 
 export type VisualConfigLogSizeInfo =
-    | { status: 'loading' }
-    | { status: 'error' }
-    | { status: 'ready'; totalBytes: number; fileCount: number }
+    { status: 'loading' } | { status: 'error' } | { status: 'ready'; totalBytes: number; fileCount: number }
 
 export type VisualConfigUsageDbSizeInfo =
     | { status: 'loading' }
@@ -93,9 +90,7 @@ export type VisualConfigUsageDbSizeInfo =
       }
 
 export type VisualConfigImageArtifactCacheSizeInfo =
-    | { status: 'loading' }
-    | { status: 'error' }
-    | { status: 'ready'; totalBytes: number; fileCount: number }
+    { status: 'loading' } | { status: 'error' } | { status: 'ready'; totalBytes: number; fileCount: number }
 
 export type VisualConfigRuntimeInfo = {
     logSize: VisualConfigLogSizeInfo
@@ -129,6 +124,29 @@ export type PayloadModelEntry = {
     exist?: string[]
     notExist?: string[]
     extra?: Record<string, unknown>
+}
+
+export const PAYLOAD_REPLACE_ROLES = ['system', 'developer', 'user'] as const
+
+export type PayloadReplaceTarget =
+    | { kind: 'role'; role: (typeof PAYLOAD_REPLACE_ROLES)[number]; all: boolean; positions: string }
+    | { kind: 'paths'; paths: string[] }
+
+export type PayloadReplacement = {
+    id: string
+    sourceYaml?: string
+    regex: boolean
+    source: string
+    replacement: string
+}
+
+export type PayloadReplaceRule = {
+    id: string
+    sourceYaml?: string
+    unsupported?: 'rule' | 'section'
+    models: PayloadModelEntry[]
+    target: PayloadReplaceTarget
+    replacements: PayloadReplacement[]
 }
 
 export type PayloadRule = {
@@ -334,6 +352,7 @@ export type VisualConfigValues = {
     payloadDefaultRawRules: PayloadRule[]
     payloadOverrideRules: PayloadRule[]
     payloadOverrideRawRules: PayloadRule[]
+    payloadReplaceRules: PayloadReplaceRule[]
     payloadFilterRules: PayloadFilterRule[]
     streaming: StreamingConfig
 }
@@ -451,6 +470,7 @@ export const DEFAULT_VISUAL_VALUES: VisualConfigValues = {
     payloadDefaultRawRules: [],
     payloadOverrideRules: [],
     payloadOverrideRawRules: [],
+    payloadReplaceRules: [],
     payloadFilterRules: [],
     streaming: {
         keepaliveSeconds: '',

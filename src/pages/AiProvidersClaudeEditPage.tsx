@@ -11,6 +11,7 @@ import {useModelSelectOptions} from '@/hooks/useModelSelectOptions'
 import {resolveProviderEditModalState, withProviderEditReturnFocus} from '@/hooks/useProviderEditPresentation'
 import {apiCallApi, getApiCallErrorMessage, prepareApiCallAuth} from '@/services/api'
 import {apiClient} from '@/services/api/client'
+import {resolveProviderProbeProxy} from '@/services/api/providers'
 import {normalizeClaudeFingerprintProfile} from '@/services/api/transformers'
 import {useAuthStore, useNotificationStore} from '@/stores'
 import {getCredentialRetryValidationKey} from '@/utils/credentialOverrides'
@@ -46,6 +47,7 @@ export function AiProvidersClaudeEditPage() {
               apiKeyIsMasked,
               maskedCredentialHeaderNames,
               credentialIdentityAvailable,
+              nativeToolSearchAvailable,
               form,
               setForm,
               updateApiKey,
@@ -262,7 +264,9 @@ export function AiProvidersClaudeEditPage() {
                                              max_tokens: 8,
                                              messages: [{ role: 'user', content: 'Hi' }],
                                          }),
-                    proxyUrl: form.proxyUrl?.trim() || undefined,
+                    proxyUrl: form.originalProxyUrl ? await resolveProviderProbeProxy(
+                        form.proxyUrl, form.originalProxyUrl, controller.signal,
+                    ) : form.proxyUrl?.trim() || undefined,
                     authIndex: form.authIndex?.trim() || undefined,
                     draftToken: preparedAuth.draftToken,
                 },
@@ -319,6 +323,7 @@ export function AiProvidersClaudeEditPage() {
                                                       form.authIndex,
                                                       form.baseUrl,
                                                       form.headers,
+                                                      form.originalProxyUrl,
                                                       form.proxyUrl,
                                                       isTesting,
                                                       maskedCredentialHeaderNames,
@@ -367,6 +372,35 @@ export function AiProvidersClaudeEditPage() {
                     />
                     <div className='hint'>{t('ai_providers.claude_rebuild_system_messages_hint')}</div>
                 </div>
+
+                {nativeToolSearchAvailable && (
+                    <div className='form-group'>
+                        <label htmlFor='claude-native-tool-search'>
+                            {t('config_management.yaml_fields.claude_native_tool_search_label')}
+                        </label>
+                        <Select
+                            id='claude-native-tool-search'
+                            ariaLabel={t('config_management.yaml_fields.claude_native_tool_search_label')}
+                            ariaDescribedBy='claude-native-tool-search-hint'
+                            value={form.nativeToolSearch == null ? 'inherit' : String(form.nativeToolSearch)}
+                            options={[
+                                {
+                                    value: 'inherit',
+                                    label: t('config_management.yaml_fields.claude_native_tool_search_inherit'),
+                                },
+                                { value: 'true', label: t('common.enabled') },
+                                { value: 'false', label: t('common.disabled') },
+                            ]}
+                            onChange={(value) => setForm((prev) => ({
+                                ...prev, nativeToolSearch: value === 'inherit' ? null : value === 'true',
+                            }))}
+                            disabled={controlsDisabled}
+                        />
+                        <div id='claude-native-tool-search-hint' className='hint'>
+                            {t('config_management.yaml_fields.claude_native_tool_search_hint')}
+                        </div>
+                    </div>
+                )}
 
                 <ModelConfigSection
                     provider='claude'

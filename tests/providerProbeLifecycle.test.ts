@@ -1,5 +1,6 @@
 import {buildProviderConnectivityTestSignature} from '@/hooks/useProviderConnectivityTestState'
 import {apiClient} from '@/services/api/client'
+import {resolveProviderProbeProxy} from '@/services/api/providers'
 import {describe, expect, mock, spyOn, test} from 'bun:test'
 import {sourceCallback} from './sourceCallbacks'
 
@@ -47,6 +48,42 @@ function probe() {
         restore: () => generation.mockRestore(),
     }
 }
+
+describe('Provider probe proxy', () => {
+    test('uses the updated proxy, inherits unchanged configuration, and reads a cleared per-key proxy', async () => {
+        const get    = spyOn(apiClient, 'get').mockResolvedValue({ 'proxy-url': 'https://global.invalid:8443' })
+        const signal = new AbortController().signal
+        try {
+            expect(await resolveProviderProbeProxy('direct', 'https://old.invalid')).toBe('direct')
+            expect(await resolveProviderProbeProxy('', undefined)).toBeUndefined()
+            expect(get).not.toHaveBeenCalled()
+            expect(await resolveProviderProbeProxy('', 'https://old.invalid', signal))
+                .toBe('https://global.invalid:8443')
+            expect(get).toHaveBeenCalledWith('/proxy-url', { signal })
+            get.mockResolvedValue({ 'proxy-url': '' })
+            expect(await resolveProviderProbeProxy(' ', 'https://old.invalid')).toBe('direct')
+            get.mockResolvedValue({})
+            expect(resolveProviderProbeProxy(' ', 'https://old.invalid')).rejects.toThrow()
+        } finally {
+            get.mockRestore()
+        }
+    })
+
+    test('rejects global proxy readback after switching the management connection', () => {
+        const pending    = deferred<{ 'proxy-url': string }>()
+        const get        = spyOn(apiClient, 'get').mockReturnValue(pending.promise)
+        const generation = spyOn(apiClient, 'getAuthGeneration').mockReturnValue(1)
+        try {
+            const resolving = resolveProviderProbeProxy('', 'https://old.invalid')
+            generation.mockReturnValue(2)
+            pending.resolve({ 'proxy-url': 'https://late.invalid' })
+            expect(resolving).rejects.toThrow()
+        } finally {
+            get.mockRestore()
+            generation.mockRestore()
+        }
+    })
+})
 
 describe('shared provider connectivity result ownership', () => {
     for (const boundary of ['connection', 'inputs', 'unmount'] as const) {

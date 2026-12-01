@@ -1,12 +1,13 @@
-import {RequestScopedErrorsField} from '@/components/providers/CredentialOverrideFields'
+import {type ErrorConditionSource, RequestScopedErrorsField} from '@/components/providers/CredentialOverrideFields'
 import {Button} from '@/components/ui/Button'
 import {Input} from '@/components/ui/Input'
 import {Modal} from '@/components/ui/Modal'
+import {Select} from '@/components/ui/Select'
 import {patchKnownYamlFields} from '@/hooks/visualConfigCodec'
-import {useNotificationStore} from '@/stores'
+import {useAuthStore, useNotificationStore} from '@/stores'
 import type {RequestScopedErrorRule} from '@/types'
-import {readRequestScopedErrorRule} from '@/utils/credentialOverrides'
-import {getOAuthModelAliasError} from '@/utils/oauthModelAlias'
+import {getOAuthErrorRuleIssues, keepOAuthErrorRuleScalars, readOAuthErrorRuleGroups} from '@/utils/oauthErrorRules'
+import {formatOAuthModelAliasIssue, getOAuthModelAliasIssues} from '@/utils/oauthModelAlias'
 import {type ReactNode, useEffect, useId, useMemo, useRef, useState} from 'react'
 import {Trans, useTranslation} from 'react-i18next'
 import {type Alias, isMap, isSeq, type Node, parseDocument, visit} from 'yaml'
@@ -14,20 +15,27 @@ import {type Alias, isMap, isSeq, type Node, parseDocument, visit} from 'yaml'
 interface OAuthConfigFieldsProps {
     kind: 'settings' | 'errors' | 'aliases'
     value: string
+    baselineValue?: string
     disabled: boolean
     error?: string
+    isDraftCurrent?: () => boolean
     onChange: (value: string) => void
 }
 
-export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OAuthConfigFieldsProps) {
+export function OAuthConfigFields({
+                                      kind, value, baselineValue, disabled, error, isDraftCurrent, onChange,
+                                  }: OAuthConfigFieldsProps) {
     const { t }                                  = useTranslation()
     const { showConfirmation, showNotification } = useNotificationStore()
+    const vertexOpenAPIAvailable                 = useAuthStore((state) => state.serverFeatures.vertex_oauth_openapi ===
+                                                                           true)
     const [channel, setChannel]                  = useState('')
     const [renameDraft, setRenameDraft]          = useState<{
                                                                 alias: string;
                                                                 value: string;
                                                                 error: string;
-                                                                source: string
+                                                                source: string;
+                                                                isCurrent?: () => boolean
                                                             } | null>(null)
     const inputId                                = useId()
     const returnFocusId                          = useRef('')
@@ -40,29 +48,33 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
     }, [value, disabled, kind, onChange])
     const parsed            = useMemo(() => {
         try {
-            const document = parseDocument(value.trim() || '{}', { intAsBigInt: true })
+            const document = parseDocument(kind === 'errors' ? value : value.trim() || '{}', { intAsBigInt: true })
+            if (kind === 'errors') {
+                const groups = readOAuthErrorRuleGroups(document)
+                return groups ? { document, groups, data: {} as Record<string, Record<string, unknown>[]> } : {}
+            }
             if (document.errors.length) {
                 return { error: document.errors[0].message }
             }
-            const data: unknown = document.toJS()
-            if (data === null) {
-                return { document, data: {} as Record<string, Record<string, unknown>[]> }
-            }
-            if (!data ||
-                typeof data !==
-                'object' ||
-                Array.isArray(data) ||
-                Object.values(data).some((rules) => !Array.isArray(rules) ||
+            const data: unknown = document.toJS() ?? {}
+            const aliasIssues   = kind === 'aliases' ? getOAuthModelAliasIssues(data) : []
+            if (typeof data !== 'object' || Array.isArray(data) ||
+                Object.values(data as object).some((rules) => !Array.isArray(rules) ||
                 rules.some((rule) => !rule || typeof rule !== 'object' || Array.isArray(rule)))) {
-                return { error: t('config_management.visual.validation.oauth_rules_shape') }
+                return { aliasIssues, error: t('config_management.visual.validation.oauth_rules_shape') }
             }
-            return { document, data: data as Record<string, Record<string, unknown>[]> }
+            return { document, aliasIssues, data: data as Record<string, Record<string, unknown>[]> }
         } catch (cause: unknown) {
             return { error: cause instanceof Error ? cause.message : String(cause) }
         }
-    }, [t, value])
+    }, [kind, t, value])
+    const issues            = useMemo(
+        () => kind === 'errors' ? getOAuthErrorRuleIssues(value, baselineValue) : [],
+        [baselineValue, kind, value],
+    )
     const data              = parsed.data
-    const channels          = Object.keys(data ?? {})
+    const aliasIssues       = parsed.aliasIssues ?? []
+    const channels          = parsed.groups ? [...parsed.groups.keys()] : Object.keys(data ?? {})
     const normalizedChannel = channel.trim().toLowerCase()
     const duplicateChannel  = channels.some((current) => current.trim().toLowerCase() === normalizedChannel)
     const aliases           = useMemo(() => {
@@ -86,7 +98,11 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
         if (!parsed.document) {
             return
         }
-        const document     = parsed.document.clone()
+        const document = parsed.document.clone()
+        if (kind === 'errors') {
+            keepOAuthErrorRuleScalars(document, document.contents)
+            return document
+        }
         const replacements = new Map<Alias, Node>()
         visit(document, {
             Alias: (_key, node) => {
@@ -96,10 +112,14 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
             },
         })
         visit(document, { Alias: (_key, node) => replacements.get(node) })
+        if (kind === 'aliases') {
+            keepOAuthErrorRuleScalars(document, document.contents)
+        }
         return document
     }
     const applyAliasChange  = (alias: string, next?: string) => {
-        if (current.current.disabled || current.current.kind !== kind || current.current.value !== value) {
+        if (isDraftCurrent?.() === false || current.current.disabled ||
+            current.current.kind !== kind || current.current.value !== value) {
             throw new Error(t('config_management.confirmation_changed'))
         }
         const document = cloneForEdit()
@@ -125,12 +145,11 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
                 document.deleteIn([provider])
             }
         }
-        const text            = document.toString()
-        const validationError = getOAuthModelAliasError(text)
-        if (validationError) {
-            throw new Error(t(`config_management.visual.validation.${validationError}`))
+        const issue = getOAuthModelAliasIssues(document.toJS())[0]
+        if (issue) {
+            throw new Error(formatOAuthModelAliasIssue(t, issue))
         }
-        current.current.onChange(text)
+        current.current.onChange(document.toString())
     }
     const renameAlias       = () => {
         if (!renameDraft || disabled) {
@@ -138,7 +157,7 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
         }
         const next  = renameDraft.value.trim()
         let message = ''
-        if (renameDraft.source !== value) {
+        if (renameDraft.source !== value || renameDraft.isCurrent?.() === false) {
             message = t('config_management.confirmation_changed')
         } else if (!next) {
             message = t('oauth_model_alias.diagram_please_enter_alias')
@@ -169,11 +188,8 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
                              title, message, variant: 'danger',
                              onConfirm: () => {
                                  try {
-                                     if (current.current.disabled ||
-                                         current.current.kind !==
-                                         kind ||
-                                         current.current.value !==
-                                         value) {
+                                     if (isDraftCurrent?.() === false || current.current.disabled ||
+                                         current.current.kind !== kind || current.current.value !== value) {
                                          // noinspection ExceptionCaughtLocallyJS
                                          throw new Error(t('config_management.confirmation_changed'))
                                      }
@@ -191,6 +207,9 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
         () => applyAliasChange(alias),
     )
     const commit            = (path: Array<string | number>, next: unknown) => {
+        if (kind === 'aliases' && (disabled || isDraftCurrent?.() === false)) {
+            return
+        }
         const document = cloneForEdit()
         if (!document) {
             return
@@ -198,9 +217,21 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
         if (next === undefined) {
             document.deleteIn(path)
         } else {
-            document.setIn(path, next)
+            if (kind === 'errors' && !isMap(document.contents)) {
+                document.setIn([], Object.assign(document.createNode({}), {
+                    comment: document.contents?.comment, commentBefore: document.contents?.commentBefore,
+                }))
+            }
+            const key = path[path.length - 1]
+            const row = typeof key === 'string' && typeof next === 'boolean' ?
+                        document.getIn(path.slice(0, -1), true) : undefined
+            if (typeof key === 'string' && isMap(row)) {
+                patchKnownYamlFields(document, row, { [key]: row.get(key) }, { [key]: next })
+            } else {
+                document.setIn(path, next)
+            }
         }
-        onChange(document.toString())
+        onChange(document.toString({ verifyAliasOrder: kind !== 'errors' }))
     }
     const removeRule        = (provider: string, index: number, rule: Record<string, unknown>) => {
         const remove = () => commit([provider, index], undefined)
@@ -233,7 +264,10 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
         setChannel('')
     }
     const updateErrorRules  = (
-        provider: string, previous: RequestScopedErrorRule[], next: RequestScopedErrorRule[],
+        provider: string,
+        previous: RequestScopedErrorRule[],
+        next: RequestScopedErrorRule[],
+        source?: ErrorConditionSource,
     ) => {
         const document = cloneForEdit()
         const sequence = document?.getIn([provider], true)
@@ -252,25 +286,44 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
             // The rule editor replaces a single row on field edits and otherwise preserves row identities.
             const item = items[index]
             if (previous.length === next.length && isMap(item)) {
-                patchKnownYamlFields(document, item, toYaml(previous[index]!), toYaml(rule))
+                const conditionSources = source?.row === index ?
+                    { [source.field === 'match' ? 'match' : 'match-regexr']: source.indices } : undefined
+                patchKnownYamlFields(
+                    document, item, toYaml(previous[index]!), toYaml(rule), undefined, conditionSources,
+                )
                 return item
             }
             return document.createNode(toYaml(rule))
         })
-        onChange(document.toString())
+        onChange(document.toString({ verifyAliasOrder: false }))
     }
 
     if (!data) {
+        if (kind === 'errors') {
+            return <div role='alert' className='error-box'>
+                {t('config_management.visual.validation.oauth_error_rules_source_only')}
+            </div>
+        }
+        const feedbackId = `${inputId}-source-error`
         return <div className='form-group'>
-            <div role='alert' className='error-box'>{parsed.error}</div>
+            <div id={feedbackId} role='alert' className='error-box'>
+                {aliasIssues.length ? aliasIssues.map((issue) => <div key={`${issue.channel}:${issue.row}`}>
+                    {formatOAuthModelAliasIssue(t, issue)}
+                </div>) : parsed.error}
+            </div>
             <textarea className='input' value={value} disabled={disabled}
                       aria-label={t('config_management.visual.sections.advanced.oauth_rules_source')}
-                      onChange={(event) => onChange(event.target.value)} />
+                      aria-invalid={true} aria-describedby={feedbackId}
+                      onChange={(event) => {
+                          if (!disabled && isDraftCurrent?.() !== false) {
+                              onChange(event.target.value)
+                          }
+                      }} />
         </div>
     }
 
     return <div className='form-group'>
-        {error && <div role='alert' className='error-box'>{error}</div>}
+        {error && aliasIssues.length === 0 && <div role='alert' className='error-box'>{error}</div>}
         {aliases.length > 0 && <fieldset className='form-group' disabled={disabled}>
             <legend>{t('oauth_model_alias.diagram_aliases')}</legend>
             {aliases.map((alias) => <div key={alias}
@@ -281,7 +334,7 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
                         aria-label={`${t('oauth_model_alias.diagram_rename_alias_title')}: ${alias}`}
                         onClick={() => {
                             returnFocusId.current = `${inputId}-rename-${encodeURIComponent(alias.toLowerCase())}`
-                            setRenameDraft({ alias, value: alias, error: '', source: value })
+                            setRenameDraft({ alias, value: alias, error: '', source: value, isCurrent: isDraftCurrent })
                         }}>{t('oauth_model_alias.diagram_rename')}</Button>
                 <Button type='button' variant='danger' size='sm' disabled={disabled}
                         aria-label={`${t('oauth_model_alias.diagram_delete_alias')}: ${alias}`}
@@ -314,81 +367,114 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
                 }
             }} />
         </Modal>}
-        {channels.map((provider) => {
-            const errorRules = kind === 'errors' ? data[provider].map((rule) => readRequestScopedErrorRule({
-                                                                                                               status: typeof rule.status ===
-                                                                                                                       'bigint' ||
-                                                                                                                       typeof rule.status ===
-                                                                                                                       'number' ?
-                                                                                                                       Number(
-                                                                                                                           rule.status) :
-                                                                                                                       NaN,
-                                                                                                               match: Array.isArray(
-                                                                                                                   rule.match) ?
-                                                                                                                      rule.match.map(
-                                                                                                                          String) :
-                                                                                                                      undefined,
-                                                                                                               matchRegex: Array.isArray(
-                                                                                                                   rule['match-regexr']) ?
-                                                                                                                           rule['match-regexr'].map(
-                                                                                                                               String) :
-                                                                                                                           undefined,
-                                                                                                               action: typeof rule.action ===
-                                                                                                                       'string' ?
-                                                                                                                       rule.action :
-                                                                                                                       undefined,
-                                                                                                           })) : []
+        {channels.map((provider, providerIndex) => {
+            const group      = parsed.groups?.get(provider)
+            const errorRules = group?.rows?.map(({ rule }) => rule)
+            if (kind === 'errors' && !errorRules) {
+                const reason = t('config_management.visual.validation.oauth_error_rules_source_only')
+                return <fieldset className='form-group' key={provider}>
+                    <legend>{provider}</legend>
+                    <div role='status'>{group?.unsupportedRow === undefined ? reason :
+                                        t('config_management.visual.validation.oauth_error_rules_row', {
+                                            channel: provider, number: group.unsupportedRow, reason,
+                                        })}</div>
+                </fieldset>
+            }
+            const providerIssues = new Map(aliasIssues.filter((issue) => issue.channel === provider)
+                                                      .map((issue) => [issue.row, issue]))
+            const providerIssue  = providerIssues.get(undefined)
+            const showOpenAPI    = kind !==
+                                   'errors' &&
+                                   vertexOpenAPIAvailable &&
+                                   provider.trim().toLowerCase() ===
+                                   'vertex'
+            const routeHintId    = `${inputId}-${providerIndex}-openapi-hint`
             return <fieldset className='form-group' key={provider} disabled={disabled}>
                 <legend>{provider}</legend>
+                {providerIssue &&
+                 <p role='alert' className='error-box'>{formatOAuthModelAliasIssue(t, providerIssue)}</p>}
+                {showOpenAPI && data[provider].length > 0 &&
+                 <p id={routeHintId}>{t('ai_providers.vertex_oauth_openapi_hint')}</p>}
                 {kind !== 'errors' ?
                  <>
-                     {data[provider].map((rule, index) => <div className='form-group' key={index}>
-                         <Input label={t(`config_management.visual.sections.advanced.${kind === 'aliases' ?
-                                                                                       'oauth_alias_name' :
-                                                                                       'oauth_settings_name'}`)}
-                                value={String(rule.name ?? '')} disabled={disabled}
-                                onChange={(event) => commit([provider, index, 'name'], event.target.value)} />
-                         <Input label={t(`config_management.visual.sections.advanced.${kind === 'aliases' ?
-                                                                                       'oauth_alias_alias' :
-                                                                                       'oauth_settings_alias'}`)}
-                                value={String(rule.alias ?? '')} disabled={disabled} onChange={(event) => commit(
-                             [provider, index, 'alias'],
-                             kind === 'aliases' ? event.target.value : event.target.value || undefined,
-                         )} />
-                         {kind === 'aliases' ?
-                          <>
-                              <Input label={t('ai_providers.model_display_name_label')}
-                                     value={typeof rule['display-name'] === 'string' ? rule['display-name'] : ''}
-                                     disabled={disabled} onChange={(event) => commit(
-                                  [provider, index, 'display-name'], event.target.value || undefined,
-                              )} />
-                              <label><input type='checkbox' checked={rule.fork === true} disabled={disabled}
-                                            onChange={(event) => commit(
-                                                [provider, index, 'fork'],
-                                                event.target.checked,
-                                            )} />
-                                  {' '}{t('oauth_model_alias.alias_fork_label')}</label>
-                              <label><input type='checkbox' checked={rule['force-mapping'] === true} disabled={disabled}
-                                            onChange={(event) => commit(
-                                                [provider, index, 'force-mapping'], event.target.checked || undefined,
-                                            )} /> {t('ai_providers.model_force_mapping_label')}</label>
-                          </> :
-                          <Input label={t('config_management.visual.sections.advanced.oauth_settings_context')}
-                                 type='number' step={1} placeholder='0'
-                                 value={typeof rule['max-context-length'] === 'bigint' ||
-                                        (typeof rule['max-context-length'] === 'number' &&
-                                         !Number.isNaN(rule['max-context-length'])) ?
-                                        String(rule['max-context-length']) : ''} disabled={disabled}
-                                 onChange={(event) => {
-                                     const raw  = event.target.value.trim()
-                                     const next = event.target.validity.badInput || (raw && !/^[+-]?\d+$/.test(raw)) ?
-                                                  NaN :
-                                                  raw ? Number(raw) : undefined
-                                     commit([provider, index, 'max-context-length'], next)
-                                 }} />}
-                         <Button type='button' variant='danger' size='sm' disabled={disabled}
-                                 onClick={() => removeRule(provider, index, rule)}>{t('common.delete')}</Button>
-                     </div>)}
+                     {data[provider].map((rule, index) => {
+                         const issue    = providerIssues.get(index + 1)
+                         const issueId  = `${inputId}-${providerIndex}-${index}-error`
+                         const routeId  = `${inputId}-${providerIndex}-${index}-openapi`
+                         const invalid  = (field: string) => issue?.fields?.some((key) => key === field) ?
+                             { 'aria-invalid': true, 'aria-describedby': issueId } : undefined
+                         const rowLabel = `${provider}, ${index + 1}`
+                         return <div className='form-group' key={index}
+                                     role={kind === 'aliases' ? 'group' : undefined}
+                                     aria-label={kind === 'aliases' ?
+                                                 `${t('oauth_model_alias.alias_label')}: ${rowLabel}` :
+                                                 undefined}>
+                             <Input label={t(`config_management.visual.sections.advanced.${kind === 'aliases' ?
+                                                                                           'oauth_alias_name' :
+                                                                                           'oauth_settings_name'}`)}
+                                    value={String(rule.name ?? '')} disabled={disabled} {...invalid('name')}
+                                    onChange={(event) => commit([provider, index, 'name'], event.target.value)} />
+                             <Input label={t(`config_management.visual.sections.advanced.${kind === 'aliases' ?
+                                                                                           'oauth_alias_alias' :
+                                                                                           'oauth_settings_alias'}`)}
+                                    value={String(rule.alias ?? '')} disabled={disabled} {...invalid('alias')}
+                                    onChange={(event) => commit(
+                                        [provider, index, 'alias'],
+                                        kind === 'aliases' ? event.target.value : event.target.value || undefined,
+                                    )} />
+                             {kind === 'aliases' ?
+                              <>
+                                  <Input label={t('ai_providers.model_display_name_label')}
+                                         value={typeof rule['display-name'] === 'string' ? rule['display-name'] : ''}
+                                         disabled={disabled} {...invalid('display-name')} onChange={(event) => commit(
+                                      [provider, index, 'display-name'], event.target.value || undefined,
+                                  )} />
+                                  <label><input type='checkbox' checked={rule.fork === true} disabled={disabled}
+                                                {...invalid('fork')} onChange={(event) => commit(
+                                      [provider, index, 'fork'], event.target.checked,
+                                  )} /> {' '}{t('oauth_model_alias.alias_fork_label')}</label>
+                                  <label><input type='checkbox' checked={rule['force-mapping'] === true}
+                                                disabled={disabled}
+                                                {...invalid('force-mapping')} onChange={(event) => commit(
+                                      [provider, index, 'force-mapping'], event.target.checked || undefined,
+                                  )} /> {t('ai_providers.model_force_mapping_label')}</label>
+                              </> :
+                              <Input label={t('config_management.visual.sections.advanced.oauth_settings_context')}
+                                     type='number' step={1} placeholder='0'
+                                     value={typeof rule['max-context-length'] === 'bigint' ||
+                                            (typeof rule['max-context-length'] === 'number' &&
+                                             !Number.isNaN(rule['max-context-length'])) ?
+                                            String(rule['max-context-length']) : ''} disabled={disabled}
+                                     onChange={(event) => {
+                                         const raw  = event.target.value.trim()
+                                         const next = event.target.validity.badInput ||
+                                                      (raw && !/^[+-]?\d+$/.test(raw)) ?
+                                                      NaN :
+                                                      raw ? Number(raw) : undefined
+                                         commit([provider, index, 'max-context-length'], next)
+                                     }} />}
+                             {showOpenAPI && <div className='form-group'>
+                                 <label htmlFor={routeId}>{t('ai_providers.vertex_openapi_label')}</label>
+                                 <Select id={routeId} ariaDescribedBy={routeHintId} disabled={disabled}
+                                         value={typeof rule.openapi === 'boolean' ? String(rule.openapi) : 'default'}
+                                         options={[
+                                             { value: 'default', label: t('config_management.yaml_fields.default') },
+                                             { value: 'true', label: t('common.enabled') },
+                                             { value: 'false', label: t('common.disabled') },
+                                         ]}
+                                         onChange={(next) => commit(
+                                             [provider, index, 'openapi'],
+                                             next === 'default' ? undefined : next === 'true',
+                                         )} />
+                             </div>}
+                             <Button type='button' variant='danger' size='sm' disabled={disabled}
+                                     aria-label={kind === 'aliases' ?
+                                                 `${t('oauth_model_alias.delete_link_title')}: ${rowLabel}` :
+                                                 undefined}
+                                     onClick={() => removeRule(provider, index, rule)}>{t('common.delete')}</Button>
+                             {issue && <p className='error-box' id={issueId}>{formatOAuthModelAliasIssue(t, issue)}</p>}
+                         </div>
+                     })}
                      <Button type='button' variant='secondary' size='sm' disabled={disabled} onClick={() => commit(
                          [provider, data[provider].length],
                          kind === 'aliases' ? { name: '', alias: '' } : { name: '' },
@@ -397,7 +483,14 @@ export function OAuthConfigFields({ kind, value, disabled, error, onChange }: OA
                                                                          'oauth_settings_add'}`)}</Button>
                  </> :
                  <RequestScopedErrorsField disabled={disabled} rules={errorRules}
-                                           onChange={(rules) => updateErrorRules(provider, errorRules, rules)} />}
+                                           validationKeys={errorRules?.map((_, index) => issues.find((issue) =>
+                            issue.channel ===
+                                                                                                         provider &&
+                            issue.number ===
+                                                                                                         index +
+                                                                                                         1)?.key)}
+                                           onChange={(rules, source) =>
+                                               updateErrorRules(provider, errorRules!, rules, source)} />}
                 <Button type='button' variant='ghost' size='sm' disabled={disabled}
                         onClick={() => removeProvider(provider)}>
                     {t('config_management.visual.sections.advanced.oauth_rules_remove_provider')}

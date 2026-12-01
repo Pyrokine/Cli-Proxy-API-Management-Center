@@ -192,7 +192,10 @@ const readAliasRef = (record: Record<string, unknown> | null): string | undefine
 
 const normalizeProviderKeyBase = (record: Record<string, unknown> | null): Partial<ProviderKeyConfig> => {
     const config: Partial<ProviderKeyConfig> = normalizeCredentialOverrides(record)
-    const aliasRef                           = readAliasRef(record)
+    if (record?.['connection-pool'] != null) {
+        config.connectionPool = record['connection-pool']
+    }
+    const aliasRef = readAliasRef(record)
     if (aliasRef) {
         config.aliasRef = aliasRef
     }
@@ -252,6 +255,7 @@ const normalizeApiKeyEntry = (entry: unknown): ApiKeyEntry | null => {
         authIndex: normalized || undefined,
         weight: readCredentialWeight(record?.weight),
         disabled: normalizeBoolean(record?.disabled),
+        ...(record?.['connection-pool'] != null ? { connectionPool: record['connection-pool'] } : {}),
     }
 }
 
@@ -281,6 +285,13 @@ const normalizeProviderKeyConfig = (item: unknown): ProviderKeyConfig | null => 
     if (typeof record?.interactions === 'boolean') {
         config.interactions = record.interactions
     }
+    if (typeof record?.openapi === 'boolean') {
+        config.openAPI = record.openapi
+    }
+    const openAPILocation = record?.['openapi-location']
+    if (typeof openAPILocation === 'string' && openAPILocation.trim()) {
+        config.openAPILocation = openAPILocation.trim()
+    }
     const proxyUrl   = record?.['proxy-url']
     const websockets = normalizeBoolean(record?.websockets)
     if (websockets !== undefined) {
@@ -297,6 +308,9 @@ const normalizeProviderKeyConfig = (item: unknown): ProviderKeyConfig | null => 
     const rebuildMidSystemMessage = normalizeBoolean(record?.['rebuild-mid-system-message'])
     if (rebuildMidSystemMessage !== undefined) {
         config.rebuildMidSystemMessage = rebuildMidSystemMessage
+    }
+    if (typeof record?.['native-tool-search'] === 'boolean') {
+        config.nativeToolSearch = record['native-tool-search']
     }
     if (proxyUrl) {
         config.proxyUrl = String(proxyUrl)
@@ -420,6 +434,7 @@ const normalizeOpenAIProvider = (provider: unknown): OpenAIProviderConfig | null
         name: String(name),
         baseUrl: String(baseUrl),
         apiKeyEntries,
+        ...(provider['connection-pool'] != null ? { connectionPool: provider['connection-pool'] } : {}),
     }
     const requestScopedErrors          = normalizeRequestScopedErrors(provider['request-scoped-errors'])
     if (requestScopedErrors !== undefined) {
@@ -842,3 +857,4 @@ export const normalizeConfigResponse = (raw: unknown): Config => {
 }
 
 export {normalizeGeminiKeyConfig, normalizeOpenAIProvider, normalizeProviderKeyConfig}
+

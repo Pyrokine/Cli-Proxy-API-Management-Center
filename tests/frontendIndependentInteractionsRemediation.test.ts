@@ -695,7 +695,7 @@ test(
                                 attribute.initializer?.getText(tree).includes('login.management_key_label') === true),
                 {
                     React, Input, IconEye, IconEyeOff, showKey, styles: {},
-                    t: i18n.getFixedT('en'), managementKey: 'synthetic-management-key',
+                    t: i18n.getFixedT('en'), managementKey: 'synthetic-management-key', displayedError: '',
                     // noinspection JSUnusedGlobalSymbols
                     'setManagementKey': () => {
                     },
@@ -1010,6 +1010,8 @@ for (const action of ['handleTogglePlugin', 'handleSaveConfig'] as const) {
             file,
             action,
             {
+                startPluginOperation: () => () => {
+                },
                 ...scope,
                 confirmPluginRuntime: sourceCallback(
                     file,

@@ -5,7 +5,7 @@ import {normalizeOAuthProviderKey} from '@/utils/providerKeys'
 
 const AUTH_FILE_PREFIX_REGEX = new RegExp(
     '^(?<vendor>gemini[-_]cli|claude|anthropic|antigravity|anti[-_]gravity|codex|' +
-    'gemini|aistudio|kimi[-_]ai|kimi|meta|muse|qwen|x[-_.]?ai|grok|devin|cognition|vertex|iflow)' +
+    'gemini|aistudio|kimi[-_]ai|kimi|meta|muse|qwen|x[-_.]?ai|grok|devin|cognition|vertex|iflow|copilot)' +
     '-(?<rest>.+)$',
     'i',
 )

@@ -9,21 +9,22 @@
  * seams (form seeding, signature building, save handling) as parameters.
  */
 
-import type {ModelEntry} from '@/components/providers/types'
-import {resolveProviderDraftInitAction} from '@/hooks/providerEditLayoutState'
-import {useUnsavedChangesGuard} from '@/hooks/useUnsavedChangesGuard'
-import {apiClient} from '@/services/api/client'
-import {useAuthStore, useNotificationStore} from '@/stores'
-import type {BaseDraft, DraftSliceState} from '@/stores/createDraftSlice'
-import {getErrorMessage, parseIndexParam} from '@/utils/helpers'
-import type {ModelInfo} from '@/utils/models'
-import {mergeProviderModelEntries} from '@/utils/providerModels'
-import type {Dispatch, SetStateAction} from 'react'
-import {useCallback, useEffect, useMemo, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import type {BlockerFunction} from 'react-router'
-import {useLocation, useNavigate, useParams} from 'react-router'
-import type {StoreApi, UseBoundStore} from 'zustand'
+import type { ModelEntry } from '@/components/providers/types'
+import { resolveProviderDraftInitAction } from '@/hooks/providerEditLayoutState'
+import { useProviderEditorCurrent } from '@/hooks/useProviderEditForm'
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
+import { apiClient } from '@/services/api/client'
+import { useAuthStore, useNotificationStore } from '@/stores'
+import type { BaseDraft, DraftSliceState } from '@/stores/createDraftSlice'
+import { getErrorMessage, parseIndexParam } from '@/utils/helpers'
+import type { ModelInfo } from '@/utils/models'
+import { mergeProviderModelEntries } from '@/utils/providerModels'
+import type { Dispatch, SetStateAction } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { BlockerFunction } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
+import type { StoreApi, UseBoundStore } from 'zustand'
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -120,60 +121,67 @@ interface ProviderEditLayoutResult<F, C> {
 /* ------------------------------------------------------------------ */
 
 export function useProviderEditLayout<F, C, D extends BaseDraft>(
-    options: ProviderEditLayoutOptions<F, C, D>,
+    options: ProviderEditLayoutOptions<F, C, D>
 ): ProviderEditLayoutResult<F, C> {
     const {
-              loadConfigs,
-              draftKeyPrefix,
-              routePrefix,
-              useDraftStore,
-              buildEmptyDraftInit,
-              buildSignature,
-              seedDraftInit,
-              mergeNotificationKey,
-              onSave,
-          } = options
+        loadConfigs,
+        draftKeyPrefix,
+        routePrefix,
+        useDraftStore,
+        buildEmptyDraftInit,
+        buildSignature,
+        seedDraftInit,
+        mergeNotificationKey,
+        onSave,
+    } = options
 
-    const { t }                = useTranslation()
-    const navigate             = useNavigate()
-    const location             = useLocation()
+    const { t } = useTranslation()
+    const navigate = useNavigate()
+    const location = useLocation()
     const { showNotification } = useNotificationStore()
 
     /* ---- Index parsing ---- */
-    const params            = useParams<{ index?: string }>()
-    const hasIndexParam     = typeof params.index === 'string'
-    const editIndex         = useMemo(() => parseIndexParam(params.index), [params.index])
+    const params = useParams<{ index?: string }>()
+    const hasIndexParam = typeof params.index === 'string'
+    const editIndex = useMemo(() => parseIndexParam(params.index), [params.index])
     const invalidIndexParam = hasIndexParam && editIndex === null
 
     /* ---- Connection status ---- */
-    const connectionStatus = useAuthStore((state) => state.connectionStatus)
-    const authGeneration   = useAuthStore(() => apiClient.getAuthGeneration())
-    const isCurrent        = useCallback(() => apiClient.getAuthGeneration() === authGeneration, [authGeneration])
-    const disableControls  = connectionStatus !== 'connected'
-
-    const [storedConfigs, setStoredConfigs]            = useState<C[]>([])
-    const [configGeneration, setConfigGeneration]      = useState<number | null>(null)
-    const [loading, setLoading]                        = useState(true)
-    const [savingGeneration, setSavingGeneration]      = useState<number | null>(null)
-    const saving                                       = savingGeneration === authGeneration
-    const sourceLoaded                                 = configGeneration === authGeneration
-    const configs                                      = useMemo(
-        () => sourceLoaded ? storedConfigs : [],
-        [sourceLoaded, storedConfigs],
+    const connectionStatus = useAuthStore(state => state.connectionStatus)
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
+    const ownsEditor = useProviderEditorCurrent(true)
+    const isCurrent = useCallback(
+        () => apiClient.getAuthGeneration() === authGeneration && ownsEditor(),
+        [authGeneration, ownsEditor]
     )
-    const setConfigs: Dispatch<SetStateAction<C[]>>    = useCallback((action) => {
-        if (isCurrent()) {
-            setStoredConfigs(action)
-        }
-    }, [isCurrent])
-    const setSaving: Dispatch<SetStateAction<boolean>> = useCallback((action) => {
-        if (isCurrent()) {
-            setSavingGeneration((previous) => {
-                const value = typeof action === 'function' ? action(previous === authGeneration) : action
-                return value ? authGeneration : null
-            })
-        }
-    }, [authGeneration, isCurrent])
+    const disableControls = connectionStatus !== 'connected'
+
+    const [storedConfigs, setStoredConfigs] = useState<C[]>([])
+    const [configGeneration, setConfigGeneration] = useState<number | null>(null)
+    const [loading, setLoading] = useState(true)
+    const [savingOwner, setSavingOwner] = useState<(() => boolean) | null>(null)
+    const saving = savingOwner === isCurrent
+    const sourceLoaded = configGeneration === authGeneration
+    const configs = useMemo(() => (sourceLoaded ? storedConfigs : []), [sourceLoaded, storedConfigs])
+    const setConfigs: Dispatch<SetStateAction<C[]>> = useCallback(
+        action => {
+            if (isCurrent()) {
+                setStoredConfigs(action)
+            }
+        },
+        [isCurrent]
+    )
+    const setSaving: Dispatch<SetStateAction<boolean>> = useCallback(
+        action => {
+            if (isCurrent()) {
+                setSavingOwner(previous => {
+                    const value = typeof action === 'function' ? action(previous === isCurrent) : action
+                    return value ? isCurrent : null
+                })
+            }
+        },
+        [isCurrent]
+    )
 
     /* ---- Draft store binding ---- */
     const draftKey = useMemo(() => {
@@ -187,56 +195,56 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
         return `${sourceKey}:${editIndex}`
     }, [authGeneration, draftKeyPrefix, editIndex, invalidIndexParam, params.index])
 
-    const draft                     = useDraftStore((state) => state.drafts[draftKey])
-    const acquireDraft              = useDraftStore((state) => state.acquireDraft)
-    const releaseDraft              = useDraftStore((state) => state.releaseDraft)
-    const initDraft                 = useDraftStore((state) => state.initDraft)
-    const setDraftBaselineSignature = useDraftStore((state) => state.setDraftBaselineSignature)
-    const setDraftForm              = useDraftStore((state) => state.setDraftForm)
-    const setDraftTestModel         = useDraftStore((state) => state.setDraftTestModel)
-    const setDraftTestStatus        = useDraftStore((state) => state.setDraftTestStatus)
-    const setDraftTestMessage       = useDraftStore((state) => state.setDraftTestMessage)
+    const draft = useDraftStore(state => state.drafts[draftKey])
+    const acquireDraft = useDraftStore(state => state.acquireDraft)
+    const releaseDraft = useDraftStore(state => state.releaseDraft)
+    const initDraft = useDraftStore(state => state.initDraft)
+    const setDraftBaselineSignature = useDraftStore(state => state.setDraftBaselineSignature)
+    const setDraftForm = useDraftStore(state => state.setDraftForm)
+    const setDraftTestModel = useDraftStore(state => state.setDraftTestModel)
+    const setDraftTestStatus = useDraftStore(state => state.setDraftTestStatus)
+    const setDraftTestMessage = useDraftStore(state => state.setDraftTestMessage)
 
-    const emptyInit   = useMemo(() => buildEmptyDraftInit(), [buildEmptyDraftInit])
-    const form        = (draft?.form as F) ?? (emptyInit.form as F)
-    const testModel   = draft?.testModel ?? ''
-    const testStatus  = (draft?.testStatus ?? 'idle') as TestStatus
+    const emptyInit = useMemo(() => buildEmptyDraftInit(), [buildEmptyDraftInit])
+    const form = (draft?.form as F) ?? (emptyInit.form as F)
+    const testModel = draft?.testModel ?? ''
+    const testStatus = (draft?.testStatus ?? 'idle') as TestStatus
     const testMessage = draft?.testMessage ?? ''
 
     const setForm: Dispatch<SetStateAction<F>> = useCallback(
-        (action) => {
+        action => {
             if (isCurrent()) {
                 setDraftForm(draftKey, action as SetStateAction<D['form']>)
             }
         },
-        [draftKey, isCurrent, setDraftForm],
+        [draftKey, isCurrent, setDraftForm]
     )
 
     const setTestModel: Dispatch<SetStateAction<string>> = useCallback(
-        (action) => {
+        action => {
             if (isCurrent()) {
                 setDraftTestModel(draftKey, action)
             }
         },
-        [draftKey, isCurrent, setDraftTestModel],
+        [draftKey, isCurrent, setDraftTestModel]
     )
 
     const setTestStatus: Dispatch<SetStateAction<TestStatus>> = useCallback(
-        (action) => {
+        action => {
             if (isCurrent()) {
                 setDraftTestStatus(draftKey, action as SetStateAction<D['testStatus']>)
             }
         },
-        [draftKey, isCurrent, setDraftTestStatus],
+        [draftKey, isCurrent, setDraftTestStatus]
     )
 
     const setTestMessage: Dispatch<SetStateAction<string>> = useCallback(
-        (action) => {
+        action => {
             if (isCurrent()) {
                 setDraftTestMessage(draftKey, action)
             }
         },
-        [draftKey, isCurrent, setDraftTestMessage],
+        [draftKey, isCurrent, setDraftTestMessage]
     )
 
     const updateBaselineSignature = useCallback(
@@ -245,7 +253,7 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
                 setDraftBaselineSignature(draftKey, signature)
             }
         },
-        [draftKey, isCurrent, setDraftBaselineSignature],
+        [draftKey, isCurrent, setDraftBaselineSignature]
     )
 
     /* ---- Derived state ---- */
@@ -260,7 +268,7 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
 
     const availableModels = useMemo(() => {
         const seen = new Map<string, string>()
-        ;(form as F & { modelEntries: ModelEntry[] }).modelEntries.forEach((entry) => {
+        ;(form as F & { modelEntries: ModelEntry[] }).modelEntries.forEach(entry => {
             const name = entry.name.trim()
             if (!name) {
                 return
@@ -301,7 +309,7 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
             setConfigs([])
 
             loadConfigs()
-                .then((value) => {
+                .then(value => {
                     if (cancelled || !isCurrent()) {
                         return
                     }
@@ -335,43 +343,43 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
             return
         }
         const action = resolveProviderDraftInitAction({
-                                                          loading: loading || !sourceLoaded,
-                                                          initialized: Boolean(draft?.initialized),
-                                                          hasIndexParam,
-                                                          invalidIndexParam,
-                                                          initialData,
-                                                      })
+            loading: loading || !sourceLoaded,
+            initialized: Boolean(draft?.initialized),
+            hasIndexParam,
+            invalidIndexParam,
+            initialData,
+        })
         if (action === 'wait') {
             return
         }
 
-        const payload           =
-                  action === 'seed' && initialData !== undefined ? seedDraftInit(initialData) : buildEmptyDraftInit()
+        const payload =
+            action === 'seed' && initialData !== undefined ? seedDraftInit(initialData) : buildEmptyDraftInit()
         const baselineSignature = buildSignature(payload.form as F, payload.testModel)
         initDraft(draftKey, { ...payload, baselineSignature } as Omit<D, 'initialized'>)
     }, [
-                  buildEmptyDraftInit,
-                  buildSignature,
-                  draft?.initialized,
-                  draftKey,
-                  hasIndexParam,
-                  initDraft,
-                  initialData,
-                  invalidIndexParam,
-                  isCurrent,
-                  loading,
-                  seedDraftInit,
-                  sourceLoaded,
-              ])
+        buildEmptyDraftInit,
+        buildSignature,
+        draft?.initialized,
+        draftKey,
+        hasIndexParam,
+        initDraft,
+        initialData,
+        invalidIndexParam,
+        isCurrent,
+        loading,
+        seedDraftInit,
+        sourceLoaded,
+    ])
 
     /* ---- Resolved loading (config or draft not yet initialized) ---- */
-    const draftRequired   = !invalidIndexParam && !invalidIndex
+    const draftRequired = !invalidIndexParam && !invalidIndex
     const resolvedLoading = loading || !sourceLoaded || (draftRequired && !draft?.initialized)
 
     /* ---- Dirty detection ---- */
-    const currentSignature  = useMemo(() => buildSignature(form, testModel), [buildSignature, form, testModel])
+    const currentSignature = useMemo(() => buildSignature(form, testModel), [buildSignature, form, testModel])
     const baselineSignature = draft?.baselineSignature ?? ''
-    const isDirty           = Boolean(draft?.initialized) && baselineSignature !== currentSignature
+    const isDirty = Boolean(draft?.initialized) && baselineSignature !== currentSignature
 
     /* ---- Unsaved-changes guard ---- */
     const editorRootPath = useMemo(() => {
@@ -380,12 +388,14 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
         }
         return `${routePrefix}/new`
     }, [hasIndexParam, params.index, routePrefix])
-    const canGuard       = isDirty && !resolvedLoading && !saving && !invalidIndexParam && !invalidIndex
+    const isEditorReady = draftRequired && !resolvedLoading && !saving
+    const canGuard = isDirty && isEditorReady
+    const canSave = isEditorReady && !disableControls
 
     const guardOptions = {
         enabled: canGuard,
         shouldBlock: (({ nextLocation }) => {
-            const nextPath     = nextLocation.pathname
+            const nextPath = nextLocation.pathname
             const isWithinRoot = nextPath === editorRootPath || nextPath.startsWith(`${editorRootPath}/`)
             return isDirty && !isWithinRoot
         }) as BlockerFunction,
@@ -428,10 +438,10 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
             }
 
             let addedCount = 0
-            setForm((prev) => {
+            setForm(prev => {
                 const prevWithEntries = prev as F & { modelEntries: ModelEntry[] }
-                const merged          = mergeProviderModelEntries(prevWithEntries.modelEntries, selectedModels)
-                addedCount            = merged.addedCount
+                const merged = mergeProviderModelEntries(prevWithEntries.modelEntries, selectedModels)
+                addedCount = merged.addedCount
                 return {
                     ...prev,
                     modelEntries: merged.entries,
@@ -442,46 +452,41 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
                 showNotification(t(mergeNotificationKey, { count: addedCount }), 'success')
             }
         },
-        [mergeNotificationKey, setForm, showNotification, t],
+        [mergeNotificationKey, setForm, showNotification, t]
     )
 
     /* ---- Save (delegated to provider-specific callback) ---- */
     const handleSave = useCallback(async () => {
-        const canSave = !disableControls && !saving && !resolvedLoading && !invalidIndexParam && !invalidIndex
         if (!canSave || !isCurrent()) {
             return
         }
 
         await onSave({
-                         isCurrent,
-                         form,
-                         testModel,
-                         editIndex,
-                         configs,
-                         setConfigs,
-                         setSaving,
-                         allowNextNavigation,
-                         updateBaselineSignature,
-                         handleBack,
-                     })
+            isCurrent,
+            form,
+            testModel,
+            editIndex,
+            configs,
+            setConfigs,
+            setSaving,
+            allowNextNavigation,
+            updateBaselineSignature,
+            handleBack,
+        })
     }, [
-                                       allowNextNavigation,
-                                       configs,
-                                       disableControls,
-                                       editIndex,
-                                       form,
-                                       handleBack,
-                                       invalidIndex,
-                                       invalidIndexParam,
-                                       isCurrent,
-                                       onSave,
-                                       resolvedLoading,
-                                       saving,
-                                       setConfigs,
-                                       setSaving,
-                                       testModel,
-                                       updateBaselineSignature,
-                                   ])
+        allowNextNavigation,
+        canSave,
+        configs,
+        editIndex,
+        form,
+        handleBack,
+        isCurrent,
+        onSave,
+        setConfigs,
+        setSaving,
+        testModel,
+        updateBaselineSignature,
+    ])
 
     return {
         hasIndexParam,

@@ -1,16 +1,17 @@
-import {CredentialOverrideFields, RequestScopedErrorsField} from '@/components/providers/CredentialOverrideFields'
-import {Button} from '@/components/ui/Button'
-import {HeaderInputList} from '@/components/ui/HeaderInputList'
-import {Input} from '@/components/ui/Input'
-import {ModelInputList} from '@/components/ui/ModelInputList'
-import type {ModelEntry} from '@/components/ui/modelInputListUtils'
-import type {ModelDiscoveryReturn} from '@/hooks/useModelDiscovery'
-import type {CredentialOverrides, RequestScopedErrorRule} from '@/types'
-import {getCredentialWeightValidationKey, MAX_CREDENTIAL_WEIGHT} from '@/utils/credentialWeight'
-import type {HeaderEntry} from '@/utils/headers'
-import type {Dispatch, ReactNode, SetStateAction} from 'react'
-import {useTranslation} from 'react-i18next'
-import {ModelDiscoveryModal} from './ModelDiscoveryModal'
+import { CredentialConnectionPoolFields } from '@/components/providers/CredentialConnectionPoolFields'
+import { CredentialOverrideFields, RequestScopedErrorsField } from '@/components/providers/CredentialOverrideFields'
+import { Button } from '@/components/ui/Button'
+import { HeaderInputList } from '@/components/ui/HeaderInputList'
+import { Input } from '@/components/ui/Input'
+import { ModelInputList } from '@/components/ui/ModelInputList'
+import type { ModelEntry } from '@/components/ui/modelInputListUtils'
+import type { ModelDiscoveryReturn } from '@/hooks/useModelDiscovery'
+import type { CredentialOverrides, RequestScopedErrorRule } from '@/types'
+import { getCredentialWeightValidationKey, MAX_CREDENTIAL_WEIGHT } from '@/utils/credentialWeight'
+import type { HeaderEntry } from '@/utils/headers'
+import { type Dispatch, type ReactNode, type SetStateAction, useId } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ModelDiscoveryModal } from './ModelDiscoveryModal'
 import styles from './ProviderEditForm.module.scss'
 
 // ---- Shared form field change helpers ----
@@ -18,7 +19,7 @@ import styles from './ProviderEditForm.module.scss'
 type FormUpdater<T> = Dispatch<SetStateAction<T>>
 
 const fieldChange = <T extends object>(setForm: FormUpdater<T>, field: keyof T, value: unknown) =>
-    setForm((prev) => ({ ...prev, [field]: value }))
+    setForm(prev => ({ ...prev, [field]: value }))
 
 // ---- Priority Input ----
 
@@ -34,16 +35,16 @@ export function PriorityField<T extends { priority?: number }>({ form, setForm, 
         <Input
             label={t('ai_providers.priority_label')}
             hint={t('ai_providers.priority_hint')}
-            type='number'
+            type="number"
             step={1}
             value={form.priority ?? ''}
-            onChange={(e) => {
-                const raw    = e.target.value
+            onChange={e => {
+                const raw = e.target.value
                 const parsed = raw.trim() === '' ? undefined : Number(raw)
                 fieldChange(
                     setForm,
                     'priority' as keyof T,
-                    parsed !== undefined && Number.isFinite(parsed) ? parsed : undefined,
+                    parsed !== undefined && Number.isFinite(parsed) ? parsed : undefined
                 )
             }}
             disabled={disabled}
@@ -58,24 +59,24 @@ interface WeightFieldProps<T extends { weight?: number }> {
 }
 
 function WeightField<T extends { weight?: number }>({ form, setForm, disabled }: WeightFieldProps<T>) {
-    const { t }         = useTranslation()
+    const { t } = useTranslation()
     const validationKey = getCredentialWeightValidationKey(form.weight)
     return (
         <Input
             label={t('ai_providers.weight_label')}
             hint={t('ai_providers.weight_hint')}
             error={validationKey ? t(validationKey) : undefined}
-            type='number'
+            type="number"
             step={1}
             max={MAX_CREDENTIAL_WEIGHT}
             value={form.weight ?? ''}
-            onChange={(e) => {
-                const raw    = e.target.value
+            onChange={e => {
+                const raw = e.target.value
                 const parsed = raw.trim() === '' ? undefined : Number(raw)
                 fieldChange(
                     setForm,
                     'weight' as keyof T,
-                    parsed !== undefined && Number.isFinite(parsed) ? parsed : undefined,
+                    parsed !== undefined && Number.isFinite(parsed) ? parsed : undefined
                 )
             }}
             disabled={disabled}
@@ -98,7 +99,7 @@ export function PrefixField<T extends { prefix?: string }>({ form, setForm, disa
             label={t('ai_providers.prefix_label')}
             placeholder={t('ai_providers.prefix_placeholder')}
             value={form.prefix ?? ''}
-            onChange={(e) => fieldChange(setForm, 'prefix' as keyof T, e.target.value)}
+            onChange={e => fieldChange(setForm, 'prefix' as keyof T, e.target.value)}
             hint={t('ai_providers.prefix_hint')}
             disabled={disabled}
         />
@@ -107,6 +108,7 @@ export function PrefixField<T extends { prefix?: string }>({ form, setForm, disa
 
 interface ProviderConnectionForm extends CredentialOverrides {
     requestScopedErrors?: RequestScopedErrorRule[]
+    connectionPool?: unknown
     apiKey: string
     priority?: number
     weight?: number
@@ -133,27 +135,27 @@ interface ProviderConnectionFieldsProps<T extends ProviderConnectionForm> {
 }
 
 export function ProviderConnectionFields<T extends ProviderConnectionForm>({
-                                                                               form,
-                                                                               setForm,
-                                                                               disabled,
-                                                                               apiKeyLabel,
-                                                                               apiKeyPlaceholder,
-                                                                               baseUrlLabel,
-                                                                               baseUrlPlaceholder,
-                                                                               proxyUrlLabel,
-                                                                               proxyUrlPlaceholder,
-                                                                               onApiKeyChange,
-                                                                               onHeadersChange,
-                                                                               afterBaseUrl,
-                                                                               supportsErrorRules = true,
-                                                                           }: ProviderConnectionFieldsProps<T>) {
+    form,
+    setForm,
+    disabled,
+    apiKeyLabel,
+    apiKeyPlaceholder,
+    baseUrlLabel,
+    baseUrlPlaceholder,
+    proxyUrlLabel,
+    proxyUrlPlaceholder,
+    onApiKeyChange,
+    onHeadersChange,
+    afterBaseUrl,
+    supportsErrorRules = true,
+}: ProviderConnectionFieldsProps<T>) {
     return (
         <>
             <Input
                 label={apiKeyLabel}
                 placeholder={apiKeyPlaceholder}
                 value={form.apiKey}
-                onChange={(event) => {
+                onChange={event => {
                     if (onApiKeyChange) {
                         onApiKeyChange(event.target.value)
                         return
@@ -169,12 +171,12 @@ export function ProviderConnectionFields<T extends ProviderConnectionForm>({
                 disableCooling={form.disableCooling}
                 requestRetry={form.requestRetry}
                 disabled={disabled}
-                onChange={(overrides) => setForm((previous) => ({ ...previous, ...overrides }))}
+                onChange={overrides => setForm(previous => ({ ...previous, ...overrides }))}
             />
             {supportsErrorRules && (
                 <RequestScopedErrorsField
                     rules={form.requestScopedErrors}
-                    onChange={(rules) => setForm((previous) => ({ ...previous, requestScopedErrors: rules }))}
+                    onChange={rules => setForm(previous => ({ ...previous, requestScopedErrors: rules }))}
                     disabled={disabled}
                 />
             )}
@@ -183,7 +185,7 @@ export function ProviderConnectionFields<T extends ProviderConnectionForm>({
                 label={baseUrlLabel}
                 placeholder={baseUrlPlaceholder}
                 value={form.baseUrl ?? ''}
-                onChange={(event) => fieldChange(setForm, 'baseUrl', event.target.value)}
+                onChange={event => fieldChange(setForm, 'baseUrl', event.target.value)}
                 disabled={disabled}
             />
             {afterBaseUrl}
@@ -192,13 +194,18 @@ export function ProviderConnectionFields<T extends ProviderConnectionForm>({
                     label={proxyUrlLabel}
                     placeholder={proxyUrlPlaceholder}
                     value={form.proxyUrl ?? ''}
-                    onChange={(event) => fieldChange(setForm, 'proxyUrl', event.target.value)}
+                    onChange={event => fieldChange(setForm, 'proxyUrl', event.target.value)}
                     disabled={disabled}
                 />
             ) : null}
+            <CredentialConnectionPoolFields
+                value={form.connectionPool}
+                disabled={disabled}
+                onChange={pool => fieldChange(setForm, 'connectionPool', pool)}
+            />
             <HeadersField
                 entries={form.headers}
-                onChange={(headers) => {
+                onChange={headers => {
                     if (onHeadersChange) {
                         onHeadersChange(headers)
                         return
@@ -239,16 +246,16 @@ export function QuickFillField({ presets, disabled, onApply }: QuickFillFieldPro
                     {t('ai_providers.quick_fill_title', { defaultValue: 'Quick fill' })}
                 </div>
                 <div className={styles.quickFillHint}>
-                    {t('ai_providers.quick_fill_hint', { defaultValue: 'Apply the provider\'s default Base URL' })}
+                    {t('ai_providers.quick_fill_hint', { defaultValue: "Apply the provider's default Base URL" })}
                 </div>
             </div>
             <div className={styles.quickFillActions}>
-                {presets.map((preset) => (
+                {presets.map(preset => (
                     <Button
                         key={preset.id}
-                        type='button'
-                        variant='secondary'
-                        size='sm'
+                        type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => onApply(preset)}
                         disabled={disabled}
                     >
@@ -299,14 +306,14 @@ interface ModelConfigSectionProps {
 }
 
 function ModelConfigSection({
-                                entries,
-                                onChange,
-                                onAddRow,
-                                disabled,
-                                i18nPrefix,
-                                onDiscovery,
-                                discoveryDisabled,
-                            }: ModelConfigSectionProps) {
+    entries,
+    onChange,
+    onAddRow,
+    disabled,
+    i18nPrefix,
+    onDiscovery,
+    discoveryDisabled,
+}: ModelConfigSectionProps) {
     const { t } = useTranslation()
 
     return (
@@ -314,12 +321,16 @@ function ModelConfigSection({
             <div className={styles.modelConfigHeader}>
                 <label className={styles.modelConfigTitle}>{t(`ai_providers.${i18nPrefix}_models_label`)}</label>
                 <div className={styles.modelConfigToolbar}>
-                    <Button variant='secondary' size='sm' onClick={onAddRow} disabled={disabled}>
+                    <Button variant="secondary" size="sm" onClick={onAddRow} disabled={disabled}>
                         {t(`ai_providers.${i18nPrefix}_models_add_btn`)}
                     </Button>
                     {onDiscovery && (
-                        <Button variant='secondary' size='sm' onClick={onDiscovery}
-                                disabled={disabled || discoveryDisabled}>
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={onDiscovery}
+                            disabled={disabled || discoveryDisabled}
+                        >
                             {t(`ai_providers.${i18nPrefix}_models_fetch_button`)}
                         </Button>
                     )}
@@ -356,18 +367,24 @@ interface ExcludedModelsFieldProps {
 
 export function ExcludedModelsField({ value, onChange, disabled }: ExcludedModelsFieldProps) {
     const { t } = useTranslation()
+    const id = useId()
+    const hintId = `${id}-hint`
     return (
-        <div className='form-group'>
-            <label>{t('ai_providers.excluded_models_label')}</label>
+        <div className="form-group">
+            <label htmlFor={id}>{t('ai_providers.excluded_models_label')}</label>
             <textarea
-                className='input'
+                id={id}
+                aria-describedby={hintId}
+                className="input"
                 placeholder={t('ai_providers.excluded_models_placeholder')}
                 value={value}
-                onChange={(e) => onChange(e.target.value)}
+                onChange={e => onChange(e.target.value)}
                 rows={4}
                 disabled={disabled}
             />
-            <div className='hint'>{t('ai_providers.excluded_models_hint')}</div>
+            <div id={hintId} className="hint">
+                {t('ai_providers.excluded_models_hint')}
+            </div>
         </div>
     )
 }
@@ -376,9 +393,7 @@ export function ExcludedModelsField({ value, onChange, disabled }: ExcludedModel
 // Renders ModelConfigSection + ExcludedModelsField + ModelDiscoveryModal together.
 // Used by Codex and Gemini pages to avoid duplicated prop wiring.
 
-interface ProviderModelSectionProps<
-    T extends { modelEntries: ModelEntry[]; excludedText: string },
-> {
+interface ProviderModelSectionProps<T extends { modelEntries: ModelEntry[]; excludedText: string }> {
     form: T
     setForm: FormUpdater<T>
     disabled: boolean
@@ -388,16 +403,22 @@ interface ProviderModelSectionProps<
     children?: ReactNode
 }
 
-export function ProviderModelSection<
-    T extends { modelEntries: ModelEntry[]; excludedText: string },
->({ form, setForm, disabled, discovery, discoveryDisabled, i18nPrefix, children }: ProviderModelSectionProps<T>) {
+export function ProviderModelSection<T extends { modelEntries: ModelEntry[]; excludedText: string }>({
+    form,
+    setForm,
+    disabled,
+    discovery,
+    discoveryDisabled,
+    i18nPrefix,
+    children,
+}: ProviderModelSectionProps<T>) {
     return (
         <>
             <ModelConfigSection
                 entries={form.modelEntries}
-                onChange={(entries) => setForm((prev) => ({ ...prev, modelEntries: entries }))}
+                onChange={entries => setForm(prev => ({ ...prev, modelEntries: entries }))}
                 onAddRow={() =>
-                    setForm((prev) => ({
+                    setForm(prev => ({
                         ...prev,
                         modelEntries: [...prev.modelEntries, { name: '', alias: '' }],
                     }))
@@ -410,7 +431,7 @@ export function ProviderModelSection<
             {children}
             <ExcludedModelsField
                 value={form.excludedText}
-                onChange={(value) => setForm((prev) => ({ ...prev, excludedText: value }))}
+                onChange={value => setForm(prev => ({ ...prev, excludedText: value }))}
                 disabled={disabled}
             />
             <ModelDiscoveryModal

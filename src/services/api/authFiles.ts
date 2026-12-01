@@ -24,7 +24,7 @@ import type {
 import {normalizeBooleanValue} from '@/utils/boolean'
 import {getCredentialRetryValidationKey} from '@/utils/credentialOverrides'
 import {normalizeExcludedModelsValue} from '@/utils/excludedModels'
-import {getOAuthModelAliasValueError} from '@/utils/oauthModelAlias'
+import {formatOAuthModelAliasIssue, getOAuthModelAliasIssues} from '@/utils/oauthModelAlias'
 import {isMap, parseDocument, stringify} from 'yaml'
 import type {AccountInspectionResult} from './accountInspection'
 import {apiClient, mutationReceiptError} from './client'
@@ -697,9 +697,9 @@ function readAliasEditorYaml(content: string): OAuthAliasChannels {
         }))
     }
     const value: unknown = document.toJS()[OAUTH_MODEL_ALIAS_FIELD]
-    const error          = getOAuthModelAliasValueError(value)
-    if (error) {
-        throw new Error(i18n.t(`config_management.visual.validation.${error}`))
+    const issue          = getOAuthModelAliasIssues(value)[0]
+    if (issue) {
+        throw new Error(formatOAuthModelAliasIssue(i18n.t, issue))
     }
     return Object.fromEntries(Object.entries((value ?? {}) as OAuthAliasChannels).map(([channel, rows]) =>
                                                                                           [

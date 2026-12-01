@@ -1,23 +1,23 @@
-import type {ProviderFormState} from '@/components/providers'
-import {excludedModelsToText, parseTextList} from '@/components/providers/utils'
-import {entriesToModels, modelsToEntries} from '@/components/ui/modelInputListUtils'
-import {ToggleSwitch} from '@/components/ui/ToggleSwitch'
-import {useModelDiscovery} from '@/hooks/useModelDiscovery'
+import type { ProviderFormState } from '@/components/providers'
+import { excludedModelsToText, parseTextList } from '@/components/providers/utils'
+import { entriesToModels, modelsToEntries } from '@/components/ui/modelInputListUtils'
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
+import { useModelDiscovery } from '@/hooks/useModelDiscovery'
 import {
     buildBaseSignatureFields,
     normalizeModelEntriesForSignature,
     type ProviderEditFormConfig,
     useProviderEditForm,
 } from '@/hooks/useProviderEditForm'
-import {modelsApi, providersApi} from '@/services/api'
-import type {ProviderKeyConfig} from '@/types'
-import {getRequestScopedErrorsValidationKey} from '@/utils/credentialOverrides'
-import {getCredentialWeightValidationKey} from '@/utils/credentialWeight'
-import {buildHeaderObject, hasHeader, headersToEntries} from '@/utils/headers'
-import {getErrorMessage} from '@/utils/helpers'
-import {useTranslation} from 'react-i18next'
-import {ProviderEditShell} from './ProviderEditShell'
-import {ProviderConnectionFields, ProviderModelSection} from './ProviderFormFields'
+import { modelsApi, providersApi } from '@/services/api'
+import type { ProviderKeyConfig } from '@/types'
+import { getRequestScopedErrorsValidationKey } from '@/utils/credentialOverrides'
+import { getCredentialWeightValidationKey } from '@/utils/credentialWeight'
+import { buildHeaderObject, hasHeader, headersToEntries } from '@/utils/headers'
+import { getErrorMessage } from '@/utils/helpers'
+import { useTranslation } from 'react-i18next'
+import { ProviderEditShell } from './ProviderEditShell'
+import { ProviderConnectionFields, ProviderModelSection } from './ProviderFormFields'
 
 const DEFAULT_XAI_BASE_URL = 'https://api.x.ai/v1'
 
@@ -38,28 +38,30 @@ const buildEmptyForm = (): ProviderFormState => ({
 
 const buildSignature = (form: ProviderFormState) =>
     JSON.stringify({
-                       ...buildBaseSignatureFields(form),
-                       websockets: Boolean(form.websockets),
-                       models: normalizeModelEntriesForSignature(form.modelEntries),
-                       excludedModels: parseTextList(form.excludedText, /\r?\n/),
-                   })
+        ...buildBaseSignatureFields(form),
+        websockets: Boolean(form.websockets),
+        models: normalizeModelEntriesForSignature(form.modelEntries),
+        excludedModels: parseTextList(form.excludedText, /\r?\n/),
+    })
 
 export function AiProvidersXAIEditPage() {
-    const { t }                                                                     = useTranslation()
+    const { t } = useTranslation()
     const editOptions: ProviderEditFormConfig<ProviderFormState, ProviderKeyConfig> = {
         configKey: 'xai-api-key',
         buildEmptyForm,
         buildSignature,
         loadConfigs: () => providersApi.getXAIConfigs(),
-        configToForm: (config) => ({
+        configToForm: config => ({
             ...config,
+            originalProxyUrl: config.proxyUrl,
             websockets: Boolean(config.websockets),
             headers: headersToEntries(config.headers),
             modelEntries: modelsToEntries(config.models),
             excludedText: excludedModelsToText(config.excludedModels),
         }),
-        formToPayload: (form) => ({
+        formToPayload: form => ({
             apiKey: form.apiKey.trim(),
+            connectionPool: form.connectionPool,
             priority: form.priority !== undefined ? Math.trunc(form.priority) : undefined,
             weight: form.weight,
             prefix: form.prefix?.trim() || undefined,
@@ -73,14 +75,12 @@ export function AiProvidersXAIEditPage() {
             models: entriesToModels(form.modelEntries),
             excludedModels: parseTextList(form.excludedText, /\r?\n/),
         }),
-        createConfig: (config) => providersApi.createXAIConfig(config),
+        createConfig: config => providersApi.createXAIConfig(config),
         updateConfig: (index, config, original) => providersApi.patchXAIConfig(index, config, original),
         validateBeforeSave: (form, original) => {
-            const validationError = getCredentialWeightValidationKey(form.weight) ??
-                                    getRequestScopedErrorsValidationKey(
-                                        form.requestScopedErrors,
-                                        original?.requestScopedErrors,
-                                    )
+            const validationError =
+                getCredentialWeightValidationKey(form.weight) ??
+                getRequestScopedErrorsValidationKey(form.requestScopedErrors, original?.requestScopedErrors)
             if (validationError) {
                 return validationError
             }
@@ -101,29 +101,29 @@ export function AiProvidersXAIEditPage() {
     }
 
     const {
-              form,
-              setForm,
-              loading,
-              saving,
-              error,
-              invalidIndexParam,
-              invalidIndex,
-              disableControls,
-              canSave,
-              disabled,
-              title,
-              handleSave,
-              handleBack,
-              swipeRef,
-          } = useProviderEditForm<ProviderFormState, ProviderKeyConfig>(editOptions)
+        form,
+        setForm,
+        loading,
+        saving,
+        error,
+        invalidIndexParam,
+        invalidIndex,
+        disableControls,
+        canSave,
+        disabled,
+        title,
+        handleSave,
+        handleBack,
+        swipeRef,
+    } = useProviderEditForm<ProviderFormState, ProviderKeyConfig>(editOptions)
 
-    const baseUrl   = form.baseUrl?.trim() || DEFAULT_XAI_BASE_URL
+    const baseUrl = form.baseUrl?.trim() || DEFAULT_XAI_BASE_URL
     const discovery = useModelDiscovery(
         { ...form, baseUrl },
         setForm,
         { disableControls, saving, loading, invalidIndexParam, invalidIndex },
         {
-            buildEndpoint: (url) => modelsApi.buildV1ModelsEndpoint(url),
+            buildEndpoint: url => modelsApi.buildV1ModelsEndpoint(url),
             fetchModels: (url, apiKey, headers, proxyUrl, signal) =>
                 modelsApi.fetchV1ModelsViaApiCall(
                     url,
@@ -131,13 +131,13 @@ export function AiProvidersXAIEditPage() {
                     headers,
                     proxyUrl,
                     form.authIndex,
-                    signal,
+                    signal
                 ),
-            canAutoFetch: (apiKey, headers) => Boolean(apiKey || form.authIndex?.trim()) ||
-                                               hasHeader(headers, 'authorization'),
-            buildErrorMessage: (err) => `${t('ai_providers.xai_models_fetch_error')}: ${getErrorMessage(err)}`,
+            canAutoFetch: (apiKey, headers) =>
+                Boolean(apiKey || form.authIndex?.trim()) || hasHeader(headers, 'authorization'),
+            buildErrorMessage: err => `${t('ai_providers.xai_models_fetch_error')}: ${getErrorMessage(err)}`,
             i18nPrefix: 'xai',
-        },
+        }
     )
 
     return (
@@ -165,15 +165,15 @@ export function AiProvidersXAIEditPage() {
                 proxyUrlPlaceholder={t('ai_providers.xai_proxy_placeholder')}
                 afterBaseUrl={
                     <>
-                        <div className='form-group'>
+                        <div className="form-group">
                             <label>{t('ai_providers.xai_websockets_label')}</label>
                             <ToggleSwitch
                                 checked={Boolean(form.websockets)}
-                                onChange={(value) => setForm((previous) => ({ ...previous, websockets: value }))}
+                                onChange={value => setForm(previous => ({ ...previous, websockets: value }))}
                                 disabled={disabled}
                                 ariaLabel={t('ai_providers.xai_websockets_label')}
                             />
-                            <div className='hint'>{t('ai_providers.xai_websockets_hint')}</div>
+                            <div className="hint">{t('ai_providers.xai_websockets_hint')}</div>
                         </div>
                     </>
                 }
@@ -183,7 +183,7 @@ export function AiProvidersXAIEditPage() {
                 setForm={setForm}
                 disabled={disabled}
                 discovery={discovery}
-                i18nPrefix='xai'
+                i18nPrefix="xai"
             />
         </ProviderEditShell>
     )

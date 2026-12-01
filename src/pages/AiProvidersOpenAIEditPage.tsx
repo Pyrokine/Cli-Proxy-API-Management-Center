@@ -1,36 +1,38 @@
-import {ModelConfigSection} from '@/components/common/ModelConfigSection'
-import {ModelTestPanel} from '@/components/common/ModelTestPanel'
-import {ClaudeCodeConfigPanel} from '@/components/providers/ClaudeCodeConfigPanel'
-import {CredentialOverrideFields, RequestScopedErrorsField} from '@/components/providers/CredentialOverrideFields'
-import {buildApiKeyEntry} from '@/components/providers/utils'
-import {Button} from '@/components/ui/Button'
-import {IconEye, IconEyeOff} from '@/components/ui/icons'
-import {Input} from '@/components/ui/Input'
-import {getModelEntriesValidationKey} from '@/components/ui/modelInputListUtils'
-import {ToggleSwitch} from '@/components/ui/ToggleSwitch'
-import {useEdgeSwipeBack} from '@/hooks/useEdgeSwipeBack'
-import {useEscapeKey} from '@/hooks/useEscapeKey'
-import {resolveProviderEditModalState, withProviderEditReturnFocus} from '@/hooks/useProviderEditPresentation'
-import {modelsApi} from '@/services/api'
-import {apiCallApi, getApiCallErrorMessage, prepareApiCallAuth} from '@/services/api/apiCall'
-import {apiClient} from '@/services/api/client'
-import {useAuthStore, useNotificationStore} from '@/stores'
-import type {KeyTestStatus} from '@/stores/useOpenAIEditDraftStore'
-import type {ApiKeyEntry} from '@/types'
-import {getCredentialRetryValidationKey} from '@/utils/credentialOverrides'
-import {MAX_CREDENTIAL_WEIGHT} from '@/utils/credentialWeight'
-import {buildHeaderObject, hasHeader} from '@/utils/headers'
-import {getErrorMessage} from '@/utils/helpers'
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {useLocation, useNavigate, useOutletContext} from 'react-router'
-import type {OpenAIEditOutletContext} from './AiProvidersOpenAIEditLayout'
+import { ModelConfigSection } from '@/components/common/ModelConfigSection'
+import { ModelTestPanel } from '@/components/common/ModelTestPanel'
+import { ClaudeCodeConfigPanel } from '@/components/providers/ClaudeCodeConfigPanel'
+import { CredentialConnectionPoolFields } from '@/components/providers/CredentialConnectionPoolFields'
+import { CredentialOverrideFields, RequestScopedErrorsField } from '@/components/providers/CredentialOverrideFields'
+import { buildApiKeyEntry } from '@/components/providers/utils'
+import { Button } from '@/components/ui/Button'
+import { IconEye, IconEyeOff } from '@/components/ui/icons'
+import { Input } from '@/components/ui/Input'
+import { getModelEntriesValidationKey } from '@/components/ui/modelInputListUtils'
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
+import { useEdgeSwipeBack } from '@/hooks/useEdgeSwipeBack'
+import { useEscapeKey } from '@/hooks/useEscapeKey'
+import { resolveProviderEditModalState, withProviderEditReturnFocus } from '@/hooks/useProviderEditPresentation'
+import { modelsApi } from '@/services/api'
+import { apiCallApi, getApiCallErrorMessage, prepareApiCallAuth } from '@/services/api/apiCall'
+import { apiClient } from '@/services/api/client'
+import { resolveProviderProbeProxy } from '@/services/api/providers'
+import { useAuthStore, useNotificationStore } from '@/stores'
+import type { KeyTestStatus } from '@/stores/useOpenAIEditDraftStore'
+import type { ApiKeyEntry } from '@/types'
+import { getCredentialRetryValidationKey } from '@/utils/credentialOverrides'
+import { MAX_CREDENTIAL_WEIGHT } from '@/utils/credentialWeight'
+import { buildHeaderObject, hasHeader } from '@/utils/headers'
+import { getErrorMessage } from '@/utils/helpers'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate, useOutletContext } from 'react-router'
+import type { OpenAIEditOutletContext } from './AiProvidersOpenAIEditLayout'
 import styles from './ProviderEditForm.module.scss'
-import {ProviderEditShell} from './ProviderEditShell'
-import {HeadersField, PrefixField, PriorityField, QuickFillField} from './ProviderFormFields'
-import {applyProviderQuickFill, OPENAI_QUICK_FILL_PRESETS} from './providerQuickFill'
+import { ProviderEditShell } from './ProviderEditShell'
+import { HeadersField, PrefixField, PriorityField, QuickFillField } from './ProviderFormFields'
+import { applyProviderQuickFill, OPENAI_QUICK_FILL_PRESETS } from './providerQuickFill'
 
-const OPENAI_TEST_TIMEOUT_MS           = 30000
+const OPENAI_TEST_TIMEOUT_MS = 30000
 const OPENAI_MODEL_DISCOVERY_BUTTON_ID = 'provider-model-discovery-openai'
 
 const buildOpenAIChatCompletionsEndpoint = (baseUrl: string) =>
@@ -39,72 +41,81 @@ const buildOpenAIChatCompletionsEndpoint = (baseUrl: string) =>
 const idleKeyTestStatus = (): KeyTestStatus => ({ status: 'idle', message: '' })
 
 export function AiProvidersOpenAIEditPage() {
-    const { t }                                  = useTranslation()
-    const navigate                               = useNavigate()
-    const location                               = useLocation()
-    const modalPresentation                      = resolveProviderEditModalState(location.state, location.pathname)
+    const { t } = useTranslation()
+    const keyWeightHintId = useId()
+    const navigate = useNavigate()
+    const location = useLocation()
+    const modalPresentation = resolveProviderEditModalState(location.state, location.pathname)
     const { showNotification, showConfirmation } = useNotificationStore()
-    const authGeneration                         = useAuthStore(() => apiClient.getAuthGeneration())
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const {
-              hasIndexParam,
-              invalidIndexParam,
-              invalidIndex,
-              disableControls,
-              loading,
-              saving,
-              form,
-              setForm,
-              testModel,
-              setTestModel,
-              testStatus,
-              setTestStatus,
-              testMessage,
-              setTestMessage,
-              keyTestStatuses,
-              setDraftKeyTestStatus,
-              setDraftKeyTestStatuses,
-              availableModels,
-              handleBack,
-              handleSave,
-          }                                      = useOutletContext<OpenAIEditOutletContext>()
+        hasIndexParam,
+        invalidIndexParam,
+        invalidIndex,
+        disableControls,
+        loading,
+        saving,
+        form,
+        setForm,
+        testModel,
+        setTestModel,
+        testStatus,
+        setTestStatus,
+        testMessage,
+        setTestMessage,
+        keyTestStatuses,
+        setDraftKeyTestStatus,
+        setDraftKeyTestStatuses,
+        availableModels,
+        handleBack,
+        handleSave,
+    } = useOutletContext<OpenAIEditOutletContext>()
 
     const title = hasIndexParam ? t('ai_providers.openai_edit_modal_title') : t('ai_providers.openai_add_modal_title')
 
-    const swipeRef                                  = useEdgeSwipeBack({ onBack: handleBack })
+    const swipeRef = useEdgeSwipeBack({ onBack: handleBack })
     const [visibleApiKeyRows, setVisibleApiKeyRows] = useState<Record<number, boolean>>({})
-    const [isTesting, setIsTesting]                 = useState(false)
-    const activeTestAbortRef                        = useRef<AbortController | null>(null)
-    const activeTestRequestIdRef                    = useRef(0)
+    const [isTesting, setIsTesting] = useState(false)
+    const activeTestAbortRef = useRef<AbortController | null>(null)
+    const activeTestRequestIdRef = useRef(0)
 
     useEscapeKey(handleBack, !modalPresentation)
 
     const modelSelectOptions = useMemo(
-        () => availableModels.map((model) => ({ value: model, label: model })),
-        [availableModels],
+        () => availableModels.map(model => ({ value: model, label: model })),
+        [availableModels]
     )
 
-    const resolvedTestModel = availableModels.includes(testModel) ? testModel : availableModels[0] ?? ''
-    const tokenLimitField   = form.modelEntries.find((entry) => entry.name.trim() === resolvedTestModel)
-                                  ?.useMaxCompletionTokens ? 'max_completion_tokens' : 'max_tokens'
+    const resolvedTestModel = availableModels.includes(testModel) ? testModel : (availableModels[0] ?? '')
+    const tokenLimitField = form.modelEntries.find(entry => entry.name.trim() === resolvedTestModel)
+        ?.useMaxCompletionTokens
+        ? 'max_completion_tokens'
+        : 'max_tokens'
 
-    const connectivityConfigSignature   = useMemo(
-        () => JSON.stringify({
-                                 authGeneration,
-                                 baseUrl: form.baseUrl.trim(),
-                                 headers: form.headers.map((entry) => [entry.key.trim(), entry.value.trim()]),
-                                 authIndex: form.authIndex?.trim() ?? '',
-                                 model: resolvedTestModel,
-                                 tokenLimitField,
-                                 keys: form.apiKeyEntries.map((entry) => ({
-                                     apiKey: entry.apiKey.trim(),
-                                     authIndex: entry.authIndex?.trim() ?? '',
-                                     proxyUrl: entry.proxyUrl?.trim() ?? '',
-                                 })),
-                             }),
+    const connectivityConfigSignature = useMemo(
+        () =>
+            JSON.stringify({
+                authGeneration,
+                baseUrl: form.baseUrl.trim(),
+                headers: form.headers.map(entry => [entry.key.trim(), entry.value.trim()]),
+                authIndex: form.authIndex?.trim() ?? '',
+                model: resolvedTestModel,
+                tokenLimitField,
+                keys: form.apiKeyEntries.map(entry => ({
+                    apiKey: entry.apiKey.trim(),
+                    authIndex: entry.authIndex?.trim() ?? '',
+                    proxyUrl: entry.proxyUrl?.trim() ?? '',
+                })),
+            }),
         [
-            authGeneration, form.apiKeyEntries, form.authIndex, form.baseUrl, form.headers,
-            resolvedTestModel, tokenLimitField,
-        ],
+            authGeneration,
+            form.apiKeyEntries,
+            form.authIndex,
+            form.baseUrl,
+            form.headers,
+            resolvedTestModel,
+            tokenLimitField,
+        ]
     )
     const previousConnectivityConfigRef = useRef(connectivityConfigSignature)
 
@@ -127,22 +138,23 @@ export function AiProvidersOpenAIEditPage() {
         setTestMessage('')
         setDraftKeyTestStatuses(form.apiKeyEntries.map(idleKeyTestStatus))
     }, [
-                  cancelActiveTest,
-                  connectivityConfigSignature,
-                  form.apiKeyEntries,
-                  setDraftKeyTestStatuses,
-                  setTestMessage,
-                  setTestStatus,
-              ])
+        cancelActiveTest,
+        connectivityConfigSignature,
+        form.apiKeyEntries,
+        setDraftKeyTestStatuses,
+        setTestMessage,
+        setTestStatus,
+    ])
 
-    const canSave          = !disableControls &&
-                             !loading &&
-                             !saving &&
-                             !invalidIndexParam &&
-                             !invalidIndex &&
-                             !isTesting &&
-                             !getCredentialRetryValidationKey(form.requestRetry) &&
-                             !getModelEntriesValidationKey(form.modelEntries)
+    const canSave =
+        !disableControls &&
+        !loading &&
+        !saving &&
+        !invalidIndexParam &&
+        !invalidIndex &&
+        !isTesting &&
+        !getCredentialRetryValidationKey(form.requestRetry) &&
+        !getModelEntriesValidationKey(form.modelEntries)
     const controlsDisabled = saving || disableControls || isTesting
 
     const openOpenaiModelDiscovery = () => {
@@ -161,12 +173,12 @@ export function AiProvidersOpenAIEditPage() {
             return
         }
 
-        const baseUrl  = form.baseUrl.trim()
+        const baseUrl = form.baseUrl.trim()
         const endpoint = baseUrl ? buildOpenAIChatCompletionsEndpoint(baseUrl) : ''
         if (!endpoint || !resolvedTestModel) {
-            const message = t(!endpoint ?
-                              'notification.openai_test_url_required' :
-                              'notification.openai_test_model_required')
+            const message = t(
+                !endpoint ? 'notification.openai_test_url_required' : 'notification.openai_test_model_required'
+            )
             setTestStatus('error')
             setTestMessage(message)
             showNotification(message, 'error')
@@ -186,10 +198,8 @@ export function AiProvidersOpenAIEditPage() {
 
         const allKeys = keyIndex === 'all'
         const indices = allKeys
-                        ?
-                        form.apiKeyEntries.map((_, index) => index)
-                        :
-            [keyIndex ?? form.apiKeyEntries.findIndex((entry) => entry.apiKey?.trim() || entry.authIndex?.trim())]
+            ? form.apiKeyEntries.map((_, index) => index)
+            : [keyIndex ?? form.apiKeyEntries.findIndex(entry => entry.apiKey?.trim() || entry.authIndex?.trim())]
         if (!indices.length) {
             const message = t('notification.openai_test_key_required')
             setTestStatus('error')
@@ -198,12 +208,14 @@ export function AiProvidersOpenAIEditPage() {
             return
         }
 
-        const requestId            = ++activeTestRequestIdRef.current
-        const controller           = new AbortController()
+        const requestId = ++activeTestRequestIdRef.current
+        const controller = new AbortController()
         activeTestAbortRef.current = controller
-        const isCurrentTest        = () => authGeneration === apiClient.getAuthGeneration() &&
-                                           requestId === activeTestRequestIdRef.current && !controller.signal.aborted
-        const runningMessage       = t('ai_providers.openai_test_running')
+        const isCurrentTest = () =>
+            authGeneration === apiClient.getAuthGeneration() &&
+            requestId === activeTestRequestIdRef.current &&
+            !controller.signal.aborted
+        const runningMessage = t('ai_providers.openai_test_running')
         setIsTesting(true)
         setTestStatus('loading')
         setTestMessage(runningMessage)
@@ -215,79 +227,89 @@ export function AiProvidersOpenAIEditPage() {
                 if (!isCurrentTest()) {
                     return
                 }
-                const keyEntry                  = form.apiKeyEntries[index]
-                const authIndex                 = keyEntry?.authIndex?.trim()
-                const apiKey                    = keyEntry?.apiKey?.trim()
+                const keyEntry = form.apiKeyEntries[index]
+                const authIndex = keyEntry?.authIndex?.trim()
+                const apiKey = keyEntry?.apiKey?.trim()
                 let status: 'success' | 'error' = 'error'
-                let message                     = t('notification.openai_test_key_required')
+                let message = t('notification.openai_test_key_required')
                 if (index >= 0) {
                     setDraftKeyTestStatus(index, { status: 'loading', message: runningMessage })
                 }
                 try {
                     if (apiKey || authIndex || hasHeader(headerObject, 'authorization')) {
-                        const preparedAuth     = prepareApiCallAuth({
-                                                                        headers: headerObject,
-                                                                        apiKey,
-                                                                        authIndex,
-                                                                        preferredHeader: 'Authorization',
-                                                                        authorizationScheme: 'Bearer',
-                                                                    })
-                        const sendProbe        = (
-                            limitField: typeof tokenLimitField,
-                            timeout: number,
-                        ) => apiCallApi.request(
-                            {
-                                method: 'POST',
-                                url: endpoint,
-                                header: { 'Content-Type': 'application/json', ...preparedAuth.headers },
-                                data: JSON.stringify({
-                                                         model: resolvedTestModel,
-                                                         messages: [{ role: 'user', content: 'Hi' }],
-                                                         [limitField]: 8,
-                                                     }),
-                                proxyUrl: keyEntry?.proxyUrl?.trim() || undefined,
-                                authIndex,
-                                draftToken: preparedAuth.draftToken,
-                            },
-                            { timeout, signal: controller.signal },
-                        )
-                        const startedAt        = performance.now()
-                        let result             = await sendProbe(tokenLimitField, OPENAI_TEST_TIMEOUT_MS)
+                        const preparedAuth = prepareApiCallAuth({
+                            headers: headerObject,
+                            apiKey,
+                            authIndex,
+                            preferredHeader: 'Authorization',
+                            authorizationScheme: 'Bearer',
+                        })
+                        const proxyUrl = keyEntry?.originalProxyUrl
+                            ? await resolveProviderProbeProxy(
+                                  keyEntry.proxyUrl,
+                                  keyEntry.originalProxyUrl,
+                                  controller.signal
+                              )
+                            : keyEntry?.proxyUrl?.trim() || undefined
+                        if (!isCurrentTest()) {
+                            return
+                        }
+                        const sendProbe = (limitField: typeof tokenLimitField, timeout: number) =>
+                            apiCallApi.request(
+                                {
+                                    method: 'POST',
+                                    url: endpoint,
+                                    header: { 'Content-Type': 'application/json', ...preparedAuth.headers },
+                                    data: JSON.stringify({
+                                        model: resolvedTestModel,
+                                        messages: [{ role: 'user', content: 'Hi' }],
+                                        [limitField]: 8,
+                                    }),
+                                    proxyUrl,
+                                    authIndex,
+                                    draftToken: preparedAuth.draftToken,
+                                },
+                                { timeout, signal: controller.signal }
+                            )
+                        const startedAt = performance.now()
+                        let result = await sendProbe(tokenLimitField, OPENAI_TEST_TIMEOUT_MS)
                         const remainingTimeout = OPENAI_TEST_TIMEOUT_MS - Math.ceil(performance.now() - startedAt)
-                        const adaptTokenLimit  = tokenLimitField === 'max_tokens' && result.statusCode === 400 &&
-                                                 remainingTimeout > 0 && isCurrentTest() &&
-                                                 /\bmax_tokens\b.*\buse ['"]?max_completion_tokens['"]? instead\b/is.test(
-                                                     getApiCallErrorMessage(result),
-                                                 )
+                        const adaptTokenLimit =
+                            tokenLimitField === 'max_tokens' &&
+                            result.statusCode === 400 &&
+                            remainingTimeout > 0 &&
+                            isCurrentTest() &&
+                            /\bmax_tokens\b.*\buse ['"]?max_completion_tokens['"]? instead\b/is.test(
+                                getApiCallErrorMessage(result)
+                            )
                         if (adaptTokenLimit) {
                             result = await sendProbe('max_completion_tokens', remainingTimeout)
                         }
                         if (result.statusCode >= 200 && result.statusCode < 300) {
-                            status  = 'success'
+                            status = 'success'
                             message = t('ai_providers.openai_test_success')
                             if (adaptTokenLimit) {
                                 message += ` · ${t('ai_providers.model_max_completion_tokens_label')}`
                             }
                         } else {
-                            message =
-                                `${t('ai_providers.openai_test_failed')}: ${getApiCallErrorMessage(result) ||
-                                                                            t('common.unknown_error')}`
+                            message = `${t('ai_providers.openai_test_failed')}: ${
+                                getApiCallErrorMessage(result) || t('common.unknown_error')
+                            }`
                         }
                     }
                 } catch (err: unknown) {
-                    const detail    = getErrorMessage(err)
-                    const errorCode = typeof err === 'object' && err !== null && 'code' in err ?
-                                      String((err as { code?: string }).code) :
-                                      ''
+                    const detail = getErrorMessage(err)
+                    const errorCode =
+                        typeof err === 'object' && err !== null && 'code' in err
+                            ? String((err as { code?: string }).code)
+                            : ''
                     if (errorCode === 'ERR_CANCELED') {
                         return
                     }
                     const isTimeout = errorCode === 'ECONNABORTED' || detail.toLowerCase().includes('timeout')
-                    message         = isTimeout
-                                      ?
-                                      t('ai_providers.openai_test_timeout', { seconds: OPENAI_TEST_TIMEOUT_MS / 1000 })
-                                      :
-                                      `${t('ai_providers.openai_test_failed')}: ${detail || t('common.unknown_error')}`
+                    message = isTimeout
+                        ? t('ai_providers.openai_test_timeout', { seconds: OPENAI_TEST_TIMEOUT_MS / 1000 })
+                        : `${t('ai_providers.openai_test_failed')}: ${detail || t('common.unknown_error')}`
                 }
                 if (!isCurrentTest()) {
                     return
@@ -307,11 +329,12 @@ export function AiProvidersOpenAIEditPage() {
                 }
             }
             if (allKeys) {
-                const status  = failureCount ? 'error' : 'success'
-                const message = t(
-                    'ai_providers.openai_test_all_result',
-                    { success: successCount, failed: failureCount, total: indices.length },
-                )
+                const status = failureCount ? 'error' : 'success'
+                const message = t('ai_providers.openai_test_all_result', {
+                    success: successCount,
+                    failed: failureCount,
+                    total: indices.length,
+                })
                 setTestStatus(status)
                 setTestMessage(message)
                 showNotification(message, status)
@@ -331,7 +354,7 @@ export function AiProvidersOpenAIEditPage() {
 
         const updateEntry = (idx: number, patch: Partial<ApiKeyEntry>) => {
             const next = list.map((entry, i) => (i === idx ? { ...entry, ...patch } : entry))
-            setForm((prev) => ({ ...prev, apiKeyEntries: next }))
+            setForm(prev => ({ ...prev, apiKeyEntries: next }))
             setDraftKeyTestStatus(idx, idleKeyTestStatus())
         }
 
@@ -341,17 +364,18 @@ export function AiProvidersOpenAIEditPage() {
                     throw new Error(t('common.connection_changed'))
                 }
                 const next = list.filter((_, i) => i !== idx)
-                setForm((prev) => {
-                    if (prev.apiKeyEntries.length !==
-                        list.length ||
-                        prev.apiKeyEntries.some((entry, index) => entry !== list[index])) {
+                setForm(prev => {
+                    if (
+                        prev.apiKeyEntries.length !== list.length ||
+                        prev.apiKeyEntries.some((entry, index) => entry !== list[index])
+                    ) {
                         throw new Error(t('ai_providers.openai_key_changed'))
                     }
                     return { ...prev, apiKeyEntries: next.length ? next : [buildApiKeyEntry()] }
                 })
                 const nextStatuses = keyTestStatuses.filter((_, i) => i !== idx)
                 setDraftKeyTestStatuses(next.length ? nextStatuses : [idleKeyTestStatus()])
-                setVisibleApiKeyRows((prev) => {
+                setVisibleApiKeyRows(prev => {
                     const shifted: Record<number, boolean> = {}
                     Object.entries(prev).forEach(([rawIndex, value]) => {
                         const rowIndex = Number(rawIndex)
@@ -365,20 +389,20 @@ export function AiProvidersOpenAIEditPage() {
             }
             if (hasIndexParam && (list[idx]?.apiKey.trim() || list[idx]?.authIndex?.trim())) {
                 showConfirmation({
-                                     title: t('common.delete'),
-                                     message: t('ai_providers.openai_remove_key_confirm'),
-                                     variant: 'danger',
-                                     confirmText: t('common.delete'),
-                                     cancelText: t('common.cancel'),
-                                     onConfirm: remove,
-                                 })
+                    title: t('common.delete'),
+                    message: t('ai_providers.openai_remove_key_confirm'),
+                    variant: 'danger',
+                    confirmText: t('common.delete'),
+                    cancelText: t('common.cancel'),
+                    onConfirm: remove,
+                })
             } else {
                 remove()
             }
         }
 
         const addEntry = () => {
-            setForm((prev) => ({ ...prev, apiKeyEntries: [...list, buildApiKeyEntry()] }))
+            setForm(prev => ({ ...prev, apiKeyEntries: [...list, buildApiKeyEntry()] }))
             setDraftKeyTestStatuses([...keyTestStatuses, idleKeyTestStatus()])
         }
 
@@ -389,16 +413,16 @@ export function AiProvidersOpenAIEditPage() {
                         {t('ai_providers.openai_keys_count')}: {list.length}
                     </span>
                     <Button
-                        variant='secondary'
-                        size='sm'
+                        variant="secondary"
+                        size="sm"
                         onClick={() => void runOpenAIConnectivityTest('all')}
                         disabled={controlsDisabled || !form.apiKeyEntries.length}
                     >
                         {t('ai_providers.openai_test_all_action')}
                     </Button>
                     <Button
-                        variant='secondary'
-                        size='sm'
+                        variant="secondary"
+                        size="sm"
                         onClick={addEntry}
                         disabled={controlsDisabled}
                         className={styles.addKeyButton}
@@ -417,7 +441,12 @@ export function AiProvidersOpenAIEditPage() {
                     </div>
 
                     {list.map((entry, index) => (
-                        <div key={index} className={styles.keyTableRow}>
+                        <div
+                            key={index}
+                            className={styles.keyTableRow}
+                            role="group"
+                            aria-label={`${t('common.api_key')} ${index + 1}`}
+                        >
                             <div className={styles.keyTableColIndex}>{index + 1}</div>
 
                             <div className={styles.keyTableColKey}>
@@ -425,28 +454,29 @@ export function AiProvidersOpenAIEditPage() {
                                     <input
                                         type={visibleApiKeyRows[index] ? 'text' : 'password'}
                                         value={entry.apiKey}
-                                        onChange={(e) => updateEntry(index, { apiKey: e.target.value })}
+                                        onChange={e => updateEntry(index, { apiKey: e.target.value })}
                                         disabled={controlsDisabled}
                                         className={`input ${styles.keyTableInput} ${styles.keyTableSecretInput}`}
+                                        aria-label={t('common.api_key')}
                                         placeholder={t('ai_providers.openai_key_placeholder')}
-                                        autoComplete='new-password'
-                                        data-lpignore='true'
-                                        data-1p-ignore='true'
+                                        autoComplete="new-password"
+                                        data-lpignore="true"
+                                        data-1p-ignore="true"
                                         spellCheck={false}
-                                        autoCapitalize='none'
-                                        autoCorrect='off'
+                                        autoCapitalize="none"
+                                        autoCorrect="off"
                                     />
                                     <button
-                                        type='button'
+                                        type="button"
                                         className={styles.keyVisibilityButton}
                                         onClick={() =>
-                                            setVisibleApiKeyRows((prev) => ({ ...prev, [index]: !prev[index] }))
+                                            setVisibleApiKeyRows(prev => ({ ...prev, [index]: !prev[index] }))
                                         }
                                         disabled={controlsDisabled}
                                         aria-label={
                                             visibleApiKeyRows[index]
-                                            ? t('login.hide_key', { defaultValue: 'Hide key' })
-                                            : t('login.show_key', { defaultValue: 'Show key' })
+                                                ? t('login.hide_key', { defaultValue: 'Hide key' })
+                                                : t('login.show_key', { defaultValue: 'Show key' })
                                         }
                                     >
                                         {visibleApiKeyRows[index] ? <IconEyeOff size={16} /> : <IconEye size={16} />}
@@ -456,59 +486,64 @@ export function AiProvidersOpenAIEditPage() {
 
                             <div className={styles.keyTableColProxy}>
                                 <input
-                                    type='text'
+                                    type="text"
                                     value={entry.proxyUrl ?? ''}
-                                    onChange={(e) => updateEntry(index, { proxyUrl: e.target.value })}
+                                    onChange={e => updateEntry(index, { proxyUrl: e.target.value })}
                                     disabled={controlsDisabled}
                                     className={`input ${styles.keyTableInput}`}
+                                    aria-label={t('common.proxy_url')}
                                     placeholder={t('ai_providers.openai_proxy_placeholder')}
-                                    autoComplete='off'
+                                    autoComplete="off"
                                     spellCheck={false}
-                                    autoCapitalize='none'
-                                    autoCorrect='off'
+                                    autoCapitalize="none"
+                                    autoCorrect="off"
                                 />
                             </div>
 
                             <div className={styles.keyTableColAuth}>
                                 <input
-                                    type='text'
+                                    type="text"
                                     value={entry.authIndex ?? ''}
                                     readOnly
                                     disabled={controlsDisabled}
                                     className={`input ${styles.keyTableInput}`}
-                                    placeholder='auth_index'
-                                    autoComplete='off'
+                                    aria-label={t('usage_stats.request_events_auth_index')}
+                                    placeholder="auth_index"
+                                    autoComplete="off"
                                     spellCheck={false}
-                                    autoCapitalize='none'
-                                    autoCorrect='off'
+                                    autoCapitalize="none"
+                                    autoCorrect="off"
                                 />
                             </div>
 
                             <div className={styles.keyTableColWeight}>
                                 <input
-                                    type='number'
+                                    type="number"
                                     step={1}
                                     max={MAX_CREDENTIAL_WEIGHT}
                                     value={entry.weight ?? ''}
-                                    onChange={(e) => updateEntry(index, {
-                                        weight: e.target.value.trim() === '' ? undefined : Number(e.target.value),
-                                    })}
+                                    onChange={e =>
+                                        updateEntry(index, {
+                                            weight: e.target.value.trim() === '' ? undefined : Number(e.target.value),
+                                        })
+                                    }
                                     disabled={controlsDisabled}
                                     className={`input ${styles.keyTableInput}`}
-                                    placeholder='1'
+                                    placeholder="1"
                                     aria-label={t('ai_providers.weight_label')}
+                                    aria-describedby={keyWeightHintId}
                                 />
                             </div>
 
                             <div className={styles.keyTableColAction}>
-                                {entry.headers &&
-                                 Object.keys(entry.headers).length >
-                                 0 &&
-                                 <div role='status'
-                                      className='hint'>{t('ai_providers.openai_legacy_key_headers')}</div>}
+                                {entry.headers && Object.keys(entry.headers).length > 0 && (
+                                    <div role="status" className="hint">
+                                        {t('ai_providers.openai_legacy_key_headers')}
+                                    </div>
+                                )}
                                 <Button
                                     variant={keyTestStatuses[index]?.status === 'error' ? 'danger' : 'secondary'}
-                                    size='sm'
+                                    size="sm"
                                     onClick={() => void runOpenAIConnectivityTest(index)}
                                     loading={keyTestStatuses[index]?.status === 'loading'}
                                     disabled={controlsDisabled || isTesting}
@@ -516,8 +551,8 @@ export function AiProvidersOpenAIEditPage() {
                                     {t('ai_providers.openai_test_single_action')}
                                 </Button>
                                 <Button
-                                    variant='ghost'
-                                    size='sm'
+                                    variant="ghost"
+                                    size="sm"
                                     onClick={() => removeEntry(index)}
                                     disabled={controlsDisabled || list.length <= 1}
                                 >
@@ -527,18 +562,29 @@ export function AiProvidersOpenAIEditPage() {
                                     <div
                                         className={`status-badge ${
                                             keyTestStatuses[index]?.status === 'error'
-                                            ? 'error'
-                                            : keyTestStatuses[index]?.status === 'success'
-                                              ? 'success'
-                                              : 'muted'
+                                                ? 'error'
+                                                : keyTestStatuses[index]?.status === 'success'
+                                                  ? 'success'
+                                                  : 'muted'
                                         } ${styles.keyTestStatusBadge}`}
                                     >
                                         {keyTestStatuses[index]?.message}
                                     </div>
                                 )}
                             </div>
+                            <CredentialConnectionPoolFields
+                                className={styles.keyTablePool}
+                                keyNumber={index + 1}
+                                value={entry.connectionPool}
+                                inherited={form.connectionPool}
+                                disabled={controlsDisabled}
+                                onChange={pool => updateEntry(index, { connectionPool: pool })}
+                            />
                         </div>
                     ))}
+                </div>
+                <div id={keyWeightHintId} className="hint">
+                    {t('ai_providers.weight_hint')}
                 </div>
             </div>
         )
@@ -560,12 +606,12 @@ export function AiProvidersOpenAIEditPage() {
                 <QuickFillField
                     presets={OPENAI_QUICK_FILL_PRESETS}
                     disabled={controlsDisabled}
-                    onApply={(preset) => setForm((prev) => applyProviderQuickFill(prev, preset))}
+                    onApply={preset => setForm(prev => applyProviderQuickFill(prev, preset))}
                 />
                 <Input
                     label={t('ai_providers.openai_add_modal_name_label')}
                     value={form.name}
-                    onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                    onChange={e => setForm(prev => ({ ...prev, name: e.target.value }))}
                     disabled={controlsDisabled}
                 />
                 <PriorityField form={form} setForm={setForm} disabled={controlsDisabled} />
@@ -573,52 +619,52 @@ export function AiProvidersOpenAIEditPage() {
                     disableCooling={form.disableCooling}
                     requestRetry={form.requestRetry}
                     disabled={controlsDisabled}
-                    onChange={(overrides) => setForm((previous) => ({ ...previous, ...overrides }))}
+                    onChange={overrides => setForm(previous => ({ ...previous, ...overrides }))}
                 />
                 <RequestScopedErrorsField
                     rules={form.requestScopedErrors}
-                    onChange={(rules) => setForm((previous) => ({ ...previous, requestScopedErrors: rules }))}
+                    onChange={rules => setForm(previous => ({ ...previous, requestScopedErrors: rules }))}
                     disabled={controlsDisabled}
                 />
                 <PrefixField form={form} setForm={setForm} disabled={controlsDisabled} />
                 <Input
                     label={t('ai_providers.openai_add_modal_url_label')}
                     value={form.baseUrl}
-                    onChange={(e) => setForm((prev) => ({ ...prev, baseUrl: e.target.value }))}
+                    onChange={e => setForm(prev => ({ ...prev, baseUrl: e.target.value }))}
                     disabled={controlsDisabled}
                 />
-                <div className='form-group'>
+                <div className="form-group">
                     <ToggleSwitch
                         label={t('ai_providers.openai_disabled_label')}
                         checked={Boolean(form.disabled)}
-                        onChange={(value) => setForm((prev) => ({ ...prev, disabled: value }))}
+                        onChange={value => setForm(prev => ({ ...prev, disabled: value }))}
                         disabled={controlsDisabled}
                         ariaLabel={t('ai_providers.openai_disabled_label')}
                     />
-                    <div className='hint'>{t('ai_providers.openai_disabled_hint')}</div>
+                    <div className="hint">{t('ai_providers.openai_disabled_hint')}</div>
                 </div>
-                <div className='form-group'>
+                <div className="form-group">
                     <ToggleSwitch
                         label={t('ai_providers.openai_prompt_cache_key_label')}
                         checked={Boolean(form.supportPromptCacheKey)}
-                        onChange={(value) => setForm((prev) => ({ ...prev, supportPromptCacheKey: value }))}
+                        onChange={value => setForm(prev => ({ ...prev, supportPromptCacheKey: value }))}
                         disabled={controlsDisabled}
                     />
-                    <div className='hint'>{t('ai_providers.openai_prompt_cache_key_hint')}</div>
+                    <div className="hint">{t('ai_providers.openai_prompt_cache_key_hint')}</div>
                 </div>
 
                 <HeadersField
                     entries={form.headers}
-                    onChange={(entries) => setForm((prev) => ({ ...prev, headers: entries }))}
+                    onChange={entries => setForm(prev => ({ ...prev, headers: entries }))}
                     disabled={controlsDisabled}
                 />
 
                 <ModelConfigSection
-                    provider='openai'
+                    provider="openai"
                     title={
                         hasIndexParam
-                        ? t('ai_providers.openai_edit_modal_models_label')
-                        : t('ai_providers.openai_add_modal_models_label')
+                            ? t('ai_providers.openai_edit_modal_models_label')
+                            : t('ai_providers.openai_add_modal_models_label')
                     }
                     hint={t('ai_providers.openai_models_hint')}
                     addLabel={t('ai_providers.openai_models_add_btn')}
@@ -640,7 +686,7 @@ export function AiProvidersOpenAIEditPage() {
                         availableModels={availableModels}
                         isTesting={isTesting}
                         disabled={controlsDisabled}
-                        i18nPrefix='ai_providers.openai'
+                        i18nPrefix="ai_providers.openai"
                         onTest={() => void runOpenAIConnectivityTest()}
                     />
                 </ModelConfigSection>

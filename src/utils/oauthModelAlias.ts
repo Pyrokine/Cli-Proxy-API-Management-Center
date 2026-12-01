@@ -1,7 +1,36 @@
-import type {VisualConfigValidationErrorCode} from '@/types/visualConfig'
-import {parse as parseYaml} from 'yaml'
+import type { VisualConfigValidationErrorCode } from '@/types/visualConfig'
+import type { TFunction } from 'i18next'
+import { parse as parseYaml } from 'yaml'
 
-const modelKey = (name: string) => name.trim().replace(/^models\//, '').trim().toLowerCase()
+type AliasField = 'name' | 'alias' | 'display-name' | 'fork' | 'force-mapping'
+
+type OAuthAliasIssue = {
+    key: VisualConfigValidationErrorCode
+    channel?: string
+    row?: number
+    fields?: AliasField[]
+}
+
+const modelKey = (name: string) =>
+    name
+        .trim()
+        .replace(/^models\//, '')
+        .trim()
+        .toLowerCase()
+
+export function formatOAuthModelAliasIssue(t: TFunction, issue: OAuthAliasIssue): string {
+    const reason = t(`config_management.visual.validation.${issue.key}`)
+    if (issue.channel === undefined) {
+        return reason
+    }
+    return issue.row === undefined
+        ? `${issue.channel}: ${reason}`
+        : t('config_management.visual.validation.oauth_error_rules_row', {
+              channel: issue.channel,
+              number: issue.row,
+              reason,
+          })
+}
 
 export function getOAuthModelAliasError(text: string): VisualConfigValidationErrorCode | undefined {
     if (!text.trim()) {
@@ -9,76 +38,89 @@ export function getOAuthModelAliasError(text: string): VisualConfigValidationErr
     }
     let value: unknown
     try {
-        value = parseYaml(text)
+        value = parseYaml(text, { merge: true })
     } catch {
         return 'oauth_alias_invalid'
     }
-    return getOAuthModelAliasValueError(value)
+    return getOAuthModelAliasIssues(value)[0]?.key
 }
 
-export function getOAuthModelAliasValueError(value: unknown): VisualConfigValidationErrorCode | undefined {
+export function getOAuthModelAliasIssues(value: unknown): OAuthAliasIssue[] {
     if (value === null) {
-        return undefined
+        return []
     }
     if (typeof value !== 'object' || Array.isArray(value)) {
-        return 'oauth_alias_invalid'
+        return [{ key: 'oauth_alias_invalid' }]
     }
+    const issues: OAuthAliasIssue[] = []
     const channels = new Set<string>()
     for (const [channel, rows] of Object.entries(value as Record<string, unknown>)) {
         const channelKey = channel.trim().toLowerCase()
         if (!channelKey || channels.has(channelKey) || !Array.isArray(rows)) {
-            return 'oauth_alias_invalid'
+            issues.push({ key: 'oauth_alias_invalid', channel })
+            continue
         }
         channels.add(channelKey)
-        const edges = new Map<string, string>()
-        for (const row of rows) {
-            if (!row || typeof row !== 'object' || Array.isArray(row)) {
-                return 'oauth_alias_invalid'
+        const edges = new Map<string, { name: string; row: number }>()
+        rows.forEach((entry: unknown, index) => {
+            const row = index + 1
+            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+                issues.push({ key: 'oauth_alias_invalid', channel, row })
+                return
             }
-            const item = row as Record<string, unknown>
-            if (typeof item.name !==
-                'string' ||
-                typeof item.alias !==
-                'string' ||
-                !item.name.trim() ||
-                !item.alias.trim()) {
-                return 'oauth_alias_empty'
-            }
-            if ((item.fork !== undefined && typeof item.fork !== 'boolean') ||
-                (item['force-mapping'] !== undefined && typeof item['force-mapping'] !== 'boolean') ||
-                (item['display-name'] !== undefined && typeof item['display-name'] !== 'string')) {
-                return 'oauth_alias_invalid'
-            }
-            const name  = modelKey(item.name)
-            const alias = modelKey(item.alias)
+            const item = entry as Record<string, unknown>
+            const name = typeof item.name === 'string' ? modelKey(item.name) : ''
+            const alias = typeof item.alias === 'string' ? modelKey(item.alias) : ''
             if (!name || !alias) {
-                return 'oauth_alias_empty'
+                const fields: AliasField[] = []
+                if (!name) {
+                    fields.push('name')
+                }
+                if (!alias) {
+                    fields.push('alias')
+                }
+                issues.push({ key: 'oauth_alias_empty', channel, row, fields })
+                return
             }
-            if (name === alias) {
-                return 'oauth_alias_self'
+            const invalidFields = (['fork', 'force-mapping', 'display-name'] as const).filter(
+                field =>
+                    item[field] !== undefined &&
+                    typeof item[field] !== (field === 'display-name' ? 'string' : 'boolean')
+            )
+            if (invalidFields.length) {
+                issues.push({ key: 'oauth_alias_invalid', channel, row, fields: invalidFields })
+                return
             }
-            if (edges.has(alias)) {
-                return 'oauth_alias_conflict'
+            if (name === alias || edges.has(alias)) {
+                issues.push({
+                    key: name === alias ? 'oauth_alias_self' : 'oauth_alias_conflict',
+                    channel,
+                    row,
+                    fields: ['alias'],
+                })
+                return
             }
-            edges.set(alias, name)
-        }
+            edges.set(alias, { name, row })
+        })
         const resolved = new Set<string>()
         for (const alias of edges.keys()) {
-            const path  = new Set<string>()
+            const path = new Set<string>()
             let current = alias
-            while (true) {
-                const target = edges.get(current)
-                if (target === undefined || resolved.has(current)) {
+            for (let edge = edges.get(current); edge && !resolved.has(current); edge = edges.get(current)) {
+                if (path.has(current)) {
+                    const start = current
+                    do {
+                        const member = edges.get(current)!
+                        issues.push({ key: 'oauth_alias_cycle', channel, row: member.row, fields: ['name', 'alias'] })
+                        current = member.name
+                    } while (current !== start)
                     break
                 }
-                if (path.has(current)) {
-                    return 'oauth_alias_cycle'
-                }
                 path.add(current)
-                current = target
+                current = edge.name
             }
-            path.forEach((node) => resolved.add(node))
+            path.forEach(node => resolved.add(node))
         }
     }
-    return undefined
+    return issues
 }

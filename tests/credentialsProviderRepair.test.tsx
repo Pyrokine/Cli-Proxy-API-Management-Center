@@ -21,6 +21,7 @@ import type {AuthFileItem} from '@/types/authFile'
 import {getRequestScopedErrorsValidationKey} from '@/utils/credentialOverrides'
 import {getCredentialWeightValidationKey} from '@/utils/credentialWeight'
 import {expect, mock, spyOn, test} from 'bun:test'
+import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import React, {type ReactElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
@@ -141,14 +142,14 @@ test('Meta deletion confirms the selected route, not the shared key, endpoint or
         expect(deleteRequest).not.toHaveBeenCalled()
         await showConfirmation.mock.calls[0]![0].onConfirm()
         expect(deleteRequest).toHaveBeenCalledWith('/meta-api-key', expect.objectContaining({
-                                                                                                data: { 'entry-ref': second },
+            data: { 'entry-ref': second },
                                                                                             }))
         expect(onRefresh).toHaveBeenCalledTimes(1)
         await providersApi.deleteMetaConfig('same...tail', baseUrl)
         expect(deleteRequest).toHaveBeenLastCalledWith('/meta-api-key', expect.objectContaining({
                                                                                                     data: {
-                                                                                                        'api-key': 'same...tail',
-                                                                                                        'base-url': baseUrl,
+                'api-key': 'same...tail',
+                'base-url': baseUrl,
                                                                                                     },
                                                                                                 }))
     } finally {
@@ -291,7 +292,7 @@ test('Claude uses just the rule editor rendered by the shared connection fields'
     const fields     = sourceCallback<React.ComponentType<Record<string, unknown>>>(
         'pages/ProviderFormFields.tsx', 'ProviderConnectionFields', {
             React, Input: Stub, PriorityField: Stub, WeightField: Stub, CredentialOverrideFields: Stub,
-            PrefixField: Stub, HeadersField: Stub,
+            PrefixField: Stub, HeadersField: Stub, CredentialConnectionPoolFields: Stub,
             RequestScopedErrorsField: () => React.createElement('section', { 'aria-label': 'Request error rules' }),
         },
     )
@@ -331,7 +332,7 @@ test('alias edits normalize channel keys before diffing and reject ambiguous cha
         const duplicate  = `${baseline}  CODEX: []\n`
         const validation = await oauthModelAliasEditorApi.validateConfigYaml(duplicate)
         expect(validation).toMatchObject({ valid: false, errors: [{ field: 'oauth-model-alias' }] })
-        await expect(oauthModelAliasEditorApi.saveConfigYaml(duplicate, 'revision', baseline)).rejects.toThrow()
+        await assert.rejects(oauthModelAliasEditorApi.saveConfigYaml(duplicate, 'revision', baseline), Error)
         expect(patch).toHaveBeenCalledTimes(1)
     } finally {
         patch.mockRestore()
@@ -377,3 +378,4 @@ test('the credentials deep link selects inspection and scrolls once its tab is r
         }
     }
 })
+

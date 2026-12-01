@@ -1,25 +1,26 @@
-import {getApiCallErrorMessage, prepareApiCallAuth} from '@/services/api/apiCall'
-import {apiClient} from '@/services/api/client'
-import {providersApi} from '@/services/api/providers'
-import {normalizeConfigResponse} from '@/services/api/transformers'
-import {buildHeaderObject, hasHeader} from '@/utils/headers'
-import {getErrorMessage} from '@/utils/helpers'
-import {expect, spyOn, test} from 'bun:test'
-import {sourceInitializer} from './sourceCallbacks'
+import { getApiCallErrorMessage, prepareApiCallAuth } from '@/services/api/apiCall'
+import { apiClient } from '@/services/api/client'
+import { providersApi } from '@/services/api/providers'
+import { normalizeConfigResponse } from '@/services/api/transformers'
+import { buildHeaderObject, hasHeader } from '@/utils/headers'
+import { getErrorMessage } from '@/utils/helpers'
+import { expect, spyOn, test } from 'bun:test'
+import { sourceInitializer } from './sourceCallbacks'
+import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
 
 const buildCodexResponsesEndpoint = sourceInitializer<(baseUrl: string) => string>(
     'pages/AiProvidersCodexEditPage.tsx',
     'buildCodexResponsesEndpoint',
-    {},
+    {}
 )
-const validateCodexProbeResponse  = sourceInitializer(
+const validateCodexProbeResponse = sourceInitializer(
     'pages/AiProvidersCodexEditPage.tsx',
     'validateCodexProbeResponse',
-    {},
+    {}
 )
 
 test('both Meta management consumers preserve all eleven adopted flat fields and stable identity', async () => {
-    const raw      = {
+    const raw = {
         'api-key': 'synthetic-meta',
         'auth-index': 'synthetic-meta-index',
         priority: 3,
@@ -34,12 +35,22 @@ test('both Meta management consumers preserve all eleven adopted flat fields and
         'request-retry': 0,
     }
     const expected = {
-        apiKey: raw['api-key'], authIndex: raw['auth-index'], priority: 3, weight: 2, prefix: 'private',
-        baseUrl: raw['base-url'], proxyUrl: raw['proxy-url'], headers: raw.headers, models: raw.models,
-        excludedModels: ['Model-*'], disableCooling: false, requestRetry: 0,
+        apiKey: raw['api-key'],
+        authIndex: raw['auth-index'],
+        priority: 3,
+        weight: 2,
+        prefix: 'private',
+        baseUrl: raw['base-url'],
+        proxyUrl: raw['proxy-url'],
+        headers: raw.headers,
+        models: raw.models,
+        excludedModels: ['Model-*'],
+        disableCooling: false,
+        requestRetry: 0,
     }
-    const get      = spyOn(apiClient, 'get').mockResolvedValue({ 'meta-api-key': [raw] })
-    const post     = spyOn(apiClient, 'post').mockResolvedValue({ status: 'ok' })
+    const get = spyOn(apiClient, 'get').mockResolvedValue({ 'meta-api-key': [raw] })
+    const restoreTransport = mockProviderWriteTransport()
+    const post = spyOn(apiClient, 'post')
     try {
         const dedicated = (await providersApi.getMetaConfigs())[0]
         expect(dedicated).toMatchObject(expected)
@@ -52,50 +63,43 @@ test('both Meta management consumers preserve all eleven adopted flat fields and
             }
         }
     } finally {
-        get.mockRestore();
+        restoreTransport()
+        get.mockRestore()
         post.mockRestore()
     }
 })
 
 for (const scenario of ['body-error', 'stream-error', 'unfinished', 'timeout', 'success'] as const) {
     test(`the actual Codex entry and shared connectivity consumer handle ${scenario}`, async () => {
-        const statuses: string[]                                              = []
-        const errors: string[]                                                = []
-        const notices: Array<[string, string]>                                = []
+        const statuses: string[] = []
+        const errors: string[] = []
+        const notices: Array<[string, string]> = []
         const requests: Array<[Record<string, unknown>, { timeout: number }]> = []
-        const t                                                               = (key: string) => key
-        const noop                                                            = () => {
-        }
-        const showTestError                                                   = (message: string) => {
-            statuses.push('error');
+        const t = (key: string) => key
+        const noop = () => {}
+        const showTestError = (message: string) => {
+            statuses.push('error')
             errors.push(message)
         }
-        const runConnectivityTest                                             = sourceInitializer<(
-            request: () => Promise<unknown>,
-            messages: unknown,
-        ) => Promise<void>>(
-            'hooks/useProviderConnectivityTestState.ts', 'runConnectivityTest', {
-                useCallback: <T>(value: T) => value,
-                previousConfigRef: { current: 'synthetic-signature' },
-                configSignature: 'synthetic-signature',
-                authGeneration: 1,
-                apiClient: { getAuthGeneration: () => 1 },
-                testRequestRef: { current: null },
-                setIsTesting: noop,
-                setTestStatus: (value: string) => statuses.push(value),
-                setTestMessage: noop,
-                showTestError,
-                showNotification: (message: string, kind: string) => notices.push([message, kind]),
-                getErrorMessage,
-                getApiCallErrorMessage,
-            },
-        )
-        const timeout                                                         = sourceInitializer<number>(
-            'pages/AiProvidersCodexEditPage.tsx',
-            'CODEX_TEST_TIMEOUT_MS',
-            {},
-        )
-        const run                                                             = sourceInitializer<() => Promise<void>>(
+        const runConnectivityTest = sourceInitializer<
+            (request: () => Promise<unknown>, messages: unknown) => Promise<void>
+        >('hooks/useProviderConnectivityTestState.ts', 'runConnectivityTest', {
+            useCallback: <T>(value: T) => value,
+            previousConfigRef: { current: 'synthetic-signature' },
+            configSignature: 'synthetic-signature',
+            authGeneration: 1,
+            apiClient: { getAuthGeneration: () => 1 },
+            testRequestRef: { current: null },
+            setIsTesting: noop,
+            setTestStatus: (value: string) => statuses.push(value),
+            setTestMessage: noop,
+            showTestError,
+            showNotification: (message: string, kind: string) => notices.push([message, kind]),
+            getErrorMessage,
+            getApiCallErrorMessage,
+        })
+        const timeout = sourceInitializer<number>('pages/AiProvidersCodexEditPage.tsx', 'CODEX_TEST_TIMEOUT_MS', {})
+        const run = sourceInitializer<() => Promise<void>>(
             'pages/AiProvidersCodexEditPage.tsx',
             'runCodexConnectivityTest',
             {
@@ -129,39 +133,40 @@ for (const scenario of ['body-error', 'stream-error', 'unfinished', 'timeout', '
                             const body = { error: { message: 'synthetic provider rejection' } }
                             return { statusCode: 200, header: {}, bodyText: JSON.stringify(body), body }
                         }
-                        const event = scenario === 'stream-error' ?
-                            {
-                                type: 'response.failed',
-                                response: { error: { message: 'synthetic stream rejection' } },
-                            } :
-                            { type: scenario === 'unfinished' ? 'response.created' : 'response.completed' }
-                        const body  = `data: ${JSON.stringify(event)}\r\n\r\n`
+                        const event =
+                            scenario === 'stream-error'
+                                ? {
+                                      type: 'response.failed',
+                                      response: { error: { message: 'synthetic stream rejection' } },
+                                  }
+                                : { type: scenario === 'unfinished' ? 'response.created' : 'response.completed' }
+                        const body = `data: ${JSON.stringify(event)}\r\n\r\n`
                         return { statusCode: 200, header: {}, bodyText: body, body }
                     },
                 },
-            },
+            }
         )
         await run()
         expect(requests).toHaveLength(1)
         expect(requests[0][0]).toMatchObject({
-                                                 method: 'POST',
-                                                 url: 'https://codex.synthetic.invalid/backend-api/codex/responses',
-                                                 proxyUrl: 'http://proxy.synthetic.invalid',
-                                             })
+            method: 'POST',
+            url: 'https://codex.synthetic.invalid/backend-api/codex/responses',
+            proxyUrl: 'http://proxy.synthetic.invalid',
+        })
         const payload = JSON.parse(String(requests[0][0].data))
         expect(payload).toMatchObject({
-                                          model: 'synthetic-model',
-                                          input: [{ role: 'user' }],
-                                          stream: true,
-                                          store: false,
-                                      })
+            model: 'synthetic-model',
+            input: [{ role: 'user' }],
+            stream: true,
+            store: false,
+        })
         expect(payload).not.toHaveProperty('max_tokens')
         expect(payload).not.toHaveProperty('max_completion_tokens')
         expect(payload).not.toHaveProperty('max_output_tokens')
         expect(requests[0][1].timeout).toBe(timeout)
         expect(timeout).toBeGreaterThan(0)
         if (scenario === 'success') {
-            expect(statuses).toContain('success');
+            expect(statuses).toContain('success')
             expect(errors).toEqual([])
         } else {
             expect(statuses).toContain('error')

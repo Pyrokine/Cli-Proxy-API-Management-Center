@@ -291,7 +291,7 @@ test('Antigravity grouped windows retain zero, descriptions, ordering and the ac
     const convert = sourceCallback<(state: unknown) => Array<{ percent: number; detail?: string }>>(
         'hooks/useCredentialQuota.ts',
         'fromAntigravity',
-        { formatQuotaResetTime: () => 'reset' },
+        { formatQuotaResetTime: () => 'reset', i18n: { t: (key: string) => key } },
     )
     expect(convert(value)[0]).toMatchObject({ percent: 0, detail: 'Shared window' })
 })
@@ -382,6 +382,8 @@ test(
         expect(states[1]).toMatchObject({ config: current })
         let patches = 0
         const save  = sourceCallback<() => Promise<void>>('pages/PluginManagementPage.tsx', 'handleSaveConfig', {
+            startPluginOperation: () => () => {
+            },
             editingPlugin: { id: 'synthetic' },
             isCurrentConnection: () => true,
             configReadState: 'error',

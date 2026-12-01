@@ -129,7 +129,9 @@ endpoint. Revoke a static management key by rotating it in the backend configura
   WebSocket authentication
 - API Keys: create, edit, and remove proxy client keys
 - AI Providers: manage Gemini, Codex, Claude, Vertex, and OpenAI-compatible entries, including base URLs, proxies,
-  headers, model aliases, excluded models, prefixes, multiple keys, and connection tests
+  headers, model aliases, excluded models, prefixes, multiple keys, and connection tests. When the backend supports
+  Vertex OpenAPI, the Vertex editor lets you select the region and API mode for a credential or override them for a
+  model
 - Claude Code configuration: keep a valid selected model; otherwise prefer DeepSeek V4.1 Flash (`deepseek-flash`), then
   `deepseek-v4-pro`, then the first configured model
 - Auth Files: upload, download, delete, filter, search, inspect supported models and recent request buckets, and manage

@@ -363,7 +363,8 @@ test(
                 tokens: { input_tokens: 5, output_tokens: 3, cached_tokens: 0, reasoning_tokens: 0, total_tokens: 8 },
             }
             for (const timestamp of ['2026-10-23 10:00:00', '2026-10-23T10:00:00Z', '2026-10-23T19:00:00+09:00']) {
-                const line = parseLogLine(`[${timestamp}] [${requestId}] [info] [request.go:42] 200 | POST /v1/responses`)
+                const line = parseLogLine(
+                    `[${timestamp}] [${requestId}] [info] [request.go:42] 200 | POST /v1/responses`)
 
                 const queries: EventsParams[]          = []
                 let details: UsageDetailWithEndpoint[] = []

@@ -10,7 +10,11 @@ import {
     VISUAL_CONFIG_PAYLOAD_VALUE_TYPE_OPTIONS,
     VISUAL_CONFIG_PROTOCOL_OPTIONS,
 } from '@/hooks/useVisualConfig'
-import {getPayloadModelHeaderError, isPluginStoreAuthMatchMissing} from '@/hooks/visualConfigCodec'
+import {
+    getPayloadModelHeaderError,
+    isPluginStoreAuthMatchMissing,
+    payloadReplaceRuleError,
+} from '@/hooks/visualConfigCodec'
 import {type ModelCatalogRow, modelsApi} from '@/services/api/models'
 import {useAuthStore, useConfigStore, useNotificationStore} from '@/stores'
 import type {
@@ -22,12 +26,19 @@ import type {
     PayloadParamEntry,
     PayloadParamValidationErrorCode,
     PayloadParamValueType,
+    PayloadReplacement,
+    PayloadReplaceRule,
     PayloadRule,
     PluginStoreAuthApplyTo,
     PluginStoreAuthRule,
     PluginStoreAuthType,
 } from '@/types/visualConfig'
-import {EMPTY_API_KEY_MODEL_RULE, isApiKeyModelRuleEmpty, makeClientId} from '@/types/visualConfig'
+import {
+    EMPTY_API_KEY_MODEL_RULE,
+    isApiKeyModelRuleEmpty,
+    makeClientId,
+    PAYLOAD_REPLACE_ROLES,
+} from '@/types/visualConfig'
 import {cloneApiKeyModelRule, isApiKeyPolicyConfigured, validateApiKeyPolicyDraft} from '@/utils/apiKeyPolicy'
 import {copyToClipboard} from '@/utils/clipboard'
 import {maskApiKey} from '@/utils/format'
@@ -3154,6 +3165,290 @@ export const PayloadFilterRulesEditor = memo(function PayloadFilterRulesEditor({
                     {t('config_management.visual.payload_rules.add_rule')}
                 </Button>
             </div>
+        </div>
+    )
+})
+
+const newReplacement = (): PayloadReplacement => ({ id: makeClientId(), regex: false, source: '', replacement: '' })
+const newReplaceRule = (id = makeClientId()): PayloadReplaceRule => ({
+    id,
+    models: [{ id: makeClientId(), name: '' }],
+    target: { kind: 'role', role: 'user', all: true, positions: '' },
+    replacements: [newReplacement()],
+})
+
+function moveEntry<T>(items: T[], index: number, offset: -1 | 1): T[] {
+    const next        = items.slice()
+    const destination = index + offset
+    if (destination >= 0 && destination < next.length) {
+        const item        = next[index]!
+        next[index]       = next[destination]!
+        next[destination] = item
+    }
+    return next
+}
+
+export const PayloadReplaceRulesEditor = memo(function PayloadReplaceRulesEditor({
+                                                                                     value, disabled, onChange,
+                                                                                 }: {
+    value: PayloadReplaceRule[];
+    disabled?: boolean;
+    onChange: (value: PayloadReplaceRule[]) => void
+}) {
+    const { t }           = useTranslation()
+    const hintPrefix      = useId()
+    const copy            = (key: string) => t(`config_management.visual.payload_replace.${key}`)
+    const rules           = (key: string) => t(`config_management.visual.payload_rules.${key}`)
+    const deletion        = t('config_management.visual.common.delete')
+    const replaceRule     = (id: string, patch: Partial<PayloadReplaceRule>) =>
+        onChange(value.map((entry) => entry.id === id ? { ...entry, ...patch } : entry))
+    const orderActions    = (index: number, count: number, move: (offset: -1 | 1) => void) => (
+        <>
+            <Button type='button' size='sm' variant='ghost' disabled={disabled || index === 0}
+                    onClick={() => move(-1)}>{copy('move_earlier')}</Button>
+            <Button type='button' size='sm' variant='ghost' disabled={disabled || index === count - 1}
+                    onClick={() => move(1)}>{copy('move_later')}</Button>
+        </>
+    )
+    const sectionReadOnly = value.some((rule) => rule.unsupported === 'section')
+    return (
+        <div className={styles.blockStack}>
+            <p className='hint'>{copy('ordered_hint')}</p>
+            {value.map((rule, ruleIndex) => {
+                const { target }        = rule
+                const error             = payloadReplaceRuleError(rule)
+                const updateModel       = (id: string, patch: Partial<PayloadModelEntry>) => replaceRule(rule.id, {
+                    models: rule.models.map((model) => model.id === id ? { ...model, ...patch } : model),
+                })
+                const updateReplacement = (id: string, patch: Partial<PayloadReplacement>) => replaceRule(rule.id, {
+                    replacements: rule.replacements.map((item) => item.id === id ? { ...item, ...patch } : item),
+                })
+                return (
+                    <div key={rule.id} className={styles.ruleCard}>
+                        <div className={styles.ruleCardHeader}>
+                            <div className={styles.ruleCardTitle}>{rules('rule')} {ruleIndex + 1}</div>
+                            {!sectionReadOnly && <div className={styles.actionRow}>
+                                {orderActions(
+                                    ruleIndex,
+                                    value.length,
+                                    (offset) => onChange(moveEntry(value, ruleIndex, offset)),
+                                )}
+                                <Button type='button' size='sm' variant='ghost' disabled={disabled}
+                                        onClick={() => onChange(value.filter((entry) => entry.id !==
+                                                                                        rule.id))}>{deletion}</Button>
+                            </div>}
+                        </div>
+                        {rule.unsupported ? (
+                            <div className={styles.blockStack}>
+                                <p className='error-box' role='status'>{copy('unsupported')}</p>
+                                {!sectionReadOnly &&
+                                 <Button type='button' size='sm' variant='secondary' disabled={disabled}
+                                         onClick={() => onChange(value.map((entry) => entry.id === rule.id ?
+                                                                                      newReplaceRule(rule.id) :
+                                                                                      entry))}>
+                                     {copy('reset_rule')}
+                                 </Button>}
+                            </div>
+                        ) : (
+                             <>
+                                 <div className={styles.blockLabel}>{rules('models')}</div>
+                                 {rule.models.map((model) => (
+                                     <div key={model.id} className={styles.blockStack}>
+                                         <div className={styles.payloadFilterModelRow}>
+                                             <Input value={model.name}
+                                                    onChange={(e) => updateModel(model.id, { name: e.target.value })}
+                                                    aria-label={rules('model_name')} placeholder={rules('model_name')}
+                                                    disabled={disabled} />
+                                             <Select value={model.protocol ?? ''} disabled={disabled}
+                                                     ariaLabel={rules('provider_type')}
+                                                     options={VISUAL_CONFIG_PROTOCOL_OPTIONS.map(({
+                                                                                                      value,
+                                                                                                      labelKey,
+                                                                                                      defaultLabel,
+                                                                                                  }) => ({
+                                                         value, label: t(labelKey, { defaultValue: defaultLabel }),
+                                                     }))}
+                                                     onChange={(protocol) => updateModel(
+                                                         model.id,
+                                                         {
+                                                             protocol: protocol ||
+                                                                       undefined,
+                                                         },
+                                                     )} />
+                                             <Button type='button' size='sm' variant='ghost' disabled={disabled}
+                                                     onClick={() => replaceRule(
+                                                         rule.id,
+                                                         {
+                                                             models: rule.models.filter((m) => m.id !==
+                                                                                               model.id),
+                                                         },
+                                                     )}>
+                                                 {deletion}
+                                             </Button>
+                                         </div>
+                                         <PayloadConditionsEditor model={model} disabled={Boolean(disabled)}
+                                                                  onChange={(patch) => updateModel(model.id, patch)} />
+                                     </div>
+                                 ))}
+                                 <div className={styles.actionRow}>
+                                     <Button type='button' size='sm' variant='secondary' disabled={disabled}
+                                             onClick={() => replaceRule(
+                                                 rule.id,
+                                                 {
+                                                     models: [
+                                                         ...rule.models,
+                                                         { id: makeClientId(), name: '' },
+                                                     ],
+                                                 },
+                                             )}>
+                                         {rules('add_model')}
+                                     </Button>
+                                 </div>
+                                 <Select value={target.kind} disabled={disabled} ariaLabel={copy('target')}
+                                         options={['role', 'paths'].map((type) => ({ value: type, label: copy(type) }))}
+                                         onChange={(kind) => replaceRule(rule.id, {
+                                             target: kind === 'paths' ?
+                                                 { kind, paths: [] } :
+                                                 { kind: 'role', role: 'user', all: true, positions: '' },
+                                         })} />
+                                 {target.kind === 'role' ? (
+                                     <>
+                                         <div className={styles.payloadFilterModelRow}>
+                                             <Select value={target.role} disabled={disabled} ariaLabel={copy('role')}
+                                                     options={PAYLOAD_REPLACE_ROLES.map((role) => ({
+                                                         value: role,
+                                                         label: copy(role),
+                                                     }))}
+                                                     onChange={(value) => {
+                                        const role = PAYLOAD_REPLACE_ROLES.find((candidate) => candidate ===
+                                                                                                                value)
+                                                         if (role) {
+                                                             replaceRule(rule.id, { target: { ...target, role } })
+                                                         }
+                                                     }} />
+                                             <Select value={target.all ? 'all' : 'positions'} disabled={disabled}
+                                                     ariaLabel={copy('scope')}
+                                                     options={['all', 'positions'].map((scope) => ({
+                                                         value: scope,
+                                                         label: copy(scope),
+                                                     }))}
+                                                     onChange={(scope) => replaceRule(
+                                                         rule.id,
+                                                         {
+                                                             target: {
+                                                                 ...target,
+                                                                 all: scope === 'all',
+                                                             },
+                                                         },
+                                                     )} />
+                                         </div>
+                                         {!target.all &&
+                                          <Input label={copy('positions')} hint={copy('positions_hint')}
+                                                 disabled={disabled}
+                                                 value={target.positions} onChange={(e) => replaceRule(rule.id, {
+                                              target: { ...target, positions: e.target.value },
+                                          })} />}
+                                     </>
+                                 ) : (
+                                      <StringListEditor disabled={disabled} value={target.paths}
+                                                        placeholder={copy('paths')}
+                                                        onChange={(paths) => replaceRule(
+                                                            rule.id,
+                                                            {
+                                                                target: {
+                                                                    ...target,
+                                                                    paths,
+                                                                },
+                                                            },
+                                                        )} />
+                                  )}
+                                 <div className={styles.blockLabel}>{copy('replacements')}</div>
+                                 {rule.replacements.map((item, index) => (
+                                     <div key={item.id} className={styles.blockStack}>
+                                         <Select value={item.regex ? 'regex' : 'literal'} disabled={disabled}
+                                                 ariaLabel={copy('match_type')}
+                                                 options={['literal', 'regex'].map((type) => ({
+                                                     value: type,
+                                                     label: copy(type),
+                                                 }))}
+                                                 onChange={(kind) => updateReplacement(
+                                                     item.id,
+                                                     { regex: kind === 'regex' },
+                                                 )} />
+                                         <label className={styles.blockStack}>
+                                             <span className={styles.blockLabel}>{copy(item.regex ?
+                                                                                       'regex' :
+                                                                                       'source')}</span>
+                                             <textarea className={`input ${styles.payloadJsonInput}`} rows={2}
+                                                       value={item.source}
+                                                       disabled={disabled} onChange={(e) => updateReplacement(
+                                                 item.id,
+                                                 { source: e.target.value },
+                                             )} />
+                                         </label>
+                                         <label className={styles.blockStack}>
+                                             <span className={styles.blockLabel}>{copy('replacement')}</span>
+                                             <textarea className={`input ${styles.payloadJsonInput}`} rows={2}
+                                                       value={item.replacement}
+                                                       disabled={disabled} aria-describedby={`${hintPrefix}-${item.id}`}
+                                                       onChange={(e) => updateReplacement(
+                                                           item.id,
+                                                           { replacement: e.target.value },
+                                                       )} />
+                                         </label>
+                                         <span className='hint'
+                                               id={`${hintPrefix}-${item.id}`}>{copy('empty_hint')}</span>
+                                         <div className={styles.actionRow}>
+                                             {orderActions(
+                                                 index,
+                                                 rule.replacements.length,
+                                                 (offset) => replaceRule(rule.id, {
+                                                     replacements: moveEntry(
+                                                         rule.replacements,
+                                                         index,
+                                                         offset,
+                                                     ),
+                                                 }),
+                                             )}
+                                             <Button type='button' size='sm' variant='ghost' disabled={disabled}
+                                                     onClick={() => replaceRule(
+                                                         rule.id,
+                                                         {
+                                                replacements: rule.replacements.filter((entry) => entry.id !==
+                                                                                                               item.id),
+                                                         },
+                                                     )}>
+                                                 {deletion}
+                                             </Button>
+                                         </div>
+                                     </div>
+                                 ))}
+                                 <div className={styles.actionRow}>
+                                     <Button type='button' size='sm' variant='secondary' disabled={disabled}
+                                             onClick={() => replaceRule(
+                                                 rule.id,
+                                                 {
+                                                     replacements: [
+                                                         ...rule.replacements,
+                                                         newReplacement(),
+                                                     ],
+                                                 },
+                                             )}>
+                                         {copy('add_replacement')}
+                                     </Button>
+                                 </div>
+                                 {error && <p className='error-box' role='status'>{copy(error)}</p>}
+                             </>
+                         )}
+                    </div>
+                )
+            })}
+            {!sectionReadOnly && <div className={styles.actionRow}>
+                <Button type='button' size='sm' variant='secondary'
+                        onClick={() => onChange([...value, newReplaceRule()])} disabled={disabled}>
+                    {rules('add_rule')}
+                </Button>
+            </div>}
         </div>
     )
 })

@@ -1,23 +1,81 @@
-import {getModelEntriesValidationKey, type ModelEntry} from '@/components/ui/modelInputListUtils'
-import {useEditPageNavigation} from '@/hooks/useEditPageNavigation'
-import {useUnsavedChangesGuard} from '@/hooks/useUnsavedChangesGuard'
-import {apiClient} from '@/services/api/client'
-import {useAuthStore, useConfigStore, useNotificationStore} from '@/stores'
-import type {CredentialOverrides, RequestScopedErrorRule} from '@/types'
-import type {RawConfigSection} from '@/types/config'
-import {getCredentialRetryValidationKey} from '@/utils/credentialOverrides'
-import {normalizeHeaderEntries} from '@/utils/headers'
-import {parseIndexParam} from '@/utils/helpers'
-import {type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState} from 'react'
-import {useTranslation} from 'react-i18next'
-import {useParams} from 'react-router'
+import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer'
+import { getModelEntriesValidationKey, type ModelEntry } from '@/components/ui/modelInputListUtils'
+import { useEditPageNavigation } from '@/hooks/useEditPageNavigation'
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
+import { apiClient } from '@/services/api/client'
+import { useAuthStore, useConfigStore, useNotificationStore } from '@/stores'
+import type { CredentialOverrides, RequestScopedErrorRule } from '@/types'
+import type { RawConfigSection } from '@/types/config'
+import { getCredentialRetryValidationKey } from '@/utils/credentialOverrides'
+import { normalizeHeaderEntries } from '@/utils/headers'
+import { parseIndexParam } from '@/utils/helpers'
+import {
+    type Dispatch,
+    type SetStateAction,
+    useCallback,
+    useContext,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from 'react'
+import { useTranslation } from 'react-i18next'
+import { UNSAFE_DataRouterContext, useLocation, useParams } from 'react-router'
 
-export {normalizeModelEntriesForSignature} from '@/utils/modelMetadata'
+export { normalizeModelEntriesForSignature } from '@/utils/modelMetadata'
+
+export function useProviderEditorCurrent(withModels = false) {
+    const { pathname } = useLocation()
+    const router = useContext(UNSAFE_DataRouterContext)?.router
+    const layer = usePageTransitionLayer()
+    const isCurrentLayer = !layer || layer.status === 'current'
+    const path = pathname.replace(/\/+$/, '').toLowerCase()
+    const root = withModels ? path.replace(/\/models$/, '') : path
+    // Outgoing transition layers can still be mounted with their old location.
+    const editor = useMemo(() => {
+        let owner: symbol | null = null
+        return {
+            read: () => owner,
+            subscribe: (notify: () => void) => {
+                const update = (pathname: string) => {
+                    const current = pathname.replace(/\/+$/, '').toLowerCase()
+                    const withinEditor = current === root || (withModels && current === `${root}/models`)
+                    const nextOwner = isCurrentLayer && withinEditor ? (owner ?? Symbol()) : null
+                    if (owner !== nextOwner) {
+                        owner = nextOwner
+                        notify()
+                    }
+                }
+                const unsubscribe = router?.subscribe(({ location }) => update(location.pathname))
+                update(router?.state.location.pathname ?? root)
+                return () => {
+                    owner = null
+                    unsubscribe?.()
+                }
+            },
+        }
+    }, [isCurrentLayer, root, router, withModels])
+    const owner = useSyncExternalStore(editor.subscribe, editor.read, editor.read)
+    const mountedEditor = useRef<typeof editor | null>(null)
+    useLayoutEffect(() => {
+        mountedEditor.current = editor
+        return () => {
+            mountedEditor.current = null
+        }
+    }, [editor])
+    return useCallback(
+        () => mountedEditor.current === editor && owner !== null && editor.read() === owner,
+        [editor, owner]
+    )
+}
 
 // ---- Generic form state constraint ----
 
 interface BaseFormState extends CredentialOverrides {
     requestScopedErrors?: RequestScopedErrorRule[]
+    connectionPool?: unknown
     apiKey: string
     priority?: number
     weight?: number
@@ -60,10 +118,10 @@ export interface ProviderEditFormConfig<TForm extends BaseFormState, TConfig ext
     formToPayload: (form: TForm) => TConfig
 
     /** Create one provider entry without replacing the current server list. */
-    createConfig: (config: TConfig) => Promise<unknown>
+    createConfig: (config: TConfig) => Promise<TConfig[]>
 
     /** Update one provider entry using its stable server identity when available. */
-    updateConfig: (index: number, config: TConfig, original: TConfig) => Promise<unknown>
+    updateConfig: (index: number, config: TConfig, original: TConfig) => Promise<TConfig[]>
 
     /** Optional pre-save validation. Return an error notification key to abort, or undefined to proceed. */
     validateBeforeSave?: (form: TForm, original?: TConfig) => string | undefined
@@ -113,20 +171,24 @@ interface ProviderEditFormReturn<TForm extends BaseFormState, TConfig extends { 
  * Encapsulates: config loading, form state, dirty tracking, unsaved-changes guard, save logic.
  */
 export function useProviderEditForm<TForm extends BaseFormState, TConfig extends { authIndex?: string }>(
-    config: ProviderEditFormConfig<TForm, TConfig>,
+    config: ProviderEditFormConfig<TForm, TConfig>
 ): ProviderEditFormReturn<TForm, TConfig> {
-    const { t }  = useTranslation()
+    const { t } = useTranslation()
     const params = useParams<{ index?: string }>()
 
     const { showNotification } = useNotificationStore()
-    const connectionStatus     = useAuthStore((state) => state.connectionStatus)
-    const authGeneration       = useAuthStore(() => apiClient.getAuthGeneration())
-    const isCurrent            = useCallback(() => apiClient.getAuthGeneration() === authGeneration, [authGeneration])
-    const disableControls      = connectionStatus !== 'connected'
+    const connectionStatus = useAuthStore(state => state.connectionStatus)
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
+    const ownsEditor = useProviderEditorCurrent()
+    const isCurrent = useCallback(
+        () => apiClient.getAuthGeneration() === authGeneration && ownsEditor(),
+        [authGeneration, ownsEditor]
+    )
+    const disableControls = connectionStatus !== 'connected'
 
-    const fetchConfig       = useConfigStore((state) => state.fetchConfig)
-    const updateConfigValue = useConfigStore((state) => state.updateConfigValue)
-    const clearCache        = useConfigStore((state) => state.clearCache)
+    const fetchConfig = useConfigStore(state => state.fetchConfig)
+    const updateConfigValue = useConfigStore(state => state.updateConfigValue)
+    const clearCache = useConfigStore(state => state.clearCache)
 
     const configHelpers = useMemo(() => {
         const assertCurrent = () => {
@@ -152,44 +214,44 @@ export function useProviderEditForm<TForm extends BaseFormState, TConfig extends
         }
     }, [clearCache, fetchConfig, isCurrent, t, updateConfigValue])
 
-    const hasIndexParam                             = typeof params.index === 'string'
-    const editIndex                                 = useMemo(() => parseIndexParam(params.index), [params.index])
-    const invalidIndexParam                         = hasIndexParam && editIndex === null
-    const [storedConfigs, setConfigs]               = useState<TConfig[]>([])
-    const [loadedSource, setLoadedSource]           = useState<{
-                                                                   generation: number;
-                                                                   index: number | null
-                                                               } | null>(null)
-    const [savingGeneration, setSavingGeneration]   = useState<number | null>(null)
-    const saving                                    = savingGeneration === authGeneration
-    const setSaving                                 = useCallback((value: boolean) => {
-        if (isCurrent()) {
-            setSavingGeneration(value ? authGeneration : null)
-        }
-    }, [authGeneration, isCurrent])
-    const [error, setError]                         = useState('')
-    const [emptyForm]                               = useState(config.buildEmptyForm)
-    const [storedForm, setStoredForm]               = useState(emptyForm)
-    const [baselineSignature, setBaselineSignature] = useState(() => config.buildSignature(emptyForm))
-    const sourceLoaded                              = loadedSource?.generation ===
-                                                      authGeneration &&
-                                                      loadedSource.index ===
-                                                      editIndex
-    const configs                                   = useMemo(
-        () => sourceLoaded ? storedConfigs : [],
-        [sourceLoaded, storedConfigs],
+    const hasIndexParam = typeof params.index === 'string'
+    const editIndex = useMemo(() => parseIndexParam(params.index), [params.index])
+    const invalidIndexParam = hasIndexParam && editIndex === null
+    const [storedConfigs, setConfigs] = useState<TConfig[]>([])
+    const [loadedSource, setLoadedSource] = useState<{
+        generation: number
+        index: number | null
+    } | null>(null)
+    const [savingOwner, setSavingOwner] = useState<(() => boolean) | null>(null)
+    const saving = savingOwner === isCurrent
+    const setSaving = useCallback(
+        (value: boolean) => {
+            if (isCurrent()) {
+                setSavingOwner(() => (value ? isCurrent : null))
+            }
+        },
+        [isCurrent]
     )
-    const form                                      = sourceLoaded ? storedForm : emptyForm
-    const resolvedLoading                           = !sourceLoaded
-    const setForm: Dispatch<SetStateAction<TForm>>  = useCallback((action) => {
-        if (isCurrent()) {
-            setStoredForm(action)
-        }
-    }, [isCurrent])
+    const [error, setError] = useState('')
+    const [emptyForm] = useState(config.buildEmptyForm)
+    const [storedForm, setStoredForm] = useState(emptyForm)
+    const [baselineSignature, setBaselineSignature] = useState(() => config.buildSignature(emptyForm))
+    const sourceLoaded = loadedSource?.generation === authGeneration && loadedSource.index === editIndex
+    const configs = useMemo(() => (sourceLoaded ? storedConfigs : []), [sourceLoaded, storedConfigs])
+    const form = sourceLoaded ? storedForm : emptyForm
+    const resolvedLoading = !sourceLoaded
+    const setForm: Dispatch<SetStateAction<TForm>> = useCallback(
+        action => {
+            if (isCurrent()) {
+                setStoredForm(action)
+            }
+        },
+        [isCurrent]
+    )
 
     const invalidIndex = editIndex !== null && !configs[editIndex]
 
-    const title = editIndex !== null ? t(config.i18n.editTitle) : t(config.i18n.addTitle)
+    const title = editIndex === null ? t(config.i18n.addTitle) : t(config.i18n.editTitle)
 
     // ---- Navigation ----
 
@@ -211,12 +273,12 @@ export function useProviderEditForm<TForm extends BaseFormState, TConfig extends
 
             config
                 .loadConfigs(configHelpers)
-                .then((result) => {
+                .then(result => {
                     if (cancelled || !isCurrent()) {
                         return
                     }
-                    const entry     = editIndex === null ? undefined : result[editIndex]
-                    const nextForm  = entry ? config.configToForm(entry) : emptyForm
+                    const entry = editIndex === null ? undefined : result[editIndex]
+                    const nextForm = entry ? config.configToForm(entry) : emptyForm
                     const signature = config.buildSignature(nextForm)
                     setConfigs(result)
                     setStoredForm(nextForm)
@@ -246,29 +308,30 @@ export function useProviderEditForm<TForm extends BaseFormState, TConfig extends
     // ---- Dirty tracking ----
 
     const currentSignature = useMemo(() => config.buildSignature(form), [config, form])
-    const isDirty          = baselineSignature !== currentSignature
+    const isDirty = baselineSignature !== currentSignature
 
     // ---- Unsaved changes guard ----
 
-    const canSave  = !disableControls && !saving && !resolvedLoading && !invalidIndexParam && !invalidIndex &&
-                     !getCredentialRetryValidationKey(form.requestRetry) &&
-                     !getModelEntriesValidationKey(form.modelEntries)
-    const canGuard = isDirty && !resolvedLoading && !saving && !invalidIndexParam && !invalidIndex
+    const isEditorReady = !resolvedLoading && !saving && !invalidIndexParam && !invalidIndex
+    const canSave =
+        isEditorReady &&
+        !disableControls &&
+        !getCredentialRetryValidationKey(form.requestRetry) &&
+        !getModelEntriesValidationKey(form.modelEntries)
+    const canGuard = isDirty && isEditorReady
 
     const { allowNextNavigation } = useUnsavedChangesGuard({
-                                                               enabled: canGuard,
-                                                               shouldBlock: ({ currentLocation, nextLocation }) =>
-                                                                   isDirty &&
-                                                                   currentLocation.pathname !==
-                                                                   nextLocation.pathname,
-                                                               dialog: {
-                                                                   title: t('common.unsaved_changes_title'),
-                                                                   message: t('common.unsaved_changes_message'),
-                                                                   confirmText: t('common.leave'),
-                                                                   cancelText: t('common.stay'),
-                                                                   variant: 'danger',
-                                                               },
-                                                           })
+        enabled: canGuard,
+        shouldBlock: ({ currentLocation, nextLocation }) =>
+            isDirty && currentLocation.pathname !== nextLocation.pathname,
+        dialog: {
+            title: t('common.unsaved_changes_title'),
+            message: t('common.unsaved_changes_message'),
+            confirmText: t('common.leave'),
+            cancelText: t('common.stay'),
+            variant: 'danger',
+        },
+    })
 
     // ---- Save ----
 
@@ -277,8 +340,9 @@ export function useProviderEditForm<TForm extends BaseFormState, TConfig extends
             return
         }
 
+        const original = editIndex === null ? undefined : configs[editIndex]
         if (config.validateBeforeSave) {
-            const validationError = config.validateBeforeSave(form, editIndex !== null ? configs[editIndex] : undefined)
+            const validationError = config.validateBeforeSave(form, original)
             if (validationError) {
                 showNotification(t(validationError), 'error')
                 return
@@ -288,8 +352,7 @@ export function useProviderEditForm<TForm extends BaseFormState, TConfig extends
         setSaving(true)
         setError('')
         try {
-            const payload  = config.formToPayload(form)
-            const original = editIndex !== null ? configs[editIndex] : undefined
+            const payload = config.formToPayload(form)
             if (editIndex !== null && !original) {
                 const message = t('common.invalid_provider_index')
                 setError(message)
@@ -297,40 +360,18 @@ export function useProviderEditForm<TForm extends BaseFormState, TConfig extends
                 return
             }
 
-            if (editIndex !== null && original) {
-                await config.updateConfig(editIndex, payload, original)
-            } else {
-                await config.createConfig(payload)
-            }
+            const nextList =
+                editIndex !== null && original
+                    ? await config.updateConfig(editIndex, payload, original)
+                    : await config.createConfig(payload)
             if (!isCurrent()) {
                 return
             }
 
-            const localValue = editIndex !== null && original
-                               ? ({ ...payload, authIndex: original.authIndex } as TConfig)
-                               : payload
-            const localList  = editIndex !== null
-                               ? configs.map((item, idx) => (idx === editIndex ? localValue : item))
-                               : [...configs, localValue]
             showNotification(
-                editIndex !== null ? t(config.i18n.saveSuccessEdit) : t(config.i18n.saveSuccessAdd),
-                'success',
+                editIndex === null ? t(config.i18n.saveSuccessAdd) : t(config.i18n.saveSuccessEdit),
+                'success'
             )
-
-            let nextList = localList
-            try {
-                nextList = await config.loadConfigs(configHelpers)
-            } catch (refreshError: unknown) {
-                if (!isCurrent()) {
-                    return
-                }
-                const message = refreshError instanceof Error ? refreshError.message : ''
-                showNotification(`${t('notification.refresh_failed')}: ${message}`, 'warning')
-            }
-            if (!isCurrent()) {
-                return
-            }
-
             setConfigs(nextList)
             configHelpers.updateConfigValue(config.configKey, nextList)
             allowNextNavigation()
@@ -349,19 +390,19 @@ export function useProviderEditForm<TForm extends BaseFormState, TConfig extends
             }
         }
     }, [
-                                       allowNextNavigation,
-                                       canSave,
-                                       config,
-                                       configHelpers,
-                                       configs,
-                                       editIndex,
-                                       form,
-                                       handleBack,
-                                       isCurrent,
-                                       setSaving,
-                                       showNotification,
-                                       t,
-                                   ])
+        allowNextNavigation,
+        canSave,
+        config,
+        configHelpers,
+        configs,
+        editIndex,
+        form,
+        handleBack,
+        isCurrent,
+        setSaving,
+        showNotification,
+        t,
+    ])
 
     return {
         form,
@@ -396,6 +437,7 @@ export const buildBaseSignatureFields = (form: BaseFormState) => ({
     weight: form.weight !== undefined && Number.isFinite(form.weight) ? form.weight : null,
     disableCooling: form.disableCooling ?? null,
     requestRetry: form.requestRetry?.toString() ?? null,
+    connectionPool: form.connectionPool,
     requestScopedErrors: form.requestScopedErrors ?? null,
     prefix: String(form.prefix ?? '').trim(),
     baseUrl: String(form.baseUrl ?? '').trim(),

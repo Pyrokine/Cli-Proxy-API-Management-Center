@@ -1,4 +1,4 @@
-import type {ModelEntry} from '@/components/ui/modelInputListUtils'
+import type { ModelEntry } from '@/components/ui/modelInputListUtils'
 import type {
     ApiKeyEntry,
     CredentialOverrides,
@@ -6,9 +6,9 @@ import type {
     ProviderKeyConfig,
     RequestScopedErrorRule,
 } from '@/types'
-import type {HeaderEntry} from '@/utils/headers'
+import type { HeaderEntry } from '@/utils/headers'
 
-export type {ModelEntry} from '@/components/ui/modelInputListUtils'
+export type { ModelEntry } from '@/components/ui/modelInputListUtils'
 
 export interface OpenAIFormState extends CredentialOverrides {
     requestScopedErrors?: RequestScopedErrorRule[]
@@ -19,18 +19,22 @@ export interface OpenAIFormState extends CredentialOverrides {
     headers: HeaderEntry[]
     authIndex?: string
     modelEntries: ModelEntry[]
-    apiKeyEntries: ApiKeyEntry[]
+    apiKeyEntries: (ApiKeyEntry & { originalProxyUrl?: string })[]
+    connectionPool?: unknown
     disabled?: boolean
     supportPromptCacheKey?: boolean
 }
 
 export type GeminiFormState = Omit<GeminiKeyConfig, 'headers' | 'models'> & {
+    originalProxyUrl?: string
     headers: HeaderEntry[]
     modelEntries: ModelEntry[]
     excludedText: string
 }
 
 export type ProviderFormState = Omit<ProviderKeyConfig, 'headers'> & {
+    originalProxyUrl?: string
+    originalNativeToolSearch?: boolean | null
     headers: HeaderEntry[]
     modelEntries: ModelEntry[]
     excludedText: string

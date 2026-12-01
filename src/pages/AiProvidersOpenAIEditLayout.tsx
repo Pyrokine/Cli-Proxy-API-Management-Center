@@ -1,21 +1,21 @@
-import type {OpenAIFormState} from '@/components/providers/types'
-import {buildApiKeyEntry} from '@/components/providers/utils'
-import {entriesToModels, getModelEntriesValidationKey, modelsToEntries} from '@/components/ui/modelInputListUtils'
-import {normalizeModelEntriesForSignature} from '@/hooks/useProviderEditForm'
-import {useProviderEditLayout} from '@/hooks/useProviderEditLayout'
-import {providersApi} from '@/services/api'
-import {useConfigStore, useNotificationStore, useOpenAIEditDraftStore} from '@/stores'
-import type {KeyTestStatus} from '@/stores/useOpenAIEditDraftStore'
-import type {ApiKeyEntry, OpenAIProviderConfig} from '@/types'
-import {getCredentialRetryValidationKey, getRequestScopedErrorsValidationKey} from '@/utils/credentialOverrides'
-import {getCredentialWeightValidationKey} from '@/utils/credentialWeight'
-import {buildHeaderObject, headersToEntries, normalizeHeaderEntries} from '@/utils/headers'
-import {getErrorMessage} from '@/utils/helpers'
-import type {ModelInfo} from '@/utils/models'
-import type {Dispatch, SetStateAction} from 'react'
-import {useCallback} from 'react'
-import {useTranslation} from 'react-i18next'
-import {Outlet} from 'react-router'
+import type { OpenAIFormState } from '@/components/providers/types'
+import { buildApiKeyEntry } from '@/components/providers/utils'
+import { entriesToModels, getModelEntriesValidationKey, modelsToEntries } from '@/components/ui/modelInputListUtils'
+import { normalizeModelEntriesForSignature } from '@/hooks/useProviderEditForm'
+import { useProviderEditLayout } from '@/hooks/useProviderEditLayout'
+import { providersApi } from '@/services/api'
+import { useConfigStore, useNotificationStore, useOpenAIEditDraftStore } from '@/stores'
+import type { KeyTestStatus } from '@/stores/useOpenAIEditDraftStore'
+import type { ApiKeyEntry, OpenAIProviderConfig } from '@/types'
+import { getCredentialRetryValidationKey, getRequestScopedErrorsValidationKey } from '@/utils/credentialOverrides'
+import { getCredentialWeightValidationKey } from '@/utils/credentialWeight'
+import { buildHeaderObject, headersToEntries, normalizeHeaderEntries } from '@/utils/headers'
+import { getErrorMessage } from '@/utils/helpers'
+import type { ModelInfo } from '@/utils/models'
+import type { Dispatch, SetStateAction } from 'react'
+import { useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Outlet } from 'react-router'
 
 export type OpenAIEditOutletContext = {
     hasIndexParam: boolean
@@ -52,15 +52,15 @@ const normalizeKeyHeaders = (headers: ApiKeyEntry['headers']) => {
         return []
     }
     return Object.entries(headers)
-                 .map(([key, value]) => ({ key: String(key ?? '').trim(), value: String(value ?? '').trim() }))
-                 .filter((entry) => entry.key || entry.value)
-                 .sort((a, b) => {
-                     const byKey = a.key.toLowerCase().localeCompare(b.key.toLowerCase())
-                     if (byKey !== 0) {
-                         return byKey
-                     }
-                     return a.value.localeCompare(b.value)
-                 })
+        .map(([key, value]) => ({ key: String(key ?? '').trim(), value: String(value ?? '').trim() }))
+        .filter(entry => entry.key || entry.value)
+        .sort((a, b) => {
+            const byKey = a.key.toLowerCase().localeCompare(b.key.toLowerCase())
+            if (byKey !== 0) {
+                return byKey
+            }
+            return a.value.localeCompare(b.value)
+        })
 }
 
 const normalizeApiKeyEntries = (entries: ApiKeyEntry[]) =>
@@ -70,40 +70,47 @@ const normalizeApiKeyEntries = (entries: ApiKeyEntry[]) =>
             proxyUrl: string
             authIndex: string
             weight: number | null
+            connectionPool?: unknown
             disabled: boolean
             headers: Array<{ key: string; value: string }>
         }>
     >((acc, entry) => {
-        const apiKey    = String(entry?.apiKey ?? '').trim()
-        const proxyUrl  = String(entry?.proxyUrl ?? '').trim()
+        const apiKey = String(entry?.apiKey ?? '').trim()
+        const proxyUrl = String(entry?.proxyUrl ?? '').trim()
         const authIndex = String(entry?.authIndex ?? '').trim()
-        const headers   = normalizeKeyHeaders(entry?.headers)
-        const weight    = entry?.weight !== undefined && Number.isFinite(entry.weight) ? entry.weight : null
-        if (!apiKey && !proxyUrl && !authIndex && weight === null && headers.length === 0) {
+        const headers = normalizeKeyHeaders(entry?.headers)
+        const weight = entry?.weight !== undefined && Number.isFinite(entry.weight) ? entry.weight : null
+        const connectionPool = entry.connectionPool
+        if (
+            !apiKey &&
+            !proxyUrl &&
+            !authIndex &&
+            weight === null &&
+            headers.length === 0 &&
+            connectionPool === undefined
+        ) {
             return acc
         }
-        acc.push({ apiKey, proxyUrl, authIndex, weight, headers, disabled: Boolean(entry.disabled) })
+        acc.push({ apiKey, proxyUrl, authIndex, weight, headers, connectionPool, disabled: Boolean(entry.disabled) })
         return acc
     }, [])
 
 const buildOpenAISignature = (form: OpenAIFormState, _testModel: string) =>
     JSON.stringify({
-                       name: String(form.name ?? '').trim(),
-                       priority: form.priority !== undefined && Number.isFinite(form.priority) ?
-                                 Math.trunc(form.priority) :
-                                 null,
-                       prefix: String(form.prefix ?? '').trim(),
-                       baseUrl: String(form.baseUrl ?? '').trim(),
-                       disabled: Boolean(form.disabled),
-                       supportPromptCacheKey: Boolean(form.supportPromptCacheKey),
-                       disableCooling: form.disableCooling ?? null,
-                       requestRetry: form.requestRetry?.toString() ?? null,
-                       requestScopedErrors: form.requestScopedErrors ?? null,
-                       authIndex: String(form.authIndex ?? '').trim(),
-                       headers: normalizeHeaderEntries(form.headers),
-                       apiKeyEntries: normalizeApiKeyEntries(form.apiKeyEntries),
-                       models: normalizeModelEntriesForSignature(form.modelEntries),
-                   })
+        name: String(form.name ?? '').trim(),
+        priority: form.priority !== undefined && Number.isFinite(form.priority) ? Math.trunc(form.priority) : null,
+        prefix: String(form.prefix ?? '').trim(),
+        baseUrl: String(form.baseUrl ?? '').trim(),
+        disabled: Boolean(form.disabled),
+        supportPromptCacheKey: Boolean(form.supportPromptCacheKey),
+        disableCooling: form.disableCooling ?? null,
+        requestRetry: form.requestRetry?.toString() ?? null,
+        requestScopedErrors: form.requestScopedErrors ?? null,
+        authIndex: String(form.authIndex ?? '').trim(),
+        headers: normalizeHeaderEntries(form.headers),
+        apiKeyEntries: normalizeApiKeyEntries(form.apiKeyEntries),
+        models: normalizeModelEntriesForSignature(form.modelEntries),
+    })
 
 const buildEmptyForm = (): OpenAIFormState => ({
     name: '',
@@ -124,16 +131,16 @@ const buildEmptyForm = (): OpenAIFormState => ({
 /* ------------------------------------------------------------------ */
 
 export function AiProvidersOpenAIEditLayout() {
-    const { t }                = useTranslation()
+    const { t } = useTranslation()
     const { showNotification } = useNotificationStore()
-    const updateConfigValue    = useConfigStore((state) => state.updateConfigValue)
+    const updateConfigValue = useConfigStore(state => state.updateConfigValue)
 
     /* ---- OpenAI-specific draft store selectors (keyTestStatuses) ---- */
-    const draftStore                   = useOpenAIEditDraftStore
-    const rawDrafts                    = draftStore((state) => state.drafts)
-    const rawSetDraftKeyTestStatus     = draftStore((state) => state.setDraftKeyTestStatus)
-    const rawSetDraftKeyTestStatuses   = draftStore((state) => state.setDraftKeyTestStatuses)
-    const rawResetDraftKeyTestStatuses = draftStore((state) => state.resetDraftKeyTestStatuses)
+    const draftStore = useOpenAIEditDraftStore
+    const rawDrafts = draftStore(state => state.drafts)
+    const rawSetDraftKeyTestStatus = draftStore(state => state.setDraftKeyTestStatus)
+    const rawSetDraftKeyTestStatuses = draftStore(state => state.setDraftKeyTestStatuses)
+    const rawResetDraftKeyTestStatuses = draftStore(state => state.resetDraftKeyTestStatuses)
 
     const buildEmptyDraftInit = useCallback(
         () => ({
@@ -143,11 +150,11 @@ export function AiProvidersOpenAIEditLayout() {
             testMessage: '',
             keyTestStatuses: [] as KeyTestStatus[],
         }),
-        [],
+        []
     )
 
     const seedDraftInit = useCallback((data: OpenAIProviderConfig) => {
-        const modelEntries                = modelsToEntries(data.models)
+        const modelEntries = modelsToEntries(data.models)
         const seededForm: OpenAIFormState = {
             name: data.name,
             priority: data.priority,
@@ -158,20 +165,19 @@ export function AiProvidersOpenAIEditLayout() {
             baseUrl: data.baseUrl,
             headers: headersToEntries(data.headers),
             authIndex: data.authIndex,
+            connectionPool: data.connectionPool,
             modelEntries,
             apiKeyEntries: data.apiKeyEntries?.length
-                           ?
-                           data.apiKeyEntries.map((entry) => buildApiKeyEntry({
-                                                                                  ...entry,
-                                                                                  authIndex: entry.authIndex,
-                                                                              }))
-                           :
-                [buildApiKeyEntry({ authIndex: data.authIndex })],
+                ? data.apiKeyEntries.map(entry => ({
+                      ...buildApiKeyEntry(entry),
+                      originalProxyUrl: entry.proxyUrl,
+                  }))
+                : [buildApiKeyEntry({ authIndex: data.authIndex })],
             disabled: data.disabled ?? false,
             supportPromptCacheKey: Boolean(data.supportPromptCacheKey),
         }
 
-        const available        = modelEntries.map((entry) => entry.name.trim()).filter(Boolean)
+        const available = modelEntries.map(entry => entry.name.trim()).filter(Boolean)
         const initialTestModel = available[0] || ''
 
         return {
@@ -200,8 +206,8 @@ export function AiProvidersOpenAIEditLayout() {
                 return
             }
             const { form, testModel, editIndex, configs, setConfigs, setSaving, handleBack } = ctx
-            const name                                                                       = form.name.trim()
-            const baseUrl                                                                    = form.baseUrl.trim()
+            const name = form.name.trim()
+            const baseUrl = form.baseUrl.trim()
 
             if (!name || !baseUrl) {
                 showNotification(t('notification.openai_provider_required'), 'error')
@@ -218,14 +224,16 @@ export function AiProvidersOpenAIEditLayout() {
                 return
             }
             const rulesError = getRequestScopedErrorsValidationKey(
-                form.requestScopedErrors, editIndex !== null ? configs[editIndex]?.requestScopedErrors : undefined)
+                form.requestScopedErrors,
+                editIndex !== null ? configs[editIndex]?.requestScopedErrors : undefined
+            )
             if (rulesError) {
                 showNotification(t(rulesError), 'error')
                 return
             }
             const weightError = form.apiKeyEntries
-                                    .map((entry) => getCredentialWeightValidationKey(entry.weight))
-                                    .find(Boolean)
+                .map(entry => getCredentialWeightValidationKey(entry.weight))
+                .find(Boolean)
             if (weightError) {
                 showNotification(t(weightError), 'error')
                 return
@@ -243,11 +251,13 @@ export function AiProvidersOpenAIEditLayout() {
                     requestRetry: form.requestRetry,
                     requestScopedErrors: form.requestScopedErrors,
                     headers: buildHeaderObject(form.headers),
+                    connectionPool: form.connectionPool,
                     apiKeyEntries: form.apiKeyEntries.map((entry: ApiKeyEntry) => ({
                         apiKey: entry.apiKey.trim(),
                         proxyUrl: entry.proxyUrl?.trim() || undefined,
                         headers: entry.headers,
                         authIndex: entry.authIndex?.trim() || undefined,
+                        connectionPool: entry.connectionPool,
                         weight: entry.weight,
                         disabled: entry.disabled,
                     })),
@@ -260,47 +270,28 @@ export function AiProvidersOpenAIEditLayout() {
                     payload.models = models
                 }
 
-                let localProviders: OpenAIProviderConfig[]
-                if (editIndex !== null) {
-                    const existing = configs[editIndex]
-                    if (!existing) {
-                        showNotification(
-                            `${t('notification.update_failed')}: ${t('common.invalid_provider_index')}`,
-                            'error',
-                        )
-                        return
-                    }
-                    await providersApi.patchOpenAIProvider(editIndex, payload, existing)
-                    localProviders = configs.map((item, index) => index === editIndex ? payload : item)
-                } else {
-                    await providersApi.createOpenAIProvider(payload)
-                    localProviders = [...configs, payload]
+                const existing = editIndex === null ? undefined : configs[editIndex]
+                if (editIndex !== null && !existing) {
+                    showNotification(
+                        `${t('notification.update_failed')}: ${t('common.invalid_provider_index')}`,
+                        'error'
+                    )
+                    return
                 }
+                const syncedProviders =
+                    editIndex !== null && existing
+                        ? await providersApi.patchOpenAIProvider(editIndex, payload, existing)
+                        : await providersApi.createOpenAIProvider(payload)
                 if (!ctx.isCurrent()) {
                     return
                 }
 
                 showNotification(
                     editIndex !== null
-                    ? t('notification.openai_provider_updated')
-                    : t('notification.openai_provider_added'),
-                    'success',
+                        ? t('notification.openai_provider_updated')
+                        : t('notification.openai_provider_added'),
+                    'success'
                 )
-
-                let syncedProviders = localProviders
-                try {
-                    syncedProviders = await providersApi.getOpenAIProviders()
-                } catch (refreshError: unknown) {
-                    if (!ctx.isCurrent()) {
-                        return
-                    }
-                    const message = refreshError instanceof Error ? refreshError.message : ''
-                    showNotification(`${t('notification.refresh_failed')}: ${message}`, 'warning')
-                }
-                if (!ctx.isCurrent()) {
-                    return
-                }
-
                 setConfigs(syncedProviders)
                 updateConfigValue('openai-compatibility', syncedProviders)
                 ctx.allowNextNavigation()
@@ -317,24 +308,24 @@ export function AiProvidersOpenAIEditLayout() {
                 }
             }
         },
-        [showNotification, t, updateConfigValue],
+        [showNotification, t, updateConfigValue]
     )
 
     const layout = useProviderEditLayout({
-                                             loadConfigs: providersApi.getOpenAIProviders,
-                                             draftKeyPrefix: 'openai',
-                                             routePrefix: '/credentials/openai',
-                                             useDraftStore: draftStore,
-                                             buildEmptyDraftInit,
-                                             buildSignature: buildOpenAISignature,
-                                             seedDraftInit,
-                                             mergeNotificationKey: 'ai_providers.openai_models_fetch_added',
-                                             onSave,
-                                         })
+        loadConfigs: providersApi.getOpenAIProviders,
+        draftKeyPrefix: 'openai',
+        routePrefix: '/credentials/openai',
+        useDraftStore: draftStore,
+        buildEmptyDraftInit,
+        buildSignature: buildOpenAISignature,
+        seedDraftInit,
+        mergeNotificationKey: 'ai_providers.openai_models_fetch_added',
+        onSave,
+    })
 
     /* ---- OpenAI-specific: keyTestStatuses bound to current draftKey ---- */
     const { draftKey, isCurrent } = layout
-    const keyTestStatuses         = rawDrafts[draftKey]?.keyTestStatuses ?? []
+    const keyTestStatuses = rawDrafts[draftKey]?.keyTestStatuses ?? []
 
     const handleSetDraftKeyTestStatus = useCallback(
         (keyIndex: number, status: KeyTestStatus) => {
@@ -342,7 +333,7 @@ export function AiProvidersOpenAIEditLayout() {
                 rawSetDraftKeyTestStatus(draftKey, keyIndex, status)
             }
         },
-        [draftKey, isCurrent, rawSetDraftKeyTestStatus],
+        [draftKey, isCurrent, rawSetDraftKeyTestStatus]
     )
 
     const handleSetDraftKeyTestStatuses = useCallback(
@@ -351,7 +342,7 @@ export function AiProvidersOpenAIEditLayout() {
                 rawSetDraftKeyTestStatuses(draftKey, statuses)
             }
         },
-        [draftKey, isCurrent, rawSetDraftKeyTestStatuses],
+        [draftKey, isCurrent, rawSetDraftKeyTestStatuses]
     )
 
     const handleResetDraftKeyTestStatuses = useCallback(
@@ -360,7 +351,7 @@ export function AiProvidersOpenAIEditLayout() {
                 rawResetDraftKeyTestStatuses(draftKey, count)
             }
         },
-        [draftKey, isCurrent, rawResetDraftKeyTestStatuses],
+        [draftKey, isCurrent, rawResetDraftKeyTestStatuses]
     )
 
     return (

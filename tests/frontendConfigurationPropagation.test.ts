@@ -1,17 +1,23 @@
 import {getVisualConfigSectionId, searchConfigFields} from '@/components/config/configSearchIndex'
+import {OAuthConfigFields} from '@/components/config/OAuthConfigFields'
+import {RequestScopedErrorsField} from '@/components/providers/CredentialOverrideFields'
+import {Select} from '@/components/ui/Select'
 import {getVisualConfigValidationErrors} from '@/hooks/useVisualConfig'
 import {decodeVisualConfigYaml, encodeVisualConfigYaml, patchKnownYamlFields} from '@/hooks/visualConfigCodec'
+import {ConfigEditorRevisionState} from '@/pages/configEditorRevision'
 import {apiClient} from '@/services/api/client'
 import {configFileApi} from '@/services/api/configFile'
+import {useAuthStore} from '@/stores/useAuthStore'
 import type {RequestScopedErrorRule} from '@/types'
 import {DEFAULT_VISUAL_VALUES} from '@/types/visualConfig'
-import {readRequestScopedErrorRule, updateRequestScopedErrorRule} from '@/utils/credentialOverrides'
-import {getOAuthModelAliasError} from '@/utils/oauthModelAlias'
+import {updateRequestScopedErrorRule} from '@/utils/credentialOverrides'
+import {getOAuthErrorRuleIssues, keepOAuthErrorRuleScalars, readOAuthErrorRuleGroups} from '@/utils/oauthErrorRules'
+import {formatOAuthModelAliasIssue, getOAuthModelAliasIssues} from '@/utils/oauthModelAlias'
 import {expect, spyOn, test} from 'bun:test'
 import {readFileSync} from 'node:fs'
 import React, {type ReactElement, type ReactNode} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {Trans} from 'react-i18next'
+import {I18nextProvider, Trans} from 'react-i18next'
 import ts from 'typescript'
 import {isMap, isSeq, parse, parseDocument, visit} from 'yaml'
 import i18n from '../src/i18n'
@@ -47,7 +53,9 @@ unrelated: keep
 interface EditorProps {
     kind: 'settings' | 'errors' | 'aliases';
     value: string;
+    baselineValue?: string;
     disabled: boolean;
+    isDraftCurrent?: () => boolean;
     onChange: (value: string) => void
 }
 
@@ -66,6 +74,7 @@ function editor(props: EditorProps, channel = '', scope: Record<string, unknown>
             useRef: (value: unknown) => ({ current: value }),
             useEffect: (effect: () => unknown) => effect(),
             useId: () => 'fixture-alias',
+            useAuthStore: () => false,
             useNotificationStore: () => ({
                 showConfirmation: noop,
                 showNotification: noop,
@@ -78,9 +87,8 @@ function editor(props: EditorProps, channel = '', scope: Record<string, unknown>
             Modal,
             Trans,
             RequestScopedErrorsField: ErrorRules,
-            readRequestScopedErrorRule,
-            // noinspection JSUnusedGlobalSymbols
-            'getOAuthModelAliasError': getOAuthModelAliasError, ...scope,
+            readOAuthErrorRuleGroups, getOAuthErrorRuleIssues, keepOAuthErrorRuleScalars,
+            getOAuthModelAliasIssues, formatOAuthModelAliasIssue, ...scope,
         },
     )
     return render(props)
@@ -204,6 +212,215 @@ test('the shared error-rule control saves all four fields with canonical YAML na
     expect(saved['oauth-request-scoped-errors'].codex[0]).not.toHaveProperty('matchRegex')
 })
 
+test('OAuth edits preserve flat YAML, literal conditions, comments and source positions', () => {
+    const source    = `oauth-request-scoped-errors:
+  codex:
+    - status: +429 # status note
+      match:
+        - 001 # first literal
+        - '001' # second literal
+        - 1e+3
+        - 1.000
+        - '  text  '
+      match-regexr: ['(?P<code>retry)']
+      action: ' Continue '
+      future: 9007199254740993
+    - status: 503 # later rule
+      match: [later]
+      action: stop
+`
+    const baseline  = decodeVisualConfigYaml(source)
+    let value       = baseline.values.oauthRequestScopedErrorsText
+    const ruleField = () => find(editor({
+                                            kind: 'errors',
+                                            value,
+                                            baselineValue: baseline.values.oauthRequestScopedErrorsText,
+                                            disabled: false,
+                                            onChange: (text) => {
+                                                value = text
+                                            },
+                                        }), (node) => node.type === ErrorRules).props
+    const first     = ruleField()
+    const rules     = first.rules as RequestScopedErrorRule[]
+    expect(rules[0].match).toEqual(['001', '001', '1e+3', '1.000', '  text  '])
+    ;(first.onChange as (value: RequestScopedErrorRule[], source: unknown) => void)(
+        [
+            {
+                ...rules[0],
+                match: rules[0].match!.slice(1),
+            }, rules[1],
+        ],
+        {
+            row: 0,
+            field: 'match',
+            indices: [1, 2, 3, 4],
+        },
+    )
+    const reordered = ruleField()
+    ;(reordered.onChange as (value: RequestScopedErrorRule[]) => void)(
+        (reordered.rules as RequestScopedErrorRule[]).slice().reverse(),
+    )
+    const output = encodeVisualConfigYaml(
+        source, { ...baseline.values, oauthRequestScopedErrorsText: value }, baseline.values, baseline.apiKeysStorage,
+        source,
+    )
+    expect(output).not.toContain('first literal')
+    for (const text of ['+429 # status note', '\'001\' # second literal', '1e+3', '1.000', '9007199254740993']) {
+        expect(output).toContain(text)
+    }
+    expect(output.indexOf('# later rule')).toBeLessThan(output.indexOf('# status note'))
+    expect(parse(output)['oauth-request-scoped-errors'].codex[1]).toMatchObject({
+                                                                                    action: ' Continue ',
+                                                                                    match: ['001', 1000, 1, '  text  '],
+                                                                                    'match-regexr': ['(?P<code>retry)'],
+                                                                                })
+    expect(decodeVisualConfigYaml(output).values.oauthRequestScopedErrorsText).toContain('1e+3')
+    expect(() => encodeVisualConfigYaml(
+        source.replace('1.000', '1.00'), { ...baseline.values, oauthRequestScopedErrorsText: value }, baseline.values,
+        baseline.apiKeysStorage, source,
+    )).toThrow('oauth-request-scoped-errors')
+})
+
+test('OAuth diagnostics identify the provider and row without borrowing a legacy blank from a different rule', () => {
+    const baseline = `codex:
+  - {status: 429, action: continue, match: ['', retry]}
+  - {status: 503, action: continue, match: [unavailable, busy]}
+claude:
+  - {status: 400, action: stop, match: [blocked]}
+`
+    const bad      = baseline.replace('[unavailable, busy]', '[\'\', busy]').replace('action: stop', 'action: ignore')
+    expect(getOAuthErrorRuleIssues(bad, baseline)).toMatchObject([
+                                                                     {
+                                                                         channel: 'codex',
+                                                                         number: 2,
+            key: 'config_management.visual.validation.oauth_error_rules_match',
+                                                                     },
+                                                                     {
+                                                                         channel: 'claude',
+                                                                         number: 1,
+                                                                         key: 'ai_providers.error_rules_invalid_action',
+                                                                     },
+                                                                 ])
+    expect(getOAuthErrorRuleIssues(baseline.replace('429', '430'), baseline)).toEqual([])
+    expect(getOAuthErrorRuleIssues(baseline.replace('[unavailable, busy]', '[unavailable, \'  \']'), baseline))
+        .toMatchObject([{ channel: 'codex', number: 2 }])
+    const first = find(
+        editor({ kind: 'errors', value: bad, baselineValue: baseline, disabled: false, onChange: noop }),
+        (node) => node.type === ErrorRules,
+    )
+    expect(first.props.validationKeys).toEqual([
+                                                   undefined,
+                                                   'config_management.visual.validation.oauth_error_rules_match',
+                                               ])
+    const readOnly = renderToStaticMarkup(editor({
+                                                     kind: 'errors',
+                                                     value: bad,
+                                                     baselineValue: baseline,
+                                                     disabled: true,
+                                                     onChange: noop,
+                                                 }, '', { RequestScopedErrorsField }))
+    expect(readOnly).toContain('aria-describedby=')
+    expect(readOnly).toContain(i18n.t('config_management.visual.validation.oauth_error_rules_match'))
+    expect([...readOnly.matchAll(/<(?:input|textarea|button)\b[^>]+>/g)].every(([tag]) => tag.includes('disabled')))
+        .toBe(true)
+    const source  = `oauth-request-scoped-errors:\n  ${baseline.trimEnd().split('\n').join('\n  ')}\n`
+    const decoded = decodeVisualConfigYaml(source)
+    expect(() => encodeVisualConfigYaml(
+        source,
+        { ...decoded.values, oauthRequestScopedErrorsText: bad },
+        decoded.values,
+        decoded.apiKeysStorage,
+        source,
+    )).toThrow('oauth-request-scoped-errors: codex: 2')
+    const inert = 'test: [{status: 0, match: [legacy], action: stop}]'
+    expect(getOAuthErrorRuleIssues(inert, inert)).toEqual([])
+    expect(getOAuthErrorRuleIssues(inert.replace('}]', '}, {status: 0, match: [legacy], action: stop}]'), inert))
+        .toMatchObject([{ channel: 'test', number: 2, key: 'ai_providers.error_rules_invalid_status' }])
+})
+
+test('a null OAuth rule block can receive a provider without losing its comment', () => {
+    const source   = 'oauth-request-scoped-errors: null # keep empty-group note\n'
+    const baseline = decodeVisualConfigYaml(source)
+    let value      = baseline.values.oauthRequestScopedErrorsText
+    const fields   = () => editor({
+                                      kind: 'errors',
+                                      value,
+                                      baselineValue: baseline.values.oauthRequestScopedErrorsText,
+                                      disabled: false,
+                                      onChange: (next) => {
+                                          value = next
+                                      },
+                                  }, 'Fixture')
+    const add      = find(fields(), (node) => node.props.children ===
+                                              'config_management.visual.sections.advanced.oauth_rules_add_provider')
+    ;(add.props.onClick as () => void)()
+    const field = find(fields(), (node) => node.type === ErrorRules)
+    ;(field.props.onChange as (value: RequestScopedErrorRule[]) => void)([
+                                                                             {
+                                                                                 status: 429,
+                                                                                 match: ['retry'],
+                                                                                 action: 'stop',
+                                                                             },
+                                                                         ])
+    const saved = encodeVisualConfigYaml(
+        source, { ...baseline.values, oauthRequestScopedErrorsText: value }, baseline.values, baseline.apiKeysStorage,
+        source,
+    )
+    expect(saved).toContain('# keep empty-group note')
+    expect(parse(saved)['oauth-request-scoped-errors'].fixture).toEqual([
+                                                                            {
+                                                                                status: 429,
+                                                                                match: ['retry'],
+                                                                                action: 'stop',
+                                                                            },
+                                                                        ])
+})
+
+test('OAuth aliases and unrepresentable rows require YAML source and keep sibling rule edits safe', () => {
+    const source     = `fixture-terms: &terms [0xAb, 001, TRUE]
+fixture-rules: &rules
+  - status: 429
+    match: *terms
+    action: continue
+unrelated: *terms
+# rules note
+oauth-request-scoped-errors:
+  shared: *rules # shared group note
+  legacy: [{status: 429, match: [null], action: stop}]
+  codex: [{status: 429, match: [retry], action: stop}]
+`
+    const baseline   = decodeVisualConfigYaml(source)
+    let value        = baseline.values.oauthRequestScopedErrorsText
+    const tree       = editor({
+                                  kind: 'errors', value, baselineValue: value, disabled: false, onChange: (text) => {
+            value = text
+        },
+                              })
+    const sourceOnly = find(tree, (node) => node.props.role === 'status')
+    expect(sourceOnly.props.children).toBe('config_management.visual.validation.oauth_error_rules_source_only')
+    const field = find(tree, (node) => node.type === ErrorRules)
+    expect(field.props.rules).toEqual([{ status: 429, match: ['retry'], action: 'stop' }])
+    ;(field.props.onChange as (value: RequestScopedErrorRule[]) => void)([
+                                                                             {
+                                                                                 status: 430,
+                                                                                 match: ['retry'],
+                                                                                 action: 'stop',
+                                                                             },
+                                                                         ])
+    const output = encodeVisualConfigYaml(
+        source, { ...baseline.values, oauthRequestScopedErrorsText: value }, baseline.values, baseline.apiKeysStorage,
+        source,
+    )
+    expect(output).toContain('shared: *rules # shared group note')
+    expect(output).toContain('legacy: [ { status: 429, match: [ null ], action: stop } ]')
+    expect(output).toContain('&terms [ 0xAb, 001, TRUE ]')
+    expect(output).toContain('unrelated: *terms')
+    expect(output).toContain('# rules note')
+    expect(getOAuthErrorRuleIssues(value.replace(/^shared:.*$/m, ''), value))
+        .toMatchObject([{ channel: 'shared', code: 'oauth_rules_shape' }])
+    expect(getOAuthErrorRuleIssues('codex: []', '*rules')).toMatchObject([{ code: 'oauth_rules_shape' }])
+})
+
 test('apply_patch is connected from its actual toggle through codec to the client-only subtree', () => {
     const decoded = decodeVisualConfigYaml(fixture)
     let next      = decoded.values
@@ -298,7 +515,7 @@ test('new rule validation respects defaults, rejects invalid edits and retains u
             '{status: 0, match: [x], action: stop}',
             '{status: 429, match: [" "], action: continue}',
             '{status: 429, match: [x], action: invalid}',
-            '{status: 429, match: [42], action: stop}',
+            '{status: 429, match: [x, ""], action: stop}',
         ]) {
         expect(getVisualConfigValidationErrors({
                                                    ...DEFAULT_VISUAL_VALUES,
@@ -465,12 +682,152 @@ test('OAuth control edits retain conflicting aliases in the draft and feed the f
                                            }).oauthModelAliasText).toBe('oauth_alias_conflict')
 })
 
+test('OAuth alias diagnostics identify invalid records without marking healthy rows or other providers', () => {
+    const value  = `codex:
+  - {name: upstream, alias: shared, force-mapping: true}
+  - {name: second, alias: SHARED}
+  - {name: '', alias: incomplete}
+  - {name: model, alias: models/model}
+  - {name: one, alias: prefix}
+  - {name: two, alias: one}
+  - {name: one, alias: two}
+  - {name: third, alias: typed, force-mapping: 'yes'}
+claude:
+  - {name: other, alias: SHARED}`
+    const issues = getOAuthModelAliasIssues(parse(value))
+    expect(issues.map(({ channel, row, key }) => [channel, row, key])).toEqual([
+                                                                                   ['codex', 2, 'oauth_alias_conflict'],
+                                                                                   ['codex', 3, 'oauth_alias_empty'],
+                                                                                   ['codex', 4, 'oauth_alias_self'],
+                                                                                   ['codex', 8, 'oauth_alias_invalid'],
+                                                                                   ['codex', 6, 'oauth_alias_cycle'],
+                                                                                   ['codex', 7, 'oauth_alias_cycle'],
+                                                                               ])
+    for (const language of ['en', 'ru', 'zh-CN', 'zh-TW']) {
+        const instance       = i18n.cloneInstance({ lng: language })
+        const markup         = renderToStaticMarkup(React.createElement(
+            I18nextProvider, { i18n: instance },
+            React.createElement(
+                OAuthConfigFields,
+                {
+                    kind: 'aliases',
+                    value,
+                    disabled: true,
+                    onChange: noop,
+                },
+            ),
+        ))
+        const names          = markup.match(/<input[^>]*>/g) ?? []
+        const invalidAliases = names.filter((input) => input.includes('value="SHARED"'))
+        const issueId        = invalidAliases[0].match(/aria-describedby="(?<id>[^"]+)"/)?.groups?.id
+        const sourceId       = names.find((input) => input.includes('value="upstream"'))?.match(/ id="(?<id>[^"]+)"/)?.groups?.id
+        expect(issueId).toBeDefined()
+        expect(sourceId).toBeDefined()
+        expect(markup).toContain(`for="${sourceId}"`)
+        expect(markup).toContain(`id="${issueId}">${formatOAuthModelAliasIssue(instance.t, issues[0])}`)
+        expect(markup).toContain(formatOAuthModelAliasIssue(instance.t, issues[1]))
+        expect(invalidAliases[0]).toContain('aria-invalid="true"')
+        expect(invalidAliases[1]).not.toContain('aria-invalid')
+        expect(markup).toContain(`aria-label="${instance.t('oauth_model_alias.delete_link_title')}: codex, 2"`)
+        expect(markup).toContain(instance.t('ai_providers.model_force_mapping_label'))
+        expect(names.every((input) => input.includes('disabled=""'))).toBe(true)
+        expect(markup.match(/<button[^>]*>/g)?.every((button) => button.includes('disabled=""'))).toBe(true)
+    }
+})
+
+for (const kind of ['aliases', 'settings'] as const) {
+    const field       = kind === 'aliases' ? 'oauthModelAliasText' : 'oauthSettingsText'
+    const key         = kind === 'aliases' ? 'oauth-model-alias' : 'oauth-settings'
+    const fixtureYaml = `${key}:
+  vertex:
+    - name: upstream
+      alias: public
+      future-route: keep # retain comment
+  codex:
+    - name: other
+      alias: separate
+      openapi: false
+`
+
+    test(`Vertex OAuth OpenAPI ${kind} preserve default, enabled, and false through the YAML draft`, () => {
+        let yaml = fixtureYaml
+        for (const [value, next] of [['default', 'true'], ['true', 'false'], ['false', 'default']] as const) {
+            const { values, apiKeysStorage } = decodeVisualConfigYaml(yaml)
+            let draft                        = values[field]
+            const view                       = editor({
+                                                          kind, value: draft, disabled: false, onChange: (text) => {
+                    draft = text
+                },
+                                                      }, '', {
+                                                          Select, useAuthStore: () => true,
+                                                      })
+            const select                     = find(view, (node) => node.type === Select)
+            expect(select.props.value).toBe(value)
+            expect(select.props.options).toEqual([
+                                                     {
+                                                         value: 'default',
+                                                         label: 'config_management.yaml_fields.default',
+                                                     },
+                                                     { value: 'true', label: 'common.enabled' },
+                                                     { value: 'false', label: 'common.disabled' },
+                                                 ])
+            ;(select.props.onChange as (option: string) => void)(next)
+            yaml           = encodeVisualConfigYaml(yaml, { ...values, [field]: draft }, values, apiKeysStorage)
+            const parsed   = parse(yaml)[key]
+            const expected = { name: 'upstream', alias: 'public', 'future-route': 'keep' }
+            expect(parsed.vertex).toEqual([next === 'default' ? expected : { ...expected, openapi: next === 'true' }])
+            expect(parsed.codex).toEqual([{ name: 'other', alias: 'separate', openapi: false }])
+            expect(yaml).toContain('# retain comment')
+        }
+    })
+
+    test(`Vertex OAuth OpenAPI ${kind} render only with OAuth route support`, () => {
+        const value    = decodeVisualConfigYaml(fixtureYaml).values[field]
+        const initial  = useAuthStore.getInitialState()
+        const original = initial.serverFeatures
+        try {
+            for (const language of ['en', 'ru', 'zh-CN', 'zh-TW']) {
+                const instance         = i18n.cloneInstance({ lng: language })
+                const render           = () => renderToStaticMarkup(React.createElement(
+                    I18nextProvider,
+                    { i18n: instance },
+                    React.createElement(
+                        OAuthConfigFields,
+                        {
+                            kind,
+                            value,
+                            disabled: false,
+                            onChange: noop,
+                        },
+                    ),
+                ))
+                const label            = instance.t('ai_providers.vertex_openapi_label')
+                initial.serverFeatures = { vertex_openapi: true }
+                expect(render()).not.toContain(label)
+                initial.serverFeatures = { vertex_openapi: true, vertex_oauth_openapi: true }
+                const markup           = render()
+                expect(markup.split(`>${label}</label>`)).toHaveLength(2)
+                const id = markup.match(/<label for="(?<id>[^"]+-openapi)">/)?.groups?.id
+                expect(id).toBeDefined()
+                expect(markup).toContain(`id="${id}"`)
+                expect(markup).toContain(instance.t('ai_providers.vertex_oauth_openapi_hint'))
+                expect(markup).not.toContain('ai_providers.vertex_oauth_openapi_hint')
+            }
+        } finally {
+            initial.serverFeatures = original
+        }
+    })
+}
+
 // noinspection SpellCheckingInspection
 const sharedAliases = `codex:
   - name: First
     alias: Public # retain alias comment
     fork: true
+    force-mapping: true
     future: keep
+    future-integer: 9007199254740993 # retain extension comment
+    future-decimal: 0.0100000000000000001
 claude:
   - name: Second
     alias: ' pUbLiC '
@@ -478,6 +835,69 @@ claude:
   - name: Third
     alias: OtherPublic
 `
+
+for (const change of ['reload', 'replacement connection', 'reverted edits']) {
+    test(`OAuth alias actions reject a stale owner after ${change} with identical YAML`, () => {
+        let generation                = 1
+        const revisionStateRef        = { current: new ConfigEditorRevisionState(() => generation) }
+        const changes: string[]       = []
+        const notifications: string[] = []
+        let confirmation: (() => void) | undefined
+        let renameDraft: unknown      = null
+        const fixtureScope            = {
+            useNotificationStore: () => ({
+                showConfirmation: ({ onConfirm }: { onConfirm: () => void }) => {
+                    confirmation = onConfirm
+                },
+                showNotification: (message: string) => notifications.push(message),
+            }),
+            useState: (initial: unknown) => initial === null ? [
+                    renameDraft, (draft: unknown) => {
+                        renameDraft = draft
+                    },
+                ] :
+                ['', noop],
+        }
+        const view                    = () => {
+            const connection     = generation
+            const isDraftCurrent = sourceCallback<() => boolean>('pages/ConfigPage.tsx', 'isCurrent', {
+                editorRevision: revisionStateRef.current.snapshot(), revisionStateRef,
+                isCurrentConnection: () => connection === generation,
+            })
+            return editor({
+                              kind: 'aliases', value: sharedAliases, disabled: false, isDraftCurrent,
+                              onChange: (text) => changes.push(text),
+                          }, '', fixtureScope)
+        }
+        const original                = view()
+        const button                  = (tree: ReactNode, label: string) => find(tree, (node) => node.type === Button &&
+            (node.props['aria-label'] ===
+                                                                                                  label ||
+            node.props.children ===
+                                                                                                  label))
+        ;(button(original, 'oauth_model_alias.delete_link_title: codex, 1').props.onClick as () => void)()
+        ;(button(original, 'oauth_model_alias.diagram_rename_alias_title: Public').props.onClick as () => void)()
+        const input = find(view(), (node) => node.type === Input &&
+                                             node.props.label === 'oauth_model_alias.diagram_rename_alias_label')
+        ;(input.props.onChange as (event: unknown) => void)({ target: { value: 'Renamed' } })
+        if (change === 'reload') {
+            revisionStateRef.current.acceptServerRevision()
+        } else if (change === 'replacement connection') {
+            ++generation
+            revisionStateRef.current = new ConfigEditorRevisionState(() => generation)
+        } else {
+            revisionStateRef.current.markDraftChanged()
+            revisionStateRef.current.markDraftChanged()
+        }
+        expect(confirmation).toThrow('config_management.confirmation_changed')
+        const stale = find(view(), (node) => node.type === Input &&
+                                             node.props.label === 'oauth_model_alias.diagram_rename_alias_label')
+        ;(stale.props.onKeyDown as (event: unknown) => void)({ key: 'Enter' })
+        expect(renameDraft).toMatchObject({ error: 'config_management.confirmation_changed' })
+        expect(changes).toEqual([])
+        expect(notifications).toEqual(['config_management.confirmation_changed'])
+    })
+}
 
 test(
     'shared OAuth alias rename updates all providers once and retains relationship metadata and comments',
@@ -520,7 +940,14 @@ test(
         const renamed = find(modal.props.children as ReactNode, (node) => node.type === Input)
         ;(renamed.props.onKeyDown as (event: unknown) => void)({ key: 'Enter' })
         expect(changes).toHaveLength(1)
-        expect(parse(changes[0]).codex[0]).toEqual({ name: 'First', alias: 'Renamed', fork: true, future: 'keep' })
+        expect(parse(changes[0], { intAsBigInt: true }).codex[0]).toMatchObject({
+                                                                                    name: 'First',
+                                                                                    alias: 'Renamed',
+                                                                                    fork: true,
+                                                                                    'force-mapping': true,
+                                                                                    future: 'keep',
+                                                                                    'future-integer': 9007199254740993n,
+                                                                                })
         expect(parse(changes[0]).claude).toEqual([
                                                      { name: 'Second', alias: 'Renamed', fork: false },
                                                      { name: 'Third', alias: 'OtherPublic' },
@@ -541,6 +968,11 @@ test(
         expect(getVisualConfigValidationErrors(values, decoded.values).oauthModelAliasText).toBeUndefined()
         const content = encodeVisualConfigYaml(baseline, values, decoded.values, decoded.apiKeysStorage, baseline)
         expect(parse(content)).toMatchObject({ port: 8317, unrelated: 'keep', 'oauth-model-alias': parse(changes[0]) })
+        for (const text of [decoded.values.oauthModelAliasText, changes[0], content]) {
+            expect(text).toContain('# retain alias comment')
+            expect(text).toContain('9007199254740993 # retain extension comment')
+            expect(text).toContain('0.0100000000000000001')
+        }
         const post = spyOn(apiClient, 'post').mockResolvedValue({ valid: true, errors: [], warnings: [] })
         const put  = spyOn(apiClient, 'put').mockResolvedValue({ status: 'ok' })
         try {
@@ -559,18 +991,19 @@ test(
     },
 )
 
-for (const [value, target, message] of [
+for (const [value, target, message, row] of [
     [sharedAliases, ' ', 'oauth_model_alias.diagram_please_enter_alias'],
     [sharedAliases, 'OtherPublic', 'oauth_model_alias.diagram_alias_exists'],
-    [sharedAliases, 'First', 'config_management.visual.validation.oauth_alias_self'],
+    [sharedAliases, 'First', 'config_management.visual.validation.oauth_alias_self', 1],
     [
         'codex: [{name: Source, alias: Public}, {name: Renamed, alias: Source}]', 'Renamed',
-        'config_management.visual.validation.oauth_alias_cycle',
+        'config_management.visual.validation.oauth_alias_cycle', 1,
     ],
-]) {
+] as const) {
     test(
         `shared OAuth alias rename rejects ${message} without mutating any provider`,
         () => {
+            const translate         = i18n.getFixedT('en')
             const changes: string[] = []
             const dialog            = {
                 current: { alias: 'Public', value: target, error: '', source: value } as
@@ -582,6 +1015,7 @@ for (const [value, target, message] of [
                                                  disabled: false,
                                                  onChange: (text) => changes.push(text),
                                              }, '', {
+                                                 useTranslation: () => ({ t: translate }),
                                                  useState: (initial: unknown) => initial === null
                                                                                  ?
                                                      [
@@ -598,11 +1032,16 @@ for (const [value, target, message] of [
                           (node) => node.type ===
                                     Button &&
                                     node.props.children ===
-                                    'oauth_model_alias.diagram_rename_btn',
+                                    translate('oauth_model_alias.diagram_rename_btn'),
                       )
             ;(confirm.props.onClick as () => void)()
             expect(changes).toEqual([])
-            expect(dialog.current?.error).toBe(message)
+            const reason = translate(message)
+            expect(dialog.current?.error).toBe(row ?
+                                               translate('config_management.visual.validation.oauth_error_rules_row', {
+                                                   channel: 'codex', number: row, reason,
+                                               }) :
+                                               reason)
         },
     )
 }

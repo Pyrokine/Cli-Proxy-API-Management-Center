@@ -6,7 +6,11 @@ import type {
     PayloadHeaderEntry,
     PayloadModelEntry,
     PayloadParamEntry,
+    PayloadParamValidationErrorCode,
     PayloadParamValueType,
+    PayloadReplacement,
+    PayloadReplaceRule,
+    PayloadReplaceTarget,
     PayloadRule,
     PluginStoreAuthApplyTo,
     PluginStoreAuthRule,
@@ -17,12 +21,19 @@ import type {
     YamlConfigFieldValue,
     YamlConfigPath,
 } from '@/types/visualConfig'
-import {isApiKeyModelRuleEmpty} from '@/types/visualConfig'
-import {rewriteModelMetadataForYaml} from '@/utils/modelMetadata'
+import { isApiKeyModelRuleEmpty, PAYLOAD_REPLACE_ROLES } from '@/types/visualConfig'
+import { rewriteModelMetadataForYaml } from '@/utils/modelMetadata'
+import {
+    getOAuthErrorRuleIssues,
+    keepOAuthErrorRuleScalars,
+    OAUTH_ERROR_RULES_KEY,
+    OAuthErrorRulesDraftError,
+} from '@/utils/oauthErrorRules'
 import {
     type Alias,
     isAlias,
     isMap,
+    isNode,
     isScalar,
     isSeq,
     type Node,
@@ -34,6 +45,7 @@ import {
 } from 'yaml'
 import {
     canEditYamlConfigField,
+    REDIS_USAGE_QUEUE_RETENTION_SECONDS,
     VISUAL_YAML_FIELDS,
     type YamlConfigField,
     yamlConfigField,
@@ -66,7 +78,11 @@ function parseDisableImageGeneration(raw: unknown): VisualConfigValues['disableI
     if (raw != null && typeof raw !== 'string' && typeof raw !== 'boolean' && typeof raw !== 'bigint') {
         return undefined
     }
-    switch (String(raw ?? '').trim().toLowerCase()) {
+    switch (
+        String(raw ?? '')
+            .trim()
+            .toLowerCase()
+    ) {
         case '':
         case 'false':
         case 'off':
@@ -89,7 +105,9 @@ function parseDisableImageGeneration(raw: unknown): VisualConfigValues['disableI
 }
 
 function parseRoutingStrategy(raw: unknown): VisualConfigValues['routingStrategy'] {
-    const normalized = String(raw ?? '').trim().toLowerCase()
+    const normalized = String(raw ?? '')
+        .trim()
+        .toLowerCase()
     if (['weighted-round-robin', 'weightedroundrobin', 'wrr'].includes(normalized)) {
         return 'weighted-round-robin'
     }
@@ -156,7 +174,7 @@ function ensureMapInDoc(doc: YamlDocument, path: YamlPath): void {
     if (isAlias(existing)) {
         const resolved = existing.resolve(doc)
         if (isMap(resolved)) {
-            const replacement  = resolved.clone()
+            const replacement = resolved.clone()
             replacement.anchor = undefined
             doc.setIn(path, replacement)
             return
@@ -181,7 +199,7 @@ function setBooleanInDoc(doc: YamlDocument, path: YamlPath, value: boolean): voi
 }
 
 function setStringInDoc(doc: YamlDocument, path: YamlPath, value: unknown): void {
-    const safe    = typeof value === 'string' ? value : ''
+    const safe = typeof value === 'string' ? value : ''
     const trimmed = safe.trim()
     if (trimmed !== '') {
         doc.setIn(path, safe)
@@ -193,7 +211,7 @@ function setStringInDoc(doc: YamlDocument, path: YamlPath, value: unknown): void
 export function parseVisualConfigInteger(
     value: string,
     minimum = 0,
-    maximum = Number.MAX_SAFE_INTEGER,
+    maximum = Number.MAX_SAFE_INTEGER
 ): number | undefined {
     const trimmed = value.trim()
     if (!trimmed) {
@@ -211,7 +229,7 @@ function setIntFromStringInDoc(
     path: YamlPath,
     value: string,
     minimum = 0,
-    maximum = Number.MAX_SAFE_INTEGER,
+    maximum = Number.MAX_SAFE_INTEGER
 ): void {
     const parsed = parseVisualConfigInteger(value, minimum, maximum)
     if (parsed === undefined) {
@@ -228,21 +246,38 @@ function yamlBlockToText(value: unknown): string {
     return stringifyYaml(value).trimEnd()
 }
 
+function yamlNodeSnapshot(doc: YamlDocument, node: unknown): string {
+    return stringifyYaml(node, { schema: doc.schema, verifyAliasOrder: false })
+}
+
+function hasYamlMergeKey(map: YAMLMap): boolean {
+    return map.items.some(({ key }) => isScalar(key) && typeof key.value === 'symbol' && key.value.description === '<<')
+}
+
 function oauthRulesBlockText(doc: YamlDocument, key: string, parsed: unknown): string {
     const node = doc.get(key, true)
-    return isMap(node) || (isScalar(node) && node.value === null)
-           ? stringifyYaml(node, { verifyAliasOrder: false }).trimEnd() : yamlBlockToText(parsed ?? {})
+    if ((key === OAUTH_ERROR_RULES_KEY || key === 'oauth-model-alias') && node !== undefined) {
+        keepOAuthErrorRuleScalars(doc, node)
+        const text = yamlNodeSnapshot(doc, node)
+        return key === OAUTH_ERROR_RULES_KEY ? text : text.trimEnd()
+    }
+    return isMap(node) || isAlias(node) || (isScalar(node) && node.value === null)
+        ? yamlNodeSnapshot(doc, node).trimEnd()
+        : yamlBlockToText(parsed ?? {})
 }
 
 function setOAuthRulesBlockInDoc(doc: YamlDocument, path: YamlPath, text: string): void {
+    if (isAlias(doc.getIn(path, true)) || (!doc.hasIn(path) && configPathValue(doc.toJS(), path) !== undefined)) {
+        throw new SharedConfigYamlValueError()
+    }
     if (!text.trim()) {
         doc.deleteIn(path)
         return
     }
-    const snippet      = parseConfigDocument(text)
-    const node         = snippet.contents ?? doc.createNode(null)
+    const snippet = parseConfigDocument(text)
+    const node = snippet.contents ?? doc.createNode(null)
     node.commentBefore = [snippet.commentBefore, node.commentBefore].filter(Boolean).join('\n') || undefined
-    node.comment       = [node.comment, snippet.comment].filter(Boolean).join('\n') || undefined
+    node.comment = [node.comment, snippet.comment].filter(Boolean).join('\n') || undefined
     doc.setIn(path, node)
 }
 
@@ -258,15 +293,39 @@ function parseYamlBlockText(value: string): unknown {
     return doc.toJS()
 }
 
+const DECIMAL_PAYLOAD_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
+
 function parseConfigDocument(value: string): YamlDocument {
-    const doc = parseDocument(value, { intAsBigInt: true, merge: true })
+    const doc = parseDocument(value, {
+        intAsBigInt: true,
+        merge: true,
+        customTags: tags =>
+            tags.map(tag => {
+                if (typeof tag === 'string' || tag.tag !== 'tag:yaml.org,2002:float' || !tag.stringify) {
+                    return tag
+                }
+                const write = tag.stringify
+                return {
+                    ...tag,
+                    // Editing a sibling must not rewrite a saved decimal through a JavaScript number.
+                    stringify: (node, ...args) =>
+                        isScalar(node) &&
+                        typeof node.value === 'number' &&
+                        node.source &&
+                        DECIMAL_PAYLOAD_NUMBER.test(node.source) &&
+                        Object.is(Number(node.source), node.value)
+                            ? node.source
+                            : write(node, ...args),
+                }
+            }),
+    })
     if (doc.errors.length > 0) {
         throw new Error(doc.errors[0]?.message ?? 'Invalid YAML')
     }
     return doc
 }
 
-const configChild     = (value: unknown, key: string | number): unknown => {
+const configChild = (value: unknown, key: string | number): unknown => {
     if (typeof key === 'number') {
         return Array.isArray(value) ? value[key] : undefined
     }
@@ -279,28 +338,34 @@ const isConfigSecretPlaceholder = (value: unknown) =>
     typeof value === 'string' && /^__CLI_PROXY_CONFIG_SECRET_[0-9a-f]{32}__$/.test(value)
 
 const RESTART_CONFIG_FIELDS = [
-    'host', 'port', 'tls.enable', 'tls.cert', 'tls.key', 'tls.http-redirect-port',
-    'model-refresh-interval', 'commercial-mode',
+    'host',
+    'port',
+    'tls.enable',
+    'tls.cert',
+    'tls.key',
+    'tls.http-redirect-port',
+    'model-refresh-interval',
+    'commercial-mode',
 ] as const
 
 export function getConfigRestartFields(previousYaml: string, nextYaml: string): string[] {
-    const read     = (source: string) => {
+    const read = (source: string) => {
         try {
             const document = parseDocument(source, { intAsBigInt: true, merge: true, uniqueKeys: false })
-            return document.errors.length ? undefined : (document.toJS() ?? {}) as unknown
+            return document.errors.length ? undefined : ((document.toJS() ?? {}) as unknown)
         } catch {
             // An unreadable previous file must remain repairable from source mode.
             return undefined
         }
     }
     const previous = read(previousYaml)
-    const next     = read(nextYaml)
+    const next = read(nextYaml)
     if (previous === undefined || next === undefined) {
         return []
     }
-    const startupValue = (source: unknown, id: typeof RESTART_CONFIG_FIELDS[number]) => {
+    const startupValue = (source: unknown, id: (typeof RESTART_CONFIG_FIELDS)[number]) => {
         const field = yamlConfigField(id)!
-        const raw   = configPathValue(source, field.path)
+        const raw = configPathValue(source, field.path)
         if (field.kind === 'boolean') {
             return normalizeBoolean(raw) ?? field.defaultValue
         }
@@ -315,7 +380,7 @@ export function getConfigRestartFields(previousYaml: string, nextYaml: string): 
         }
         return raw ?? field.defaultValue
     }
-    return RESTART_CONFIG_FIELDS.filter((id) => startupValue(previous, id) !== startupValue(next, id))
+    return RESTART_CONFIG_FIELDS.filter(id => startupValue(previous, id) !== startupValue(next, id))
 }
 
 function readYamlFieldValue(field: YamlConfigField, raw: unknown, literal?: string): YamlConfigFieldValue | undefined {
@@ -326,9 +391,18 @@ function readYamlFieldValue(field: YamlConfigField, raw: unknown, literal?: stri
         return normalizeBoolean(raw)
     }
     if (field.kind === 'integer') {
-        return typeof raw === 'bigint' ? String(raw) : undefined
+        if (
+            typeof raw !== 'bigint' ||
+            (field.integerRange && (raw < BigInt(field.integerRange[0]) || raw > BigInt(field.integerRange[1])))
+        ) {
+            return undefined
+        }
+        return String(raw)
     }
     if (field.kind === 'string') {
+        if (field.choices) {
+            return typeof raw === 'string' && field.choices.includes(raw) ? raw : undefined
+        }
         if (typeof raw === 'string') {
             return raw
         }
@@ -347,20 +421,30 @@ function readYamlFieldValue(field: YamlConfigField, raw: unknown, literal?: stri
     return undefined
 }
 
-const RELAY_PRIVATE_PATH        = ['codex', 'live-media-relay', 'disable-private-remote-ips']
+const MAX_RESPONSE_COMPRESSION_BYTES = 65_536
+const MIN_REMOTE_MANAGEMENT_CHECK_SECONDS = 30
+const YAML_INTEGER_BITS = 64
+
+const RELAY_PRIVATE_PATH = ['codex', 'live-media-relay', 'disable-private-remote-ips']
 const RELAY_LEGACY_PRIVATE_PATH = ['codex', 'live-media-relay', 'allow-private-remote-ips']
-const PUBLIC_PAYLOAD_BUDGETS    = new Set([
-                                              'max_tokens',
-                                              'max_completion_tokens',
-                                              'max_output_tokens',
-                                              'generationConfig.maxOutputTokens',
-                                              'thinking.budget_tokens',
-                                          ])
+const PUBLIC_PAYLOAD_BUDGETS = new Set([
+    'max_tokens',
+    'max_completion_tokens',
+    'max_output_tokens',
+    'generationConfig.maxOutputTokens',
+    'thinking.budget_tokens',
+])
 
 function effectiveYamlValue(field: YamlConfigField, value: YamlConfigFieldValue): YamlConfigFieldValue {
     switch (field.id) {
-        case 'redis-usage-queue-retention-seconds':
-            return Number(value) <= 0 ? '60' : Number(value) > 3600 ? '3600' : value
+        case 'redis-usage-queue-retention-seconds': {
+            const seconds = Number(value)
+            const { defaultValue, maximum } = REDIS_USAGE_QUEUE_RETENTION_SECONDS
+            if (seconds <= 0) {
+                return String(defaultValue)
+            }
+            return seconds > maximum ? String(maximum) : value
+        }
         case 'error-logs-max-files':
             return Number(value) < 0 ? '10' : value
         case 'logs-max-total-size-mb':
@@ -374,8 +458,21 @@ function effectiveYamlValue(field: YamlConfigField, value: YamlConfigFieldValue)
             return value === '0' ? '80' : value
         case 'codex.live-media-relay.max-sessions':
             return Number(value) <= 0 ? '32' : value
+        case 'max-request-body-bytes':
+            return Number(value) < 0 ? '0' : value
+        case 'response-compression.min-bytes': {
+            const bytes = Number(value)
+            if (bytes <= 0) {
+                return '1024'
+            }
+            return bytes > MAX_RESPONSE_COMPRESSION_BYTES ? String(MAX_RESPONSE_COMPRESSION_BYTES) : value
+        }
+        case 'codex.upstream-request-compression-min-bytes':
+            return Number(value) <= 0 ? '1024' : value
+        case 'client.codex.web-search-result-cache.limit':
+            return value === '0' ? '1024' : value
         case 'remote-management.check-interval':
-            return Number(value) < 30 ? '180' : value
+            return Number(value) < MIN_REMOTE_MANAGEMENT_CHECK_SECONDS ? '180' : value
         case 'pprof.addr':
         case 'gpt-image-2-base-model':
         case 'video-result-auth-cache-ttl':
@@ -389,32 +486,37 @@ function effectiveYamlValue(field: YamlConfigField, value: YamlConfigFieldValue)
 
 function readYamlConfigFields(doc: YamlDocument, parsed: unknown): YamlConfigFieldStates {
     const fields: YamlConfigFieldStates = {}
-    const hiddenHomeGroups              = new Set(['credential-in-flight', 'credential-concurrency'].filter((key) => {
-        const group = configChild(parsed, key)
-        return isConfigSecretPlaceholder(group) || Object.keys(asRecord(group) ?? {}).some(isConfigSecretPlaceholder)
-    }))
-    const read                          = (
-        field: YamlConfigField,
-        path: YamlConfigPath,
-        raw: unknown,
-    ): YamlConfigFieldState => {
+    const hiddenHomeGroups = new Set(
+        ['credential-in-flight', 'credential-concurrency'].filter(key => {
+            const group = configChild(parsed, key)
+            return (
+                isConfigSecretPlaceholder(group) || Object.keys(asRecord(group) ?? {}).some(isConfigSecretPlaceholder)
+            )
+        })
+    )
+    const read = (field: YamlConfigField, path: YamlConfigPath, raw: unknown): YamlConfigFieldState => {
         if (field.owner === 'runtime') {
             return { source: 'unset' }
         }
-        const node    = doc.getIn(path, true)
-        const shared  = isAlias(node) || ((isScalar(node) || isSeq(node) || isMap(node)) && Boolean(node.anchor)) ||
-                        (field.editable && path.some((_, index) => {
-                            const parent = index === 0 ? doc.contents : doc.getIn(path.slice(0, index), true)
-                            return isAlias(parent) || (parent != null && (!isMap(parent) || Boolean(parent.anchor)))
-                        }))
-        const source  = node === undefined || isAlias(node) ? 'inherited' : 'yaml'
+        const node = doc.getIn(path, true)
+        const parentIsShared =
+            field.editable &&
+            path.some((_, index) => {
+                const parentPath = path.slice(0, index)
+                const parent = index === 0 ? doc.contents : doc.getIn(parentPath, true)
+                if (parent != null) {
+                    return !isMap(parent) || Boolean(parent.anchor)
+                }
+                return index > 0 && parent === undefined && configPathValue(parsed, parentPath) !== undefined
+            })
+        const shared = isAlias(node) || (isNode(node) && Boolean(node.anchor)) || parentIsShared
+        const source = node === undefined || isAlias(node) ? 'inherited' : 'yaml'
         const missing = raw === null || raw === undefined
         let state: YamlConfigFieldState
         if (field.id === 'remote-management.auto-update-panel') {
-            const disabled = normalizeBoolean(configPathValue(
-                parsed,
-                ['remote-management', 'disable-auto-update-panel'],
-            ))
+            const disabled = normalizeBoolean(
+                configPathValue(parsed, ['remote-management', 'disable-auto-update-panel'])
+            )
             if (disabled !== undefined) {
                 return { source: 'legacy', value: !disabled }
             }
@@ -439,36 +541,42 @@ function readYamlConfigFields(doc: YamlDocument, parsed: unknown): YamlConfigFie
         }
         if (isConfigSecretPlaceholder(raw) || (missing && hiddenHomeGroups.has(String(path[0])))) {
             state = { source: 'redacted' }
-        } else if (field.inherits && (missing || raw === '' || (field.inherits === 'request-retry' &&
-                                                                typeof raw === 'bigint' && raw < 0n))) {
+        } else if (
+            field.inherits &&
+            (missing || raw === '' || (field.inherits === 'request-retry' && typeof raw === 'bigint' && raw < 0n))
+        ) {
             const inherited = yamlConfigField(field.inherits)
-            const fallback  = inherited ?
-                              read(inherited, inherited.path, configPathValue(parsed, inherited.path)) :
-                              undefined
-            state           =
-                { source: 'fallback', from: field.inherits, value: fallback?.effective ?? fallback?.value }
+            const fallback = inherited
+                ? read(inherited, inherited.path, configPathValue(parsed, inherited.path))
+                : undefined
+            state = { source: 'fallback', from: field.inherits, value: fallback?.effective ?? fallback?.value }
+        } else if (raw === null && (field.choices || field.integerRange)) {
+            state = { source: 'unsupported' }
         } else if (missing) {
             state =
-                field.defaultValue === undefined ?
-                    { source: 'unset' } :
-                    { source: 'default', value: field.defaultValue }
+                field.defaultValue === undefined
+                    ? { source: 'unset' }
+                    : { source: 'default', value: field.defaultValue }
         } else if (field.statusOnly) {
             state = { source }
-        } else if (field.kind === 'list' || field.kind === 'object') {
+        } else if (field.kind === 'list') {
+            state = Array.isArray(raw) ? { source, size: raw.length } : { source: 'unsupported' }
+        } else if (field.kind === 'object') {
             const mapping = asRecord(raw)
-            state         = field.kind === 'list' && Array.isArray(raw) ? { source, size: raw.length } :
-                            field.kind === 'object' && mapping ?
-                                { source, size: Object.keys(mapping).length } :
-                                { source: 'unsupported' }
+            state = mapping ? { source, size: Object.keys(mapping).length } : { source: 'unsupported' }
         } else {
-            const scalar       = isAlias(node) ? node.resolve(doc) : node
-            const publicBudget = typeof raw === 'string' && path[0] === 'payload' &&
-                                 (path[1] === 'default-raw' || path[1] === 'override-raw') && path[3] === 'params' &&
-                                 PUBLIC_PAYLOAD_BUDGETS.has(String(path[4])) && /^-?(0|[1-9]\d*)$/.test(raw.trim())
-            const value        = publicBudget ? raw.trim() :
-                                 readYamlFieldValue(field, raw, isScalar(scalar) ? scalar.source : undefined)
-            state              =
-                value === undefined ? { source: field.kind === 'scalar' ? source : 'unsupported' } : { source, value }
+            const scalar = isAlias(node) ? node.resolve(doc) : node
+            const publicBudget =
+                typeof raw === 'string' &&
+                path[0] === 'payload' &&
+                (path[1] === 'default-raw' || path[1] === 'override-raw') &&
+                path[3] === 'params' &&
+                PUBLIC_PAYLOAD_BUDGETS.has(String(path[4])) &&
+                /^-?(?:0|[1-9]\d*)$/.test(raw.trim())
+            const literal = isScalar(scalar) ? scalar.source : undefined
+            const value = publicBudget ? raw.trim() : readYamlFieldValue(field, raw, literal)
+            const missingSource = field.kind === 'scalar' ? source : 'unsupported'
+            state = value === undefined ? { source: missingSource } : { source, value }
             if (value !== undefined) {
                 const effective = effectiveYamlValue(field, value)
                 if (effective !== value) {
@@ -521,13 +629,9 @@ export function readVisualYamlFieldCatalog(yaml: string): YamlConfigFieldStates 
     return readYamlConfigFields(document, document.toJS())
 }
 
-function setYamlBlockTextInDoc(doc: YamlDocument, path: YamlPath, value: string, preserveEmpty = false): void {
+function setYamlBlockTextInDoc(doc: YamlDocument, path: YamlPath, value: string): void {
     const parsed = parseYamlBlockText(value)
     if (parsed === undefined) {
-        if (preserveEmpty) {
-            doc.setIn(path, value.trim() ? parseDocument(value).toJS() : {})
-            return
-        }
         if (docHas(doc, path)) {
             doc.deleteIn(path)
         }
@@ -537,7 +641,7 @@ function setYamlBlockTextInDoc(doc: YamlDocument, path: YamlPath, value: string,
 }
 
 function parseStringList(raw: unknown): string[] {
-    return Array.isArray(raw) ? raw.map((item) => String(item ?? '').trim()).filter(Boolean) : []
+    return Array.isArray(raw) ? raw.map(item => String(item ?? '').trim()).filter(Boolean) : []
 }
 
 function parseLiveICEServers(raw: unknown): CodexLiveICEServerDraft[] {
@@ -548,7 +652,7 @@ function parseLiveICEServers(raw: unknown): CodexLiveICEServerDraft[] {
         const server = asRecord(item)
         return {
             id: `ice-${index}`,
-            urlsText: Array.isArray(server?.urls) ? server.urls.map((url) => String(url ?? '')).join('\n') : '',
+            urlsText: Array.isArray(server?.urls) ? server.urls.map(url => String(url ?? '')).join('\n') : '',
             username: '',
             usernameConfigured: typeof server?.username === 'string' && server.username.length > 0,
             usernameEdited: false,
@@ -560,18 +664,26 @@ function parseLiveICEServers(raw: unknown): CodexLiveICEServerDraft[] {
 }
 
 function areLiveICEServersEqual(left: CodexLiveICEServerDraft[], right: CodexLiveICEServerDraft[]): boolean {
-    return left.length === right.length && left.every((server, index) => {
-        const other = right[index]
-        return server.id === other.id && server.urlsText === other.urlsText &&
-               server.username === other.username && server.usernameConfigured === other.usernameConfigured &&
-               server.usernameEdited === other.usernameEdited && server.credential === other.credential &&
-               server.credentialConfigured === other.credentialConfigured &&
-               server.credentialEdited === other.credentialEdited
-    })
+    return (
+        left.length === right.length &&
+        left.every((server, index) => {
+            const other = right[index]
+            return (
+                server.id === other.id &&
+                server.urlsText === other.urlsText &&
+                server.username === other.username &&
+                server.usernameConfigured === other.usernameConfigured &&
+                server.usernameEdited === other.usernameEdited &&
+                server.credential === other.credential &&
+                server.credentialConfigured === other.credentialConfigured &&
+                server.credentialEdited === other.credentialEdited
+            )
+        })
+    )
 }
 
 function setStringListInDoc(doc: YamlDocument, path: YamlPath, value: string[]): void {
-    const list = value.map((item) => item.trim()).filter(Boolean)
+    const list = value.map(item => item.trim()).filter(Boolean)
     if (list.length > 0) {
         doc.setIn(path, list)
         return
@@ -582,7 +694,7 @@ function setStringListInDoc(doc: YamlDocument, path: YamlPath, value: string[]):
 }
 
 function syncStringListInDoc(doc: YamlDocument, path: YamlPath, value: string[]): void {
-    const list = value.map((item) => item.trim()).filter(Boolean)
+    const list = value.map(item => item.trim()).filter(Boolean)
     if (list.length === 0) {
         if (docHas(doc, path)) {
             doc.deleteIn(path)
@@ -596,22 +708,20 @@ function syncStringListInDoc(doc: YamlDocument, path: YamlPath, value: string[])
         return
     }
 
-    const nodes     = existing.items as Node[]
+    const nodes = existing.items as Node[]
     const available = nodes.map((node, index) => ({
         index,
         value: isScalar(node) ? String(node.value ?? '').trim() : '',
     }))
-    const used      = new Set<number>()
-    const comments  = new Map<Node, string | null | undefined>()
+    const used = new Set<number>()
+    const comments = new Map<Node, string | null | undefined>()
     nodes.forEach((node, index) => {
         comments.set(node, index === 0 ? existing.commentBefore : node.commentBefore)
     })
 
-    const items = list.map((item) => {
-        const match = available.find((candidate) =>
-                                         candidate.value === item && !used.has(candidate.index),
-        )
-        const node  = match ? nodes[match.index] : undefined
+    const items = list.map(item => {
+        const match = available.find(candidate => candidate.value === item && !used.has(candidate.index))
+        const node = match ? nodes[match.index] : undefined
         if (match) {
             used.add(match.index)
         }
@@ -622,10 +732,10 @@ function syncStringListInDoc(doc: YamlDocument, path: YamlPath, value: string[])
         return doc.createNode(item) as Node
     })
 
-    items.forEach((node) => {
+    items.forEach(node => {
         node.commentBefore = comments.get(node)
     })
-    existing.items         = items
+    existing.items = items
     existing.commentBefore = items[0]?.commentBefore
     if (items[0]) {
         items[0].commentBefore = undefined
@@ -647,28 +757,28 @@ function normalizeProviderConfigModels(value: unknown): unknown {
     if (!Array.isArray(value)) {
         return value
     }
-    return value.map((provider) => {
+    return value.map(provider => {
         const record = asRecord(provider)
         if (!record || !Array.isArray(record.models)) {
             return provider
         }
         return {
             ...record,
-            models: record.models.map((model) => rewriteModelMetadataForYaml(model)),
+            models: record.models.map(rewriteModelMetadataForYaml),
         }
     })
 }
 
 function buildProviderConfigText(parsed: Record<string, unknown>): string {
-    return yamlBlockToText(Object.fromEntries(
-        providerConfigKeys.map((key) => [key, normalizeProviderConfigModels(parsed[key] ?? [])]),
-    ))
+    return yamlBlockToText(
+        Object.fromEntries(providerConfigKeys.map(key => [key, normalizeProviderConfigModels(parsed[key] ?? [])]))
+    )
 }
 
 function setProviderConfigTextInDoc(doc: YamlDocument, value: string): void {
     const parsed = parseYamlBlockText(value)
     const record = asRecord(parsed) ?? {}
-    providerConfigKeys.forEach((key) => {
+    providerConfigKeys.forEach(key => {
         const nextValue = record[key]
         if (nextValue === undefined) {
             doc.setIn([key], [])
@@ -687,12 +797,13 @@ function arePayloadModelEntriesEqual(left: PayloadRule['models'], right: Payload
     }
     for (let i = 0; i < left.length; i++) {
         const current = left[i]
-        const next    = right[i]
+        const next = right[i]
         if (!current || !next) {
             return false
         }
         if (
-            current.id !== next.id || !areMergeValuesEqual(payloadModelIdentity(current), payloadModelIdentity(next)) ||
+            current.id !== next.id ||
+            !areMergeValuesEqual(payloadModelIdentity(current), payloadModelIdentity(next)) ||
             !arePayloadParamEntriesEqual(current.match ?? [], next.match ?? []) ||
             !arePayloadParamEntriesEqual(current.notMatch ?? [], next.notMatch ?? [])
         ) {
@@ -711,7 +822,7 @@ function arePayloadParamEntriesEqual(left: PayloadRule['params'], right: Payload
     }
     for (let i = 0; i < left.length; i++) {
         const current = left[i]
-        const next    = right[i]
+        const next = right[i]
         if (!current || !next) {
             return false
         }
@@ -727,17 +838,14 @@ function arePayloadParamEntriesEqual(left: PayloadRule['params'], right: Payload
     return true
 }
 
-function areApiKeyRulesEqual(
-    left: Record<string, ApiKeyModelRule>,
-    right: Record<string, ApiKeyModelRule>,
-): boolean {
-    const leftKeys  = Object.keys(left).sort()
+function areApiKeyRulesEqual(left: Record<string, ApiKeyModelRule>, right: Record<string, ApiKeyModelRule>): boolean {
+    const leftKeys = Object.keys(left).sort()
     const rightKeys = Object.keys(right).sort()
     if (!areStringArraysEqual(leftKeys, rightKeys)) {
         return false
     }
     for (const key of leftKeys) {
-        const leftRule  = left[key]
+        const leftRule = left[key]
         const rightRule = right[key]
         if (!leftRule || !rightRule) {
             return false
@@ -751,37 +859,38 @@ function areApiKeyRulesEqual(
         ) {
             return false
         }
-        const leftMappings  = Object.entries(leftRule.modelMappings).sort(([a], [b]) => a.localeCompare(b))
+        const leftMappings = Object.entries(leftRule.modelMappings).sort(([a], [b]) => a.localeCompare(b))
         const rightMappings = Object.entries(rightRule.modelMappings).sort(([a], [b]) => a.localeCompare(b))
         if (
             leftMappings.length !== rightMappings.length ||
-            leftMappings.some(([source, target], index) =>
-            source !== rightMappings[index]?.[0] || target !== rightMappings[index]?.[1],
+            leftMappings.some(
+                ([source, target], index) =>
+                    source !== rightMappings[index]?.[0] || target !== rightMappings[index]?.[1]
             )
         ) {
             return false
         }
-        const sortLimits  =
-                  (limits: ApiKeyPolicyLimit[]) => [...limits].sort(
-                      (a, b) =>
-                          a.window.localeCompare(b.window) ||
-                          a.requests.localeCompare(
-                              b.requests) ||
-                          a.tokens.localeCompare(b.tokens) ||
-                          a.costMicro.localeCompare(
-                              b.costMicro),
-                  )
-        const leftLimits  = sortLimits(leftRule.limits)
+        const sortLimits = (limits: ApiKeyPolicyLimit[]) =>
+            [...limits].sort(
+                (a, b) =>
+                    a.window.localeCompare(b.window) ||
+                    a.requests.localeCompare(b.requests) ||
+                    a.tokens.localeCompare(b.tokens) ||
+                    a.costMicro.localeCompare(b.costMicro)
+            )
+        const leftLimits = sortLimits(leftRule.limits)
         const rightLimits = sortLimits(rightRule.limits)
         if (
             leftLimits.length !== rightLimits.length ||
             leftLimits.some((limit, index) => {
                 const other = rightLimits[index]
-                return !other ||
-                       limit.window !== other.window ||
-                       limit.requests !== other.requests ||
-                       limit.tokens !== other.tokens ||
-                       limit.costMicro !== other.costMicro
+                return (
+                    !other ||
+                    limit.window !== other.window ||
+                    limit.requests !== other.requests ||
+                    limit.tokens !== other.tokens ||
+                    limit.costMicro !== other.costMicro
+                )
             })
         ) {
             return false
@@ -814,7 +923,7 @@ function arePluginStoreAuthRulesEqual(left: PluginStoreAuthRule[], right: Plugin
     }
     for (let i = 0; i < left.length; i++) {
         const current = left[i]
-        const next    = right[i]
+        const next = right[i]
         if (!current || !next) {
             return false
         }
@@ -845,7 +954,7 @@ function arePayloadRulesEqual(left: PayloadRule[], right: PayloadRule[]): boolea
     }
     for (let i = 0; i < left.length; i++) {
         const current = left[i]
-        const next    = right[i]
+        const next = right[i]
         if (!current || !next) {
             return false
         }
@@ -871,7 +980,7 @@ function arePayloadFilterRulesEqual(left: PayloadFilterRule[], right: PayloadFil
     }
     for (let i = 0; i < left.length; i++) {
         const current = left[i]
-        const next    = right[i]
+        const next = right[i]
         if (!current || !next) {
             return false
         }
@@ -881,13 +990,8 @@ function arePayloadFilterRulesEqual(left: PayloadFilterRule[], right: PayloadFil
         if (!arePayloadModelEntriesEqual(current.models, next.models)) {
             return false
         }
-        if (current.params.length !== next.params.length) {
+        if (!areStringArraysEqual(current.params, next.params)) {
             return false
-        }
-        for (let j = 0; j < current.params.length; j++) {
-            if (current.params[j] !== next.params[j]) {
-                return false
-            }
         }
     }
     return true
@@ -903,16 +1007,21 @@ function areMergeValuesEqual(left: unknown, right: unknown): boolean {
         }
         return left.every((value, index) => areMergeValuesEqual(value, right[index]))
     }
-    const leftRecord  = asRecord(left)
+    const leftRecord = asRecord(left)
     const rightRecord = asRecord(right)
     if (!leftRecord || !rightRecord) {
         return false
     }
-    const leftKeys  = Object.keys(leftRecord)
+    const leftKeys = Object.keys(leftRecord)
     const rightKeys = Object.keys(rightRecord)
-    return leftKeys.length === rightKeys.length &&
-           leftKeys.every((key) => Object.prototype.hasOwnProperty.call(rightRecord, key) &&
-           areMergeValuesEqual(leftRecord[key], rightRecord[key]))
+    return (
+        leftKeys.length === rightKeys.length &&
+        leftKeys.every(
+            key =>
+                Object.prototype.hasOwnProperty.call(rightRecord, key) &&
+                areMergeValuesEqual(leftRecord[key], rightRecord[key])
+        )
+    )
 }
 
 export class SharedConfigYamlValueError extends Error {
@@ -922,9 +1031,9 @@ export class SharedConfigYamlValueError extends Error {
 }
 
 function readSharedYamlValues(doc: YamlDocument): Map<Alias, string | undefined> {
-    const anchors    = new Map<string, Node>()
+    const anchors = new Map<string, Node>()
     const serialized = new Map<Node, string>()
-    const aliases    = new Map<Alias, string | undefined>()
+    const aliases = new Map<Alias, string | undefined>()
     visit(doc, {
         Node(_key, node) {
             if (!isAlias(node)) {
@@ -935,7 +1044,7 @@ function readSharedYamlValues(doc: YamlDocument): Map<Alias, string | undefined>
             }
             const target = anchors.get(node.source)
             if (target && !serialized.has(target)) {
-                serialized.set(target, stringifyYaml(target, { verifyAliasOrder: false }))
+                serialized.set(target, yamlNodeSnapshot(doc, target))
             }
             aliases.set(node, target && serialized.get(target))
         },
@@ -949,8 +1058,9 @@ export function patchKnownYamlFields(
     before: Record<string, unknown>,
     after: Record<string, unknown>,
     legacyKeys: Record<string, string> = {},
+    sequenceSources?: Record<string, number[]>
 ): void {
-    const patchNode = (node: unknown, previous: unknown, next: unknown): Node => {
+    const patchNode = (node: unknown, previous: unknown, next: unknown, sources?: number[]): Node => {
         const oldRecord = asRecord(previous)
         const newRecord = asRecord(next)
         if (isMap(node) && oldRecord && newRecord) {
@@ -958,17 +1068,29 @@ export function patchKnownYamlFields(
             return node
         }
         if (isSeq(node) && Array.isArray(previous) && Array.isArray(next) && node.items.length === previous.length) {
-            const items     = [...node.items]
-            const used      = new Set<number>()
-            const indexes   = next.map((value) => {
+            const items = [...node.items]
+            if (sources) {
+                node.items = next.map((value, index) => {
+                    const source = sources[index]
+                    if (source === undefined) {
+                        return doc.createNode(value)
+                    }
+                    return areMergeValuesEqual(previous[source], value)
+                        ? items[source]
+                        : patchNode(items[source], previous[source], value)
+                })
+                return node
+            }
+            const used = new Set<number>()
+            const indexes = next.map(value => {
                 const index = previous.findIndex((entry, i) => !used.has(i) && areMergeValuesEqual(entry, value))
                 if (index >= 0) {
                     used.add(index)
                 }
                 return index
             })
-            const unmatched = previous.map((_, i) => i).filter((i) => !used.has(i))
-            node.items      = next.map((value, index) => {
+            const unmatched = previous.map((_, i) => i).filter(i => !used.has(i))
+            node.items = next.map((value, index) => {
                 const match = indexes[index]!
                 if (match >= 0) {
                     return items[match]
@@ -979,21 +1101,21 @@ export function patchKnownYamlFields(
             return node
         }
         const replacement = doc.createNode(next)
-        if (isScalar(node) || isMap(node) || isSeq(node) || isAlias(node)) {
-            replacement.comment       = node.comment
+        if (isNode(node)) {
+            replacement.comment = node.comment
             replacement.commentBefore = node.commentBefore
-            replacement.spaceBefore   = node.spaceBefore
+            replacement.spaceBefore = node.spaceBefore
             if (isScalar(node) && isScalar(replacement) && typeof node.value === typeof replacement.value) {
                 replacement.type = node.type
             }
         }
         return replacement
     }
-    const own       = (record: Record<string, unknown>, key: string) =>
+    const own = (record: Record<string, unknown>, key: string) =>
         Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
         const previous = own(before, key)
-        const next     = own(after, key)
+        const next = own(after, key)
         if (areMergeValuesEqual(previous, next)) {
             continue
         }
@@ -1002,7 +1124,7 @@ export function patchKnownYamlFields(
             map.delete(key)
         } else {
             const node = map.has(key) || !legacy ? map.get(key, true) : map.get(legacy, true)
-            map.set(key, patchNode(node, previous, next))
+            map.set(key, patchNode(node, previous, next, sequenceSources?.[key]))
         }
         if (legacy) {
             map.delete(legacy)
@@ -1010,34 +1132,26 @@ export function patchKnownYamlFields(
     }
 }
 
-function mergeVisualChanges(
-    current: unknown,
-    next: unknown,
-    baseline: unknown,
-): { value: unknown; baseline: unknown } {
+function mergeVisualChanges(current: unknown, next: unknown, baseline: unknown): { value: unknown; baseline: unknown } {
     if (areMergeValuesEqual(next, baseline)) {
         return { value: current, baseline: current }
     }
 
-    const currentRecord  = asRecord(current)
-    const nextRecord     = asRecord(next)
+    const currentRecord = asRecord(current)
+    const nextRecord = asRecord(next)
     const baselineRecord = asRecord(baseline)
     if (!currentRecord || !nextRecord || !baselineRecord) {
         return { value: next, baseline }
     }
 
-    const value: Record<string, unknown>          = Object.create(null)
+    const value: Record<string, unknown> = Object.create(null)
     const mergedBaseline: Record<string, unknown> = Object.create(null)
-    const keys                                    = new Set([
-                                                                ...Object.keys(currentRecord),
-                                                                ...Object.keys(nextRecord),
-                                                                ...Object.keys(baselineRecord),
-                                                            ])
+    const keys = new Set([...Object.keys(currentRecord), ...Object.keys(nextRecord), ...Object.keys(baselineRecord)])
     for (const key of keys) {
         const merged = mergeVisualChanges(
             Object.prototype.hasOwnProperty.call(currentRecord, key) ? currentRecord[key] : undefined,
             Object.prototype.hasOwnProperty.call(nextRecord, key) ? nextRecord[key] : undefined,
-            Object.prototype.hasOwnProperty.call(baselineRecord, key) ? baselineRecord[key] : undefined,
+            Object.prototype.hasOwnProperty.call(baselineRecord, key) ? baselineRecord[key] : undefined
         )
         if (merged.value !== undefined) {
             value[key] = merged.value
@@ -1049,122 +1163,147 @@ function mergeVisualChanges(
     return { value, baseline: mergedBaseline }
 }
 
+const VISUAL_SCALAR_FIELDS = [
+    'host',
+    'port',
+    'tlsEnable',
+    'tlsCert',
+    'tlsKey',
+    'tlsHttpRedirectPort',
+    'tlsRequireForAuth',
+    'tlsTrustForwardedProto',
+    'rmAllowRemote',
+    'rmSecretKey',
+    'rmDisableControlPanel',
+    'rmAutoUpdatePanel',
+    'rmAutoUpdateCPA',
+    'rmAutoCheckUpdate',
+    'rmCheckInterval',
+    'rmPanelRepo',
+    'rmCpaRepo',
+    'authDir',
+    'usageDataDir',
+    'usageStatisticsFile',
+    'pluginsEnabled',
+    'pluginsDir',
+    'pluginConfigsText',
+    'apiKeysText',
+    'apiKeyAliasesText',
+    'debug',
+    'commercialMode',
+    'loggingToFile',
+    'requestLog',
+    'pprofEnable',
+    'pprofAddr',
+    'logsMaxTotalSizeMb',
+    'imageArtifactCacheRetentionDays',
+    'imageArtifactCacheMaxTotalSizeMb',
+    'errorLogsMaxFiles',
+    'redisUsageQueueRetentionSeconds',
+    'usageStatisticsEnabled',
+    'usageRetentionDays',
+    'usageRetentionMaxDbSizeMb',
+    'usageRetentionWarningThresholdPct',
+    'autoRefreshInterval',
+    'modelRefreshInterval',
+    'proxyUrl',
+    'forceModelPrefix',
+    'enableGeminiCliEndpoint',
+    'passthroughHeaders',
+    'disableImageGeneration',
+    'gptImage2BaseModel',
+    'videoResultAuthCacheTTL',
+    'antigravityConnectionPoolEnabled',
+    'antigravityConnectionPoolIdleTimeout',
+    'antigravityConnectionPoolMaxIdleConnsPerHost',
+    'codexLiveMediaRelayEnabled',
+    'codexLiveMediaRelayMaxSessions',
+    'codexLiveMediaRelayDisablePrivateRemoteIPs',
+    'codexLiveMediaRelayPublicIP',
+    'codexLiveMediaRelayUDPPortMin',
+    'codexLiveMediaRelayUDPPortMax',
+    'authAutoRefreshWorkers',
+    'requestRetry',
+    'maxRetryCredentials',
+    'maxRetryInterval',
+    'quotaSwitchProject',
+    'quotaSwitchPreviewModel',
+    'quotaAntigravityCredits',
+    'disableCooling',
+    'saveCooldownStatus',
+    'transientErrorCooldownSeconds',
+    'quotaRefreshEnabled',
+    'quotaRefreshInterval',
+    'quotaRefreshMaxInterval',
+    'routingStrategy',
+    'routingSessionAffinity',
+    'routingSessionAffinitySubagents',
+    'routingSessionAffinityTTL',
+    'wsAuth',
+    'allowQueryAuth',
+    'corsAllowedOrigins',
+    'providerConfigText',
+    'oauthExcludedModelsText',
+    'oauthModelAliasText',
+    'clientCodexEnableApplyPatch',
+    'oauthSettingsText',
+    'oauthRequestScopedErrorsText',
+    'codexIdentityConfuse',
+    'codexOptimizeMultiAgentV2',
+    'codexDisableCloaking',
+    'codexOrphanDelegationCompatibility',
+    'claudeDisableCloakMode',
+    'claudeCodeDisableCloakingModelList',
+    'claudeModelLevelCooling',
+    'xaiInjectXSearch',
+] as const satisfies ReadonlyArray<keyof VisualConfigValues>
+
+const VISUAL_STREAMING_FIELDS = ['keepaliveSeconds', 'bootstrapRetries', 'nonstreamKeepaliveInterval'] as const
+
 export function areVisualConfigValuesEqual(left: VisualConfigValues, right: VisualConfigValues): boolean {
-    return (
-        left.host === right.host &&
-        left.port === right.port &&
-        left.tlsEnable === right.tlsEnable &&
-        left.tlsCert === right.tlsCert &&
-        left.tlsKey === right.tlsKey &&
-        left.tlsHttpRedirectPort === right.tlsHttpRedirectPort &&
-        left.tlsRequireForAuth === right.tlsRequireForAuth &&
-        left.tlsTrustForwardedProto === right.tlsTrustForwardedProto &&
-        left.rmAllowRemote === right.rmAllowRemote &&
-        areStringArraysEqual(left.rmTrustedProxies, right.rmTrustedProxies) &&
-        left.rmSecretKey === right.rmSecretKey &&
-        left.rmDisableControlPanel === right.rmDisableControlPanel &&
-        left.rmAutoUpdatePanel === right.rmAutoUpdatePanel &&
-        left.rmAutoUpdateCPA === right.rmAutoUpdateCPA &&
-        left.rmAutoCheckUpdate === right.rmAutoCheckUpdate &&
-        left.rmCheckInterval === right.rmCheckInterval &&
-        left.rmPanelRepo === right.rmPanelRepo &&
-        left.rmCpaRepo === right.rmCpaRepo &&
-        left.authDir === right.authDir &&
-        left.usageDataDir === right.usageDataDir &&
-        left.usageStatisticsFile === right.usageStatisticsFile &&
-        left.pluginsEnabled === right.pluginsEnabled &&
-        left.pluginsDir === right.pluginsDir &&
-        areStringArraysEqual(left.pluginStoreSources, right.pluginStoreSources) &&
-        arePluginStoreAuthRulesEqual(left.pluginStoreAuth, right.pluginStoreAuth) &&
-        left.pluginConfigsText === right.pluginConfigsText &&
-        left.apiKeysText === right.apiKeysText &&
-        left.apiKeyAliasesText === right.apiKeyAliasesText &&
-        areApiKeyRulesEqual(left.apiKeyRules, right.apiKeyRules) &&
-        left.debug === right.debug &&
-        left.commercialMode === right.commercialMode &&
-        left.loggingToFile === right.loggingToFile &&
-        left.requestLog === right.requestLog &&
-        left.pprofEnable === right.pprofEnable &&
-        left.pprofAddr === right.pprofAddr &&
-        left.logsMaxTotalSizeMb === right.logsMaxTotalSizeMb &&
-        left.imageArtifactCacheRetentionDays === right.imageArtifactCacheRetentionDays &&
-        left.imageArtifactCacheMaxTotalSizeMb === right.imageArtifactCacheMaxTotalSizeMb &&
-        left.errorLogsMaxFiles === right.errorLogsMaxFiles &&
-        left.redisUsageQueueRetentionSeconds === right.redisUsageQueueRetentionSeconds &&
-        left.usageStatisticsEnabled === right.usageStatisticsEnabled &&
-        left.usageRetentionDays === right.usageRetentionDays &&
-        left.usageRetentionMaxDbSizeMb === right.usageRetentionMaxDbSizeMb &&
-        left.usageRetentionWarningThresholdPct === right.usageRetentionWarningThresholdPct &&
-        left.autoRefreshInterval === right.autoRefreshInterval &&
-        left.modelRefreshInterval === right.modelRefreshInterval &&
-        left.proxyUrl === right.proxyUrl &&
-        left.forceModelPrefix === right.forceModelPrefix &&
-        left.enableGeminiCliEndpoint === right.enableGeminiCliEndpoint &&
-        left.passthroughHeaders === right.passthroughHeaders &&
-        left.disableImageGeneration === right.disableImageGeneration &&
-        left.gptImage2BaseModel === right.gptImage2BaseModel &&
-        left.videoResultAuthCacheTTL === right.videoResultAuthCacheTTL &&
-        left.antigravityConnectionPoolEnabled === right.antigravityConnectionPoolEnabled &&
-        left.antigravityConnectionPoolIdleTimeout === right.antigravityConnectionPoolIdleTimeout &&
-        left.antigravityConnectionPoolMaxIdleConnsPerHost === right.antigravityConnectionPoolMaxIdleConnsPerHost &&
-        left.codexLiveMediaRelayEnabled === right.codexLiveMediaRelayEnabled &&
-        left.codexLiveMediaRelayMaxSessions === right.codexLiveMediaRelayMaxSessions &&
-        left.codexLiveMediaRelayDisablePrivateRemoteIPs === right.codexLiveMediaRelayDisablePrivateRemoteIPs &&
-        left.codexLiveMediaRelayPublicIP === right.codexLiveMediaRelayPublicIP &&
-        left.codexLiveMediaRelayUDPPortMin === right.codexLiveMediaRelayUDPPortMin &&
-        left.codexLiveMediaRelayUDPPortMax === right.codexLiveMediaRelayUDPPortMax &&
-        areLiveICEServersEqual(left.codexLiveMediaRelayICEServers, right.codexLiveMediaRelayICEServers) &&
-        left.authAutoRefreshWorkers === right.authAutoRefreshWorkers &&
-        left.requestRetry === right.requestRetry &&
-        left.maxRetryCredentials === right.maxRetryCredentials &&
-        left.maxRetryInterval === right.maxRetryInterval &&
-        left.quotaSwitchProject === right.quotaSwitchProject &&
-        left.quotaSwitchPreviewModel === right.quotaSwitchPreviewModel &&
-        left.quotaAntigravityCredits === right.quotaAntigravityCredits &&
-        left.disableCooling === right.disableCooling &&
-        left.saveCooldownStatus === right.saveCooldownStatus &&
-        left.transientErrorCooldownSeconds === right.transientErrorCooldownSeconds &&
-        left.quotaRefreshEnabled === right.quotaRefreshEnabled &&
-        left.quotaRefreshInterval === right.quotaRefreshInterval &&
-        left.quotaRefreshMaxInterval === right.quotaRefreshMaxInterval &&
-        left.routingStrategy === right.routingStrategy &&
-        left.routingSessionAffinity === right.routingSessionAffinity &&
-        left.routingSessionAffinitySubagents === right.routingSessionAffinitySubagents &&
-        left.routingSessionAffinityTTL === right.routingSessionAffinityTTL &&
-        left.wsAuth === right.wsAuth &&
-        areStringArraysEqual(left.antigravitySensitiveWords, right.antigravitySensitiveWords) &&
-        areStringArraysEqual(left.devinSensitiveWords, right.devinSensitiveWords) &&
-        left.allowQueryAuth === right.allowQueryAuth &&
-        left.corsAllowedOrigins === right.corsAllowedOrigins &&
-        left.providerConfigText === right.providerConfigText &&
-        left.oauthExcludedModelsText === right.oauthExcludedModelsText &&
-        left.oauthModelAliasText === right.oauthModelAliasText &&
-        left.clientCodexEnableApplyPatch === right.clientCodexEnableApplyPatch &&
-        left.oauthSettingsText === right.oauthSettingsText &&
-        left.oauthRequestScopedErrorsText === right.oauthRequestScopedErrorsText &&
-        left.codexIdentityConfuse === right.codexIdentityConfuse &&
-        left.codexOptimizeMultiAgentV2 === right.codexOptimizeMultiAgentV2 &&
-        left.codexDisableCloaking === right.codexDisableCloaking &&
-        left.codexOrphanDelegationCompatibility === right.codexOrphanDelegationCompatibility &&
-        left.claudeDisableCloakMode === right.claudeDisableCloakMode &&
-        left.claudeCodeDisableCloakingModelList === right.claudeCodeDisableCloakingModelList &&
-        left.claudeModelLevelCooling === right.claudeModelLevelCooling &&
-        left.xaiInjectXSearch === right.xaiInjectXSearch &&
-        areMergeValuesEqual(left.yamlFieldEdits, right.yamlFieldEdits) &&
-        left.streaming.keepaliveSeconds === right.streaming.keepaliveSeconds &&
-        left.streaming.bootstrapRetries === right.streaming.bootstrapRetries &&
-        left.streaming.nonstreamKeepaliveInterval === right.streaming.nonstreamKeepaliveInterval &&
-        arePayloadRulesEqual(left.payloadDefaultRules, right.payloadDefaultRules) &&
-        arePayloadRulesEqual(left.payloadDefaultRawRules, right.payloadDefaultRawRules) &&
-        arePayloadRulesEqual(left.payloadOverrideRules, right.payloadOverrideRules) &&
-        arePayloadRulesEqual(left.payloadOverrideRawRules, right.payloadOverrideRawRules) &&
-        arePayloadFilterRulesEqual(left.payloadFilterRules, right.payloadFilterRules)
-    )
+    if (!VISUAL_SCALAR_FIELDS.every(field => left[field] === right[field])) {
+        return false
+    }
+    if (!VISUAL_STREAMING_FIELDS.every(field => left.streaming[field] === right.streaming[field])) {
+        return false
+    }
+    const stringListFields = [
+        'rmTrustedProxies',
+        'pluginStoreSources',
+        'antigravitySensitiveWords',
+        'devinSensitiveWords',
+    ] as const
+    if (!stringListFields.every(field => areStringArraysEqual(left[field], right[field]))) {
+        return false
+    }
+    if (!arePluginStoreAuthRulesEqual(left.pluginStoreAuth, right.pluginStoreAuth)) {
+        return false
+    }
+    if (!areApiKeyRulesEqual(left.apiKeyRules, right.apiKeyRules)) {
+        return false
+    }
+    if (!areLiveICEServersEqual(left.codexLiveMediaRelayICEServers, right.codexLiveMediaRelayICEServers)) {
+        return false
+    }
+    const mergeFields = ['yamlFieldEdits', 'payloadReplaceRules'] as const
+    if (!mergeFields.every(field => areMergeValuesEqual(left[field], right[field]))) {
+        return false
+    }
+    const payloadRuleFields = [
+        'payloadDefaultRules',
+        'payloadDefaultRawRules',
+        'payloadOverrideRules',
+        'payloadOverrideRawRules',
+    ] as const
+    if (!payloadRuleFields.every(field => arePayloadRulesEqual(left[field], right[field]))) {
+        return false
+    }
+    return arePayloadFilterRulesEqual(left.payloadFilterRules, right.payloadFilterRules)
 }
 
 export const hasImageArtifactCacheChanges = (
     values: Pick<VisualConfigValues, 'imageArtifactCacheRetentionDays' | 'imageArtifactCacheMaxTotalSizeMb'>,
-    baseline: Pick<VisualConfigValues, 'imageArtifactCacheRetentionDays' | 'imageArtifactCacheMaxTotalSizeMb'>,
+    baseline: Pick<VisualConfigValues, 'imageArtifactCacheRetentionDays' | 'imageArtifactCacheMaxTotalSizeMb'>
 ): boolean =>
     values.imageArtifactCacheRetentionDays !== baseline.imageArtifactCacheRetentionDays ||
     values.imageArtifactCacheMaxTotalSizeMb !== baseline.imageArtifactCacheMaxTotalSizeMb
@@ -1183,7 +1322,7 @@ function parseApiKeyPolicyLimits(raw: unknown): ApiKeyPolicyLimit[] {
     if (!Array.isArray(raw)) {
         return []
     }
-    return raw.flatMap((item) => {
+    return raw.flatMap(item => {
         const limit = asRecord(item)
         if (!limit) {
             return []
@@ -1200,33 +1339,35 @@ function parseApiKeyPolicyLimits(raw: unknown): ApiKeyPolicyLimit[] {
 
 function parseApiKeyRules(raw: unknown): Record<string, ApiKeyModelRule> {
     const rules: Record<string, ApiKeyModelRule> = Object.create(null)
-    const record                                 = asRecord(raw)
+    const record = asRecord(raw)
     if (!record) {
         return rules
     }
     for (const [apiKey, rawRule] of Object.entries(record)) {
-        const key  = apiKey.trim()
+        const key = apiKey.trim()
         const rule = asRecord(rawRule)
         if (!key || !rule) {
             continue
         }
-        const mappingsRaw             = asRecord(rule['model-mappings'] ?? rule.modelMappings) ?? {}
-        const modelMappings           = Object.fromEntries(
+        const mappingsRaw = asRecord(rule['model-mappings'] ?? rule.modelMappings) ?? {}
+        const modelMappings = Object.fromEntries(
             Object.entries(mappingsRaw)
-                  .map(([source, target]) => [source.trim(), String(target ?? '').trim()])
-                  .filter(([source, target]) => Boolean(source && target)),
+                .map(([source, target]) => [source.trim(), String(target ?? '').trim()])
+                .filter(([source, target]) => Boolean(source && target))
         )
         const parsed: ApiKeyModelRule = {
             blockedModels: parseStringList(rule['blocked-models'] ?? rule.blockedModels),
             providers: parseStringList(rule.providers),
             canonicalModels: parseStringList(rule['canonical-models'] ?? rule.canonicalModels),
             modelMappings,
-            policyProfile: typeof (rule['policy-profile'] ?? rule.policyProfile) === 'string'
-                           ? String(rule['policy-profile'] ?? rule.policyProfile).trim()
-                           : '',
-            reservationTtl: typeof (rule['reservation-ttl'] ?? rule.reservationTtl) === 'string'
-                            ? String(rule['reservation-ttl'] ?? rule.reservationTtl).trim()
-                            : '',
+            policyProfile:
+                typeof (rule['policy-profile'] ?? rule.policyProfile) === 'string'
+                    ? String(rule['policy-profile'] ?? rule.policyProfile).trim()
+                    : '',
+            reservationTtl:
+                typeof (rule['reservation-ttl'] ?? rule.reservationTtl) === 'string'
+                    ? String(rule['reservation-ttl'] ?? rule.reservationTtl).trim()
+                    : '',
             limits: parseApiKeyPolicyLimits(rule.limits),
         }
         if (!isApiKeyModelRuleEmpty(parsed)) {
@@ -1253,22 +1394,14 @@ function serializeApiKeyRulesForYaml(rules: Record<string, ApiKeyModelRule>): Re
             continue
         }
         const serialized: Record<string, unknown> = {}
-        const blockedModels                       = [
-            ...new Set(rule.blockedModels.map((model) => model.trim()).filter(Boolean)),
-        ]
-        const providers                           = [
-            ...new Set(rule.providers.map((provider) => provider.trim())
-                           .filter(Boolean)),
-        ]
-        const canonicalModels                     = [
-            ...new Set(rule.canonicalModels.map((model) => model.trim())
-                           .filter(Boolean)),
-        ]
-        const modelMappings                       = Object.fromEntries(
+        const blockedModels = [...new Set(rule.blockedModels.map(model => model.trim()).filter(Boolean))]
+        const providers = [...new Set(rule.providers.map(provider => provider.trim()).filter(Boolean))]
+        const canonicalModels = [...new Set(rule.canonicalModels.map(model => model.trim()).filter(Boolean))]
+        const modelMappings = Object.fromEntries(
             Object.entries(rule.modelMappings)
-                  .map(([source, target]) => [source.trim(), target.trim()])
-                  .filter(([source, target]) => Boolean(source && target))
-                  .sort(([a], [b]) => a.localeCompare(b)),
+                .map(([source, target]) => [source.trim(), target.trim()])
+                .filter(([source, target]) => Boolean(source && target))
+                .sort(([a], [b]) => a.localeCompare(b))
         )
         if (blockedModels.length > 0) {
             serialized['blocked-models'] = blockedModels
@@ -1288,7 +1421,7 @@ function serializeApiKeyRulesForYaml(rules: Record<string, ApiKeyModelRule>): Re
         if (rule.reservationTtl.trim()) {
             serialized['reservation-ttl'] = rule.reservationTtl.trim()
         }
-        const limits = rule.limits.flatMap((limit) => {
+        const limits = rule.limits.flatMap(limit => {
             const item: Record<string, unknown> = {}
             if (limit.window.trim()) {
                 item.window = limit.window.trim()
@@ -1315,15 +1448,15 @@ function serializeApiKeyRulesForYaml(rules: Record<string, ApiKeyModelRule>): Re
 function syncApiKeyRules(
     doc: YamlDocument,
     baseline: VisualConfigValues['apiKeyRules'],
-    desired: VisualConfigValues['apiKeyRules'],
+    desired: VisualConfigValues['apiKeyRules']
 ): void {
     const existing = doc.get('api-key-rules', true)
     if (isAlias(existing)) {
         throw new SharedConfigYamlValueError()
     }
-    const map    = isMap(existing) ? existing : doc.createNode({}) as YAMLMap
+    const map = isMap(existing) ? existing : (doc.createNode({}) as YAMLMap)
     const before = serializeApiKeyRulesForYaml(baseline)
-    const after  = serializeApiKeyRulesForYaml(desired)
+    const after = serializeApiKeyRulesForYaml(desired)
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
         if (areMergeValuesEqual(before[key], after[key])) {
             continue
@@ -1337,10 +1470,13 @@ function syncApiKeyRules(
         if (isAlias(node)) {
             throw new SharedConfigYamlValueError()
         }
-        const rule = isMap(node) ? node : doc.createNode({}) as YAMLMap
+        const rule = isMap(node) ? node : (doc.createNode({}) as YAMLMap)
         patchKnownYamlFields(doc, rule, asRecord(before[key]) ?? {}, next, {
-            'blocked-models': 'blockedModels', 'canonical-models': 'canonicalModels', 'model-mappings': 'modelMappings',
-            'policy-profile': 'policyProfile', 'reservation-ttl': 'reservationTtl',
+            'blocked-models': 'blockedModels',
+            'canonical-models': 'canonicalModels',
+            'model-mappings': 'modelMappings',
+            'policy-profile': 'policyProfile',
+            'reservation-ttl': 'reservationTtl',
         })
         map.set(key, rule)
     }
@@ -1349,27 +1485,27 @@ function syncApiKeyRules(
     } else {
         doc.delete('api-key-rules')
     }
+    const effective = parseApiKeyRules(configPathValue(doc.toJS(), ['api-key-rules']))
+    if (!areMergeValuesEqual(serializeApiKeyRulesForYaml(effective), after)) {
+        throw new SharedConfigYamlValueError()
+    }
 }
 
-const PLUGIN_STORE_AUTH_TYPES: PluginStoreAuthType[]       = [
-    'none',
-    'bearer',
-    'basic',
-    'header',
-    'github-token',
-]
+const PLUGIN_STORE_AUTH_TYPES: PluginStoreAuthType[] = ['none', 'bearer', 'basic', 'header', 'github-token']
 const PLUGIN_STORE_AUTH_APPLY_TO: PluginStoreAuthApplyTo[] = ['registry', 'metadata', 'artifact']
 
 function parsePluginStoreAuthType(raw: unknown): PluginStoreAuthType {
-    const value = String(raw ?? '').trim().toLowerCase()
-    return PLUGIN_STORE_AUTH_TYPES.includes(value as PluginStoreAuthType) ? value as PluginStoreAuthType : 'none'
+    const value = String(raw ?? '')
+        .trim()
+        .toLowerCase()
+    return PLUGIN_STORE_AUTH_TYPES.includes(value as PluginStoreAuthType) ? (value as PluginStoreAuthType) : 'none'
 }
 
 function parsePluginStoreAuthApplyTo(raw: unknown): PluginStoreAuthApplyTo[] {
     return parseStringList(raw)
-        .map((item) => item.toLowerCase())
+        .map(item => item.toLowerCase())
         .filter((item): item is PluginStoreAuthApplyTo =>
-                    PLUGIN_STORE_AUTH_APPLY_TO.includes(item as PluginStoreAuthApplyTo),
+            PLUGIN_STORE_AUTH_APPLY_TO.includes(item as PluginStoreAuthApplyTo)
         )
 }
 
@@ -1384,7 +1520,7 @@ function parsePluginStoreAuthRules(raw: unknown): PluginStoreAuthRule[] {
             if (!record) {
                 return null
             }
-            const match                     = typeof record.match === 'string' ? record.match : ''
+            const match = typeof record.match === 'string' ? record.match : ''
             const rule: PluginStoreAuthRule = {
                 id: `plugin-store-auth-${index}`,
                 match,
@@ -1398,16 +1534,16 @@ function parsePluginStoreAuthRules(raw: unknown): PluginStoreAuthRule[] {
                 allowInsecure: normalizeBoolean(record['allow-insecure'] ?? record.allow_insecure) ?? false,
             }
             return rule.match.trim() ||
-                   rule.type !== 'none' ||
-                   rule.applyTo.length > 0 ||
-                   rule.tokenEnv.trim() ||
-                   rule.usernameEnv.trim() ||
-                   rule.passwordEnv.trim() ||
-                   rule.headerName.trim() ||
-                   rule.headerValueEnv.trim() ||
-                   rule.allowInsecure
-                   ? rule
-                   : null
+                rule.type !== 'none' ||
+                rule.applyTo.length > 0 ||
+                rule.tokenEnv.trim() ||
+                rule.usernameEnv.trim() ||
+                rule.passwordEnv.trim() ||
+                rule.headerName.trim() ||
+                rule.headerValueEnv.trim() ||
+                rule.allowInsecure
+                ? rule
+                : null
         })
         .filter((rule): rule is PluginStoreAuthRule => Boolean(rule))
 }
@@ -1422,8 +1558,11 @@ function serializePluginStoreAuthRule(rule: PluginStoreAuthRule): Record<string,
         item['apply-to'] = rule.applyTo
     }
     for (const [key, value] of [
-        ['token-env', rule.tokenEnv], ['username-env', rule.usernameEnv], ['password-env', rule.passwordEnv],
-        ['header-name', rule.headerName], ['header-value-env', rule.headerValueEnv],
+        ['token-env', rule.tokenEnv],
+        ['username-env', rule.usernameEnv],
+        ['password-env', rule.passwordEnv],
+        ['header-name', rule.headerName],
+        ['header-value-env', rule.headerValueEnv],
     ]) {
         if (value.trim()) {
             item[key] = value.trim()
@@ -1438,18 +1577,18 @@ function serializePluginStoreAuthRule(rule: PluginStoreAuthRule): Record<string,
 function syncPluginStoreAuthRules(
     doc: YamlDocument,
     baseline: PluginStoreAuthRule[],
-    desired: PluginStoreAuthRule[],
+    desired: PluginStoreAuthRule[]
 ): void {
-    const path     = ['plugins', 'store-auth']
+    const path = ['plugins', 'store-auth']
     const existing = doc.getIn(path, true)
     if (!isSeq(existing) && (isAlias(existing) || baseline.length)) {
         throw new SharedConfigYamlValueError()
     }
-    const sequence  = isSeq(existing) ? existing : doc.createNode([]) as YAMLSeq
-    const priorById = new Map(baseline.map((rule) => [rule.id, rule]))
-    const nextById  = new Map(desired.map((rule) => [rule.id, rule]))
-    sequence.items  = sequence.items.flatMap((node, index) => {
-        const id       = `plugin-store-auth-${index}`
+    const sequence = isSeq(existing) ? existing : (doc.createNode([]) as YAMLSeq)
+    const priorById = new Map(baseline.map(rule => [rule.id, rule]))
+    const nextById = new Map(desired.map(rule => [rule.id, rule]))
+    sequence.items = sequence.items.flatMap((node, index) => {
+        const id = `plugin-store-auth-${index}`
         const previous = priorById.get(id)
         if (!previous) {
             return [node]
@@ -1468,8 +1607,9 @@ function syncPluginStoreAuthRules(
                 serializePluginStoreAuthRule(previous),
                 serializePluginStoreAuthRule(next),
                 {
-                    'apply-to': 'apply_to', 'allow-insecure': 'allow_insecure',
-                },
+                    'apply-to': 'apply_to',
+                    'allow-insecure': 'allow_insecure',
+                }
             )
         }
         return [node]
@@ -1487,28 +1627,88 @@ function syncPluginStoreAuthRules(
     }
 }
 
-function serializePayloadParamValue(param: PayloadParamEntry): unknown {
+const JSON_STRING_OR_NUMBER = /"(?:[^"\\]|\\[\s\S])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g
+
+function decimalPayloadValue(text: string): string {
+    const [coefficient, exponent = '0'] = text.toLowerCase().split('e')
+    const [integer, fraction = ''] = coefficient.split('.')
+    const digits = `${integer.replace(/^[+-]/, '')}${fraction}`.replace(/^0+/, '')
+    if (!digits) {
+        return '0'
+    }
+    const significant = digits.replace(/0+$/, '')
+    const scale = BigInt(exponent) + BigInt(digits.length - significant.length - fraction.length)
+    return `${text.startsWith('-') ? '-' : ''}${significant}e${scale}`
+}
+
+function isSafePayloadNumber(text: string, value: number): boolean {
+    return (
+        text !== '' &&
+        Number.isFinite(value) &&
+        (!Number.isInteger(value) || Number.isSafeInteger(value)) &&
+        (!DECIMAL_PAYLOAD_NUMBER.test(text) || decimalPayloadValue(text) === decimalPayloadValue(String(value)))
+    )
+}
+
+function serializePayloadParamValue(param: PayloadParamEntry, rawJson = false): unknown {
+    const text = param.value.trim()
+    if (rawJson || param.valueType === 'json') {
+        try {
+            const parsed: unknown = JSON.parse(text)
+            if (rawJson) {
+                return param.value
+            }
+            for (const [token] of text.matchAll(JSON_STRING_OR_NUMBER)) {
+                if (!token.startsWith('"') && !isSafePayloadNumber(token, Number(token))) {
+                    throw new Error('Unsafe JSON number')
+                }
+            }
+            return parsed
+        } catch {
+            throw new Error('Invalid payload JSON: ' + param.path)
+        }
+    }
     if (param.valueType === 'number') {
-        const value = Number(param.value)
-        if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
+        const value = Number(text)
+        if (!isSafePayloadNumber(text, value)) {
             throw new Error('Invalid payload number: ' + param.path)
         }
         return value
     }
     if (param.valueType === 'boolean') {
-        if (param.value !== 'true' && param.value !== 'false') {
+        if (text !== 'true' && text !== 'false') {
             throw new Error('Invalid payload boolean: ' + param.path)
         }
-        return param.value === 'true'
-    }
-    if (param.valueType === 'json') {
-        try {
-            return JSON.parse(param.value)
-        } catch {
-            throw new Error('Invalid payload JSON: ' + param.path)
-        }
+        return text === 'true'
     }
     return param.value
+}
+
+export function getPayloadParamValidationError(
+    param: PayloadParamEntry,
+    rawJson = false
+): PayloadParamValidationErrorCode | undefined {
+    try {
+        serializePayloadParamValue(param, rawJson)
+    } catch {
+        if (rawJson || param.valueType === 'json') {
+            return 'payload_invalid_json'
+        }
+        if (param.valueType === 'number' || param.valueType === 'boolean') {
+            return `payload_invalid_${param.valueType}`
+        }
+    }
+    return undefined
+}
+
+const INVALID_PAYLOAD_VALUE = Symbol()
+
+function comparablePayloadParamValue(param: PayloadParamEntry, rawJson = false): unknown {
+    try {
+        return serializePayloadParamValue(param, rawJson)
+    } catch {
+        return [INVALID_PAYLOAD_VALUE, param.valueType, param.value]
+    }
 }
 
 function parsePayloadParamValue(raw: unknown): { valueType: PayloadParamValueType; value: string } {
@@ -1521,12 +1721,7 @@ function parsePayloadParamValue(raw: unknown): { valueType: PayloadParamValueTyp
     }
 
     if (raw === null || typeof raw === 'object') {
-        try {
-            const json = JSON.stringify(raw, null, 2)
-            return { valueType: 'json', value: json ?? 'null' }
-        } catch {
-            return { valueType: 'json', value: String(raw) }
-        }
+        return { valueType: 'json', value: parseRawPayloadParamValue(raw) }
     }
 
     return { valueType: 'string', value: String(raw ?? '') }
@@ -1561,8 +1756,9 @@ function parsePayloadConditions(raw: unknown, id: string): PayloadParamEntry[] {
     })
 }
 
-export function getPayloadModelHeaderError(headers: PayloadHeaderEntry[
-                                                        ] | undefined): 'payload_invalid_headers' | undefined {
+export function getPayloadModelHeaderError(
+    headers: PayloadHeaderEntry[] | undefined
+): 'payload_invalid_headers' | undefined {
     const names = new Set<string>()
     for (const header of headers ?? []) {
         const name = header.name
@@ -1574,25 +1770,74 @@ export function getPayloadModelHeaderError(headers: PayloadHeaderEntry[
     return undefined
 }
 
+const samePayloadParamValue = (prior: PayloadParamEntry | undefined, entry: PayloadParamEntry): boolean =>
+    prior?.valueType === entry.valueType && prior.value === entry.value
+
+function hasInvalidPayloadParams(
+    params: (PayloadParamEntry | string)[],
+    baseline: (PayloadParamEntry | string)[] = [],
+    rawJson = false
+): boolean {
+    return params.some(
+        entry =>
+            typeof entry !== 'string' &&
+            entry.path.trim() &&
+            !samePayloadParamValue(
+                baseline.find(
+                    (prior): prior is PayloadParamEntry => typeof prior !== 'string' && prior.id === entry.id
+                ),
+                entry
+            ) &&
+            getPayloadParamValidationError(entry, rawJson)
+    )
+}
+
+function hasInvalidPayloadModelConditions(models: PayloadModelEntry[], baseline: PayloadModelEntry[]): boolean {
+    return models.some(model => {
+        const prior = baseline.find(entry => entry.id === model.id)
+        return (
+            (!areMergeValuesEqual(model.headers, prior?.headers) && getPayloadModelHeaderError(model.headers)) ||
+            hasInvalidPayloadParams(model.match ?? [], prior?.match) ||
+            hasInvalidPayloadParams(model.notMatch ?? [], prior?.notMatch)
+        )
+    })
+}
+
+export function hasPayloadParamValidationErrors(
+    rules: (PayloadRule | PayloadFilterRule)[],
+    baseline: (PayloadRule | PayloadFilterRule)[] = [],
+    rawJson = false
+): boolean {
+    return rules.some(rule => {
+        const prior = baseline.find(entry => entry.id === rule.id)
+        return (
+            hasInvalidPayloadParams(rule.params, prior?.params, rawJson) ||
+            hasInvalidPayloadModelConditions(rule.models, prior?.models ?? [])
+        )
+    })
+}
+
 function parsePayloadModel(raw: unknown, id: string, source?: Node, document?: YamlDocument): PayloadModelEntry {
-    const resolve    = (node: unknown) => isAlias(node) && document ? node.resolve(document) : node
-    const resolved   = resolve(source)
-    const sourceMap  = isMap(resolved) ? resolved : undefined
+    const resolve = (node: unknown) => (isAlias(node) && document ? node.resolve(document) : node)
+    const resolved = resolve(source)
+    const sourceMap = isMap(resolved) ? resolved : undefined
     const scalarText = (value: unknown, node?: unknown): string => {
         const scalar = resolve(node)
         if (isScalar(scalar)) {
-            return scalar.value === null ?
-                   '' :
-                   typeof scalar.value === 'string' ? scalar.value : scalar.source ?? String(scalar.value)
+            return scalar.value === null
+                ? ''
+                : typeof scalar.value === 'string'
+                  ? scalar.value
+                  : (scalar.source ?? String(scalar.value))
         }
         if (value == null || ['string', 'number', 'boolean', 'bigint'].includes(typeof value)) {
             return String(value ?? '')
         }
         throw new Error('Invalid payload scalar condition')
     }
-    const record     = asRecord(raw)
-    const nameRaw    = typeof raw === 'string' ? raw : (record?.name ?? record?.id ?? '')
-    const name       = typeof nameRaw === 'string' ? nameRaw : String(nameRaw ?? '')
+    const record = asRecord(raw)
+    const nameRaw = typeof raw === 'string' ? raw : (record?.name ?? record?.id ?? '')
+    const name = typeof nameRaw === 'string' ? nameRaw : String(nameRaw ?? '')
     if (!record) {
         return { id, name }
     }
@@ -1611,35 +1856,39 @@ function parsePayloadModel(raw: unknown, id: string, source?: Node, document?: Y
             throw new Error('Invalid payload header match')
         }
         const headerNode = resolve(sourceMap?.get('headers', true))
-        model.headers    = isMap(headerNode)
-                           ?
-                           headerNode.items.map((pair, index) => ({
-                               id: `${id}-header-${index}`,
-                               name: scalarText(undefined, pair.key), value: scalarText(undefined, pair.value),
-                           }))
-                           :
-                           Object.entries(headers ?? {}).map(([name, value], index) => ({
-                               id: `${id}-header-${index}`,
-                               name,
-                               value: scalarText(value),
-                           }))
+        model.headers =
+            isMap(headerNode) && !hasYamlMergeKey(headerNode)
+                ? headerNode.items.map((pair, index) => ({
+                      id: `${id}-header-${index}`,
+                      name: scalarText(undefined, pair.key),
+                      value: scalarText(undefined, pair.value),
+                  }))
+                : Object.entries(headers ?? {}).map(([name, value], index) => ({
+                      id: `${id}-header-${index}`,
+                      name,
+                      value: scalarText(value),
+                  }))
         delete extra.headers
     }
-    for (const [property, key] of [['exist', 'exist'], ['notExist', 'not-exist']] as const) {
+    for (const [property, key] of [
+        ['exist', 'exist'],
+        ['notExist', 'not-exist'],
+    ] as const) {
         if (record[key] !== undefined) {
             const value = record[key]
             if (value !== null && !Array.isArray(value)) {
                 throw new Error('Invalid payload path condition')
             }
-            const sequence  = resolve(sourceMap?.get(key, true))
+            const sequence = resolve(sourceMap?.get(key, true))
             model[property] = isSeq(sequence)
-                              ? sequence.items.map((node) => scalarText(undefined, node))
-                              : (value as unknown[] | null)?.map((path) => scalarText(path)) ?? []
+                ? sequence.items.map(node => scalarText(undefined, node))
+                : ((value as unknown[] | null)?.map(path => scalarText(path)) ?? [])
             delete extra[key]
         }
     }
-    for (const [property, key] of
-        Object.entries(PAYLOAD_CONDITIONS) as Array<[keyof typeof PAYLOAD_CONDITIONS, string]>) {
+    for (const [property, key] of Object.entries(PAYLOAD_CONDITIONS) as Array<
+        [keyof typeof PAYLOAD_CONDITIONS, string]
+    >) {
         if (record[key] !== undefined) {
             model[property] = parsePayloadConditions(record[key], `${id}-${key}`)
             delete extra[key]
@@ -1651,45 +1900,57 @@ function parsePayloadModel(raw: unknown, id: string, source?: Node, document?: Y
     return model
 }
 
-function serializePayloadModel(model: PayloadModelEntry): Record<string, unknown> {
+function serializePayloadModel(
+    model: PayloadModelEntry,
+    mode: 'write' | 'compare' | 'fields' = 'write'
+): Record<string, unknown> {
     const output: Record<string, unknown> = { ...(model.extra ?? {}), name: model.name.trim() }
     if (model.protocol) {
         output.protocol = model.protocol
     } else {
         delete output.protocol
     }
-    if (getPayloadModelHeaderError(model.headers)) {
-        throw new Error('Invalid payload header match')
-    }
     if (model.fromProtocol?.trim()) {
         output['from-protocol'] = model.fromProtocol
     } else {
         delete output['from-protocol']
     }
-    if (model.headers?.length) {
+    if (getPayloadModelHeaderError(model.headers)) {
+        if (mode === 'write') {
+            throw new Error('Invalid payload header match')
+        }
+        output.headers = model.headers
+    } else if (model.headers?.length) {
         output.headers = Object.fromEntries(model.headers.map(({ name, value }) => [name, value]))
     } else {
         delete output.headers
     }
-    for (const [property, key] of [['exist', 'exist'], ['notExist', 'not-exist']] as const) {
-        const paths = model[property]?.map((path) => path.trim()).filter(Boolean) ?? []
+    for (const [property, key] of [
+        ['exist', 'exist'],
+        ['notExist', 'not-exist'],
+    ] as const) {
+        const paths = model[property]?.map(path => path.trim()).filter(Boolean) ?? []
         if (paths.length) {
             output[key] = paths
         } else {
             delete output[key]
         }
     }
-    for (const [property, key] of
-        Object.entries(PAYLOAD_CONDITIONS) as Array<[keyof typeof PAYLOAD_CONDITIONS, string]>) {
-        const entries = model[property]
-        if (entries !== undefined) {
-            const conditions = entries.filter((entry) => entry.path.trim()).map((entry) => ({
-                [entry.path]: serializePayloadParamValue(entry),
-            }))
-            if (conditions.length) {
-                output[key] = conditions
-            } else {
-                delete output[key]
+    if (mode !== 'fields') {
+        const serializeValue = mode === 'compare' ? comparablePayloadParamValue : serializePayloadParamValue
+        for (const [property, key] of Object.entries(PAYLOAD_CONDITIONS) as Array<
+            [keyof typeof PAYLOAD_CONDITIONS, string]
+        >) {
+            const entries = model[property]
+            if (entries !== undefined) {
+                const conditions = entries
+                    .filter(entry => entry.path.trim())
+                    .map(entry => ({ [entry.path]: serializeValue(entry) }))
+                if (conditions.length) {
+                    output[key] = conditions
+                } else {
+                    delete output[key]
+                }
             }
         }
     }
@@ -1705,24 +1966,22 @@ function parsePayloadRules(rules: unknown): PayloadRule[] {
         const record = asRecord(rule) ?? {}
 
         const modelsRaw = record.models
-        const models    = Array.isArray(modelsRaw)
-                          ? modelsRaw.map((model, modelIndex) =>
-                                              parsePayloadModel(model, `model-${index}-${modelIndex}`),
-            )
-                          : []
+        const models = Array.isArray(modelsRaw)
+            ? modelsRaw.map((model, modelIndex) => parsePayloadModel(model, `model-${index}-${modelIndex}`))
+            : []
 
         const paramsRecord = asRecord(record.params)
-        const params       = paramsRecord
-                             ? Object.entries(paramsRecord).map(([path, value], pIndex) => {
-                const parsedValue = parsePayloadParamValue(value)
-                return {
-                    id: `param-${index}-${pIndex}`,
-                    path,
-                    valueType: parsedValue.valueType,
-                    value: parsedValue.value,
-                }
-            })
-                             : []
+        const params = paramsRecord
+            ? Object.entries(paramsRecord).map(([path, value], pIndex) => {
+                  const parsedValue = parsePayloadParamValue(value)
+                  return {
+                      id: `param-${index}-${pIndex}`,
+                      path,
+                      valueType: parsedValue.valueType,
+                      value: parsedValue.value,
+                  }
+              })
+            : []
 
         return { id: `payload-rule-${index}`, models, params }
     })
@@ -1737,14 +1996,12 @@ function parsePayloadFilterRules(rules: unknown): PayloadFilterRule[] {
         const record = asRecord(rule) ?? {}
 
         const modelsRaw = record.models
-        const models    = Array.isArray(modelsRaw)
-                          ? modelsRaw.map((model, modelIndex) =>
-                                              parsePayloadModel(model, `filter-model-${index}-${modelIndex}`),
-            )
-                          : []
+        const models = Array.isArray(modelsRaw)
+            ? modelsRaw.map((model, modelIndex) => parsePayloadModel(model, `filter-model-${index}-${modelIndex}`))
+            : []
 
         const paramsRaw = record.params
-        const params    = Array.isArray(paramsRaw) ? paramsRaw.map(String) : []
+        const params = Array.isArray(paramsRaw) ? paramsRaw.map(String) : []
 
         return { id: `payload-filter-rule-${index}`, models, params }
     })
@@ -1776,25 +2033,24 @@ function replaceApiKeyValue(entry: unknown, apiKey: string): unknown {
 function parseApiKeysInputText(value: string): string[] {
     return value
         .split('\n')
-        .map((key) => key.trim())
+        .map(key => key.trim())
         .filter(Boolean)
 }
 
 function buildApiKeyEntries(
     apiKeys: string[],
-    metadata: ApiKeysStorageMetadata,
+    metadata: ApiKeysStorageMetadata
 ): Array<string | Record<string, unknown>> {
-    const originals = metadata.originalEntries.map((entry) => ({
+    const originals = metadata.originalEntries.map(entry => ({
         entry,
         key: extractApiKeyValue(entry),
         used: false,
     }))
 
     return apiKeys.map((apiKey, index) => {
-        const exactMatch         = originals.find((original) => !original.used && original.key === apiKey)
+        const exactMatch = originals.find(original => !original.used && original.key === apiKey)
         const positionalFallback = originals[index]
-        const selected           = exactMatch ??
-                                   (positionalFallback && !positionalFallback.used ? positionalFallback : undefined)
+        const selected = exactMatch ?? (positionalFallback && !positionalFallback.used ? positionalFallback : undefined)
         if (selected) {
             selected.used = true
         }
@@ -1808,57 +2064,117 @@ function buildApiKeyEntries(
     })
 }
 
+function syncApiKeyEntries(
+    doc: YamlDocument,
+    path: string[],
+    entries: Array<string | Record<string, unknown>>,
+    previous: unknown[]
+): void {
+    const existing = doc.getIn(path, true)
+    if (isAlias(existing)) {
+        throw new SharedConfigYamlValueError()
+    }
+    if (!entries.length) {
+        if (docHas(doc, path)) {
+            doc.deleteIn(path)
+        }
+        return
+    }
+    if (!isSeq(existing)) {
+        doc.setIn(path, entries)
+        return
+    }
+    const nodes = existing.items as Node[]
+    const indexes = entries.map((entry, index) => (areMergeValuesEqual(entry, previous[index]) ? index : -1))
+    const used = new Set(indexes.filter(index => index >= 0))
+    entries.forEach((entry, index) => {
+        if (indexes[index] === -1) {
+            const match = previous.findIndex((item, i) => !used.has(i) && areMergeValuesEqual(entry, item))
+            if (match >= 0) {
+                indexes[index] = match
+                used.add(match)
+            }
+        }
+    })
+    existing.items = entries.map((entry, index) => {
+        const match = indexes[index]!
+        if (match >= 0) {
+            return nodes[match]!
+        }
+        const node = used.has(index) ? undefined : nodes[index]
+        const old = asRecord(previous[index])
+        if (isAlias(node)) {
+            throw new SharedConfigYamlValueError()
+        }
+        if (isMap(node) && old && typeof entry !== 'string') {
+            patchKnownYamlFields(doc, node, old, entry)
+            return node
+        }
+        const replacement = doc.createNode(entry)
+        if (node) {
+            replacement.comment = node.comment
+            replacement.commentBefore = node.commentBefore
+            replacement.spaceBefore = node.spaceBefore
+            if (isScalar(node) && isScalar(replacement) && typeof node.value === 'string') {
+                replacement.type = node.type
+            }
+        }
+        return replacement
+    })
+    // The YAML parser can attach the first item's leading comment to the sequence.
+    if (nodes[0] && (indexes[0] !== -1 || used.has(0)) && indexes[0] !== 0 && existing.commentBefore) {
+        const retained = existing.items.find(node => node === nodes[0]) as Node | undefined
+        if (retained) {
+            retained.commentBefore = [existing.commentBefore, retained.commentBefore].filter(Boolean).join('\n')
+        }
+        existing.commentBefore = undefined
+    }
+}
+
 function resolveApiKeysStorage(parsed: Record<string, unknown>): { text: string; metadata: ApiKeysStorageMetadata } {
-    const legacyEntries        = Array.isArray(parsed['api-keys']) ? parsed['api-keys'] : []
-    const auth                 = asRecord(parsed.auth)
-    const providers            = asRecord(auth?.providers)
+    const legacyEntries = Array.isArray(parsed['api-keys']) ? parsed['api-keys'] : []
+    const auth = asRecord(parsed.auth)
+    const providers = asRecord(auth?.providers)
     const configApiKeyProvider = asRecord(providers?.['config-api-key'])
 
     if (configApiKeyProvider) {
         const providerEntries = Array.isArray(configApiKeyProvider['api-key-entries'])
-                                ? configApiKeyProvider['api-key-entries']
-                                : Array.isArray(configApiKeyProvider['api-keys'])
-                                  ? configApiKeyProvider['api-keys']
-                                  : []
+            ? configApiKeyProvider['api-key-entries']
+            : Array.isArray(configApiKeyProvider['api-keys'])
+              ? configApiKeyProvider['api-keys']
+              : []
         const providerListKey = Array.isArray(configApiKeyProvider['api-key-entries']) ? 'api-key-entries' : 'api-keys'
 
         return {
-            text:
-                parseApiKeysText(
-                    [
-                        ...providerEntries, ...legacyEntries.filter(
-                        (entry) =>
-                            !providerEntries.some(
-                                (providerEntry) => extractApiKeyValue(
-                                                       providerEntry) ===
-                                                   extractApiKeyValue(
-                                                       entry)),
-                    ),
-                    ]),
-            metadata:
-                {
-                    source: 'auth-provider',
-                    providerListKey,
-                    entryMode:
-                        providerListKey ===
-                        'api-key-entries' ||
-                        providerEntries.some((entry) => Boolean(asRecord(entry)))
+            text: parseApiKeysText([
+                ...providerEntries,
+                ...legacyEntries.filter(
+                    entry =>
+                        !providerEntries.some(
+                            providerEntry => extractApiKeyValue(providerEntry) === extractApiKeyValue(entry)
+                        )
+                ),
+            ]),
+            metadata: {
+                source: 'auth-provider',
+                providerListKey,
+                entryMode:
+                    providerListKey === 'api-key-entries' || providerEntries.some(entry => Boolean(asRecord(entry)))
                         ? 'object'
                         : 'string',
-                    originalEntries:
-                        [
-                            ...providerEntries, ...legacyEntries.filter(
-                            (entry) =>
-                                !providerEntries.some(
-                                    (providerEntry) => extractApiKeyValue(
-                                                           providerEntry) ===
-                                                       extractApiKeyValue(entry)),
-                        ),
-                        ],
-                    providerEntries,
-                    legacyEntries,
-                    syncLegacy: legacyEntries.length > 0,
-                },
+                originalEntries: [
+                    ...providerEntries,
+                    ...legacyEntries.filter(
+                        entry =>
+                            !providerEntries.some(
+                                providerEntry => extractApiKeyValue(providerEntry) === extractApiKeyValue(entry)
+                            )
+                    ),
+                ],
+                providerEntries,
+                legacyEntries,
+                syncLegacy: legacyEntries.length > 0,
+            },
         }
     }
 
@@ -1866,7 +2182,7 @@ function resolveApiKeysStorage(parsed: Record<string, unknown>): { text: string;
         text: parseApiKeysText(legacyEntries),
         metadata: {
             source: 'legacy',
-            entryMode: legacyEntries.some((entry) => Boolean(asRecord(entry))) ? 'object' : 'string',
+            entryMode: legacyEntries.some(entry => Boolean(asRecord(entry))) ? 'object' : 'string',
             originalEntries: legacyEntries,
             legacyEntries,
             syncLegacy: false,
@@ -1878,9 +2194,11 @@ function parseRawPayloadParamValue(raw: unknown): string {
     if (typeof raw === 'string') {
         return raw
     }
+    if (raw === undefined) {
+        return ''
+    }
     try {
-        const json = JSON.stringify(raw, null, 2)
-        return json ?? ''
+        return stringifyYaml(raw, { schema: 'json', collectionStyle: 'flow', aliasDuplicateObjects: false }).trimEnd()
     } catch {
         return String(raw ?? '')
     }
@@ -1895,77 +2213,36 @@ function parseRawPayloadRules(rules: unknown): PayloadRule[] {
         const record = asRecord(rule) ?? {}
 
         const modelsRaw = record.models
-        const models    = Array.isArray(modelsRaw)
-                          ? modelsRaw.map((model, modelIndex) =>
-                                              parsePayloadModel(model, `raw-model-${index}-${modelIndex}`),
-            )
-                          : []
+        const models = Array.isArray(modelsRaw)
+            ? modelsRaw.map((model, modelIndex) => parsePayloadModel(model, `raw-model-${index}-${modelIndex}`))
+            : []
 
         const paramsRecord = asRecord(record.params)
-        const params       = paramsRecord
-                             ? Object.entries(paramsRecord).map(([path, value], pIndex) => ({
-                id: `raw-param-${index}-${pIndex}`,
-                path,
-                valueType: 'json' as const,
-                value: parseRawPayloadParamValue(value),
-            }))
-                             : []
+        const params = paramsRecord
+            ? Object.entries(paramsRecord).map(([path, value], pIndex) => ({
+                  id: `raw-param-${index}-${pIndex}`,
+                  path,
+                  valueType: 'json' as const,
+                  value: parseRawPayloadParamValue(value),
+              }))
+            : []
 
         return { id: `payload-raw-rule-${index}`, models, params }
     })
 }
 
-function serializePayloadRulesForYaml(rules: PayloadRule[]): Array<Record<string, unknown>> {
-    return rules
-        .map((rule) => {
-            const models = (rule.models || [])
-                .filter((m) => m.name?.trim())
-                .map(serializePayloadModel)
-
-            const params: Record<string, unknown> = {}
-            for (const param of rule.params || []) {
-                if (!param.path?.trim()) {
-                    continue
-                }
-                params[param.path.trim()] = serializePayloadParamValue(param)
-            }
-
-            return { models, params }
-        })
-}
-
-function serializePayloadFilterRulesForYaml(rules: PayloadFilterRule[]): Array<Record<string, unknown>> {
-    return rules
-        .map((rule) => {
-            const models = (rule.models || [])
-                .filter((m) => m.name?.trim())
-                .map(serializePayloadModel)
-
-            const params = (Array.isArray(rule.params) ? rule.params : [])
-                .map((path) => String(path).trim())
-                .filter(Boolean)
-
-            return { models, params }
-        })
-}
-
-function serializeRawPayloadRulesForYaml(rules: PayloadRule[]): Array<Record<string, unknown>> {
-    return rules
-        .map((rule) => {
-            const models = (rule.models || [])
-                .filter((m) => m.name?.trim())
-                .map(serializePayloadModel)
-
-            const params: Record<string, unknown> = {}
-            for (const param of rule.params || []) {
-                if (!param.path?.trim()) {
-                    continue
-                }
-                params[param.path.trim()] = param.value
-            }
-
-            return { models, params }
-        })
+function serializePayloadRule(rule: EditablePayloadRule, section: string, mode: 'write' | 'compare') {
+    const models = rule.models.filter(model => model.name.trim()).map(model => serializePayloadModel(model, mode))
+    const serializeValue = mode === 'compare' ? comparablePayloadParamValue : serializePayloadParamValue
+    const params =
+        section === 'filter'
+            ? (rule as PayloadFilterRule).params.map(path => path.trim()).filter(Boolean)
+            : Object.fromEntries(
+                  (rule as PayloadRule).params.flatMap(param =>
+                      param.path.trim() ? [[param.path.trim(), serializeValue(param, section.endsWith('-raw'))]] : []
+                  )
+              )
+    return { models, params }
 }
 
 export type ApiKeysStorageMetadata = {
@@ -1993,100 +2270,71 @@ function arrayWithoutIndex(values: string[], index: number): string[] {
 export function updateApiKeysStorageMetadata(
     metadata: ApiKeysStorageMetadata,
     previousText: string,
-    nextText: string,
+    nextText: string
 ): ApiKeysStorageMetadata {
     const previousKeys = parseApiKeysInputText(previousText)
-    const nextKeys     = parseApiKeysInputText(nextText)
+    const nextKeys = parseApiKeysInputText(nextText)
     if (metadata.originalEntries.length !== previousKeys.length) {
         return metadata
     }
 
     const entries = [...metadata.originalEntries]
     if (nextKeys.length === previousKeys.length) {
-        const changed = previousKeys.flatMap((key, index) => key === nextKeys[index] ? [] : [index])
+        const changed = previousKeys.flatMap((key, index) => (key === nextKeys[index] ? [] : [index]))
         if (changed.length !== 1) {
             return metadata
         }
-        const index    = changed[0]!
+        const index = changed[0]!
         entries[index] = replaceApiKeyValue(entries[index], nextKeys[index]!)
         return {
-            ...metadata, originalEntries: entries,
-            providerEntries:
-                metadata.providerEntries?.map(
-                    (entry, entryIndex, all) =>
-                        entryIndex ===
-                        all.findIndex(
-                            (item) => extractApiKeyValue(
-                                          item) ===
-                        previousKeys[index]) ?
-                        replaceApiKeyValue(
-                            entry,
-                            nextKeys[index]!,
-                        ) :
-                        entry),
-            legacyEntries:
-                metadata.legacyEntries.map(
-                    (entry, entryIndex, all) =>
-                        entryIndex ===
-                        all.findIndex(
-                            (item) => extractApiKeyValue(
-                                          item) ===
-                        previousKeys[index]) ?
-                        replaceApiKeyValue(
-                            entry,
-                            nextKeys[index]!,
-                        ) :
-                        entry),
+            ...metadata,
+            originalEntries: entries,
+            providerEntries: metadata.providerEntries?.map((entry, entryIndex, all) =>
+                entryIndex === all.findIndex(item => extractApiKeyValue(item) === previousKeys[index])
+                    ? replaceApiKeyValue(entry, nextKeys[index]!)
+                    : entry
+            ),
+            legacyEntries: metadata.legacyEntries.map((entry, entryIndex, all) =>
+                entryIndex === all.findIndex(item => extractApiKeyValue(item) === previousKeys[index])
+                    ? replaceApiKeyValue(entry, nextKeys[index]!)
+                    : entry
+            ),
         }
     }
 
     if (nextKeys.length === previousKeys.length - 1) {
-        const deletedIndex =
-                  previousKeys.findIndex(
-                      (_, index) =>
-                          arrayWithoutIndex(previousKeys, index).every(
-                              (
-                                  key,
-                                  nextIndex,
-                              ) => key ===
-                                   nextKeys[nextIndex]),
-                  )
+        const deletedIndex = previousKeys.findIndex((_, index) =>
+            arrayWithoutIndex(previousKeys, index).every((key, nextIndex) => key === nextKeys[nextIndex])
+        )
         if (deletedIndex < 0) {
             return metadata
         }
         entries.splice(deletedIndex, 1)
         return {
-            ...metadata, originalEntries: entries,
-            providerEntries: nextKeys.includes(previousKeys[deletedIndex]!) ?
-                             metadata.providerEntries :
-                             metadata.providerEntries?.filter((entry) => extractApiKeyValue(entry) !==
-                                                                         previousKeys[deletedIndex]),
-            legacyEntries: nextKeys.includes(previousKeys[deletedIndex]!) ?
-                           metadata.legacyEntries :
-                           metadata.legacyEntries.filter((entry) => extractApiKeyValue(entry) !==
-                                                                    previousKeys[deletedIndex]),
+            ...metadata,
+            originalEntries: entries,
+            providerEntries: nextKeys.includes(previousKeys[deletedIndex]!)
+                ? metadata.providerEntries
+                : metadata.providerEntries?.filter(entry => extractApiKeyValue(entry) !== previousKeys[deletedIndex]),
+            legacyEntries: nextKeys.includes(previousKeys[deletedIndex]!)
+                ? metadata.legacyEntries
+                : metadata.legacyEntries.filter(entry => extractApiKeyValue(entry) !== previousKeys[deletedIndex]),
         }
     }
 
     if (nextKeys.length === previousKeys.length + 1) {
-        const insertedIndex =
-                  nextKeys.findIndex(
-                      (_, index) =>
-                          arrayWithoutIndex(nextKeys, index).every(
-                              (
-                                  key,
-                                  previousIndex,
-                              ) => key ===
-                                   previousKeys[previousIndex]),
-                  )
+        const insertedIndex = nextKeys.findIndex((_, index) =>
+            arrayWithoutIndex(nextKeys, index).every((key, previousIndex) => key === previousKeys[previousIndex])
+        )
         if (insertedIndex < 0) {
             return metadata
         }
         const apiKey = nextKeys[insertedIndex]!
-        const entry  = metadata.entryMode === 'object' ? { 'api-key': apiKey } : apiKey
+        const entry = metadata.entryMode === 'object' ? { 'api-key': apiKey } : apiKey
         entries.splice(insertedIndex, 0, entry)
         return {
-            ...metadata, originalEntries: entries,
+            ...metadata,
+            originalEntries: entries,
             providerEntries: metadata.providerEntries ? [...metadata.providerEntries, entry] : undefined,
             legacyEntries: metadata.syncLegacy ? [...metadata.legacyEntries, apiKey] : metadata.legacyEntries,
         }
@@ -2095,7 +2343,10 @@ export function updateApiKeysStorageMetadata(
     return metadata
 }
 
-export function decodeVisualConfigYaml(yamlContent: string, apiKeysSourceYaml: string = yamlContent): {
+export function decodeVisualConfigYaml(
+    yamlContent: string,
+    apiKeysSourceYaml: string = yamlContent
+): {
     values: VisualConfigValues
     apiKeysStorage: ApiKeysStorageMetadata
 } {
@@ -2104,43 +2355,34 @@ export function decodeVisualConfigYaml(yamlContent: string, apiKeysSourceYaml: s
         throw new Error(document.errors[0]?.message ?? 'Invalid YAML')
     }
 
-    const apiKeysDocument = apiKeysSourceYaml === yamlContent ?
-                            document :
-                            parseDocument(apiKeysSourceYaml, { merge: true })
+    const apiKeysDocument =
+        apiKeysSourceYaml === yamlContent ? document : parseDocument(apiKeysSourceYaml, { merge: true })
     if (apiKeysDocument.errors.length > 0) {
         throw new Error(apiKeysDocument.errors[0]?.message ?? 'Invalid YAML')
     }
 
-    const parsedRaw: unknown                                  = document.toJS() || {}
-    const parsed                                              = asRecord(parsedRaw) ?? {}
-    const apiKeysParsed                                       = asRecord(apiKeysDocument.toJS() || {}) ?? {}
-    const apiKeyRulesParsed                                   = docHas(document, ['api-key-rules'])
-                                                                ? asRecord(parseDocument(
-        yamlContent,
-        { intAsBigInt: true },
-    ).toJS() || {}) ?? parsed
-                                                                : parsed
+    const parsedRaw: unknown = document.toJS() || {}
+    const parsed = asRecord(parsedRaw) ?? {}
+    const apiKeysParsed = asRecord(apiKeysDocument.toJS() || {}) ?? {}
+    const exactDocument = parseConfigDocument(yamlContent)
+    const exact = asRecord(exactDocument.toJS()) ?? {}
     const { text: apiKeysText, metadata: nextApiKeysStorage } = resolveApiKeysStorage(apiKeysParsed)
-    const tls                                                 = asRecord(parsed.tls)
-    const remoteManagement                                    = asRecord(parsed['remote-management'])
-    const pprof                                               = asRecord(parsed.pprof)
-    const usageRetention                                      = asRecord(parsed['usage-retention'])
-    const imageArtifactCache                                  = asRecord(parsed['image-artifact-cache'])
-    const quotaExceeded                                       = asRecord(parsed['quota-exceeded'])
-    const quotaRefresh                                        = asRecord(parsed['quota-refresh'])
-    const plugins                                             = asRecord(parsed.plugins)
-    const antigravity                                         = asRecord(parsed.antigravity)
-    const antigravityPool                                     = asRecord(antigravity?.['connection-pool'])
-    const codexRelay                                          = asRecord(asRecord(parsed.codex)?.['live-media-relay'])
-    const devin                                               = asRecord(parsed.devin)
-    const routing                                             = asRecord(parsed.routing)
-    const payload                                             = asRecord(parsed.payload)
-    const streaming                                           = asRecord(parsed.streaming)
-    const exactDocument                                       = parseConfigDocument(yamlContent)
-    const yamlFields                                          = readYamlConfigFields(
-        exactDocument,
-        exactDocument.toJS(),
-    )
+    const tls = asRecord(parsed.tls)
+    const remoteManagement = asRecord(parsed['remote-management'])
+    const pprof = asRecord(parsed.pprof)
+    const usageRetention = asRecord(parsed['usage-retention'])
+    const imageArtifactCache = asRecord(parsed['image-artifact-cache'])
+    const quotaExceeded = asRecord(parsed['quota-exceeded'])
+    const quotaRefresh = asRecord(parsed['quota-refresh'])
+    const plugins = asRecord(parsed.plugins)
+    const antigravity = asRecord(parsed.antigravity)
+    const antigravityPool = asRecord(antigravity?.['connection-pool'])
+    const codexRelay = asRecord(asRecord(parsed.codex)?.['live-media-relay'])
+    const devin = asRecord(parsed.devin)
+    const routing = asRecord(parsed.routing)
+    const payload = asRecord(exact.payload)
+    const streaming = asRecord(parsed.streaming)
+    const yamlFields = readYamlConfigFields(exactDocument, exact)
 
     const newValues: VisualConfigValues = {
         host: typeof parsed.host === 'string' ? parsed.host : '',
@@ -2161,18 +2403,18 @@ export function decodeVisualConfigYaml(yamlContent: string, apiKeysSourceYaml: s
         rmAutoUpdateCPA: normalizeBoolean(remoteManagement?.['auto-update-cpa']) ?? false,
         rmAutoCheckUpdate: normalizeBoolean(remoteManagement?.['auto-check-update']) ?? false,
         rmCheckInterval: String(remoteManagement?.['check-interval'] ?? ''),
-        rmPanelRepo: typeof remoteManagement?.['panel-github-repository'] === 'string'
-                     ? remoteManagement['panel-github-repository'] : '',
+        rmPanelRepo:
+            typeof remoteManagement?.['panel-github-repository'] === 'string'
+                ? remoteManagement['panel-github-repository']
+                : '',
         rmCpaRepo:
             typeof remoteManagement?.['cpa-github-repository'] === 'string'
-            ? remoteManagement['cpa-github-repository']
-            : '',
+                ? remoteManagement['cpa-github-repository']
+                : '',
 
         authDir: typeof parsed['auth-dir'] === 'string' ? parsed['auth-dir'] : '',
         usageDataDir: typeof parsed['usage-data-dir'] === 'string' ? parsed['usage-data-dir'] : '',
-        usageStatisticsFile: typeof parsed['usage-statistics-file'] === 'string' ?
-                             parsed['usage-statistics-file'] :
-                             '',
+        usageStatisticsFile: typeof parsed['usage-statistics-file'] === 'string' ? parsed['usage-statistics-file'] : '',
         pluginsEnabled: normalizeBoolean(plugins?.enabled) ?? false,
         pluginsDir: typeof plugins?.dir === 'string' ? plugins.dir : 'plugins',
         pluginStoreSources: parseStringList(plugins?.['store-sources']),
@@ -2180,7 +2422,7 @@ export function decodeVisualConfigYaml(yamlContent: string, apiKeysSourceYaml: s
         pluginConfigsText: yamlBlockToText(plugins?.configs ?? {}),
         apiKeysText,
         apiKeyAliasesText: yamlBlockToText(parsed['api-key-aliases'] ?? {}),
-        apiKeyRules: parseApiKeyRules(apiKeyRulesParsed['api-key-rules']),
+        apiKeyRules: parseApiKeyRules(exact['api-key-rules']),
 
         debug: normalizeBoolean(parsed.debug) ?? false,
         commercialMode: normalizeBoolean(parsed['commercial-mode']) ?? false,
@@ -2204,20 +2446,19 @@ export function decodeVisualConfigYaml(yamlContent: string, apiKeysSourceYaml: s
         forceModelPrefix: normalizeBoolean(parsed['force-model-prefix']) ?? false,
         enableGeminiCliEndpoint: normalizeBoolean(parsed['enable-gemini-cli-endpoint']) ?? false,
         passthroughHeaders: normalizeBoolean(parsed['passthrough-headers']) ?? false,
-        disableImageGeneration: (yamlFields['disable-image-generation']?.value ?? '') as
-            VisualConfigValues['disableImageGeneration'],
-        gptImage2BaseModel: typeof parsed['gpt-image-2-base-model'] === 'string' ?
-                            parsed['gpt-image-2-base-model'] :
-                            '',
-        videoResultAuthCacheTTL: typeof parsed['video-result-auth-cache-ttl'] === 'string'
-                                 ? parsed['video-result-auth-cache-ttl'] : '',
+        disableImageGeneration: (yamlFields['disable-image-generation']?.value ??
+            '') as VisualConfigValues['disableImageGeneration'],
+        gptImage2BaseModel:
+            typeof parsed['gpt-image-2-base-model'] === 'string' ? parsed['gpt-image-2-base-model'] : '',
+        videoResultAuthCacheTTL:
+            typeof parsed['video-result-auth-cache-ttl'] === 'string' ? parsed['video-result-auth-cache-ttl'] : '',
         antigravityConnectionPoolEnabled: normalizeBoolean(antigravityPool?.enabled) ?? false,
         antigravityConnectionPoolIdleTimeout: String(antigravityPool?.['idle-conn-timeout'] ?? ''),
         antigravityConnectionPoolMaxIdleConnsPerHost: String(antigravityPool?.['max-idle-conns-per-host'] ?? ''),
         codexLiveMediaRelayEnabled: normalizeBoolean(codexRelay?.enabled) ?? false,
         codexLiveMediaRelayMaxSessions: String(codexRelay?.['max-sessions'] ?? ''),
-        codexLiveMediaRelayDisablePrivateRemoteIPs: yamlFields['codex.live-media-relay.disable-private-remote-ips']?.value ===
-                                                    true,
+        codexLiveMediaRelayDisablePrivateRemoteIPs:
+            yamlFields['codex.live-media-relay.disable-private-remote-ips']?.value === true,
         codexLiveMediaRelayPublicIP: typeof codexRelay?.['public-ip'] === 'string' ? codexRelay['public-ip'] : '',
         codexLiveMediaRelayUDPPortMin: String(codexRelay?.['udp-port-min'] ?? ''),
         codexLiveMediaRelayUDPPortMax: String(codexRelay?.['udp-port-max'] ?? ''),
@@ -2231,30 +2472,31 @@ export function decodeVisualConfigYaml(yamlContent: string, apiKeysSourceYaml: s
         devinSensitiveWords: parseStringList(devin?.['sensitive-words']),
         allowQueryAuth: normalizeBoolean(parsed['allow-query-auth']) ?? false,
         corsAllowedOrigins: Array.isArray(parsed['cors-allowed-origins'])
-                            ? (parsed['cors-allowed-origins'] as string[]).join(', ')
-                            : '',
+            ? (parsed['cors-allowed-origins'] as string[]).join(', ')
+            : '',
         providerConfigText: buildProviderConfigText(parsed),
         oauthExcludedModelsText: oauthRulesBlockText(
             exactDocument,
             'oauth-excluded-models',
-            parsed['oauth-excluded-models'],
+            exact['oauth-excluded-models']
         ),
-        oauthModelAliasText: yamlBlockToText(parsed['oauth-model-alias'] ?? {}),
-        clientCodexEnableApplyPatch: normalizeBoolean(asRecord(asRecord(parsed.client)?.codex)?.[
-                                                          'enable-apply-patch']) ??
-                                     false,
-        oauthSettingsText: oauthRulesBlockText(exactDocument, 'oauth-settings', parsed['oauth-settings']),
+        oauthModelAliasText: oauthRulesBlockText(exactDocument, 'oauth-model-alias', exact['oauth-model-alias']),
+        clientCodexEnableApplyPatch:
+            normalizeBoolean(asRecord(asRecord(parsed.client)?.codex)?.['enable-apply-patch']) ?? false,
+        oauthSettingsText: oauthRulesBlockText(exactDocument, 'oauth-settings', exact['oauth-settings']),
         oauthRequestScopedErrorsText: oauthRulesBlockText(
-            exactDocument, 'oauth-request-scoped-errors', parsed['oauth-request-scoped-errors'],
+            exactDocument,
+            OAUTH_ERROR_RULES_KEY,
+            exact[OAUTH_ERROR_RULES_KEY]
         ),
         codexIdentityConfuse: normalizeBoolean(asRecord(parsed.codex)?.['identity-confuse']) ?? false,
         codexOptimizeMultiAgentV2: normalizeBoolean(asRecord(parsed.codex)?.['optimize-multi-agent-v2']) ?? false,
         codexDisableCloaking: normalizeBoolean(asRecord(parsed.codex)?.['disable-codex-cloaking']) ?? false,
-        codexOrphanDelegationCompatibility: normalizeBoolean(
-            asRecord(parsed.codex)?.['orphan-delegation-compatibility']) ?? false,
+        codexOrphanDelegationCompatibility:
+            normalizeBoolean(asRecord(parsed.codex)?.['orphan-delegation-compatibility']) ?? false,
         claudeDisableCloakMode: normalizeBoolean(parsed['disable-claude-cloak-mode']) ?? false,
-        claudeCodeDisableCloakingModelList: normalizeBoolean(
-            asRecord(parsed['claude-code'])?.['disable-cloaking-model-list']) ?? false,
+        claudeCodeDisableCloakingModelList:
+            normalizeBoolean(asRecord(parsed['claude-code'])?.['disable-cloaking-model-list']) ?? false,
         claudeModelLevelCooling: normalizeBoolean(asRecord(parsed.claude)?.['model-level-cooling']) ?? false,
         xaiInjectXSearch: normalizeBoolean(asRecord(parsed.xai)?.['inject-x-search']) ?? false,
         yamlFields,
@@ -2272,17 +2514,20 @@ export function decodeVisualConfigYaml(yamlContent: string, apiKeysSourceYaml: s
 
         routingStrategy: parseRoutingStrategy(routing?.strategy),
         routingSessionAffinity:
-            normalizeBoolean(routing?.['session-affinity'] !== undefined
-                             ? routing['session-affinity']
-                             : routing?.['claude-code-session-affinity']) ?? false,
+            normalizeBoolean(
+                routing?.['session-affinity'] === undefined
+                    ? routing?.['claude-code-session-affinity']
+                    : routing['session-affinity']
+            ) ?? false,
         routingSessionAffinitySubagents: normalizeBoolean(routing?.['session-affinity-subagents']) ?? true,
-        routingSessionAffinityTTL: typeof routing?.['session-affinity-ttl'] === 'string'
-                                   ? routing['session-affinity-ttl'] : '',
+        routingSessionAffinityTTL:
+            typeof routing?.['session-affinity-ttl'] === 'string' ? routing['session-affinity-ttl'] : '',
 
         payloadDefaultRules: parsePayloadRules(payload?.default),
         payloadDefaultRawRules: parseRawPayloadRules(payload?.['default-raw']),
         payloadOverrideRules: parsePayloadRules(payload?.override),
         payloadOverrideRawRules: parseRawPayloadRules(payload?.['override-raw']),
+        payloadReplaceRules: readPayloadReplaceRules(exactDocument, payload?.replace),
         payloadFilterRules: parsePayloadFilterRules(payload?.filter),
 
         streaming: {
@@ -2291,35 +2536,41 @@ export function decodeVisualConfigYaml(yamlContent: string, apiKeysSourceYaml: s
             nonstreamKeepaliveInterval: String(parsed['nonstream-keepalive-interval'] ?? ''),
         },
     }
-    for (const [field, section] of Object.entries(PAYLOAD_FIELDS)) {
-        const rules = newValues[field as keyof typeof PAYLOAD_FIELDS]
+    for (const [field, section] of Object.entries(PAYLOAD_WITH_REPLACEMENTS)) {
+        const rules = newValues[field as keyof typeof PAYLOAD_WITH_REPLACEMENTS]
         rules.forEach((rule, index) => {
-            const node      = exactDocument.getIn(['payload', section, index], true)
-            rule.sourceYaml = stringifyYaml(node, { verifyAliasOrder: false })
+            const node = exactDocument.getIn(['payload', section, index], true)
+            rule.sourceYaml = yamlNodeSnapshot(exactDocument, node)
+            if ('unsupported' in rule && rule.unsupported) {
+                return
+            }
             rule.models.forEach((model, modelIndex) => {
-                const original   = exactDocument.getIn(['payload', section, index, 'models', modelIndex], true)
-                model.sourceYaml = stringifyYaml(original, { verifyAliasOrder: false })
-                const modelNode  = isAlias(original) ? original.resolve(exactDocument) : original
+                const original = exactDocument.getIn(['payload', section, index, 'models', modelIndex], true)
+                model.sourceYaml = yamlNodeSnapshot(exactDocument, original)
+                const modelNode = isAlias(original) ? original.resolve(exactDocument) : original
                 if (isMap(modelNode)) {
-                    const conditions   = parsePayloadModel(
+                    const conditions = parsePayloadModel(
                         modelNode.toJS(exactDocument),
                         model.id,
                         modelNode,
-                        exactDocument,
+                        exactDocument
                     )
                     model.fromProtocol = conditions.fromProtocol
-                    model.headers      = conditions.headers
-                    model.exist        = conditions.exist
-                    model.notExist     = conditions.notExist
+                    model.headers = conditions.headers
+                    model.exist = conditions.exist
+                    model.notExist = conditions.notExist
                 }
-                for (const [property, key] of
-                    Object.entries(PAYLOAD_CONDITIONS) as Array<[keyof typeof PAYLOAD_CONDITIONS, string]>) {
+                for (const [property, key] of Object.entries(PAYLOAD_CONDITIONS) as Array<
+                    [keyof typeof PAYLOAD_CONDITIONS, string]
+                >) {
                     const sequence = isMap(modelNode) ? modelNode.get(key, true) : undefined
                     if (isSeq(sequence)) {
                         const nodes = payloadConditionNodes(exactDocument, sequence)
-                        model[property]?.forEach((entry, entryIndex) => {
-                            entry.sourceYaml = stringifyYaml(nodes[entryIndex], { verifyAliasOrder: false })
-                        })
+                        if (nodes) {
+                            model[property]?.forEach((entry, entryIndex) => {
+                                entry.sourceYaml = yamlNodeSnapshot(exactDocument, nodes[entryIndex])
+                            })
+                        }
                     }
                 }
             })
@@ -2329,8 +2580,9 @@ export function decodeVisualConfigYaml(yamlContent: string, apiKeysSourceYaml: s
         const node = exactDocument.getIn(contract.path, true)
         if (isScalar(node) && typeof node.value === 'bigint') {
             if (field.startsWith('streaming.')) {
-                newValues.streaming[field.slice('streaming.'.length) as keyof VisualConfigValues['streaming']] =
-                    String(node.value)
+                newValues.streaming[field.slice('streaming.'.length) as keyof VisualConfigValues['streaming']] = String(
+                    node.value
+                )
             } else {
                 Object.assign(newValues, { [field]: String(node.value) })
             }
@@ -2352,7 +2604,11 @@ export const VISUAL_INTEGER_FIELDS: Record<string, { path: string[]; minimum: nu
         maximum: 8796093022207,
     },
     errorLogsMaxFiles: { path: ['error-logs-max-files'], minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-    redisUsageQueueRetentionSeconds: { path: ['redis-usage-queue-retention-seconds'], minimum: 1, maximum: 3600 },
+    redisUsageQueueRetentionSeconds: {
+        path: ['redis-usage-queue-retention-seconds'],
+        minimum: REDIS_USAGE_QUEUE_RETENTION_SECONDS.minimum,
+        maximum: REDIS_USAGE_QUEUE_RETENTION_SECONDS.maximum,
+    },
     usageRetentionDays: { path: ['usage-retention', 'days'], minimum: -1, maximum: Number.MAX_SAFE_INTEGER },
     usageRetentionMaxDbSizeMb: { path: ['usage-retention', 'max-db-size-mb'], minimum: 0, maximum: 8796093022207 },
     usageRetentionWarningThresholdPct: { path: ['usage-retention', 'warning-threshold-pct'], minimum: 0, maximum: 100 },
@@ -2417,50 +2673,316 @@ const PAYLOAD_FIELDS = {
     payloadFilterRules: 'filter',
 } as const
 
+const PAYLOAD_WITH_REPLACEMENTS = { ...PAYLOAD_FIELDS, payloadReplaceRules: 'replace' } as const
+
+const REPLACE_SECTION = 'replace'
+const REPLACE_PATH = ['payload', REPLACE_SECTION]
+
+function readReplacement(doc: YamlDocument, node: unknown, id: string): PayloadReplacement | undefined {
+    if (!isMap(node)) {
+        return undefined
+    }
+    const entries: [string, string][] = []
+    for (const { key, value } of node.items) {
+        if (!isScalar(key) || typeof key.value !== 'string' || !isScalar(value) || typeof value.value !== 'string') {
+            return undefined
+        }
+        entries.push([key.value, value.value])
+    }
+    const raw = new Map(entries)
+    const regex = entries.length === 2 && raw.has('pattern') && raw.has('replacement')
+    if (entries.length !== 1 && !regex) {
+        return undefined
+    }
+    const [source, replacement] = regex ? [raw.get('pattern')!, raw.get('replacement')!] : entries[0]!
+    return { id, sourceYaml: yamlNodeSnapshot(doc, node), regex, source, replacement }
+}
+
+function readReplaceTarget(node: unknown): PayloadReplaceTarget | undefined {
+    const target = asRecord(node)
+    if (!target) {
+        return undefined
+    }
+    if (Object.prototype.hasOwnProperty.call(target, 'paths')) {
+        return Object.keys(target).length === 1 &&
+            Array.isArray(target.paths) &&
+            target.paths.every((path: unknown) => typeof path === 'string')
+            ? { kind: 'paths', paths: target.paths as string[] }
+            : undefined
+    }
+    const role = PAYLOAD_REPLACE_ROLES.find(role => role === target.role)
+    const { all, positions } = target
+    if (!role || Object.keys(target).some(key => !['role', 'all', 'positions'].includes(key))) {
+        return undefined
+    }
+    if (all !== undefined && typeof all !== 'boolean') {
+        return undefined
+    }
+    if (positions !== undefined) {
+        const maxPosition = BigInt(Number.MAX_SAFE_INTEGER)
+        const validPosition = (item: unknown) => typeof item === 'bigint' && item >= 1n && item <= maxPosition
+        if (!Array.isArray(positions) || !positions.every(validPosition)) {
+            return undefined
+        }
+    }
+    const positionText = positions?.join(', ') ?? ''
+    return all && positionText ? undefined : { kind: 'role', role, all: all === true, positions: positionText }
+}
+
+function readPayloadReplaceRules(doc: YamlDocument, raw: unknown): PayloadReplaceRule[] {
+    const payload = doc.get('payload', true)
+    const sequence = isAlias(payload) ? payload : doc.getIn(REPLACE_PATH, true)
+    if (sequence === undefined) {
+        return []
+    }
+    const items = isSeq(sequence) ? sequence.items : [sequence]
+    return items.map((node, index) => {
+        const id = `replace-${index}`
+        const targetNode = isMap(node) ? node.get('target', true) : undefined
+        const target = isMap(targetNode) ? readReplaceTarget(targetNode.toJS(doc)) : undefined
+        const list = isMap(node) ? node.get('replacements', true) : undefined
+        const replacements = isSeq(list)
+            ? list.items.flatMap((item, i) => readReplacement(doc, item, `${id}-${i}`) ?? [])
+            : []
+        const models = isMap(node) ? node.get('models', true) : undefined
+        let modelValues: PayloadModelEntry[] = []
+        let unsupportedModels = models !== undefined && !isSeq(models)
+        if (isSeq(models)) {
+            try {
+                const value = Array.isArray(raw) ? asRecord(raw[index]) : undefined
+                const modelList = Array.isArray(value?.models) ? value.models : []
+                modelValues = models.items.map((item, modelIndex) =>
+                    parsePayloadModel(modelList[modelIndex], `${id}-model-${modelIndex}`, item as Node, doc)
+                )
+            } catch {
+                unsupportedModels = true
+            }
+        }
+        const hasValidReplacements = isSeq(list) && list.items.length === replacements.length
+        const hasKnownKeys =
+            isMap(node) &&
+            node.items.every(
+                ({ key }) => isScalar(key) && ['models', 'target', 'replacements'].includes(String(key.value))
+            )
+        const isRuleSequence = isSeq(sequence)
+        const validRule = hasKnownKeys && target && hasValidReplacements && !unsupportedModels
+        let unsupported: PayloadReplaceRule['unsupported']
+        if (!isRuleSequence) {
+            unsupported = 'section'
+        } else if (!validRule) {
+            unsupported = 'rule'
+        }
+        return {
+            id,
+            sourceYaml: yamlNodeSnapshot(doc, node),
+            ...(unsupported && { unsupported }),
+            target: target ?? { kind: 'role', role: 'user', all: true, positions: '' },
+            models: modelValues,
+            replacements,
+        }
+    })
+}
+
+const replacePositions = (positions: string) => positions.split(',').map(value => value.trim())
+
+export function payloadReplaceRuleError(rule: PayloadReplaceRule): string | undefined {
+    if (rule.unsupported) {
+        return 'unsupported'
+    }
+    const target = rule.target
+    if (
+        target.kind === 'paths'
+            ? !target.paths.length || target.paths.some(path => !path.trim())
+            : !target.all &&
+              replacePositions(target.positions).some(
+                  value => !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))
+              )
+    ) {
+        return 'invalid_target'
+    }
+    if (
+        !rule.models.length ||
+        rule.models.some(model => !model.name.trim() || getPayloadModelHeaderError(model.headers))
+    ) {
+        return 'invalid_models'
+    }
+    if (!rule.replacements.length || rule.replacements.some(item => !item.regex && item.source === '')) {
+        return 'invalid_replacements'
+    }
+    return undefined
+}
+
+export function hasInvalidPayloadReplacementChanges(
+    next: PayloadReplaceRule[],
+    baseline: PayloadReplaceRule[] = []
+): boolean {
+    return next.some(rule => {
+        const prior = baseline.find(entry => entry.id === rule.id)
+        return (
+            !areMergeValuesEqual(rule, prior) &&
+            (payloadReplaceRuleError(rule) || hasInvalidPayloadModelConditions(rule.models, prior?.models ?? []))
+        )
+    })
+}
+
+const serializeReplacement = (item: PayloadReplacement): Record<string, string> =>
+    item.regex ? { pattern: item.source, replacement: item.replacement } : { [item.source]: item.replacement }
+
+function serializeReplaceTarget(target: PayloadReplaceTarget): Record<string, unknown> {
+    if (target.kind === 'paths') {
+        return { paths: target.paths }
+    }
+    return target.all
+        ? { role: target.role, all: true }
+        : { role: target.role, positions: replacePositions(target.positions).map(Number) }
+}
+
+function syncPayloadReplaceRules(
+    doc: YamlDocument,
+    current: PayloadReplaceRule[],
+    baseline: PayloadReplaceRule[],
+    desired: PayloadReplaceRule[]
+): void {
+    if (isAlias(doc.get('payload', true))) {
+        throw new SharedConfigYamlValueError()
+    }
+    ensureMapInDoc(doc, ['payload'])
+    const existing = doc.getIn(REPLACE_PATH, true)
+    if (existing !== undefined && !isSeq(existing)) {
+        payloadConflict(REPLACE_SECTION)
+    }
+    const sequence = existing ?? doc.createNode([])
+    if (hasInvalidPayloadReplacementChanges(desired, baseline)) {
+        throw new Error('Invalid payload.replace rule')
+    }
+    const identity = (rule: PayloadReplaceRule) =>
+        rule.unsupported
+            ? rule.sourceYaml
+            : [
+                  rule.models.map(payloadModelIdentity),
+                  serializeReplaceTarget(rule.target),
+                  rule.replacements.map(serializeReplacement),
+              ]
+    syncPayloadSequence(
+        sequence,
+        current,
+        baseline,
+        desired,
+        identity,
+        (node, prior, rule) => {
+            if (!prior || !node || prior.unsupported) {
+                return doc.createNode({
+                    models: rule.models.map(model => serializePayloadModel(model)),
+                    target: serializeReplaceTarget(rule.target),
+                    replacements: rule.replacements.map(serializeReplacement),
+                })
+            }
+            if (!isMap(node)) {
+                payloadConflict(REPLACE_SECTION)
+            }
+            syncPayloadModels(doc, node, prior.models, rule.models, REPLACE_SECTION)
+            if (!areMergeValuesEqual(prior.target, rule.target)) {
+                const before = node.get('target', true)
+                if (!isMap(before)) {
+                    payloadConflict(REPLACE_SECTION)
+                }
+                if (hasYamlMergeKey(before)) {
+                    throw new SharedConfigYamlValueError()
+                }
+                patchKnownYamlFields(doc, before, before.toJS(doc), serializeReplaceTarget(rule.target))
+            }
+            if (!areMergeValuesEqual(prior.replacements, rule.replacements)) {
+                const list = node.get('replacements', true)
+                if (!isSeq(list)) {
+                    payloadConflict(REPLACE_SECTION)
+                }
+                const current = list.items.map((entry, i) => readReplacement(doc, entry, `current-${i}`)!)
+                syncPayloadSequence(
+                    list,
+                    current,
+                    prior.replacements,
+                    rule.replacements,
+                    serializeReplacement,
+                    (itemNode, before, item) => {
+                        if (!isMap(itemNode) || !before) {
+                            return doc.createNode(serializeReplacement(item))
+                        }
+                        const pair = itemNode.items[0]
+                        if (!before.regex && !item.regex && isScalar(pair?.key) && isScalar(pair.value)) {
+                            pair.key.value = item.source
+                            pair.value.value = item.replacement
+                        } else {
+                            patchKnownYamlFields(
+                                doc,
+                                itemNode,
+                                serializeReplacement(before),
+                                serializeReplacement(item)
+                            )
+                        }
+                        return itemNode
+                    },
+                    REPLACE_SECTION
+                )
+            }
+            return node
+        },
+        REPLACE_SECTION
+    )
+    if (sequence.items.length || existing !== undefined) {
+        doc.setIn(REPLACE_PATH, sequence)
+    }
+}
+
 type EditablePayloadRule = PayloadRule | PayloadFilterRule
 
-function payloadConditionNodes(doc: YamlDocument, sequence: YAMLSeq): YAMLMap[] {
-    return sequence.items.flatMap((item, index) => {
-        const original = isAlias(item) ? item.resolve(doc) : item
+function payloadConditionNodes(doc: YamlDocument, sequence: YAMLSeq): YAMLMap[] | undefined {
+    const maps = sequence.items.map(item => (isAlias(item) ? item.resolve(doc) : item))
+    if (maps.some(map => isMap(map) && hasYamlMergeKey(map))) {
+        return undefined
+    }
+    return maps.flatMap((original, index) => {
         if (!isMap(original)) {
             throw new Error('Invalid payload condition map')
         }
-        return Object.keys(original.toJS(doc)).map((key) => {
-            const node      = original.clone() as YAMLMap
-            const pairIndex = node.items.findIndex((pair) => isScalar(pair.key) && String(pair.key.value) === key)
+        return Object.keys(original.toJS(doc)).map(key => {
+            const node = original.clone() as YAMLMap
+            const pairIndex = node.items.findIndex(pair => isScalar(pair.key) && String(pair.key.value) === key)
             if (pairIndex < 0) {
                 throw new Error('Invalid payload condition path')
             }
-            const first        = pairIndex === 0
+            const first = pairIndex === 0
             node.commentBefore = first
-                                 ?
-                                 [index === 0 ? sequence.commentBefore : undefined, node.commentBefore].filter(Boolean)
-                                                                                                       .join('\n') ||
-                                 undefined
-                                 :
-                                 undefined
-            node.comment       = pairIndex === node.items.length - 1 ? node.comment : undefined
-            node.spaceBefore   = first ? node.spaceBefore : undefined
-            node.anchor        = undefined
-            node.items         = [node.items[pairIndex]!]
+                ? [index === 0 ? sequence.commentBefore : undefined, node.commentBefore].filter(Boolean).join('\n') ||
+                  undefined
+                : undefined
+            node.comment = pairIndex === node.items.length - 1 ? node.comment : undefined
+            node.spaceBefore = first ? node.spaceBefore : undefined
+            node.anchor = undefined
+            node.items = [node.items[pairIndex]!]
             return node
         })
     })
 }
 
 // Go 按 YAML 标量原文读取字符串条件，保留十六进制大小写等匹配内容
-function preservePayloadConditionScalarText(doc: YamlDocument, output: string): string {
+function preservePayloadConditionScalarText(doc: YamlDocument, source: string): string {
     if (!doc.has('payload')) {
-        return output
+        return source
     }
-    const serialized   = parseConfigDocument(output)
-    const resolve      = (node: unknown, owner: YamlDocument) => isAlias(node) ? node.resolve(owner) : node
+    const serialized = parseConfigDocument(source)
+    const resolve = (node: unknown, owner: YamlDocument) => (isAlias(node) ? node.resolve(owner) : node)
     const replacements = new Map<number, { end: number; text: string }>()
-    const preserve     = (original: unknown, rendered: unknown) => {
+    const preserve = (original: unknown, rendered: unknown) => {
         const current = resolve(original, doc)
-        const next    = resolve(rendered, serialized)
-        if (!isScalar(current) || !isScalar(next) || typeof current.value === 'string' ||
-            !current.source || !next.range || current.source === next.source) {
+        const next = resolve(rendered, serialized)
+        if (
+            !isScalar(current) ||
+            !isScalar(next) ||
+            typeof current.value === 'string' ||
+            !current.source ||
+            !next.range ||
+            current.source === next.source
+        ) {
             return
         }
         const reference = parseConfigDocument(current.source).contents
@@ -2468,31 +2990,31 @@ function preservePayloadConditionScalarText(doc: YamlDocument, output: string): 
             replacements.set(next.range[0], { end: next.range[1], text: current.source })
         }
     }
-    for (const section of Object.values(PAYLOAD_FIELDS)) {
-        const rules     = resolve(doc.getIn(['payload', section], true), doc)
+    for (const section of Object.values(PAYLOAD_WITH_REPLACEMENTS)) {
+        const rules = resolve(doc.getIn(['payload', section], true), doc)
         const nextRules = resolve(serialized.getIn(['payload', section], true), serialized)
         if (!isSeq(rules) || !isSeq(nextRules)) {
             continue
         }
         rules.items.forEach((entry, ruleIndex) => {
-            const rule     = resolve(entry, doc)
+            const rule = resolve(entry, doc)
             const nextRule = resolve(nextRules.items[ruleIndex], serialized)
             if (!isMap(rule) || !isMap(nextRule)) {
                 return
             }
-            const models     = resolve(rule.get('models', true), doc)
+            const models = resolve(rule.get('models', true), doc)
             const nextModels = resolve(nextRule.get('models', true), serialized)
             if (!isSeq(models) || !isSeq(nextModels)) {
                 return
             }
             models.items.forEach((entry, modelIndex) => {
-                const model     = resolve(entry, doc)
+                const model = resolve(entry, doc)
                 const nextModel = resolve(nextModels.items[modelIndex], serialized)
                 if (!isMap(model) || !isMap(nextModel)) {
                     return
                 }
                 preserve(model.get('from-protocol', true), nextModel.get('from-protocol', true))
-                const headers     = resolve(model.get('headers', true), doc)
+                const headers = resolve(model.get('headers', true), doc)
                 const nextHeaders = resolve(nextModel.get('headers', true), serialized)
                 if (isMap(headers) && isMap(nextHeaders)) {
                     headers.items.forEach((pair, index) => {
@@ -2501,7 +3023,7 @@ function preservePayloadConditionScalarText(doc: YamlDocument, output: string): 
                     })
                 }
                 for (const key of ['exist', 'not-exist']) {
-                    const paths     = resolve(model.get(key, true), doc)
+                    const paths = resolve(model.get(key, true), doc)
                     const nextPaths = resolve(nextModel.get(key, true), serialized)
                     if (isSeq(paths) && isSeq(nextPaths)) {
                         paths.items.forEach((node, index) => preserve(node, nextPaths.items[index]))
@@ -2510,6 +3032,7 @@ function preservePayloadConditionScalarText(doc: YamlDocument, output: string): 
             })
         })
     }
+    let output = source
     for (const [start, { end, text }] of [...replacements].sort(([left], [right]) => right - left)) {
         output = output.slice(0, start) + text + output.slice(end)
     }
@@ -2517,15 +3040,12 @@ function preservePayloadConditionScalarText(doc: YamlDocument, output: string): 
 }
 
 function payloadModelIdentity(model: PayloadModelEntry): unknown {
-    const conditions = (entries: PayloadParamEntry[] | undefined) => (entries ?? []).map(({
-                                                                                              path,
-                                                                                              valueType,
-                                                                                              value,
-                                                                                          }) => ({
-        path,
-        valueType,
-        value,
-    }))
+    const conditions = (entries: PayloadParamEntry[] | undefined) =>
+        (entries ?? []).map(({ path, valueType, value }) => ({
+            path,
+            valueType,
+            value,
+        }))
     return {
         name: model.name,
         protocol: model.protocol ?? '',
@@ -2555,51 +3075,41 @@ function syncPayloadSequence<T extends { id: string; sourceYaml?: string }>(
     identity: (entry: T) => unknown,
     update: (node: Node | undefined, prior: T | undefined, entry: T) => Node,
     section: string,
-    distinguish?: (entry: T, prior: T) => boolean,
+    distinguish?: (entry: T, prior: T) => boolean
 ): void {
-    const nodes       = sequence.items as Node[]
-    const priorById   = new Map(baseline.map((entry) => [entry.id, entry]))
-    const desiredById = new Map(desired.map((entry) => [entry.id, entry]))
+    const nodes = sequence.items as Node[]
+    const priorById = new Map(baseline.map(entry => [entry.id, entry]))
+    const desiredById = new Map(desired.map(entry => [entry.id, entry]))
     if (desiredById.size !== desired.length || nodes.length !== current.length) {
         payloadConflict(section)
     }
-    const sameSource      = (entry: T, prior: T) => prior.sourceYaml !== undefined
-                                                    ?
-                                                    entry.sourceYaml === prior.sourceYaml
-                                                    :
-                                                    areMergeValuesEqual(identity(entry), identity(prior)) &&
-                                                    (!distinguish || distinguish(entry, prior))
+    const sameSource = (entry: T, prior: T) =>
+        prior.sourceYaml === undefined
+            ? areMergeValuesEqual(identity(entry), identity(prior)) && (!distinguish || distinguish(entry, prior))
+            : entry.sourceYaml === prior.sourceYaml
     const originalEntries = current.flatMap((entry, index) =>
-                                                baseline.some((prior) => sameSource(entry, prior)) ?
-                                                    [{ entry, index }] :
-                                                    [],
+        baseline.some(prior => sameSource(entry, prior)) ? [{ entry, index }] : []
     )
-    const unchanged       =
-              originalEntries.length === baseline.length &&
-              baseline.every(
-                  (prior, index) =>
-                      sameSource(
-                          originalEntries[index]!.entry,
-                          prior,
-                      ),
-              )
-    const matched         = new Map<string, Node>()
-    const owner           = new Map<Node, string>()
+    const unchanged =
+        originalEntries.length === baseline.length &&
+        baseline.every((prior, index) => sameSource(originalEntries[index]!.entry, prior))
+    const matched = new Map<string, Node>()
+    const owner = new Map<Node, string>()
     for (const [priorIndex, prior] of baseline.entries()) {
         let candidates = current.flatMap((entry, index) =>
-                                             areMergeValuesEqual(identity(entry), identity(prior)) ? [index] : [],
+            areMergeValuesEqual(identity(entry), identity(prior)) ? [index] : []
         )
         if (candidates.length > 1 && unchanged) {
-            candidates = candidates.filter((index) => index === originalEntries[priorIndex]!.index)
+            candidates = candidates.filter(index => index === originalEntries[priorIndex]!.index)
         }
         if (candidates.length > 1 && prior.sourceYaml !== undefined) {
-            const exact = candidates.filter((index) => current[index]!.sourceYaml === prior.sourceYaml)
+            const exact = candidates.filter(index => current[index]!.sourceYaml === prior.sourceYaml)
             if (exact.length) {
                 candidates = exact
             }
         }
         if (candidates.length > 1 && distinguish) {
-            candidates = candidates.filter((index) => distinguish(current[index]!, prior))
+            candidates = candidates.filter(index => distinguish(current[index]!, prior))
         }
         if (candidates.length === 0) {
             const next = desiredById.get(prior.id)
@@ -2620,27 +3130,28 @@ function syncPayloadSequence<T extends { id: string; sourceYaml?: string }>(
     const updated = new Map<string, Node>()
     for (const entry of desired) {
         const prior = priorById.get(entry.id)
-        const node  = matched.get(entry.id)
+        const node = matched.get(entry.id)
         if (prior && !node) {
             continue
         }
         updated.set(entry.id, node && areMergeValuesEqual(prior, entry) ? node : update(node, prior, entry))
     }
-    const retained     = baseline.filter((entry) => desiredById.has(entry.id) && matched.has(entry.id))
-                                 .map((entry) => entry.id)
-    const desiredOrder = desired.filter((entry) => matched.has(entry.id)).map((entry) => entry.id)
-    const currentOrder = nodes.flatMap((node) => {
+    const retained = baseline.filter(entry => desiredById.has(entry.id) && matched.has(entry.id)).map(entry => entry.id)
+    const desiredOrder = desired.filter(entry => matched.has(entry.id)).map(entry => entry.id)
+    const currentOrder = nodes.flatMap(node => {
         const id = owner.get(node)
         return id !== undefined && desiredById.has(id) ? [id] : []
     })
-    const reordered    = !areStringArraysEqual(retained, desiredOrder)
-    if (reordered &&
+    const reordered = !areStringArraysEqual(retained, desiredOrder)
+    if (
+        reordered &&
         !areStringArraysEqual(currentOrder, retained) &&
-        !areStringArraysEqual(currentOrder, desiredOrder)) {
+        !areStringArraysEqual(currentOrder, desiredOrder)
+    ) {
         payloadConflict(section)
     }
     let position = 0
-    const result = nodes.flatMap((node) => {
+    const result = nodes.flatMap(node => {
         const id = owner.get(node)
         if (id === undefined) {
             return [node]
@@ -2648,14 +3159,19 @@ function syncPayloadSequence<T extends { id: string; sourceYaml?: string }>(
         if (!updated.has(id)) {
             return []
         }
-        return [updated.get(reordered ? desiredOrder[position++]! : id)!]
+        if (!reordered) {
+            return [updated.get(id)!]
+        }
+        const nextId = desiredOrder[position]!
+        position += 1
+        return [updated.get(nextId)!]
     })
     for (let i = 0; i < desired.length; i++) {
         const entry = desired[i]!
         if (priorById.has(entry.id)) {
             continue
         }
-        const next  = desired.slice(i + 1).find((candidate) => result.includes(updated.get(candidate.id)!))
+        const next = desired.slice(i + 1).find(candidate => result.includes(updated.get(candidate.id)!))
         const index = next ? result.indexOf(updated.get(next.id)!) : result.length
         result.splice(index, 0, updated.get(entry.id)!)
     }
@@ -2672,24 +3188,34 @@ function syncPayloadConditions(
     key: string,
     baseline: PayloadParamEntry[],
     desired: PayloadParamEntry[],
-    section: string,
+    section: string
 ): void {
     if (arePayloadParamEntriesEqual(baseline, desired)) {
         return
     }
     const previous = model.get(key, true)
+    if (isAlias(previous)) {
+        throw new SharedConfigYamlValueError()
+    }
     const sequence = isSeq(previous) ? previous : doc.createNode([])
     if (!isSeq(previous) && baseline.length) {
         payloadConflict(section)
     }
-    const nodes            = payloadConditionNodes(doc, sequence)
-    const current          = parsePayloadConditions(sequence.toJS(doc), 'current').map((entry, index) => ({
-        ...entry, sourceYaml: stringifyYaml(nodes[index], { verifyAliasOrder: false }),
+    const nodes = payloadConditionNodes(doc, sequence)
+    if (!nodes) {
+        throw new SharedConfigYamlValueError()
+    }
+    const current = parsePayloadConditions(sequence.toJS(doc), 'current').map((entry, index) => ({
+        ...entry,
+        sourceYaml: yamlNodeSnapshot(doc, nodes[index]),
     }))
-    sequence.items         = nodes
+    sequence.items = nodes
     sequence.commentBefore = undefined
     syncPayloadSequence(
-        sequence, current, baseline, desired.filter((entry) => entry.path.trim()),
+        sequence,
+        current,
+        baseline,
+        desired.filter(entry => entry.path.trim()),
         ({ path, valueType, value }) => ({ path, valueType, value }),
         (node, prior, entry) => {
             if (!isMap(node) || !prior) {
@@ -2702,19 +3228,20 @@ function syncPayloadConditions(
             if (prior.valueType !== entry.valueType || prior.value !== entry.value) {
                 const value = serializePayloadParamValue(entry)
                 if (isScalar(pair.value) && (value === null || typeof value !== 'object')) {
-                    pair.value.value  = value
-                    pair.value.tag    = undefined
+                    pair.value.value = value
+                    pair.value.tag = undefined
                     pair.value.format = undefined
                 } else {
-                    const replacement         = doc.createNode(value)
-                    const previousValue       = pair.value as Node | null
-                    replacement.comment       = previousValue?.comment
+                    const replacement = doc.createNode(value)
+                    const previousValue = pair.value as Node | null
+                    replacement.comment = previousValue?.comment
                     replacement.commentBefore = previousValue?.commentBefore
-                    pair.value                = replacement
+                    pair.value = replacement
                 }
             }
             return node
-        }, section,
+        },
+        section
     )
     if (sequence.items.length) {
         model.set(key, sequence)
@@ -2728,7 +3255,7 @@ function syncPayloadModels(
     node: Node,
     baseline: PayloadModelEntry[],
     desired: PayloadModelEntry[],
-    section: string,
+    section: string
 ): void {
     if (arePayloadModelEntriesEqual(baseline, desired)) {
         return
@@ -2744,102 +3271,125 @@ function syncPayloadModels(
         sequence = doc.createNode([])
         node.set('models', sequence)
     }
-    const seq     = sequence as YAMLSeq
+    const seq = sequence as YAMLSeq
     const current = seq.items.map((model, index) => ({
         ...parsePayloadModel((model as Node)?.toJS(doc), `current-${index}`, model as Node, doc),
-        sourceYaml: stringifyYaml(model, { verifyAliasOrder: false }),
+        sourceYaml: yamlNodeSnapshot(doc, model),
     }))
-    syncPayloadSequence(seq, current, baseline, desired, payloadModelIdentity, (existing, prior, model) => {
-        if (isAlias(existing)) {
-            const resolved = existing.resolve(doc)
-            if (!resolved) {
-                payloadConflict(section)
+    syncPayloadSequence(
+        seq,
+        current,
+        baseline,
+        desired,
+        payloadModelIdentity,
+        (existingNode, prior, model) => {
+            let existing = existingNode
+            if (isAlias(existing)) {
+                const resolved = existing.resolve(doc)
+                if (!resolved) {
+                    payloadConflict(section)
+                }
+                const replacement = resolved.clone() as Node
+                if (!isAlias(replacement)) {
+                    replacement.anchor = undefined
+                }
+                existing = replacement
             }
-            const replacement = resolved.clone() as Node
-            if (isScalar(replacement) || isMap(replacement) || isSeq(replacement)) {
-                replacement.anchor = undefined
+            if (!existing || !prior) {
+                return doc.createNode(serializePayloadModel(model))
             }
-            existing = replacement
-        }
-        if (!existing || !prior) {
-            return doc.createNode(serializePayloadModel(model))
-        }
-        if (!isMap(existing) && (
-            model.protocol !== prior.protocol || model.fromProtocol !== prior.fromProtocol ||
-            !areMergeValuesEqual(prior.headers ?? [], model.headers ?? []) ||
-            !areStringArraysEqual(prior.exist ?? [], model.exist ?? []) ||
-            !areStringArraysEqual(prior.notExist ?? [], model.notExist ?? []) ||
-            !arePayloadParamEntriesEqual(prior.match ?? [], model.match ?? []) ||
-            !arePayloadParamEntriesEqual(prior.notMatch ?? [], model.notMatch ?? [])
-        )) {
-            const replacement         = doc.createNode(serializePayloadModel(model))
-            replacement.comment       = existing.comment
-            replacement.commentBefore = existing.commentBefore
-            return replacement
-        }
-        if (model.name !== prior.name) {
-            if (isScalar(existing)) {
-                existing.value = model.name
-            } else if (isMap(existing)) {
-                existing.set(existing.has('name') ? 'name' : existing.has('id') ? 'id' : 'name', model.name)
+            if (isMap(existing) && hasYamlMergeKey(existing)) {
+                throw new SharedConfigYamlValueError()
             }
-        }
-        if (isMap(existing)) {
-            if (model.protocol !== prior.protocol) {
-                if (model.protocol) {
-                    existing.set('protocol', model.protocol)
-                } else {
-                    existing.delete('protocol')
+            if (
+                !isMap(existing) &&
+                (model.protocol !== prior.protocol ||
+                    model.fromProtocol !== prior.fromProtocol ||
+                    !areMergeValuesEqual(prior.headers ?? [], model.headers ?? []) ||
+                    !areStringArraysEqual(prior.exist ?? [], model.exist ?? []) ||
+                    !areStringArraysEqual(prior.notExist ?? [], model.notExist ?? []) ||
+                    !arePayloadParamEntriesEqual(prior.match ?? [], model.match ?? []) ||
+                    !arePayloadParamEntriesEqual(prior.notMatch ?? [], model.notMatch ?? []))
+            ) {
+                const replacement = doc.createNode(serializePayloadModel(model))
+                replacement.comment = existing.comment
+                replacement.commentBefore = existing.commentBefore
+                return replacement
+            }
+            if (model.name !== prior.name) {
+                if (isScalar(existing)) {
+                    existing.value = model.name
+                } else if (isMap(existing)) {
+                    existing.set(!existing.has('name') && existing.has('id') ? 'id' : 'name', model.name)
                 }
             }
-            const before = serializePayloadModel(prior)
-            const after  = serializePayloadModel(model)
-            for (const key of ['from-protocol', 'headers', 'exist', 'not-exist']) {
-                if (areMergeValuesEqual(before[key], after[key])) {
-                    continue
+            if (isMap(existing)) {
+                if (model.protocol !== prior.protocol) {
+                    if (model.protocol) {
+                        existing.set('protocol', model.protocol)
+                    } else {
+                        existing.delete('protocol')
+                    }
                 }
-                const value    = after[key]
-                const previous = existing.get(key, true) as Node | undefined
-                if (value === undefined) {
-                    existing.delete(key)
-                } else if (isScalar(previous) && typeof value === 'string') {
-                    previous.value = value
-                } else if (key === 'headers' && isMap(previous) && asRecord(value)) {
-                    const headers         = asRecord(value)!
-                    const previousHeaders = asRecord(before.headers)
-                    const pairs           = new Map((prior.headers ?? []).map((header, index) => [
-                        header.name,
-                        previous.items[index],
-                    ]))
-                    const retainedPairs   = new Set(Object.keys(headers).map((name) => pairs.get(name)))
-                    previous.items        = previous.items.filter((pair) => retainedPairs.has(pair))
-                    for (const [name, pattern] of Object.entries(headers)) {
-                        if (previousHeaders?.[name] === pattern) {
-                            continue
+                const before = serializePayloadModel(prior, 'fields')
+                const after = serializePayloadModel(model, 'fields')
+                for (const key of ['from-protocol', 'headers', 'exist', 'not-exist']) {
+                    if (areMergeValuesEqual(before[key], after[key])) {
+                        continue
+                    }
+                    const value = after[key]
+                    const previous = existing.get(key, true) as Node | undefined
+                    if (key === 'headers') {
+                        if (getPayloadModelHeaderError(model.headers)) {
+                            throw new Error('Invalid payload header match')
                         }
-                        const pair = pairs.get(name)
-                        if (pair && isScalar(pair.value)) {
-                            pair.value.value = pattern
-                        } else if (pair) {
-                            pair.value = doc.createNode(pattern)
-                        } else {
-                            previous.set(name, doc.createNode(pattern))
+                        const headers = isAlias(previous) ? previous.resolve(doc) : previous
+                        if (isMap(headers) && hasYamlMergeKey(headers)) {
+                            throw new SharedConfigYamlValueError()
                         }
                     }
-                } else {
-                    const replacement         = doc.createNode(value)
-                    replacement.comment       = previous?.comment
-                    replacement.commentBefore = previous?.commentBefore
-                    existing.set(key, replacement)
+                    if (value === undefined) {
+                        existing.delete(key)
+                    } else if (isScalar(previous) && typeof value === 'string') {
+                        previous.value = value
+                    } else if (key === 'headers' && isMap(previous) && asRecord(value)) {
+                        const headers = asRecord(value)!
+                        const previousHeaders = asRecord(before.headers)
+                        const pairs = new Map(
+                            (prior.headers ?? []).map((header, index) => [header.name, previous.items[index]])
+                        )
+                        const retainedPairs = new Set(Object.keys(headers).map(name => pairs.get(name)))
+                        previous.items = previous.items.filter(pair => retainedPairs.has(pair))
+                        for (const [name, pattern] of Object.entries(headers)) {
+                            if (previousHeaders?.[name] === pattern) {
+                                continue
+                            }
+                            const pair = pairs.get(name)
+                            if (pair && isScalar(pair.value)) {
+                                pair.value.value = pattern
+                            } else if (pair) {
+                                pair.value = doc.createNode(pattern)
+                            } else {
+                                previous.set(name, doc.createNode(pattern))
+                            }
+                        }
+                    } else {
+                        const replacement = doc.createNode(value)
+                        replacement.comment = previous?.comment
+                        replacement.commentBefore = previous?.commentBefore
+                        existing.set(key, replacement)
+                    }
+                }
+                for (const [property, key] of Object.entries(PAYLOAD_CONDITIONS) as Array<
+                    [keyof typeof PAYLOAD_CONDITIONS, string]
+                >) {
+                    syncPayloadConditions(doc, existing, key, prior[property] ?? [], model[property] ?? [], section)
                 }
             }
-            for (const [property, key] of
-                Object.entries(PAYLOAD_CONDITIONS) as Array<[keyof typeof PAYLOAD_CONDITIONS, string]>) {
-                syncPayloadConditions(doc, existing, key, prior[property] ?? [], model[property] ?? [], section)
-            }
-        }
-        return existing
-    }, section)
+            return existing
+        },
+        section
+    )
 }
 
 function syncPayloadRules(
@@ -2848,7 +3398,7 @@ function syncPayloadRules(
     current: EditablePayloadRule[],
     baseline: EditablePayloadRule[],
     desired: EditablePayloadRule[],
-    baselineSequence?: YAMLSeq,
+    baselineDoc?: YamlDocument
 ): void {
     ensureMapInDoc(doc, ['payload'])
     let sequence = doc.getIn(['payload', section], true)
@@ -2859,11 +3409,12 @@ function syncPayloadRules(
         sequence = doc.createNode([])
         doc.setIn(['payload', section], sequence)
     }
-    const priorIds = new Set(baseline.map((rule) => rule.id))
-    const rules    = desired.filter((rule) => priorIds.has(rule.id) || rule.models.some((model) => model.name.trim()))
-    if (baselineSequence) {
-        const retainedIds = new Set(rules.map((rule) => rule.id))
-        const nodes       = (sequence as YAMLSeq).items as Node[]
+    const priorIds = new Set(baseline.map(rule => rule.id))
+    const rules = desired.filter(rule => priorIds.has(rule.id) || rule.models.some(model => model.name.trim()))
+    const baselineSequence = baselineDoc?.getIn(['payload', section], true)
+    if (baselineDoc && isSeq(baselineSequence)) {
+        const retainedIds = new Set(rules.map(rule => rule.id))
+        const nodes = (sequence as YAMLSeq).items as Node[]
         for (const [index, prior] of baseline.entries()) {
             if (retainedIds.has(prior.id)) {
                 continue
@@ -2873,26 +3424,19 @@ function syncPayloadRules(
                 payloadConflict(section)
             }
             const matches = current.flatMap((entry, currentIndex) =>
-                                                areMergeValuesEqual(
-                                                    payloadRuleIdentity(entry),
-                                                    payloadRuleIdentity(prior),
-                                                ) ? [currentIndex] : [])
-            if (matches.length && matches.filter((currentIndex) =>
-                                                     areMergeValuesEqual(
-                                                         nodes[currentIndex]?.toJSON(),
-                                                         original.toJSON(),
-                                                     )).length !== 1) {
+                areMergeValuesEqual(payloadRuleIdentity(entry), payloadRuleIdentity(prior)) ? [currentIndex] : []
+            )
+            const originalValue: unknown = original.toJS(baselineDoc)
+            if (
+                matches.length &&
+                matches.filter(currentIndex => areMergeValuesEqual(nodes[currentIndex]?.toJS(doc), originalValue))
+                    .length !== 1
+            ) {
                 payloadConflict(section)
             }
         }
     }
-    const serialize = (rule: EditablePayloadRule) => section === 'filter'
-                                                     ?
-                                                     serializePayloadFilterRulesForYaml([rule as PayloadFilterRule])[0]!
-                                                     :
-                                                     section.endsWith('-raw')
-                                                     ? serializeRawPayloadRulesForYaml([rule as PayloadRule])[0]!
-                                                     : serializePayloadRulesForYaml([rule as PayloadRule])[0]!
+    const rawJson = section.endsWith('-raw')
     syncPayloadSequence(
         sequence as YAMLSeq,
         current,
@@ -2901,7 +3445,7 @@ function syncPayloadRules(
         payloadRuleIdentity,
         (existing, prior, rule) => {
             if (!existing || !prior) {
-                return doc.createNode(serialize(rule))
+                return doc.createNode(serializePayloadRule(rule, section, 'write'))
             }
             if (!isMap(existing)) {
                 payloadConflict(section)
@@ -2910,112 +3454,119 @@ function syncPayloadRules(
             if (areMergeValuesEqual(prior.params, rule.params)) {
                 return existing
             }
+            const previousParams = existing.get('params', true)
+            if (
+                isAlias(previousParams) ||
+                (isMap(previousParams) && hasYamlMergeKey(previousParams)) ||
+                (previousParams === undefined &&
+                    hasYamlMergeKey(existing) &&
+                    configChild(existing.toJS(doc), 'params') !== undefined)
+            ) {
+                throw new SharedConfigYamlValueError()
+            }
             if (section === 'filter') {
-                const previous = existing.get('params', true)
-
-                const params = isSeq(previous) ? previous : doc.createNode([])
-
+                const params = isSeq(previousParams) ? previousParams : doc.createNode([])
                 const priorParams = (prior.params as string[]).map((value, index) => ({ id: `prior-${index}`, value }))
-
-                const currentParams = params.items.map((item, index) => ({
+                const currentParams = (params.toJS(doc) as unknown[]).map((value, index) => ({
                     id: `current-${index}`,
-                    value: String((item as Node)?.toJSON()),
+                    value: String(value),
                 }))
 
-                const added = (rule.params as string[]).filter((value) => !priorParams.some((entry) => entry.value ===
-                                                                                                       value))
+                const added = (rule.params as string[]).filter(
+                    value => !priorParams.some(entry => entry.value === value)
+                )
                 for (const value of new Set(prior.params as string[])) {
-                    const count    = priorParams.filter((entry) => entry.value === value).length
-                    const retained = (rule.params as string[]).filter((entry) => entry === value).length
+                    const count = priorParams.filter(entry => entry.value === value).length
+                    const retained = (rule.params as string[]).filter(entry => entry === value).length
                     if (count > 1 && retained > 0 && retained !== count) {
                         payloadConflict(section)
                     }
-                    const current = currentParams.filter((entry) => entry.value === value).length
-                    if (retained < count && current < count && added.some(
-                        (entry) =>
-                            !currentParams.some(
-                                (param) => param.value ===
-                                           entry,
-                            ),
-                    )) {
+                    const current = currentParams.filter(entry => entry.value === value).length
+                    if (
+                        retained < count &&
+                        current < count &&
+                        added.some(entry => !currentParams.some(param => param.value === entry))
+                    ) {
                         payloadConflict(section)
                     }
                 }
                 const remaining = [...priorParams]
-                const next      = (rule.params as string[]).map((value, index) => {
-                    const match = remaining.findIndex((entry) => entry.value === value)
+                const next = (rule.params as string[]).map((value, index) => {
+                    const match = remaining.findIndex(entry => entry.value === value)
                     return match < 0 ? { id: `added-${index}`, value } : remaining.splice(match, 1)[0]!
                 })
                 syncPayloadSequence(
-                    params, currentParams, priorParams, next, (entry) => entry.value,
-                    (node, _prior, entry) => node ?? doc.createNode(entry.value), section,
+                    params,
+                    currentParams,
+                    priorParams,
+                    next,
+                    entry => entry.value,
+                    (node, _prior, entry) => node ?? doc.createNode(entry.value),
+                    section
                 )
-                if (!isSeq(previous)) {
+                if (!isSeq(previousParams)) {
                     existing.set('params', params)
                 }
                 return existing
             }
-            const previousParams  = existing.get('params', true)
             const params: YAMLMap = isMap(previousParams) ? previousParams : doc.createNode({})
-            const firstKey        = params.items[0]?.key
+            const firstKey = params.items[0]?.key
             if (params.commentBefore && isScalar(firstKey)) {
                 firstKey.commentBefore = [params.commentBefore, firstKey.commentBefore].filter(Boolean).join('\n')
-                params.commentBefore   = undefined
+                params.commentBefore = undefined
             }
             if (!isMap(previousParams)) {
                 existing.set('params', params)
             }
             const priorParams = (prior as PayloadRule).params
-            const nextParams  = (rule as PayloadRule).params.filter((entry) => entry.path.trim())
-            const nextIds     = new Set(nextParams.map((entry) => entry.id))
-            const serialized  = serialize(rule).params as Record<string, unknown>
-            const keys        = nextParams.map((entry) => entry.path.trim())
+            const nextParams = (rule as PayloadRule).params.filter(entry => entry.path.trim())
+            const nextIds = new Set(nextParams.map(entry => entry.id))
+            const keys = nextParams.map(entry => entry.path.trim())
             if (new Set(keys).size !== keys.length) {
                 payloadConflict(section)
             }
-            const pairs        = new Map(priorParams.map((entry) => [
-                entry.id,
-                params.items.find((pair) => isScalar(pair.key) &&
-                                            String(pair.key.value) ===
-                                            entry.path.trim()),
-            ]))
-            const currentValue =
-                      (pair: YAMLMap['items'][number] | undefined) =>
-                          section.endsWith('-raw')
-                          ?
-                              {
-                                  valueType: 'json',
-                                  value: parseRawPayloadParamValue((pair?.value as Node | null)?.toJSON()),
-                              }
-                          :
-                          parsePayloadParamValue(
-                              (pair?.value as
-                                  Node |
-                                  null)?.toJSON())
+            const pairs = new Map(
+                priorParams.map(entry => [
+                    entry.id,
+                    params.items.find(pair => isScalar(pair.key) && String(pair.key.value) === entry.path.trim()),
+                ])
+            )
+            const currentValue = (pair: YAMLMap['items'][number]) => {
+                const { value } = pair
+                const resolved: unknown = isNode(value) ? value.toJS(doc) : value
+                return rawJson
+                    ? { valueType: 'json', value: parseRawPayloadParamValue(resolved) }
+                    : parsePayloadParamValue(resolved)
+            }
             for (const entry of priorParams) {
                 if (!nextIds.has(entry.id)) {
                     const pair = pairs.get(entry.id)
-                    if (pair &&
-                        !areMergeValuesEqual(currentValue(pair), { valueType: entry.valueType, value: entry.value })) {
+                    if (
+                        pair &&
+                        !areMergeValuesEqual(currentValue(pair), { valueType: entry.valueType, value: entry.value })
+                    ) {
                         payloadConflict(section)
                     }
                     params.delete(entry.path.trim())
                 }
             }
             for (const entry of nextParams) {
-                const previous = priorParams.find((candidate) => candidate.id === entry.id)
+                const previous = priorParams.find(candidate => candidate.id === entry.id)
                 if (areMergeValuesEqual(previous, entry)) {
                     continue
                 }
                 const pair = pairs.get(entry.id)
-                const key  = entry.path.trim()
-                if (pair && previous &&
+                const key = entry.path.trim()
+                if (
+                    pair &&
+                    previous &&
                     (previous.valueType !== entry.valueType || previous.value !== entry.value) &&
-                    !areMergeValuesEqual(
-                        currentValue(pair),
-                        { valueType: previous.valueType, value: previous.value },
-                    ) &&
-                    !areMergeValuesEqual(currentValue(pair), { valueType: entry.valueType, value: entry.value })) {
+                    !areMergeValuesEqual(currentValue(pair), {
+                        valueType: previous.valueType,
+                        value: previous.value,
+                    }) &&
+                    !areMergeValuesEqual(currentValue(pair), { valueType: entry.valueType, value: entry.value })
+                ) {
                     payloadConflict(section)
                 }
                 if (pair) {
@@ -3025,43 +3576,44 @@ function syncPayloadRules(
                     if (isScalar(pair.key)) {
                         pair.key.value = key
                     }
-                    if (previous?.valueType === entry.valueType && previous.value === entry.value) {
+                    if (samePayloadParamValue(previous, entry)) {
                         continue
                     }
-                    const value = serialized[key]
+                    const value = serializePayloadParamValue(entry, rawJson)
                     if (isScalar(pair.value) && (value === null || typeof value !== 'object')) {
-                        pair.value.value  = value
-                        pair.value.tag    = undefined
+                        pair.value.value = value
+                        pair.value.tag = undefined
                         pair.value.format = undefined
                     } else {
-                        const replacement         = doc.createNode(value)
-                        const previousNode        = pair.value as Node | null
-                        replacement.comment       = previousNode?.comment
+                        const replacement = doc.createNode(value)
+                        const previousNode = pair.value as Node | null
+                        replacement.comment = previousNode?.comment
                         replacement.commentBefore = previousNode?.commentBefore
-                        pair.value                = replacement
+                        pair.value = replacement
                     }
                 } else {
                     if (previous || params.has(key)) {
                         payloadConflict(section)
                     }
-                    params.set(key, doc.createNode(serialized[key]))
+                    params.set(key, doc.createNode(serializePayloadParamValue(entry, rawJson)))
                 }
             }
             return existing
         },
         section,
         (entry, prior) => {
-            const params = (rule: EditablePayloadRule) => rule.params.map((param) =>
-                                                                              typeof param === 'string' ?
-                                                                              param :
-                                                                                  {
-                                                                                      path: param.path,
-                                                                                      value: param.value,
-                                                                                      valueType: param.valueType,
-                                                                                  },
-            )
+            const params = (rule: EditablePayloadRule) =>
+                rule.params.map(param =>
+                    typeof param === 'string'
+                        ? param
+                        : {
+                              path: param.path,
+                              value: param.value,
+                              valueType: param.valueType,
+                          }
+                )
             return areMergeValuesEqual(params(entry), params(prior))
-        },
+        }
     )
     if ((sequence as YAMLSeq).items.length === 0) {
         doc.deleteIn(['payload', section])
@@ -3073,27 +3625,29 @@ function syncLiveICEServers(
     doc: YamlDocument,
     desired: CodexLiveICEServerDraft[],
     baseline: CodexLiveICEServerDraft[],
-    baselineDoc?: YamlDocument,
+    baselineDoc?: YamlDocument
 ): void {
-    const path     = ['codex', 'live-media-relay', 'ice-servers']
-    const current  = doc.getIn(path, true)
+    const path = ['codex', 'live-media-relay', 'ice-servers']
+    const current = doc.getIn(path, true)
     const original = baselineDoc?.getIn(path, true)
     if (baselineDoc) {
-        if (isSeq(original) !== isSeq(current) ||
-            (isSeq(original) && isSeq(current) && (
-                original.items.length !== current.items.length ||
-                original.items.some((node, index) => {
-                    const previous = isMap(node) ? asRecord(node.toJSON()) : null
-                    const latest   = isMap(current.items[index])
-                                     ? asRecord(current.items[index].toJSON()) : null
-                    return !previous || !latest ||
-                           !['urls', 'username', 'credential'].every((key) =>
-                                                                         areMergeValuesEqual(
-                                                                             previous[key],
-                                                                             latest[key],
-                                                                         ))
-                })
-            ))) {
+        if (
+            isSeq(original) !== isSeq(current) ||
+            (isSeq(original) &&
+                isSeq(current) &&
+                (original.items.length !== current.items.length ||
+                    original.items.some((node, index) => {
+                        const previous = isMap(node) ? asRecord(node.toJSON()) : null
+                        const latest = isMap(current.items[index]) ? asRecord(current.items[index].toJSON()) : null
+                        return (
+                            !previous ||
+                            !latest ||
+                            !['urls', 'username', 'credential'].every(key =>
+                                areMergeValuesEqual(previous[key], latest[key])
+                            )
+                        )
+                    })))
+        ) {
             throw new Error('ICE server list changed on the server; reload configuration before editing it')
         }
     }
@@ -3108,28 +3662,31 @@ function syncLiveICEServers(
     }
     ensureMapInDoc(doc, ['codex'])
     ensureMapInDoc(doc, ['codex', 'live-media-relay'])
-    const sequence  = isSeq(current) ? current : doc.createNode([]) as YAMLSeq
+    const sequence = isSeq(current) ? current : (doc.createNode([]) as YAMLSeq)
     const positions = new Map(baseline.map((row, index) => [row.id, index]))
-    const seen      = new Set<string>()
-    sequence.items  = desired.map((row, nextIndex) => {
+    const seen = new Set<string>()
+    sequence.items = desired.map((row, nextIndex) => {
         if (seen.has(row.id)) {
             throw new Error('Duplicate ICE server row; reload configuration before saving')
         }
         seen.add(row.id)
-        const index    = positions.get(row.id)
+        const index = positions.get(row.id)
         const previous = index === undefined ? undefined : baseline[index]
         const existing = index === undefined ? undefined : sequence.items[index]
         if (previous && !isMap(existing)) {
             throw new Error('ICE server row changed on the server; reload configuration before editing it')
         }
-        const server = isMap(existing) ? existing : doc.createNode({}) as YAMLMap
+        const server = isMap(existing) ? existing : (doc.createNode({}) as YAMLMap)
         if (!previous || previous.urlsText !== row.urlsText) {
-            const urls      = row.urlsText.split(/\r?\n/).map((url) => url.trim()).filter(Boolean)
-            const oldUrls   = server.get('urls', true)
-            const list      = isSeq(oldUrls) ? oldUrls : doc.createNode([]) as YAMLSeq
+            const urls = row.urlsText
+                .split(/\r?\n/)
+                .map(url => url.trim())
+                .filter(Boolean)
+            const oldUrls = server.get('urls', true)
+            const list = isSeq(oldUrls) ? oldUrls : (doc.createNode([]) as YAMLSeq)
             const available = [...list.items]
-            list.items      = urls.map((url) => {
-                const match = available.findIndex((item) => isScalar(item) && item.value === url)
+            list.items = urls.map(url => {
+                const match = available.findIndex(item => isScalar(item) && item.value === url)
                 return match < 0 ? doc.createNode(url) : available.splice(match, 1)[0]
             })
             server.set('urls', list)
@@ -3148,12 +3705,13 @@ function syncLiveICEServers(
                 server.delete('credential')
             }
         }
-        if (index !== undefined && index !== nextIndex && (
-            (row.usernameConfigured && !row.usernameEdited) ||
-            (row.credentialConfigured && !row.credentialEdited) ||
-            stringifyYaml(server).includes('__CLI_PROXY_CONFIG_SECRET_') ||
-            stringifyYaml(server).includes('cpa_config_anchor_')
-        )) {
+        if (
+            index !== undefined &&
+            index !== nextIndex &&
+            ((row.usernameConfigured && !row.usernameEdited) ||
+                (row.credentialConfigured && !row.credentialEdited) ||
+                /__CLI_PROXY_CONFIG_SECRET_|cpa_config_anchor_/.test(yamlNodeSnapshot(doc, server)))
+        ) {
             throw new Error('ICE server row contains saved redacted values; replace them before moving this row')
         }
         return server
@@ -3166,7 +3724,7 @@ export function encodeVisualConfigYaml(
     nextValues: VisualConfigValues,
     originalBaselineValues: VisualConfigValues,
     apiKeysStorage: ApiKeysStorageMetadata,
-    baselineYaml?: string,
+    baselineYaml?: string
 ): string {
     if (areVisualConfigValuesEqual(nextValues, originalBaselineValues)) {
         return currentYaml
@@ -3178,42 +3736,46 @@ export function encodeVisualConfigYaml(
         }
         doc.contents = doc.createNode({})
     }
-    const sharedValuesBefore     = readSharedYamlValues(doc)
-    const currentValues          = decodeVisualConfigYaml(currentYaml).values
-    const baselineDoc            = baselineYaml === undefined ? undefined : parseConfigDocument(baselineYaml)
-    const merged                 = mergeVisualChanges(currentValues, nextValues, originalBaselineValues)
-    const values                 = merged.value as VisualConfigValues
-    const dirty                  = (field: keyof VisualConfigValues) =>
+    const sharedValuesBefore = readSharedYamlValues(doc)
+    const { values: currentValues, apiKeysStorage: currentApiKeys } = decodeVisualConfigYaml(currentYaml)
+    const baselineDoc = baselineYaml === undefined ? undefined : parseConfigDocument(baselineYaml)
+    const merged = mergeVisualChanges(currentValues, nextValues, originalBaselineValues)
+    const values = merged.value as VisualConfigValues
+    const dirty = (field: keyof VisualConfigValues) =>
         !areMergeValuesEqual(nextValues[field], originalBaselineValues[field])
     let serverSnapshot: unknown
     let baselineSnapshot: unknown
     const shouldWriteAtomicField = (
-        field: keyof VisualConfigValues, label: string[], paths: string[][] = [label],
+        field: keyof VisualConfigValues,
+        label: string[],
+        paths: string[][] = [label]
     ): boolean => {
         if (!dirty(field) || areMergeValuesEqual(nextValues[field], currentValues[field])) {
             return false
         }
-        const pathValue  = (source: unknown, path: string[]) =>
+        const pathValue = (source: unknown, path: string[]) =>
             path.reduce<unknown>((value, part) => asRecord(value)?.[part], source)
-        const rawChanged = baselineDoc && paths.some((path) => {
-            serverSnapshot ??= doc.toJS()
-            baselineSnapshot ??= baselineDoc.toJS()
-            return !areMergeValuesEqual(pathValue(serverSnapshot, path), pathValue(baselineSnapshot, path))
-        })
+        const rawChanged =
+            baselineDoc &&
+            paths.some(path => {
+                serverSnapshot ??= doc.toJS()
+                baselineSnapshot ??= baselineDoc.toJS()
+                return !areMergeValuesEqual(pathValue(serverSnapshot, path), pathValue(baselineSnapshot, path))
+            })
         if (rawChanged || !areMergeValuesEqual(currentValues[field], originalBaselineValues[field])) {
             throw new Error(`${label.join('.')} changed on the server; reload configuration before editing it`)
         }
         return true
     }
-    const preparePath            = (path: string[]) => {
+    const preparePath = (path: string[]) => {
         for (let i = 1; i < path.length; i++) {
             ensureMapInDoc(doc, path.slice(0, i))
         }
     }
-    const setField               = (
+    const setField = (
         field: keyof VisualConfigValues,
         path: string[],
-        kind: 'string' | 'boolean' | 'list' | 'yaml',
+        kind: 'string' | 'boolean' | 'list' | 'yaml'
     ) => {
         if (kind === 'list' || kind === 'yaml' ? !shouldWriteAtomicField(field, path) : !dirty(field)) {
             return
@@ -3226,11 +3788,18 @@ export function encodeVisualConfigYaml(
             setBooleanInDoc(doc, path, value as boolean)
         } else if (kind === 'list') {
             setStringListInDoc(doc, path, value as string[])
-        } else if (field === 'oauthExcludedModelsText' || field === 'oauthSettingsText' ||
-                   field === 'oauthRequestScopedErrorsText') {
+        } else if (field === 'oauthRequestScopedErrorsText') {
+            const issue = getOAuthErrorRuleIssues(values[field], originalBaselineValues[field])[0]
+            if (issue) {
+                throw new OAuthErrorRulesDraftError(issue)
+            }
+            setOAuthRulesBlockInDoc(doc, path, values[field])
+        } else if (field === 'oauthExcludedModelsText' || field === 'oauthSettingsText') {
             setOAuthRulesBlockInDoc(doc, path, value as string)
+        } else if (field === 'oauthModelAliasText') {
+            setOAuthRulesBlockInDoc(doc, path, values[field].trim() ? values[field] : '{}')
         } else {
-            setYamlBlockTextInDoc(doc, path, value as string, field === 'oauthModelAliasText')
+            setYamlBlockTextInDoc(doc, path, value as string)
         }
         for (let i = path.length - 1; i > 0; i--) {
             deleteIfMapEmpty(doc, path.slice(0, i))
@@ -3262,7 +3831,7 @@ export function encodeVisualConfigYaml(
     setField('rmDisableControlPanel', ['remote-management', 'disable-control-panel'], 'boolean')
     if (dirty('rmAutoUpdatePanel') && currentValues.rmAutoUpdatePanel !== values.rmAutoUpdatePanel) {
         const legacy = currentValues.yamlFields['remote-management.auto-update-panel']?.source === 'legacy'
-        const path   = ['remote-management', legacy ? 'disable-auto-update-panel' : 'auto-update-panel']
+        const path = ['remote-management', legacy ? 'disable-auto-update-panel' : 'auto-update-panel']
         preparePath(path)
         setBooleanInDoc(doc, path, legacy ? !values.rmAutoUpdatePanel : values.rmAutoUpdatePanel)
     }
@@ -3281,20 +3850,12 @@ export function encodeVisualConfigYaml(
     setField('wsAuth', ['ws-auth'], 'boolean')
     if (shouldWriteAtomicField('antigravitySensitiveWords', ['antigravity', 'sensitive-words'])) {
         preparePath(['antigravity', 'sensitive-words'])
-        syncStringListInDoc(
-            doc,
-            ['antigravity', 'sensitive-words'],
-            values.antigravitySensitiveWords,
-        )
+        syncStringListInDoc(doc, ['antigravity', 'sensitive-words'], values.antigravitySensitiveWords)
         deleteIfMapEmpty(doc, ['antigravity'])
     }
     if (shouldWriteAtomicField('devinSensitiveWords', ['devin', 'sensitive-words'])) {
         preparePath(['devin', 'sensitive-words'])
-        syncStringListInDoc(
-            doc,
-            ['devin', 'sensitive-words'],
-            values.devinSensitiveWords,
-        )
+        syncStringListInDoc(doc, ['devin', 'sensitive-words'], values.devinSensitiveWords)
         deleteIfMapEmpty(doc, ['devin'])
     }
     setField('allowQueryAuth', ['allow-query-auth'], 'boolean')
@@ -3304,15 +3865,22 @@ export function encodeVisualConfigYaml(
     setField('codexOrphanDelegationCompatibility', ['codex', 'orphan-delegation-compatibility'], 'boolean')
     setField('antigravityConnectionPoolEnabled', ['antigravity', 'connection-pool', 'enabled'], 'boolean')
     setField('codexLiveMediaRelayEnabled', ['codex', 'live-media-relay', 'enabled'], 'boolean')
-    if (shouldWriteAtomicField(
-        'codexLiveMediaRelayDisablePrivateRemoteIPs', RELAY_PRIVATE_PATH,
-        [RELAY_PRIVATE_PATH, RELAY_LEGACY_PRIVATE_PATH],
-    )) {
+    if (
+        shouldWriteAtomicField('codexLiveMediaRelayDisablePrivateRemoteIPs', RELAY_PRIVATE_PATH, [
+            RELAY_PRIVATE_PATH,
+            RELAY_LEGACY_PRIVATE_PATH,
+        ])
+    ) {
         const legacy = currentValues.yamlFields[RELAY_PRIVATE_PATH.join('.')]?.source === 'legacy'
-        const path   = legacy ? RELAY_LEGACY_PRIVATE_PATH : RELAY_PRIVATE_PATH
+        const path = legacy ? RELAY_LEGACY_PRIVATE_PATH : RELAY_PRIVATE_PATH
         preparePath(path)
-        setBooleanInDoc(doc, path, legacy ? !values.codexLiveMediaRelayDisablePrivateRemoteIPs :
-                                   values.codexLiveMediaRelayDisablePrivateRemoteIPs)
+        setBooleanInDoc(
+            doc,
+            path,
+            legacy
+                ? !values.codexLiveMediaRelayDisablePrivateRemoteIPs
+                : values.codexLiveMediaRelayDisablePrivateRemoteIPs
+        )
     }
     setField('claudeDisableCloakMode', ['disable-claude-cloak-mode'], 'boolean')
     setField('claudeCodeDisableCloakingModelList', ['claude-code', 'disable-cloaking-model-list'], 'boolean')
@@ -3332,26 +3900,49 @@ export function encodeVisualConfigYaml(
     setField('oauthModelAliasText', ['oauth-model-alias'], 'yaml')
     setField('clientCodexEnableApplyPatch', ['client', 'codex', 'enable-apply-patch'], 'boolean')
     setField('oauthSettingsText', ['oauth-settings'], 'yaml')
-    setField('oauthRequestScopedErrorsText', ['oauth-request-scoped-errors'], 'yaml')
+    setField('oauthRequestScopedErrorsText', [OAUTH_ERROR_RULES_KEY], 'yaml')
     for (const [id, draft] of Object.entries(nextValues.yamlFieldEdits)) {
-        const field  = yamlConfigField(id)
+        const field = yamlConfigField(id)
         const before = originalBaselineValues.yamlFields[id]
         const latest = currentValues.yamlFields[id]
         if (!field || !canEditYamlConfigField(field, before) || !canEditYamlConfigField(field, latest)) {
             throw new Error(`${id} is read-only in the form`)
         }
-        if (draft !== null && typeof draft !== field.kind) {
+        const valueType = field.kind === 'integer' ? 'string' : field.kind
+        if (draft !== null && typeof draft !== valueType) {
             throw new Error(`${id} has an invalid value type`)
         }
-        if ((draft === null && (latest?.source === 'default' || latest?.source === 'unset')) ||
-            (latest?.source === 'yaml' && latest.value === draft)) {
+        if (field.choices && (typeof draft !== 'string' || !field.choices.includes(draft))) {
+            throw new Error(`${id} must be one of ${field.choices.join(', ')}`)
+        }
+        const input =
+            draft === null && field.integerRange && typeof field.defaultValue === 'string' ? field.defaultValue : draft
+        let value: typeof draft | bigint = input
+        if (field.kind === 'integer' && typeof input === 'string') {
+            if (!/^[+-]?\d+$/.test(input.trim())) {
+                throw new Error(`${id} must be an integer`)
+            }
+            value = BigInt(input)
+            if (field.integerRange) {
+                const [minimum, maximum] = field.integerRange
+                if (value < BigInt(minimum) || value > BigInt(maximum)) {
+                    throw new Error(`${id} must be between ${minimum} and ${maximum}`)
+                }
+            } else if (BigInt.asIntN(YAML_INTEGER_BITS, value) !== value) {
+                throw new Error(`${id} exceeds the signed 64-bit range`)
+            }
+        }
+        const alreadyDefault = draft === null && (latest?.source === 'default' || latest?.source === 'unset')
+        const expectedValue = typeof value === 'bigint' ? String(value) : value
+        const alreadySaved = latest?.source === 'yaml' && latest.value === expectedValue
+        if (alreadyDefault || alreadySaved) {
             continue
         }
         if (!areMergeValuesEqual(latest, before)) {
             throw new Error(`${id} changed on the server; reload configuration before editing it`)
         }
         // Null restores optional defaults while preserving the existing key's comments.
-        doc.setIn(field.path, draft)
+        doc.setIn(field.path, value)
     }
     setField('rmTrustedProxies', ['remote-management', 'trusted-proxies'], 'list')
     if (shouldWriteAtomicField('pluginStoreSources', ['plugins', 'store-sources'])) {
@@ -3361,8 +3952,10 @@ export function encodeVisualConfigYaml(
     }
     if (dirty('codexLiveMediaRelayICEServers')) {
         syncLiveICEServers(
-            doc, nextValues.codexLiveMediaRelayICEServers,
-            originalBaselineValues.codexLiveMediaRelayICEServers, baselineDoc,
+            doc,
+            nextValues.codexLiveMediaRelayICEServers,
+            originalBaselineValues.codexLiveMediaRelayICEServers,
+            baselineDoc
         )
     }
     for (const [field, contract] of Object.entries(VISUAL_INTEGER_FIELDS)) {
@@ -3376,43 +3969,43 @@ export function encodeVisualConfigYaml(
             deleteIfMapEmpty(doc, contract.path.slice(0, i))
         }
     }
-    if (shouldWriteAtomicField('apiKeysText', ['api-keys'], [
-        ['api-keys'], ['auth', 'providers', 'config-api-key'],
-    ])) {
+    if (shouldWriteAtomicField('apiKeysText', ['api-keys'], [['api-keys'], ['auth', 'providers', 'config-api-key']])) {
         const apiKeys = parseApiKeysInputText(values.apiKeysText)
         const entries = buildApiKeyEntries(apiKeys, apiKeysStorage)
 
         if (apiKeysStorage.source === 'auth-provider') {
+            const providerPath = ['auth', 'providers', 'config-api-key']
+            if (providerPath.some((_, index) => isAlias(doc.getIn(providerPath.slice(0, index + 1), true)))) {
+                throw new SharedConfigYamlValueError()
+            }
             ensureMapInDoc(doc, ['auth'])
             ensureMapInDoc(doc, ['auth', 'providers'])
             ensureMapInDoc(doc, ['auth', 'providers', 'config-api-key'])
-            const providerPath    = [
-                'auth', 'providers', 'config-api-key', apiKeysStorage.providerListKey ?? 'api-key-entries',
-            ]
-            const providerKeys    = new Set((apiKeysStorage.providerEntries ?? apiKeysStorage.originalEntries).map(
-                extractApiKeyValue))
-            const legacyKeys      = new Set(apiKeysStorage.legacyEntries.map(extractApiKeyValue))
-            const providerEntries = entries.filter((entry) => {
+            const listPath = [...providerPath, apiKeysStorage.providerListKey ?? 'api-key-entries']
+            const providerKeys = new Set(
+                (apiKeysStorage.providerEntries ?? apiKeysStorage.originalEntries).map(extractApiKeyValue)
+            )
+            const legacyKeys = new Set(apiKeysStorage.legacyEntries.map(extractApiKeyValue))
+            const providerEntries = entries.filter(entry => {
                 const key = extractApiKeyValue(entry)
                 return providerKeys.has(key) || !legacyKeys.has(key)
             })
-            if (providerEntries.length > 0) {
-                doc.setIn(providerPath, providerEntries)
-            } else if (docHas(doc, providerPath)) {
-                doc.deleteIn(providerPath)
-            }
+            syncApiKeyEntries(doc, listPath, providerEntries, currentApiKeys.providerEntries ?? [])
             if (apiKeysStorage.syncLegacy) {
-                const rootKeys = apiKeys.filter((key) => legacyKeys.has(key) || !providerKeys.has(key))
-                if (rootKeys.length > 0) {
-                    doc.setIn(['api-keys'], rootKeys)
-                } else if (docHas(doc, ['api-keys'])) {
-                    doc.deleteIn(['api-keys'])
-                }
+                const rootKeys = apiKeys.filter(key => legacyKeys.has(key) || !providerKeys.has(key))
+                syncApiKeyEntries(
+                    doc,
+                    ['api-keys'],
+                    buildApiKeyEntries(rootKeys, {
+                        ...apiKeysStorage,
+                        originalEntries: apiKeysStorage.legacyEntries,
+                        entryMode: apiKeysStorage.legacyEntries.some(asRecord) ? 'object' : 'string',
+                    }),
+                    currentApiKeys.legacyEntries
+                )
             }
-        } else if (entries.length > 0) {
-            doc.setIn(['api-keys'], entries)
-        } else if (docHas(doc, ['api-keys'])) {
-            doc.deleteIn(['api-keys'])
+        } else {
+            syncApiKeyEntries(doc, ['api-keys'], entries, currentApiKeys.legacyEntries)
         }
     }
 
@@ -3420,8 +4013,8 @@ export function encodeVisualConfigYaml(
         syncApiKeyRules(doc, currentValues.apiKeyRules, values.apiKeyRules)
     }
     if (shouldWriteAtomicField('pluginStoreAuth', ['plugins', 'store-auth'])) {
-        const prior = new Map(originalBaselineValues.pluginStoreAuth.map((rule) => [rule.id, rule]))
-        if (values.pluginStoreAuth.some((rule) => isPluginStoreAuthMatchMissing(rule, prior.get(rule.id)))) {
+        const prior = new Map(originalBaselineValues.pluginStoreAuth.map(rule => [rule.id, rule]))
+        if (values.pluginStoreAuth.some(rule => isPluginStoreAuthMatchMissing(rule, prior.get(rule.id)))) {
             throw new Error('plugins.store-auth: Match URL prefix is required')
         }
         preparePath(['plugins', 'store-auth'])
@@ -3430,54 +4023,60 @@ export function encodeVisualConfigYaml(
     if (shouldWriteAtomicField('corsAllowedOrigins', ['cors-allowed-origins'])) {
         setStringListInDoc(doc, ['cors-allowed-origins'], values.corsAllowedOrigins.split(','))
     }
-    if (shouldWriteAtomicField(
-        'providerConfigText', ['provider settings'],
-        providerConfigKeys.map((key) => [key]),
-    )) {
+    if (
+        shouldWriteAtomicField(
+            'providerConfigText',
+            ['provider settings'],
+            providerConfigKeys.map(key => [key])
+        )
+    ) {
         setProviderConfigTextInDoc(doc, values.providerConfigText)
     }
     for (const [field, section] of Object.entries(PAYLOAD_FIELDS)) {
         const key = field as keyof typeof PAYLOAD_FIELDS
         if (dirty(key)) {
-            const serialize           =
-                      (rules: EditablePayloadRule[]) =>
-                          section === 'filter'
-                          ?
-                          serializePayloadFilterRulesForYaml(
-                              rules as PayloadFilterRule[])
-                          :
-                          section.endsWith('-raw')
-                          ?
-                          serializeRawPayloadRulesForYaml(
-                              rules as PayloadRule[])
-                          :
-                          serializePayloadRulesForYaml(
-                              rules as PayloadRule[])
-            const conditionsReordered = nextValues[key].some((rule) => {
-                const prior = originalBaselineValues[key].find((entry) => entry.id === rule.id)
-                return rule.models.some((model) => {
-                    const previous = prior?.models.find((entry) => entry.id === model.id)
-                    return (['match', 'notMatch'] as const).some((property) => {
-                        const before    = previous?.[property] ?? []
-                        const after     = model[property] ?? []
-                        const retained  = before.filter((entry) => after.some((next) => next.id === entry.id))
-                                                .map((entry) => entry.id)
-                        const reordered = after.filter((entry) => before.some((next) => next.id === entry.id))
-                                               .map((entry) => entry.id)
+            const comparable = (rules: EditablePayloadRule[]) =>
+                rules.map(rule => serializePayloadRule(rule, section, 'compare'))
+            const conditionsReordered = nextValues[key].some(rule => {
+                const prior = originalBaselineValues[key].find(entry => entry.id === rule.id)
+                return rule.models.some(model => {
+                    const previous = prior?.models.find(entry => entry.id === model.id)
+                    return (['match', 'notMatch'] as const).some(property => {
+                        const before = previous?.[property] ?? []
+                        const after = model[property] ?? []
+                        const retained = before
+                            .filter(entry => after.some(next => next.id === entry.id))
+                            .map(entry => entry.id)
+                        const reordered = after
+                            .filter(entry => before.some(next => next.id === entry.id))
+                            .map(entry => entry.id)
                         return !areStringArraysEqual(retained, reordered)
                     })
                 })
             })
-            if (!conditionsReordered &&
-                areMergeValuesEqual(serialize(currentValues[key]), serialize(nextValues[key]))) {
+            if (
+                !conditionsReordered &&
+                areMergeValuesEqual(comparable(currentValues[key]), comparable(nextValues[key]))
+            ) {
                 continue
             }
-            const baselineSequence = baselineDoc?.getIn(['payload', section], true)
             syncPayloadRules(
-                doc, section, currentValues[key], originalBaselineValues[key], nextValues[key],
-                isSeq(baselineSequence) ? baselineSequence : undefined,
+                doc,
+                section,
+                currentValues[key],
+                originalBaselineValues[key],
+                nextValues[key],
+                baselineDoc
             )
         }
+    }
+    if (dirty('payloadReplaceRules')) {
+        syncPayloadReplaceRules(
+            doc,
+            currentValues.payloadReplaceRules,
+            originalBaselineValues.payloadReplaceRules,
+            nextValues.payloadReplaceRules
+        )
     }
     if (sharedValuesBefore.size) {
         for (const [alias, value] of readSharedYamlValues(doc)) {
@@ -3486,5 +4085,7 @@ export function encodeVisualConfigYaml(
             }
         }
     }
+    keepOAuthErrorRuleScalars(doc, doc.get(OAUTH_ERROR_RULES_KEY, true))
+    keepOAuthErrorRuleScalars(doc, doc.get('oauth-model-alias', true))
     return preservePayloadConditionScalarText(doc, doc.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 }))
 }

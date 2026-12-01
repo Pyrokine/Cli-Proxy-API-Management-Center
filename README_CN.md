@@ -118,7 +118,7 @@ cookie 会话，其他浏览器的会话保持有效；同一主机的新登录�
 - 基础设置：调试模式、代理 URL、请求重试、配额回退、使用量收集、请求/文件日志和 WebSocket 鉴权
 - API Keys：新增、编辑和删除代理客户端密钥
 - AI 提供商：管理 Gemini、Codex、Claude、Vertex 和 OpenAI 兼容配置，包括 Base URL、代理、Headers、模型别名、排除模型、Prefix、多
-  Key 与连接测试
+  Key 与连接测试；后端支持 Vertex OpenAPI 时，可在 Vertex 编辑页为凭证设置区域和接口模式，也可为单个模型覆盖设置
 - Claude Code 配置：当前选择仍有效时保持不变，否则依次选择 DeepSeek V4.1 Flash（`deepseek-flash`）、`deepseek-v4-pro`
   和配置列表中的第一个模型
 - 认证文件：上传、下载、删除、筛选和搜索凭据，查看支持的模型与近期请求分桶，维护 OAuth 排除模型和模型别名

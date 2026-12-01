@@ -276,7 +276,8 @@
         "openai_remove_key_confirm": "Remove this key from the provider? Other keys remain available.",
         "claude_cloak_cache_user_id_label": "Cache user ID",
         "claude_cloak_cache_user_id_inherit": "Use service default",
-        "claude_cloak_cache_user_id_hint": "Cache the user ID for this credential; leave unset to follow the service default.",
+        "claude_cloak_cache_user_id_hint":
+            "Cache the user ID for this credential; leave unset to follow the service default.",
         "title": "AI Providers Configuration",
         "quick_fill_title": "Quick fill",
         "quick_fill_hint": "Apply the provider's default Base URL",
@@ -317,7 +318,8 @@
         "gemini_add_modal_proxy_label": "Proxy URL (Optional):",
         "gemini_add_modal_proxy_placeholder": "e.g.: socks5://proxy.example.com:1080",
         "gemini_models_label": "Custom Models (Optional):",
-        "gemini_models_hint": "Leave empty to allow all models, or add name[, alias] entries to limit/alias them for this key.",
+        "gemini_models_hint":
+            "Leave empty to allow all models, or add name[, alias] entries to limit/alias them for this key.",
         "gemini_models_add_btn": "Add Model",
         "interactions_add_modal_title": "Add Interactions API Key",
         "interactions_edit_modal_title": "Edit Interactions API Key",
@@ -333,7 +335,8 @@
         "interactions_delete_confirm": "Are you sure you want to delete this Interactions key?",
         "interactions_models_fetch_button": "Fetch via /v1beta/models",
         "interactions_models_fetch_title": "Pick Models from Gemini /v1beta/models",
-        "interactions_models_fetch_hint": "Call GET /v1beta/models using the Interactions credential and your custom headers.",
+        "interactions_models_fetch_hint":
+            "Call GET /v1beta/models using the Interactions credential and your custom headers.",
         "interactions_models_fetch_url_label": "Request URL",
         "interactions_models_fetch_refresh": "Refresh",
         "interactions_models_fetch_loading": "Fetching models for the Interactions credential...",
@@ -345,7 +348,8 @@
         "interactions_models_search_empty": "No models match your search. Try a different keyword.",
         "interactions_models_fetch_added": "{{count}} new models added",
         "interactions_test_title": "Connection Test",
-        "interactions_test_hint": "Send a minimal non-streaming request to /v1beta/interactions using the documented API revision.",
+        "interactions_test_hint":
+            "Send a minimal non-streaming request to /v1beta/interactions using the documented API revision.",
         "interactions_test_select_placeholder": "Choose from current models",
         "interactions_test_select_empty": "No custom models configured. The default test model will be used",
         "interactions_test_action": "Test",
@@ -353,7 +357,8 @@
         "interactions_test_timeout": "Test request timed out after {{seconds}} seconds.",
         "interactions_test_success": "Test succeeded. The Interactions model responded.",
         "interactions_test_failed": "Test failed",
-        "interactions_test_key_required": "Please provide an Interactions API key or set x-goog-api-key / Authorization in custom headers",
+        "interactions_test_key_required":
+            "Please provide an Interactions API key or set x-goog-api-key / Authorization in custom headers",
         "interactions_test_endpoint_invalid": "Unable to build a valid Interactions endpoint",
         "gemini_models_fetch_button": "Fetch via /v1beta/models",
         "gemini_models_fetch_title": "Pick Models from Gemini /v1beta/models",
@@ -370,7 +375,8 @@
         "gemini_models_fetch_added": "{{count}} new models added",
         "gemini_models_count": "Models Count",
         "gemini_test_title": "Connection Test",
-        "gemini_test_hint": "Send a test request to /v1beta/models/{model}:generateContent using Gemini headers to verify this configuration.",
+        "gemini_test_hint":
+"Send a test request to /v1beta/models/{model}:generateContent using Gemini headers to verify this configuration.",
         "gemini_test_select_placeholder": "Choose from current models",
         "gemini_test_select_empty": "No custom models configured. The default test model will be used",
         "gemini_test_action": "Test",
@@ -378,7 +384,8 @@
         "gemini_test_timeout": "Test request timed out after {{seconds}} seconds.",
         "gemini_test_success": "Test succeeded. Gemini model responded.",
         "gemini_test_failed": "Test failed",
-        "gemini_test_key_required": "Please provide a Gemini API key or set x-goog-api-key / Authorization in custom headers",
+        "gemini_test_key_required":
+            "Please provide a Gemini API key or set x-goog-api-key / Authorization in custom headers",
         "gemini_test_model_required": "Please select a model to test",
         "gemini_test_endpoint_invalid": "Unable to build a valid Gemini generateContent endpoint",
         "gemini_edit_modal_title": "Edit Gemini API Key",
@@ -394,7 +401,8 @@
         "priority_label": "Priority (Optional):",
         "priority_hint": "Higher values are considered first. Weight only distributes requests within the same priority. Leave empty for default (0).",
         "weight_label": "Credential weight (Optional):",
-        "weight_hint": "Used by weighted round robin. Leave empty for default (1); non-positive values exclude this credential.",
+        "weight_hint":
+            "Used by weighted round robin. Leave empty for default (1); non-positive values exclude this credential.",
         "weight_integer_error": "Weight must be an integer.",
         "weight_max_error": "Weight must not exceed 1,000,000.",
         "config_toggle_label": "Enabled",
@@ -488,7 +496,8 @@
         "xai_websockets_label": "WebSocket transport",
         "xai_websockets_hint": "Use the Responses API WebSocket transport for this credential.",
         "xai_disable_cooling_label": "Disable cooldown scheduling",
-        "xai_disable_cooling_hint": "Do not place this credential in a cooldown window after authentication or model failures.",
+        "xai_disable_cooling_hint":
+            "Do not place this credential in a cooldown window after authentication or model failures.",
         "xai_models_label": "Custom Models (Optional):",
         "xai_models_hint": "Leave empty to allow all xAI models, or add model names and aliases.",
         "xai_models_add_btn": "Add Model",
@@ -570,7 +579,8 @@
         "claude_models_fetch_error": "Failed to fetch Claude models",
         "provider_models_fetch_button": "Discover upstream models",
         "provider_models_fetch_title": "Fetch models from {{provider}}",
-        "provider_models_fetch_hint": "Request {{endpoint}} with the current API key as a Bearer credential and merge custom headers.",
+        "provider_models_fetch_hint":
+            "Request {{endpoint}} with the current API key as a Bearer credential and merge custom headers.",
         "provider_models_fetch_loading": "Fetching models from {{provider}}...",
         "provider_models_fetch_empty": "{{provider}} returned no models. Check the Base URL, API key, or headers.",
         "provider_models_fetch_error": "Failed to fetch {{provider}} models",
@@ -597,13 +607,16 @@
         "claude_fingerprint_profile_default": "Default (caller identity)",
         "claude_fingerprint_profile_cli": "Claude Code CLI",
         "claude_fingerprint_profile_hint": "By default, API keys and delegated credentials keep the caller's identity. Claude OAuth credentials retain their existing CLI behavior. Claude Code CLI changes request identity only; it grants no OAuth refresh or account permissions.",
-        "claude_fingerprint_profile_unknown": "Unsupported request identity: {{value}}. Select Default or Claude Code CLI before saving.",
+        "claude_fingerprint_profile_unknown":
+            "Unsupported request identity: {{value}}. Select Default or Claude Code CLI before saving.",
         "claude_cloak_title": "Request Cloaking (Optional):",
         "claude_cloak_toggle_label": "Enable",
         "claude_cloak_toggle_aria": "Toggle request cloaking",
-        "claude_cloak_hint": "Cloaking disguises requests to appear as coming from the official Claude Code CLI for non-Claude-Code clients.",
+        "claude_cloak_hint":
+"Cloaking disguises requests to appear as coming from the official Claude Code CLI for non-Claude-Code clients.",
         "claude_cloak_mode_label": "Mode:",
-        "claude_cloak_mode_hint": "auto: cloak only when client is not Claude Code; always: always cloak; never: never cloak.",
+        "claude_cloak_mode_hint":
+            "auto: cloak only when client is not Claude Code; always: always cloak; never: never cloak.",
         "claude_cloak_mode_auto": "Auto (non-Claude-Code only)",
         "claude_cloak_mode_always": "Always",
         "claude_cloak_mode_never": "Never",
@@ -617,11 +630,13 @@
         "client_config_hint": "Generate a Claude Code client configuration for the current model. It points to CPA and never includes the upstream credential.",
         "client_config_model": "Client model",
         "client_config_model_required": "Add at least one model before generating a client configuration.",
-        "client_config_base_required": "The current CPA address is empty, so a client configuration cannot be generated.",
+        "client_config_base_required":
+            "The current CPA address is empty, so a client configuration cannot be generated.",
         "client_config_copy": "Copy Claude Code config",
         "client_config_copy_success": "Claude Code configuration copied",
         "client_config_copy_failed": "Copy failed. Copy the preview manually.",
-        "client_config_key_hint": "Replace {{placeholder}} with the API key used to call CPA. Do not use an upstream or management key.",
+        "client_config_key_hint":
+            "Replace {{placeholder}} with the API key used to call CPA. Do not use an upstream or management key.",
         "vertex_title": "Vertex API Configuration",
         "vertex_add_button": "Add Configuration",
         "vertex_empty_title": "No Vertex Configuration",
@@ -642,6 +657,17 @@
         "vertex_models_label": "Model aliases:",
         "vertex_interactions_label": "Vertex Interactions",
         "vertex_interactions_default": "Default (off)",
+        "vertex_openapi_label": "Vertex OpenAPI route",
+        "vertex_openapi_auto": "Choose automatically by model",
+        "vertex_oauth_openapi_hint": "Applies to imported Vertex service accounts. Partner models require OpenAPI.",
+        "vertex_openapi_location_label": "OpenAPI region",
+        "vertex_openapi_location_hint": "Override the region in the Vertex resource URL",
+        "connection_pool_title": "Connection pool",
+        "connection_pool_auto": "Override (default: {{state}})",
+        "connection_pool_hint":
+            "Leave fields blank to use their defaults. A value of 0 or less in either field disables connection reuse.",
+        "connection_pool_invalid":
+            "Invalid connection pool settings. Clear the override to restore inherited settings.",
         "vertex_models_hint": "Map Vertex model names to selectable aliases.",
         "vertex_models_add_btn": "Add Mapping",
         "vertex_models_count": "Alias count",
@@ -655,7 +681,8 @@
         "openai_add_modal_url_label": "Base URL:",
         "openai_add_modal_url_placeholder": "e.g.: https://openrouter.ai/api/v1",
         "openai_disabled_label": "Disable this provider",
-        "openai_disabled_hint": "Disabled providers stay in config, but are excluded from routing and model registration.",
+        "openai_disabled_hint":
+            "Disabled providers stay in config, but are excluded from routing and model registration.",
         "openai_prompt_cache_key_label": "Inject prompt cache key",
         "openai_prompt_cache_key_hint": "Derive prompt_cache_key for compatible upstream requests.",
         "openai_add_modal_keys_label": "API Keys",
@@ -862,6 +889,7 @@
         "excluded_models_wildcard_hint": "This model is excluded by a wildcard rule",
         "disable_cooling_label": "Disable cooling (disable_cooling)",
         "cooling_policy_label": "Cooling policy",
+        "cooling_policy_hint": "Inherit the parent setting or override cooling for this credential only.",
         "cooling_inherit": "Inherit parent settings",
         "cooling_enable": "Enable cooling",
         "cooling_disable": "Disable cooling",
@@ -1991,6 +2019,52 @@
         "oauth_alias_source_scope": "This editor accepts the oauth-model-alias section only.",
         "oauth_aliases_changed": "OAuth model aliases changed. Your draft is retained. Reload before saving again.",
         "yaml_fields": {
+            "deployment_settings": "Deployment and compatibility",
+            "request_body_limit_label": "Request body limit (bytes)",
+            "request_body_limit_hint": "Applies before and after supported request decompression, including management uploads and configuration saves. Each route keeps its own lower limit. Use 0 or a negative value to keep only the route limits.",
+            "tls_handshake_timeout_label": "Upstream TLS handshake timeout (seconds)",
+            "tls_handshake_timeout_hint": "Applies to TLS handshakes on new HTTPS connections, including HTTPS proxies. Leave blank or enter 0 to use transport defaults. Response and WebSocket timeouts are separate.",
+            "management_session_ttl_label": "Management session lifetime (seconds)",
+            "management_session_ttl_hint": "Enter 0 or leave blank to turn off time-based expiration. A positive value counts from sign-in, even while you use the panel. Saving applies the setting to sessions that have not yet expired.",
+            "session_affinity_rebind_label": "When to change credentials for a session",
+            "session_affinity_rebind_hint":
+"Applies when session affinity is enabled. Disabled, removed, or unauthorized credentials are excluded from routing.",
+            "session_affinity_rebind_any": "On retryable failures (default)",
+            "session_affinity_rebind_quota": "When quota runs out or a credential loses eligibility",
+            "session_affinity_rebind_never": "Keep any credential that is still eligible",
+            "antigravity_tos_pause_label": "Antigravity pause after a terms-of-service denial",
+            "antigravity_tos_pause_hint": "Enter a duration such as 30m to pause new local Antigravity OAuth requests after a confirmed terms-of-service denial. Leave blank or enter 0 to disable only the credential that was denied.",
+            "response_compression_label": "Compress responses to clients",
+            "response_compression_hint": "Uses gzip or zstd for eligible inference and model routes when the client accepts it. Management, downloads, media, and WebSocket responses retain their original format.",
+            "response_compression_threshold_label": "Minimum JSON response size for compression (bytes)",
+            "response_compression_threshold_hint":
+            "Values at or below 0 use 1024; values above 65536 use 65536. SSE events do not wait for this threshold.",
+            "codex_request_compression_label": "Compress requests to ChatGPT Codex",
+            "codex_request_compression_hint": "Uses zstd for eligible Codex Responses and Compact JSON requests to chatgpt.com. Sign in with ChatGPT and other endpoints are unaffected.",
+            "codex_request_threshold_label": "Minimum Codex request size for compression (bytes)",
+            "codex_request_threshold_hint":
+                "Applies when compression to ChatGPT Codex is enabled. Values at or below 0 use 1024.",
+            "codex_websocket_compression_label": "Codex WebSocket compression",
+            "codex_websocket_compression_hint": "By default, CPA accepts compressed messages and sends uncompressed messages. True also allows sending compressed messages after negotiation; false disables negotiation.",
+            "claude_server_side_fallback_label": "Automatic Claude fallback models",
+            "claude_server_side_fallback_hint": "Off by default. Adds fallback models on supported Claude Code requests sent directly to Anthropic. Client-specified fallbacks take precedence.",
+            "claude_tool_search_label": "Native Claude tool search for Codex",
+            "claude_tool_search_hint": "Allows Codex Responses clients to search deferred tools on supported Claude models and routes. Each local Claude key can override support; Home uses its route capabilities.",
+            "claude_native_tool_search_label": "Native tool search for this Claude key",
+            "claude_native_tool_search_inherit": "Inherit route support (default)",
+            "claude_native_tool_search_hint": "Requires the deployment tool search setting and a supported model. Inherit uses the Anthropic endpoint default. Enabled trusts this route; disabled opts the key out.",
+            "codex_commentary_label": "Show Codex progress to Claude clients",
+            "codex_commentary_hint":
+                "Shows public Codex progress as text while a Claude client request is handled by Codex.",
+            "web_search_replay_label": "Replay Claude web search results for Codex clients",
+            "web_search_replay_hint": "Restores missing completed search results for the same caller, session, and credential revision. Results are kept in memory only.",
+            "web_search_replay_ttl_label": "Web search result retention",
+            "web_search_replay_ttl_hint":
+            "Enter a Go duration such as 30m or a whole number of seconds, up to 24h. Leave empty or enter 0 for 24h.",
+            "web_search_replay_limit_label": "Maximum cached web search results",
+            "web_search_replay_limit_hint": "Accepts 1 to 1024 results. Leave empty or enter 0 for 1024.",
+            "siwc_client_id_label": "Sign in with ChatGPT application ID",
+            "siwc_client_id_hint": "Use a provider-issued oaiapp_ ID to offer optional binding for local Codex OAuth files. Leave empty to use ordinary Codex authorization only. Home does not use this setting.",
             "redacted": "Value hidden by the server",
             "read_only": "Read-only in the form",
             "title": "YAML fields and defaults",
@@ -2035,11 +2109,13 @@
             "required_address": "An upstream address is required",
             "tls_path_required": "Required when TLS is enabled",
             "credential_attribute": "When unset, inherits the credential attribute; default is false",
-            "vertex_address": "Set a custom endpoint for a new credential; existing blank values keep the Vertex default",
+            "vertex_address":
+                "Set a custom endpoint for a new credential; existing blank values keep the Vertex default",
             "panel_update_precedence": "When unset, uses the inverse of auto-update-panel",
             "image_tool_default": "Used by the legacy image tool",
             "when_affinity_enabled": "Applies when session affinity is enabled",
-            "usage_statistics_file_default": "Leave blank for normal storage, or enter disabled to turn off legacy persistence",
+            "usage_statistics_file_default":
+                "Leave blank for normal storage, or enter disabled to turn off legacy persistence",
             "usage_data_dir_default": "Uses the usage-data directory under WRITABLE_PATH or beside config.yaml",
             "required_match": "Enter the repository URL prefix",
             "all_store_requests": "An empty list matches every request type",
@@ -2049,7 +2125,8 @@
             "required_ice_urls": "Enter at least one STUN or TURN URL when the relay is enabled",
             "claude_cli_baseline": "Claude CLI and OAuth baseline",
             "claude_stable_os": "Uses MacOS for a stable device profile; otherwise uses the request or server OS",
-            "claude_stable_arch": "Uses arm64 for a stable device profile; otherwise uses the request or server architecture",
+            "claude_stable_arch":
+                "Uses arm64 for a stable device profile; otherwise uses the request or server architecture",
             "ignored": "Ignored by CPA",
             "ignored_spelling_hint": "CPA ignores {{oldPath}} in the file. Use {{currentPath}} here.",
             "port_zero_hint": "Port 0 lets the operating system choose a port at startup.",
@@ -2059,7 +2136,8 @@
         "oauth_aliases_title": "OAuth model aliases",
         "oauth_config_description": "Manage OAuth model settings, request error rules and excluded models.",
         "oauth_aliases_description": "Manage OAuth model aliases by provider.",
-        "confirmation_changed": "The configuration changed while confirmation was open. Review the current configuration and try again.",
+        "confirmation_changed":
+            "The configuration changed while confirmation was open. Review the current configuration and try again.",
         "discard_confirm": "Discard unsaved changes and restore the last loaded configuration?",
         "discard": "Discard changes",
         "title": "Config Panel",
@@ -2077,10 +2155,14 @@
         "status_saved": "Configuration saved",
         "status_save_failed": "Save failed",
         "save_success": "Configuration saved successfully",
-        "save_committed_runtime_failed": "Configuration was saved but could not be applied. The saved configuration has been reloaded. Check the service status.",
-        "save_result_uncertain": "The save result could not be confirmed. Your draft is retained. Reload the configuration before saving again.",
+        "save_committed_runtime_failed":
+"Configuration was saved but could not be applied. The saved configuration has been reloaded. Check the service status."
+            ,
+        "save_result_uncertain":
+        "The save result could not be confirmed. Your draft is retained. Reload the configuration before saving again.",
         "cleanup_warning": "Configuration cleanup failed after saving: {{message}}",
-        "config_changed": "The server configuration changed. The latest version has been loaded. Review the diff and save again.",
+        "config_changed":
+            "The server configuration changed. The latest version has been loaded. Review the diff and save again.",
         "error_yaml_not_supported": "Server did not return YAML. Verify the /config.yaml endpoint is available.",
         "editor_placeholder": "key: value",
         "search_placeholder": "Search config...",
@@ -2133,7 +2215,8 @@
                     "plugins_title": "Plugins",
                     "antigravity_title": "Antigravity",
                     "client_apply_patch": "Codex apply_patch capability",
-                    "client_apply_patch_hint": "Off by default. Advertise freeform apply_patch only for text models whose executor supports it.",
+                    "client_apply_patch_hint":
+                    "Off by default. Advertise freeform apply_patch only for text models whose executor supports it.",
                     "oauth_settings_title": "OAuth model metadata",
                     "oauth_settings_hint": "No overrides by default. Alias matches take priority; later rules win at equal priority. A context length of zero or less keeps the original value. Applies to OAuth and file-backed credentials.",
                     "oauth_alias_name": "Upstream model",
@@ -2144,7 +2227,7 @@
                     "oauth_settings_context": "Context length (tokens)",
                     "oauth_settings_add": "Add model override",
                     "oauth_errors_title": "OAuth error handling",
-                    "oauth_errors_hint": "No custom rules by default. Match HTTP status and error text or Go regular expressions, then apply the selected action to OAuth and file-backed credentials.",
+                    "oauth_errors_hint": "Match HTTP status and error text or a Go regular expression for OAuth and file-backed credentials. Continue actions follow the server's retry policy.",
                     "oauth_rules_add_provider": "Add provider",
                     "oauth_rules_remove_provider": "Remove provider rules",
                     "oauth_rules_source": "Rule source",
@@ -2153,7 +2236,8 @@
                     "pool_idle_timeout": "Idle connection timeout",
                     "pool_idle_timeout_hint": "Enter a Go duration such as 30s. Leave blank to inherit the transport timeout (30s if unset). Zero or negative values use short-lived connections; the maximum is 210s",
                     "pool_max_idle_conns": "Idle connections per host and credential",
-                    "pool_max_idle_conns_hint": "Empty uses 2; a negative value switches to short-lived connections. Values above 100 are capped",
+                    "pool_max_idle_conns_hint":
+                    "Empty uses 2; a negative value switches to short-lived connections. Values above 100 are capped",
                     "relay_title": "Codex Live media relay",
                     "relay_enabled": "Enable media relay",
                     "relay_enabled_hint": "Relay WebRTC audio and video through this server",
@@ -2162,10 +2246,12 @@
                     "relay_block_private_ips": "Block private remote IPs",
                     "relay_block_private_ips_hint": "Reject private remote ICE candidate addresses",
                     "relay_public_ip": "Public IP address",
-                    "relay_public_ip_hint": "Literal IPv4 or IPv6 address advertised to clients; leave empty to use the server default",
+                    "relay_public_ip_hint":
+                        "Literal IPv4 or IPv6 address advertised to clients; leave empty to use the server default",
                     "relay_udp_min": "UDP port range start",
                     "relay_udp_max": "UDP port range end",
-                    "relay_udp_hint": "Enter both ports or leave both empty; allow at least two ports per concurrent session",
+                    "relay_udp_hint":
+                        "Enter both ports or leave both empty; allow at least two ports per concurrent session",
                     "ice_servers": "ICE servers",
                     "ice_server": "ICE server {{index}}",
                     "ice_urls": "STUN/TURN URLs, one per line",
@@ -2174,7 +2260,8 @@
                     "ice_credential": "TURN credential",
                     "ice_credential_saved": "Saved credential (unchanged)",
                     "ice_remove": "Remove ICE server {{index}}",
-                    "ice_remove_blocked": "Replace saved usernames and credentials in later servers before removing this row",
+                    "ice_remove_blocked":
+                        "Replace saved usernames and credentials in later servers before removing this row",
                     "ice_add": "Add ICE server",
                     "ice_keep_username": "Keep saved username",
                     "ice_clear_username": "Clear saved username",
@@ -2187,7 +2274,8 @@
                     "title": "Server Configuration",
                     "description": "Basic server settings",
                     "host": "Host Address",
-                    "host_hint": "0.0.0.0 listens on all interfaces (allows remote access), 127.0.0.1 allows local access only",
+                    "host_hint":
+                        "0.0.0.0 listens on all interfaces (allows remote access), 127.0.0.1 allows local access only",
                     "port": "Port"
                 },
                 "tls": {
@@ -2201,7 +2289,8 @@
                     "trust_forwarded_proto_desc": "Enable only when CPA sits behind a trusted reverse proxy; enabling on a directly-exposed deployment allows attackers to forge HTTPS flag and bypass require-for-auth",
                     "http_redirect_port": "HTTP redirect port",
                     "require_for_auth": "Require TLS for auth",
-                    "require_for_auth_desc": "Require authenticated requests to come from HTTPS or trusted forwarded HTTPS markers"
+                    "require_for_auth_desc":
+                        "Require authenticated requests to come from HTTPS or trusted forwarded HTTPS markers"
                 },
                 "remote": {
                     "title": "Remote Management",
@@ -2210,7 +2299,8 @@
                     "allow_remote_desc": "Allow management access from other hosts",
                     "trusted_proxies": "Trusted reverse proxies",
                     "trusted_proxies_placeholder": "Proxy IP or CIDR, for example 127.0.0.1/32",
-                    "trusted_proxies_hint": "Add only the proxy addresses that connect directly to CPA. Do not add browser addresses or broad internal networks.",
+                    "trusted_proxies_hint":
+"Add only the proxy addresses that connect directly to CPA. Do not add browser addresses or broad internal networks.",
                     "disable_panel": "Disable Control Panel",
                     "disable_panel_desc": "Disable the built-in web control panel",
                     "auto_update_panel": "Auto-update Panel",
@@ -2223,13 +2313,16 @@
                     "check_interval_hint": "How often to check for new versions",
                     "secret_key": "Management Key",
                     "secret_key_placeholder": "Set management key",
-                    "secret_key_hint": "Leave empty to skip setting a management key. Set a strong key when remote access is enabled.",
+                    "secret_key_hint":
+                        "Leave empty to skip setting a management key. Set a strong key when remote access is enabled.",
                     "update_source": "Advanced: update source",
-                    "update_source_desc": "Used only by auto-update or manual version checks. Normal operation does not require changing this.",
+                    "update_source_desc":
+"Used only by auto-update or manual version checks. Normal operation does not require changing this.",
                     "panel_repo": "Panel Repository",
                     "cpa_repo": "CPA Repository",
                     "disable_auto_update_panel": "Disable panel auto-update",
-                    "disable_auto_update_panel_desc": "The panel can still be downloaded when missing, but will not update from GitHub in the background",
+                    "disable_auto_update_panel_desc":
+                    "The panel can still be downloaded when missing, but will not update from GitHub in the background",
                     "check_interval_off": "Disable scheduled checks"
                 },
                 "auth": {
@@ -2256,24 +2349,32 @@
                     "usage_retention_days": "Usage retention (days)",
                     "usage_retention_hint": "0 keeps usage details indefinitely with no time-based trimming.",
                     "usage_retention_max_db_size": "Usage DB Size Limit (MB)",
-                    "usage_retention_max_db_size_hint": "0 disables the database size cap. At the cap, live usage records are dropped and imports are refused.",
+                    "usage_retention_max_db_size_hint":
+"0 disables the database size cap. At the cap, live usage records are dropped and imports are refused.",
                     "usage_retention_warning_threshold": "DB Warning Threshold (%)",
-                    "usage_retention_warning_threshold_hint": "Show a capacity warning at this percentage of the database size cap.",
+                    "usage_retention_warning_threshold_hint":
+                        "Show a capacity warning at this percentage of the database size cap.",
                     "auto_refresh_interval": "Panel Auto-refresh Interval (seconds)",
-                    "auto_refresh_interval_hint": "Auto-refresh interval when the browser window regains focus. 0 disables it.",
+                    "auto_refresh_interval_hint":
+                        "Auto-refresh interval when the browser window regains focus. 0 disables it.",
                     "model_refresh_interval": "Model Catalog Refresh Interval (hours)",
-                    "model_refresh_interval_hint": "Backend interval for pulling the upstream model catalog. 0 disables it.",
+                    "model_refresh_interval_hint":
+                        "Backend interval for pulling the upstream model catalog. 0 disables it.",
                     "plugins_enabled": "Enable dynamic plugins",
-                    "plugins_enabled_desc": "Controls plugins.enabled. When off, plugins are not loaded even if individual plugin configs are enabled.",
+                    "plugins_enabled_desc":
+"Controls plugins.enabled. When off, plugins are not loaded even if individual plugin configs are enabled.",
                     "plugins_dir": "Plugin directory",
-                    "plugins_dir_hint": "Directory scanned for dynamic library plugins. Empty uses plugins. Restart or reload configuration after changing it.",
+                    "plugins_dir_hint":
+"Directory scanned for dynamic library plugins. Empty uses plugins. Restart or reload configuration after changing it.",
                     "timezone_hint": "Only affects timestamps displayed in the management panel.",
                     "logs_max_size": "Log File Size Limit (MB)",
-                    "logs_max_size_hint": "0 disables the cap. When exceeded, the oldest log files are deleted until usage is below the cap.",
+                    "logs_max_size_hint":
+                    "0 disables the cap. When exceeded, the oldest log files are deleted until usage is below the cap.",
                     "image_artifact_cache_retention_days": "Image artifact retention (days)",
                     "image_artifact_cache_retention_hint": "Calculated from last use. 0 disables time-based cleanup.",
                     "image_artifact_cache_max_size": "Image Artifact Cache Limit (MB)",
-                    "image_artifact_cache_max_size_hint": "0 disables the cap. When exceeded, the oldest image artifacts are deleted until usage is below the cap.",
+                    "image_artifact_cache_max_size_hint":
+"0 disables the cap. When exceeded, the oldest image artifacts are deleted until usage is below the cap.",
                     "error_logs_max_files": "Error Log Files Retained",
                     "usage_data_dir": "Usage Data Directory",
                     "usage_data_dir_hint": "Directory for usage statistics data files. Restart required after change; when the target is empty, default legacy data is migrated without overwriting existing data.",
@@ -2290,9 +2391,11 @@
                     "antigravity_signature_cache": "Enable Antigravity signature cache",
                     "antigravity_signature_cache_desc": "Prefer and validate cached thinking block signatures",
                     "antigravity_signature_strict": "Strict bypass signature validation",
-                    "antigravity_signature_strict_desc": "Only applies when signature cache is off; validates the full Claude protobuf tree",
+                    "antigravity_signature_strict_desc":
+                        "Only applies when signature cache is off; validates the full Claude protobuf tree",
                     "redis_usage_retention": "Redis usage queue retention seconds",
-                    "redis_usage_retention_hint": "Memory retention time for RESP LPOP/RPOP usage queues, max 3600 seconds",
+                    "redis_usage_retention_hint":
+                        "Memory retention time for RESP LPOP/RPOP usage queues, max 3600 seconds",
                     "usage_statistics_enabled": "Enable in-memory usage statistics",
                     "usage_statistics_enabled_desc": "Enable in-memory aggregation of request usage",
                     "pprof_enable": "Enable pprof",
@@ -2300,14 +2403,17 @@
                     "pprof_addr": "pprof listen address",
                     "pprof_addr_hint": "For example 127.0.0.1:6060. Do not bind it to a public address",
                     "usage_statistics_file": "Usage statistics file",
-                    "usage_statistics_file_hint": "Legacy JSON usage file path. New SQLite storage migrates it automatically",
+                    "usage_statistics_file_hint":
+                        "Legacy JSON usage file path. New SQLite storage migrates it automatically",
                     "plugin_store_sources": "Third-party plugin sources",
-                    "plugin_store_sources_desc": "Append plugin store registry sources. The built-in official source is always kept.",
+                    "plugin_store_sources_desc":
+                        "Append plugin store registry sources. The built-in official source is always kept.",
                     "plugin_store_sources_label": "Plugin registry URL (plugins.store-sources)",
                     "plugin_store_sources_placeholder": "https://example.com/cpa-plugin-registry.json",
                     "plugin_store_sources_hint": "One registry.json URL per line. Empty lines are ignored on save.",
                     "plugin_store_auth": "Plugin store auth rules",
-                    "plugin_store_auth_desc": "Configure auth headers for private registries, GitHub Release metadata, or artifact downloads.",
+                    "plugin_store_auth_desc":
+                    "Configure auth headers for private registries, GitHub Release metadata, or artifact downloads.",
                     "plugin_store_auth_hint": "Only enter environment variable names here. Do not enter real tokens. The backend reads values from its runtime environment.",
                     "store_auth_empty": "No auth rules configured. Public plugin sources do not need one.",
                     "store_auth_rule": "Auth rule",
@@ -2332,7 +2438,8 @@
                     "store_auth_allow_insecure": "Allow insecure HTTP URLs",
                     "plugin_configs": "Plugin instance configs",
                     "plugin_configs_hint": "Maps to plugins.configs. Configure per-plugin objects by plugin name",
-                    "usage_retention_warning_threshold_default_hint": "Enter 1–100%. Leave blank or use 0 for the default of 80%."
+                    "usage_retention_warning_threshold_default_hint":
+                        "Enter 1–100%. Leave blank or use 0 for the default of 80%."
                 },
                 "runtime": {
                     "log_size_loading": "Current log files: loading",
@@ -2362,21 +2469,27 @@
                     "strategy_quota_aware": "Quota Aware",
                     "strategy_fill_first": "Fill First",
                     "session_affinity_ttl": "Session Affinity TTL",
-                    "session_affinity_ttl_hint": "Only applies when session affinity routing is enabled, e.g. 30m or 1h.",
+                    "session_affinity_ttl_hint":
+                        "Only applies when session affinity routing is enabled, e.g. 30m or 1h.",
                     "cors_allowed_origins": "Allowed CORS Origins",
-                    "cors_allowed_origins_hint": "Comma-separated. Empty allows all origins; for remote management, explicitly list the console domain.",
+                    "cors_allowed_origins_hint":
+"Comma-separated. Empty allows all origins; for remote management, explicitly list the console domain.",
                     "force_model_prefix": "Force Model Prefix",
                     "session_affinity": "Session Affinity Routing",
-                    "session_affinity_desc": "Prefer the previously selected credential for the same session until the TTL expires",
+                    "session_affinity_desc":
+                        "Prefer the previously selected credential for the same session until the TTL expires",
                     "session_affinity_subagents": "Keep subagents on the parent's credential",
-                    "session_affinity_subagents_desc": "When session affinity is enabled, subagents inherit the parent's credential. Enabled by default",
+                    "session_affinity_subagents_desc":
+                    "When session affinity is enabled, subagents inherit the parent's credential. Enabled by default",
                     "force_model_prefix_desc": "Unprefixed model requests only use credentials without prefix",
                     "ws_auth": "WebSocket Authentication",
                     "ws_auth_desc": "Enable WebSocket authentication (/v1/ws)",
                     "allow_query_auth": "Allow Query String Auth",
-                    "allow_query_auth_desc": "Allow API key in URL query parameters. WARNING: credentials may leak in logs, browser history, and referrer headers",
+                    "allow_query_auth_desc":
+"Allow API key in URL query parameters. WARNING: credentials may leak in logs, browser history, and referrer headers",
                     "max_retry_credentials": "Max Retry Credentials",
-                    "max_retry_credentials_hint": "Leave empty to keep it unset. Set to 0 to preserve legacy behavior and try all available credentials.",
+                    "max_retry_credentials_hint":
+"Leave empty to keep it unset. Set to 0 to preserve legacy behavior and try all available credentials.",
                     "auth_auto_refresh_workers": "Auth auto-refresh workers",
                     "auth_auto_refresh_workers_hint": "Values above 0 override the default worker count (16)",
                     "disable_cooling": "Disable cooldown scheduling",
@@ -2392,30 +2505,36 @@
                     "passthrough_headers": "Pass through upstream response headers",
                     "passthrough_headers_desc": "Forward filtered upstream response headers to downstream clients",
                     "gpt_image_2_base_model": "Hosted GPT Image base model",
-                    "gpt_image_2_base_model_hint": "Responses API base model used when GPT Image 2 or 2.5 requests use the hosted image_generation tool path",
+                    "gpt_image_2_base_model_hint":
+"Responses API base model used when GPT Image 2 or 2.5 requests use the hosted image_generation tool path",
                     "video_result_auth_cache_ttl": "Video result credential cache TTL",
                     "video_result_auth_cache_ttl_hint": "How long a video request keeps the credential that created it; empty uses the default 3h. Enter a positive duration such as 30m or 3h",
                     "provider_advanced": "Provider advanced config",
-                    "provider_advanced_desc": "Complex arrays and maps are exposed as YAML and saved back to the corresponding source config path",
+                    "provider_advanced_desc":
+"Complex arrays and maps are exposed as YAML and saved back to the corresponding source config path",
                     "provider_keys": "Provider keys and OpenAI-compatible config",
                     "oauth_excluded_models": "OAuth excluded models",
-                    "oauth_excluded_models_hint": "Maps to oauth-excluded-models. Configure disabled models per provider",
+                    "oauth_excluded_models_hint":
+                        "Maps to oauth-excluded-models. Configure disabled models per provider",
                     "oauth_model_alias": "OAuth model aliases",
                     "oauth_model_alias_hint": "Maps to oauth-model-alias. Configure model aliases per provider",
                     "codex_identity_confuse": "Codex identity confuse",
                     "codex_identity_confuse_desc": "Maps to codex.identity-confuse",
                     "codex_optimize_multi_agent_v2": "Optimize Codex multi-agent v2",
-                    "codex_optimize_multi_agent_v2_desc": "Adjust spawned agent models and messages in Codex multi-agent requests. Disabled by default",
+                    "codex_optimize_multi_agent_v2_desc":
+                        "Adjust spawned agent models and messages in Codex multi-agent requests. Disabled by default",
                     "codex_disable_cloaking": "Disable Codex request cloaking",
                     "codex_disable_cloaking_desc": "Send Codex requests without cloaking headers",
                     "codex_orphan_delegation_compatibility": "Handle orphan Codex delegation replies",
-                    "codex_orphan_delegation_compatibility_desc": "Allow delegation results without a matching agent call",
+                    "codex_orphan_delegation_compatibility_desc":
+                        "Allow delegation results without a matching agent call",
                     "claude_disable_cloak_mode": "Disable Claude request cloaking",
                     "claude_disable_cloak_mode_desc": "Disable cloaking for every Claude credential",
                     "claude_code_disable_cloaking_model_list": "Show original Claude model IDs",
                     "claude_code_disable_cloaking_model_list_desc": "Do not mask model IDs in Anthropic model lists",
                     "claude_model_level_cooling": "Claude model-level cooldown",
-                    "claude_model_level_cooling_desc": "For general Claude 429 limits, cool only the requested model instead of the whole credential",
+                    "claude_model_level_cooling_desc":
+                        "For general Claude 429 limits, cool only the requested model instead of the whole credential",
                     "xai_inject_x_search": "Automatically add xAI X search",
                     "xai_inject_x_search_desc": "Add the native x_search tool when the request does not declare it",
                     "codex_header_defaults": "Codex default headers",
@@ -2429,21 +2548,25 @@
                     "switch_preview_model": "Switch to Preview Model",
                     "switch_preview_model_desc": "Switch to preview model version when quota is exceeded",
                     "antigravity_credits": "Use Antigravity Credits",
-                    "antigravity_credits_desc": "Allow Antigravity requests to continue with account Credits after quota is exceeded. This may incur additional cost.",
+                    "antigravity_credits_desc":
+"Allow Antigravity requests to continue with account Credits after quota is exceeded. This may incur additional cost.",
                     "refresh_title": "Backend quota polling",
                     "refresh_desc": "Refresh provider quota status ahead of requests. When off, status can still update after manual refresh or failed requests.",
                     "refresh_enabled": "Enable Backend Quota Polling",
                     "refresh_enabled_desc": "Let the backend query provider quota status on a fixed interval",
                     "refresh_interval": "Polling Interval (seconds)",
-                    "refresh_interval_hint": "Base interval between backend quota queries. Cannot be below 60 seconds when enabled.",
+                    "refresh_interval_hint":
+                        "Base interval between backend quota queries. Cannot be below 60 seconds when enabled.",
                     "refresh_max_interval": "Max Polling Interval (seconds)",
-                    "refresh_max_interval_hint": "Maximum interval after failure backoff. Cannot be below 300 seconds or below the polling interval.",
+                    "refresh_max_interval_hint":
+"Maximum interval after failure backoff. Cannot be below 300 seconds or below the polling interval.",
                     "disable_cooling": "Disable cooling scheduler",
                     "disable_cooling_desc": "Globally disable cooling windows after validation/model failures",
                     "save_cooldown_status": "Preserve cooldown status",
                     "save_cooldown_status_desc": "Keep cooldown state across service restarts",
                     "transient_error_cooldown_seconds": "Transient error cooldown (seconds)",
-                    "transient_error_cooldown_seconds_hint": "Blank or 0 uses 60 seconds; negative values disable it. When enabled, the provider's Retry-After takes precedence."
+                    "transient_error_cooldown_seconds_hint":
+"Blank or 0 uses 60 seconds; negative values disable it. When enabled, the provider's Retry-After takes precedence."
                 },
                 "streaming": {
                     "title": "Streaming Configuration",
@@ -2459,7 +2582,8 @@
                 "payload": {
                     "title": "Payload Configuration",
                     "description": "Default values, override rules, and filter rules",
-                    "advanced_hint": "Advanced rules rewrite the request body sent upstream. Leave them empty unless you know the upstream protocol.",
+                    "advanced_hint":
+"Advanced rules rewrite the request body sent upstream. Leave them empty unless you know the upstream protocol.",
                     "default_rules": "Default Rules",
                     "default_rules_desc": "Use these default values when parameters are not specified in the request",
                     "override_rules": "Override Rules",
@@ -2469,7 +2593,8 @@
                     "default_raw_rules": "Default Raw Rules",
                     "default_raw_rules_desc": "When parameters are missing, write these values as raw JSON fragments such as true, 123, \"high\", or {\"type\":\"object\"}",
                     "override_raw_rules": "Override Raw Rules",
-                    "override_raw_rules_desc": "Always overwrite parameter values as raw JSON fragments, useful for response_format, schemas, and other complex fields"
+                    "override_raw_rules_desc":
+"Always overwrite parameter values as raw JSON fragments, useful for response_format, schemas, and other complex fields"
                 },
                 "headers": {
                     "arch": "Arch",
@@ -2547,7 +2672,8 @@
                 "search_placeholder": "Search aliases, row numbers, or unsaved keys…",
                 "model_limit_button": "Model limits",
                 "model_limit_title": "Model access limits",
-                "model_limit_hint": "All models are allowed by default, including new models. Move models to the right to deny this key access.",
+                "model_limit_hint":
+"All models are allowed by default, including new models. Move models to the right to deny this key access.",
                 "model_limit_search": "Search models or providers",
                 "model_limit_count": "{{count}} models denied",
                 "model_limit_allowed": "Allowed access (default)",
@@ -2562,34 +2688,43 @@
                 "model_limit_search_empty_blocked": "No matching models in denied access",
                 "model_limit_all_allowed": "Model access: all allowed",
                 "model_limit_blocked_summary": "Model access: {{count}} models denied",
-                "model_limit_unavailable_summary": "{{count}} models are globally disabled or currently unavailable and are excluded from the allowed list: {{models}}",
-                "model_limit_global_disabled_summary": "{{count}} models are globally disabled and are hidden from allowed access",
-                "model_alias_load_failed": "Model aliases failed to load. The model limits dialog shows original model names only: {{error}}",
+                "model_limit_unavailable_summary":
+"{{count}} models are globally disabled or currently unavailable and are excluded from the allowed list: {{models}}",
+                "model_limit_global_disabled_summary":
+                    "{{count}} models are globally disabled and are hidden from allowed access",
+                "model_alias_load_failed":
+                    "Model aliases failed to load. The model limits dialog shows original model names only: {{error}}",
                 "model_limit_loading": "Loading model list",
                 "model_limit_registry_empty": "No configurable models",
-                "model_limit_global_empty": "No models are currently requestable. Check enablement and runtime support in Model Management.",
+                "model_limit_global_empty":
+                    "No models are currently requestable. Check enablement and runtime support in Model Management.",
                 "model_limit_search_empty": "No matching models",
                 "model_catalog_disconnected": "Management endpoint is disconnected. Model catalog cannot be loaded",
                 "policy_button": "Quota policy",
                 "policy_title": "API key access and quota policy",
-                "policy_hint": "Restrict the providers and canonical models available to this key, then set request, token, and cost limits",
+                "policy_hint":
+"Restrict the providers and canonical models available to this key, then set request, token, and cost limits",
                 "policy_profile": "Policy profile",
                 "policy_profile_default": "default",
                 "policy_ttl": "Reservation TTL",
                 "policy_ttl_default": "24h",
                 "policy_providers": "Allowed providers",
-                "policy_providers_hint": "Leave empty to allow every provider, or list the only providers this key may use",
+                "policy_providers_hint":
+                    "Leave empty to allow every provider, or list the only providers this key may use",
                 "policy_provider": "Provider",
                 "policy_canonical_models": "Allowed canonical models",
-                "policy_canonical_models_hint": "Leave empty to allow every canonical model, or list the only models this key may use",
+                "policy_canonical_models_hint":
+                    "Leave empty to allow every canonical model, or list the only models this key may use",
                 "policy_canonical_model": "Canonical model",
                 "policy_mappings": "Model mappings",
-                "policy_mappings_hint": "Map client model names to canonical models before access checks and quota reservation",
+                "policy_mappings_hint":
+                    "Map client model names to canonical models before access checks and quota reservation",
                 "policy_mappings_empty": "No model mappings",
                 "policy_mapping_source": "Client model name",
                 "policy_mapping_target": "Canonical model",
                 "policy_limits": "Quota windows",
-                "policy_limits_hint": "Each window must have at least one request, token, or cost limit greater than zero",
+                "policy_limits_hint":
+                    "Each window must have at least one request, token, or cost limit greater than zero",
                 "policy_limits_empty": "No hard limits",
                 "policy_window": "Window",
                 "policy_requests": "Requests",
@@ -2597,7 +2732,8 @@
                 "policy_cost_micro": "Cost (micro)",
                 "policy_summary": "Policy: {{profile}} · TTL {{ttl}} · providers {{providers}} · models {{models}} · mappings {{mappings}} · quota windows {{limits}}",
                 "policy_unconfigured": "Quota policy: not configured",
-                "policy_error_profile": "Policy profile may only contain letters, numbers, dots, underscores, and hyphens, up to 128 characters",
+                "policy_error_profile":
+"Policy profile may only contain letters, numbers, dots, underscores, and hyphens, up to 128 characters",
                 "policy_error_duration": "Reservation TTL must be a positive Go duration such as 30m, 2h, or 1h30m",
                 "policy_error_mapping": "Each model mapping requires both a client model name and a canonical model",
                 "policy_error_mapping_duplicate": "Model mappings contain a duplicate client model name",
@@ -2667,14 +2803,16 @@
                 "update": "Update",
                 "add": "Add"
             },
-            "notice": "Visual mode covers common fields. Review or edit unsupported config.yaml entries in source mode.",
+            "notice":
+                "Visual mode covers common fields. Review or edit unsupported config.yaml entries in source mode.",
             "quick_jump": "Quick Jump",
             "validation": {
                 "validation_blocked": "Fix validation errors before saving",
                 "port_range": "Enter a valid port between 1 and 65535",
                 "non_negative_integer": "Enter a non-negative whole number",
                 "integer_range_1_3600": "Enter a whole number from 1 to 3600",
-                "quota_refresh_interval_range": "When quota polling is enabled, the poll interval must be a whole number of at least 60",
+                "quota_refresh_interval_range":
+                    "When quota polling is enabled, the poll interval must be a whole number of at least 60",
                 "oauth_alias_invalid": "Use a provider map with name/alias rows and optional boolean fork values.",
                 "oauth_alias_empty": "Every alias row needs a non-empty source model and alias.",
                 "oauth_alias_self": "An alias must differ from its source model.",
@@ -2683,7 +2821,11 @@
                 "oauth_rules_shape": "Enter a valid rule list for each provider.",
                 "oauth_settings_invalid": "Enter a source model; the alias may be empty.",
                 "oauth_settings_integer": "Context length must be a valid integer.",
-                "oauth_error_rules_invalid": "Enter a positive integer status, error conditions, and a supported action.",
+                "oauth_error_rules_invalid": "Review the highlighted OAuth rules before saving.",
+                "oauth_error_rules_match":
+                    "Enter at least one body match and fill in or remove every new or changed condition.",
+                "oauth_error_rules_source_only": "Edit these rules in YAML source to preserve their structure.",
+                "oauth_error_rules_row": "{{channel}}, rule {{number}}: {{reason}}",
                 "oauth_exclusions_invalid": "Use a provider map containing lists of non-empty model rules.",
                 "quota_refresh_max_interval_range": "When quota polling is enabled, the max poll interval must be a whole number of at least 300 and no less than the poll interval",
                 "payload_invalid_number": "Enter a valid number",
@@ -2699,18 +2841,52 @@
                 "invalid_ice_servers": "Each ICE server needs at least one valid stun:, stuns:, turn: or turns: URL",
                 "oauth_regex_invalid": "Enter a valid Go regular expression",
                 "store_auth_match_required": "Enter a URL prefix or delete the rule.",
-                "shared_yaml_value": "This change affects a shared YAML value. Undo the form edit, then review its references in source mode."
+                "shared_yaml_value":
+"This change affects a shared YAML value. Undo the form edit, then review its references in source mode.",
+                "payload_replace_invalid": "Review the request text replacement rules"
             },
-            "quota_switch_inactive_hint": "Saved for compatibility. These values do not affect routing."
+            "quota_switch_inactive_hint": "Saved for compatibility. These values do not affect routing.",
+            "payload_replace": {
+                "title": "Request text replacements",
+                "ordered_hint": "The server applies replacements in list order",
+                "move_earlier": "Move up",
+                "move_later": "Move down",
+                "unsupported": "Edit this rule in YAML to keep its original structure",
+                "reset_rule": "Replace this rule",
+                "target": "Target type",
+                "role": "Message role",
+                "paths": "JSON paths",
+                "system": "System",
+                "developer": "Developer",
+                "user": "User",
+                "scope": "Messages to replace",
+                "all": "All messages with this role",
+                "positions": "Message positions",
+                "positions_hint": "Count messages with this role from 1 and separate positions with commas",
+                "replacements": "Replacements",
+                "match_type": "Match type",
+                "literal": "Literal text",
+                "regex": "Regular expression (RE2)",
+                "source": "Text to match",
+                "replacement": "Replacement text",
+                "empty_hint": "Leave empty to remove the matched text",
+                "add_replacement": "Add replacement",
+                "invalid_target": "Enter at least one path or a list of positive message positions",
+                "invalid_models": "Enter model names and check the conditions",
+                "invalid_replacements":
+                    "Add at least one replacement and fill in the text to match for each literal entry"
+            }
         },
         "reload_confirm_message": "Reloading will discard your unsaved changes. Do you want to continue?",
         "visual_mode_unavailable": "Visual editor unavailable until YAML syntax is fixed",
-        "visual_mode_unavailable_detail": "Visual editor is unavailable because the configuration contains invalid YAML: {{message}}",
+        "visual_mode_unavailable_detail":
+            "Visual editor is unavailable because the configuration contains invalid YAML: {{message}}",
         "visual_mode_save_blocked": "Cannot save from visual mode until the YAML syntax is fixed",
         "source_changes_before_visual": "Save or discard your unsaved source edits before switching to visual mode",
         "visual_mode_latest_yaml_invalid": "The latest server configuration contains invalid YAML. Review it in source mode before saving visual changes: {{message}}",
         "validation_unavailable": "Configuration validation endpoint is unavailable",
-        "validation_unavailable_message": "Configuration validation failed before save, so the diff confirmation was not opened: {{message}}",
+        "validation_unavailable_message":
+            "Configuration validation failed before save, so the diff confirmation was not opened: {{message}}",
         "status_dirty_short": "Unsaved",
         "status_disconnected_short": "Disconnected",
         "status_load_failed_short": "Failed",

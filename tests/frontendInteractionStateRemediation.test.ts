@@ -1,29 +1,24 @@
-import {apiClient} from '@/services/api/client'
-import {configFileApi} from '@/services/api/configFile'
-import {getCooldownRemainingSeconds} from '@/utils/time/durations'
-import {expect, spyOn, test} from 'bun:test'
-import {readFileSync} from 'node:fs'
-import React, {type ReactElement} from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
+import { apiClient } from '@/services/api/client'
+import { configFileApi } from '@/services/api/configFile'
+import { getCooldownRemainingSeconds } from '@/utils/time/durations'
+import { expect, spyOn, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import React, { type ReactElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import {sourceCallback, sourceExpression, sourceInitializer} from './sourceCallbacks'
+import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
-const noop = () => {
-}
+const noop = () => {}
 
 test('visible model selection preserves hidden choices through both real discovery state owners', () => {
     for (const file of ['hooks/useModelDiscovery.ts', 'pages/ProviderModelsPage.tsx']) {
         let selected = new Set(['Hidden', 'Visible-A'])
-        const toggle = sourceInitializer<(name: string) => void>(
-            file,
-            'toggleSelection',
-            {
-                setSelected: (update: (previous: Set<string>) => Set<string>) => {
-                    selected = update(selected)
-                },
+        const toggle = sourceInitializer<(name: string) => void>(file, 'toggleSelection', {
+            setSelected: (update: (previous: Set<string>) => Set<string>) => {
+                selected = update(selected)
             },
-        )
-        const apply  = (checked: boolean, disabled = false, fetching = false) => {
+        })
+        const apply = (checked: boolean, disabled = false, fetching = false) => {
             sourceInitializer<(checked: boolean) => void>('pages/ModelDiscoveryModal.tsx', 'selectMatching', {
                 selected,
                 filteredModels: [{ name: 'Visible-A' }, { name: 'Visible-B' }, { name: 'Visible-Configured' }],
@@ -49,20 +44,25 @@ test('model selection toolbar is connected to matching-only actions and disabled
     for (const checked of [true, false]) {
         const button = sourceExpression<ReactElement<{ onClick: () => void; disabled: boolean }>>(
             'pages/ModelDiscoveryModal.tsx',
-            (node, tree) => ts.isJsxElement(node) &&
-                            node.openingElement.tagName.getText(tree) ===
-                            'Button' &&
-                            node.openingElement.attributes.properties.some((attribute) => ts.isJsxAttribute(
-                                                                                              attribute) &&
-                            attribute.name.getText(tree) ===
-                            'onClick' &&
-                            attribute.initializer?.getText(tree) ===
-                            `{() => selectMatching(${checked})}`),
+            (node, tree) =>
+                ts.isJsxElement(node) &&
+                node.openingElement.tagName.getText(tree) === 'Button' &&
+                node.openingElement.attributes.properties.some(
+                    attribute =>
+                        ts.isJsxAttribute(attribute) &&
+                        attribute.name.getText(tree) === 'onClick' &&
+                        attribute.initializer?.getText(tree) === `{() => selectMatching(${checked})}`
+                ),
             {
-                React, Button: () => null, selectMatching: (value: boolean) => clicked.push(value),
-                disabled: false, fetching: false, filteredModels: [{ name: 'Visible' }], selectableCount: 1,
+                React,
+                Button: () => null,
+                selectMatching: (value: boolean) => clicked.push(value),
+                disabled: false,
+                fetching: false,
+                filteredModels: [{ name: 'Visible' }],
+                selectableCount: 1,
                 t: (key: string) => key,
-            },
+            }
         )
         expect(button.props.disabled).toBe(false)
         button.props.onClick()
@@ -71,7 +71,7 @@ test('model selection toolbar is connected to matching-only actions and disabled
 })
 
 test('a locally elapsed cooldown remains visible until an authoritative empty snapshot arrives', () => {
-    let now        = 1_000_000
+    let now = 1_000_000
     const snapshot = {
         receivedAtMs: now,
         observedAt: '2026-11-05T10:00:00Z',
@@ -85,43 +85,43 @@ test('a locally elapsed cooldown remains visible until an authoritative empty sn
             },
         ],
     }
-    const t        = (key: string, options?: { seconds?: number }) => key === 'credentials.cooldown_remaining' ?
-                                                                      `remaining:${options?.seconds}` :
-                                                                      key
-    const scope    = {
+    const t = (key: string, options?: { seconds?: number }) =>
+        key === 'credentials.cooldown_remaining' ? `remaining:${options?.seconds}` : key
+    const scope = {
         React,
+        useId: React.useId,
         useTranslation: () => ({ t, i18n: { language: 'en' } }),
         styles: {},
         // noinspection JSUnusedGlobalSymbols
-        'getCooldownRemainingSeconds': getCooldownRemainingSeconds,
+        getCooldownRemainingSeconds: getCooldownRemainingSeconds,
         SECOND_CLOCK: {
             subscribe: noop,
             // noinspection JSUnusedGlobalSymbols
-            'getSnapshot': () => now,
+            getSnapshot: () => now,
         },
         useSyncExternalStore: (_subscribe: unknown, get: () => number) => get(),
         // noinspection JSUnusedGlobalSymbols
-        'cooldownReasonLabel': (reason: string) => reason,
+        cooldownReasonLabel: (reason: string) => reason,
         formatDateTime: (value: string) => value,
         Button: () => null,
     }
-    const Active   = sourceCallback<React.ComponentType<{ snapshot: typeof snapshot; controlLabel: string }>>(
+    const Active = sourceCallback<React.ComponentType<{ snapshot: typeof snapshot; controlLabel: string }>>(
         'components/credentials/CredentialCard.tsx',
         'ActiveCredentialCooldowns',
-        scope,
+        scope
     )
-    const Parent   = sourceCallback<React.ComponentType<{ snapshot: typeof snapshot; controlLabel: string }>>(
+    const Parent = sourceCallback<React.ComponentType<{ snapshot: typeof snapshot; controlLabel: string }>>(
         'components/credentials/CredentialCard.tsx',
         'CredentialCooldowns',
-        { ...scope, ActiveCredentialCooldowns: Active },
+        { ...scope, ActiveCredentialCooldowns: Active }
     )
-    const render   = (value = snapshot) => renderToStaticMarkup(React.createElement(
-        Parent,
-        {
-            snapshot: value,
-            controlLabel: 'synthetic',
-        },
-    ))
+    const render = (value = snapshot) =>
+        renderToStaticMarkup(
+            React.createElement(Parent, {
+                snapshot: value,
+                controlLabel: 'synthetic',
+            })
+        )
     expect(render()).toContain('remaining:1')
     now += 2000
     const elapsed = render()
@@ -139,38 +139,34 @@ test('structured in-flight field errors survive the real API consumer and disabl
         { field: 'credential-in-flight.max-part-bytes', message: 'must be at least 1024' },
         { field: 'credential-in-flight.max-part-count', message: 'must not exceed 64' },
     ]
-    const post   = spyOn(apiClient, 'post').mockResolvedValue({ valid: false, errors })
+    const post = spyOn(apiClient, 'post').mockResolvedValue({ valid: false, errors })
     try {
         const result = await configFileApi.validateConfigYaml('credential-in-flight:\n  max-part-bytes: 512\n')
         expect(result.errors).toEqual(errors)
         const nodes = sourceExpression<ReactElement[]>(
             'components/config/DiffModal.tsx',
-            (node, tree) => ts.isCallExpression(node) &&
-                            node.expression.getText(tree) ===
-                            'errors.map',
-            { React, errors: result.errors },
+            (node, tree) => ts.isCallExpression(node) && node.expression.getText(tree) === 'errors.map',
+            { React, errors: result.errors, getErrorAction: undefined }
         )
-        const html  = renderToStaticMarkup(React.createElement(React.Fragment, {}, nodes))
+        const html = renderToStaticMarkup(React.createElement(React.Fragment, {}, nodes))
         for (const error of errors) {
             expect(html).toContain(`${error.field}: ${error.message}`)
         }
-        const hasErrors = sourceInitializer<boolean>(
+        const hasErrors = sourceInitializer<boolean>('components/config/DiffModal.tsx', 'hasErrors', {
+            errors: result.errors,
+        })
+        const confirm = sourceExpression<ReactElement<{ disabled: boolean }>>(
             'components/config/DiffModal.tsx',
-            'hasErrors',
-            { errors: result.errors },
-        )
-        const confirm   = sourceExpression<ReactElement<{ disabled: boolean }>>(
-            'components/config/DiffModal.tsx',
-            (node, tree) => ts.isJsxElement(node) &&
-                            node.openingElement.tagName.getText(tree) ===
-                            'Button' &&
-                            node.openingElement.attributes.properties.some((attribute) => ts.isJsxAttribute(
-                                                                                              attribute) &&
-                            attribute.name.getText(tree) ===
-                            'onClick' &&
-                            attribute.initializer?.getText(tree) ===
-                            '{onConfirm}'),
-            { React, Button: () => null, loading: false, hasErrors, onConfirm: noop, t: (key: string) => key },
+            (node, tree) =>
+                ts.isJsxElement(node) &&
+                node.openingElement.tagName.getText(tree) === 'Button' &&
+                node.openingElement.attributes.properties.some(
+                    attribute =>
+                        ts.isJsxAttribute(attribute) &&
+                        attribute.name.getText(tree) === 'onClick' &&
+                        attribute.initializer?.getText(tree) === '{onConfirm}'
+                ),
+            { React, Button: () => null, loading: false, hasErrors, onConfirm: noop, t: (key: string) => key }
         )
         expect(confirm.props.disabled).toBe(true)
     } finally {
@@ -179,11 +175,11 @@ test('structured in-flight field errors survive the real API consumer and disabl
 })
 
 test('provider health remains in inspection content without publishing global quota notifications', () => {
-    const file                = 'components/credentials/AccountInspectionPanel.tsx'
-    const source              = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
-    const tree                = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    const file = 'components/credentials/AccountInspectionPanel.tsx'
+    const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
     const producers: string[] = []
-    const visit               = (node: ts.Node) => {
+    const visit = (node: ts.Node) => {
         if (ts.isCallExpression(node) && node.expression.getText(tree).includes('addPersistentNotification')) {
             producers.push(node.getText(tree))
         }
@@ -191,20 +187,24 @@ test('provider health remains in inspection content without publishing global qu
     }
     visit(tree)
     expect(producers).toEqual([])
-    const rows     = [{ provider: 'synthetic', quotaError: 1, quotaBanned: 0, quotaExceeded: 0 }]
-    const consumed = sourceExpression<typeof rows>(file, (node) => {
-        if (!ts.isIdentifier(node) || node.text !== 'providerHealthRows') {
-            return false
-        }
-        for (let parent: ts.Node | undefined = node.parent; parent; parent = parent.parent) {
-            if (ts.isJsxExpression(parent)) {
-                return true
-            }
-            if (ts.isArrowFunction(parent) || ts.isFunctionDeclaration(parent)) {
+    const rows = [{ provider: 'synthetic', quotaError: 1, quotaBanned: 0, quotaExceeded: 0 }]
+    const consumed = sourceExpression<typeof rows>(
+        file,
+        node => {
+            if (!ts.isIdentifier(node) || node.text !== 'providerHealthRows') {
                 return false
             }
-        }
-        return false
-    }, { providerHealthRows: rows })
+            for (let parent: ts.Node | undefined = node.parent; parent; parent = parent.parent) {
+                if (ts.isJsxExpression(parent)) {
+                    return true
+                }
+                if (ts.isArrowFunction(parent) || ts.isFunctionDeclaration(parent)) {
+                    return false
+                }
+            }
+            return false
+        },
+        { providerHealthRows: rows }
+    )
     expect(consumed).toBe(rows)
 })

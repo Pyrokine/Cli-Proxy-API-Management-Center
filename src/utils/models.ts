@@ -8,6 +8,7 @@ import {getModelProvider, sortModelProviders} from './modelTree'
 export interface ModelInfo {
     name: string
     alias?: string
+    displayName?: string
     description?: string
 }
 
@@ -58,11 +59,15 @@ export function normalizeModelList(payload: unknown, { dedupe = false } = {}): M
             return null
         }
 
-        const alias            = entry.alias || entry.display_name || entry.displayName
+        const alias            = entry.alias
+        const displayName      = entry.display_name || entry.displayName
         const description      = entry.description || entry.note || entry.comment
         const model: ModelInfo = { name: String(name) }
         if (alias && alias !== name) {
             model.alias = String(alias)
+        }
+        if (typeof displayName === 'string' && displayName && displayName !== name) {
+            model.displayName = displayName
         }
         if (description) {
             model.description = String(description)

@@ -274,22 +274,24 @@ describe(
             expect(values.yamlFieldEdits[field]).toBe('Local')
         })
 
-        test('retains other values and array comments while editing file-backed intervals and registry sources', () => {
-            const yaml    = 'remote-management: {auto-check-update: false, check-interval: 45}\n' +
-                            'plugins:\n  store-sources:\n    - https://first.invalid/index.json # Registry comment\n'
-            const decoded = decodeVisualConfigYaml(yaml)
-            const values  = {
-                ...decoded.values, rmCheckInterval: '75',
-                pluginStoreSources: [...decoded.values.pluginStoreSources, 'https://next.invalid/index.json'],
-            }
-            const saved   = encodeVisualConfigYaml(yaml, values, decoded.values, decoded.apiKeysStorage, yaml)
-            expect(parse(saved)['remote-management']).toEqual({ 'auto-check-update': false, 'check-interval': 75 })
-            expect(saved).toContain('# Registry comment')
-            expect(decodeVisualConfigYaml(saved).values).toMatchObject({
-                                                                           rmCheckInterval: '75',
-                                                                           pluginStoreSources: values.pluginStoreSources,
-                                                                       })
-        })
+  test('retains other values and array comments while editing file-backed intervals and registry sources', () => {
+    const yaml =
+      'remote-management: {auto-check-update: false, check-interval: 45}\n' +
+      'plugins:\n  store-sources:\n    - https://first.invalid/index.json # Registry comment\n';
+    const decoded = decodeVisualConfigYaml(yaml);
+    const values = {
+      ...decoded.values,
+      rmCheckInterval: '75',
+      pluginStoreSources: [...decoded.values.pluginStoreSources, 'https://next.invalid/index.json'],
+    };
+    const saved = encodeVisualConfigYaml(yaml, values, decoded.values, decoded.apiKeysStorage, yaml);
+    expect(parse(saved)['remote-management']).toEqual({ 'auto-check-update': false, 'check-interval': 75 });
+    expect(saved).toContain('# Registry comment');
+    expect(decodeVisualConfigYaml(saved).values).toMatchObject({
+      rmCheckInterval: '75',
+      pluginStoreSources: values.pluginStoreSources,
+    });
+  });
 
         test('reads only YAML boolean spellings accepted by typed backend fields', () => {
             for (const text of ['y', 'Y', 'yes', 'Yes', 'YES', 'on', 'On', 'ON']) {

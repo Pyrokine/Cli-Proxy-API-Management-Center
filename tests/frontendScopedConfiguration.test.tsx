@@ -115,6 +115,8 @@ test(
                 VisualConfigEditor,
                 scope: 'oauth',
                 pluginsAvailable: false,
+                payloadReplaceAvailable: false,
+                serverFeatures: {},
                 visualValues: DEFAULT_VISUAL_VALUES,
                 baselineValues: DEFAULT_VISUAL_VALUES,
                 visualValidationErrors: {},

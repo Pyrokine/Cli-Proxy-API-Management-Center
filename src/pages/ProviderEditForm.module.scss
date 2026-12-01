@@ -75,8 +75,9 @@
     border-radius: 8px;
     background: var(--bg-primary);
     cursor: pointer;
-    transition: background 0.15s ease,
-    border-color 0.15s ease;
+    transition:
+        background 0.15s ease,
+        border-color 0.15s ease;
 
     &:hover {
         border-color: var(--primary-color);
@@ -422,6 +423,11 @@
     &:hover {
         background: var(--bg-tertiary);
     }
+}
+
+.keyTablePool {
+    grid-column: 1 / -1;
+    min-width: 0;
 }
 
 // 列定义

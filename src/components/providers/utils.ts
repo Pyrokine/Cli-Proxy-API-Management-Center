@@ -1,10 +1,10 @@
-import type {ApiKeyEntry} from '@/types'
-import type {GeminiFormState} from './types'
+import type { ApiKeyEntry } from '@/types'
+import type { GeminiFormState } from './types'
 
 export const parseTextList = (text: string, separator: RegExp = /[\n,]+/): string[] =>
     text
         .split(separator)
-        .map((item) => item.trim())
+        .map(item => item.trim())
         .filter(Boolean)
 
 export const excludedModelsToText = (models?: string[]) => (Array.isArray(models) ? models.join('\n') : '')
@@ -61,7 +61,7 @@ export const buildInteractionsProbePayload = (model: string) => ({
 
 export const buildInteractionsEndpoint = (baseUrl: string): string => {
     let trimmed = String(baseUrl || '').trim() || DEFAULT_GEMINI_BASE_URL
-    trimmed     = trimmed.replace(/\/+$/g, '').replace(/\/v0\/management$/i, '')
+    trimmed = trimmed.replace(/\/+$/g, '').replace(/\/v0\/management$/i, '')
     if (!/^https?:\/\//i.test(trimmed)) {
         // noinspection HttpUrlsUsage
         trimmed = `http://${trimmed}`
@@ -78,11 +78,12 @@ export const buildInteractionsEndpoint = (baseUrl: string): string => {
     return `${root}/v1beta/interactions`
 }
 
-export const buildApiKeyEntry = (input?: Partial<ApiKeyEntry>): ApiKeyEntry => ({
-    apiKey: input?.apiKey ?? '',
-    proxyUrl: input?.proxyUrl ?? '',
-    headers: input?.headers ?? {},
-    authIndex: input?.authIndex ?? '',
-    weight: input?.weight,
-    disabled: input?.disabled,
+export const buildApiKeyEntry = (input: Partial<ApiKeyEntry> = {}): ApiKeyEntry => ({
+    apiKey: input.apiKey ?? '',
+    proxyUrl: input.proxyUrl ?? '',
+    headers: input.headers ?? {},
+    authIndex: input.authIndex ?? '',
+    weight: input.weight,
+    disabled: input.disabled,
+    connectionPool: input.connectionPool,
 })

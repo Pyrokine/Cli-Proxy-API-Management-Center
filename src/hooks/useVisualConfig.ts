@@ -1,4 +1,3 @@
-import type {RequestScopedErrorRule} from '@/types'
 import type {
     PayloadFilterRule,
     PayloadParamEntry,
@@ -11,7 +10,7 @@ import type {
 } from '@/types/visualConfig'
 import {DEFAULT_VISUAL_VALUES} from '@/types/visualConfig'
 import {parseGoDuration, parsePositiveGoDuration} from '@/utils/apiKeyPolicy'
-import {getRequestScopedErrorsValidationKey} from '@/utils/credentialOverrides'
+import {getOAuthErrorRuleIssues, OAuthErrorRulesDraftError} from '@/utils/oauthErrorRules'
 import {getOAuthModelAliasError} from '@/utils/oauthModelAlias'
 import {useCallback, useMemo, useRef, useState} from 'react'
 import {useTranslation} from 'react-i18next'
@@ -23,6 +22,7 @@ import {
     DEFAULT_API_KEYS_STORAGE_METADATA,
     encodeVisualConfigYaml,
     getPayloadModelHeaderError,
+    hasInvalidPayloadReplacementChanges,
     integerFieldValue,
     isPluginStoreAuthMatchMissing,
     parseVisualConfigInteger,
@@ -139,11 +139,7 @@ function getOAuthExcludedModelsError(text: string): VisualConfigValidationErrorC
     )
 }
 
-function getOAuthConfigRulesError(
-    text: string,
-    kind: 'settings' | 'errors',
-    baselineText?: string,
-): VisualConfigValidationErrorCode | undefined {
+function getOAuthSettingsError(text: string, baselineText?: string): VisualConfigValidationErrorCode | undefined {
     if (!text.trim()) {
         return undefined
     }
@@ -181,44 +177,12 @@ function getOAuthConfigRulesError(
                 return 'oauth_rules_shape'
             }
             const rule = raw as Record<string, unknown>
-            if (kind === 'settings') {
-                if (typeof rule.name !==
-                    'string' ||
-                    !rule.name.trim() ||
-                    (rule.alias !== undefined && typeof rule.alias !== 'string')) {
-                    return 'oauth_settings_invalid'
-                }
-                if (rule['max-context-length'] !== undefined && !Number.isSafeInteger(rule['max-context-length'])) {
-                    return 'oauth_settings_integer'
-                }
-            } else {
-                if (['match', 'match-regexr'].some((key) => rule[key] !==
-                                                            undefined &&
-                                                            (!Array.isArray(rule[key]) ||
-                                                             (rule[key] as unknown[]).some((entry) => typeof entry !==
-                                                                                                      'string')))) {
-                    return 'oauth_error_rules_invalid'
-                }
-                const current  = {
-                    status: rule.status,
-                    match: rule.match,
-                    matchRegex: rule['match-regexr'],
-                    action: rule.action,
-                } as RequestScopedErrorRule
-                const original = oldRules.filter((row): row is Record<string, unknown> => Boolean(row) &&
-                                                                                          typeof row ===
-                                                                                          'object' &&
-                                                                                          !Array.isArray(row))
-                                         .map((row) => ({
-                                             status: row.status,
-                                             match: row.match,
-                                             matchRegex: row['match-regexr'],
-                                             action: row.action,
-                                         }) as RequestScopedErrorRule)
-                if (getRequestScopedErrorsValidationKey([current], original) ||
-                    ![...(current.match ?? []), ...(current.matchRegex ?? [])].some((entry) => entry.trim())) {
-                    return 'oauth_error_rules_invalid'
-                }
+            if (typeof rule.name !== 'string' || !rule.name.trim() ||
+                (rule.alias !== undefined && typeof rule.alias !== 'string')) {
+                return 'oauth_settings_invalid'
+            }
+            if (rule['max-context-length'] !== undefined && !Number.isSafeInteger(rule['max-context-length'])) {
+                return 'oauth_settings_integer'
             }
         }
     }
@@ -274,15 +238,12 @@ export function getVisualConfigValidationErrors(
     }
     if (!baseline || values.oauthSettingsText !== baseline.oauthSettingsText) {
         errors.oauthSettingsText =
-            getOAuthConfigRulesError(values.oauthSettingsText, 'settings', baseline?.oauthSettingsText)
+            getOAuthSettingsError(values.oauthSettingsText, baseline?.oauthSettingsText)
     }
     if (!baseline || values.oauthRequestScopedErrorsText !== baseline.oauthRequestScopedErrorsText) {
-        errors.oauthRequestScopedErrorsText =
-            getOAuthConfigRulesError(
-                values.oauthRequestScopedErrorsText,
-                'errors',
-                baseline?.oauthRequestScopedErrorsText,
-            )
+        errors.oauthRequestScopedErrorsText = getOAuthErrorRuleIssues(
+            values.oauthRequestScopedErrorsText, baseline?.oauthRequestScopedErrorsText,
+        )[0]?.code
     }
     if (!baseline || values.oauthExcludedModelsText !== baseline.oauthExcludedModelsText) {
         errors.oauthExcludedModelsText = getOAuthExcludedModelsError(values.oauthExcludedModelsText)
@@ -294,6 +255,9 @@ export function getVisualConfigValidationErrors(
     const pluginAuthBaseline = new Map(baseline?.pluginStoreAuth.map((rule) => [rule.id, rule]))
     if (values.pluginStoreAuth.some((rule) => isPluginStoreAuthMatchMissing(rule, pluginAuthBaseline.get(rule.id)))) {
         errors.pluginStoreAuth = 'store_auth_match_required'
+    }
+    if (hasInvalidPayloadReplacementChanges(values.payloadReplaceRules, baseline?.payloadReplaceRules)) {
+        errors.payloadReplaceRules = 'payload_replace_invalid'
     }
     const ttl = values.videoResultAuthCacheTTL.trim()
     if (ttl && (!baseline || values.videoResultAuthCacheTTL !== baseline.videoResultAuthCacheTTL) &&
@@ -373,7 +337,7 @@ export function getPayloadParamValidationError(param: PayloadParamEntry): Payloa
     return undefined
 }
 
-function hasPayloadParamValidationErrors(rules: Array<PayloadRule | PayloadFilterRule>): boolean {
+export function hasPayloadParamValidationErrors(rules: Array<PayloadRule | PayloadFilterRule>): boolean {
     const invalid = (param: PayloadParamEntry) => Boolean(param.path.trim()) &&
                                                   getPayloadParamValidationError(param) !==
                                                   undefined
@@ -446,6 +410,15 @@ export function useVisualConfig() {
         try {
             return encodeVisualConfigYaml(currentYaml, visualValues, baselineValues, apiKeysStorage, baselineYaml)
         } catch (error: unknown) {
+            if (error instanceof OAuthErrorRulesDraftError) {
+                const { key, channel, number } = error.issue
+                const reason                   = t(key)
+                throw new Error(channel !== undefined && number !== undefined ?
+                                t('config_management.visual.validation.oauth_error_rules_row', {
+                                    channel, number, reason,
+                                }) :
+                                channel !== undefined ? `${channel}: ${reason}` : reason, { cause: error })
+            }
             if (error instanceof SharedConfigYamlValueError) {
                 throw new Error(t(
                     'config_management.visual.validation.shared_yaml_value',

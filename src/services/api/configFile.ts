@@ -3,10 +3,10 @@
  */
 
 import i18n from '@/i18n'
-import type {ApiError, ManagementMutationReceipt} from '@/types/api'
-import {getOAuthModelAliasError} from '@/utils/oauthModelAlias'
-import {isNode, parseDocument} from 'yaml'
-import {apiClient, mutationReceiptError} from './client'
+import type { ManagementMutationReceipt } from '@/types/api'
+import { getOAuthModelAliasIssues } from '@/utils/oauthModelAlias'
+import { parseDocument } from 'yaml'
+import { apiClient, mutationReceiptError, reconcileMutationFailure } from './client'
 
 export interface ConfigValidationError {
     field: string
@@ -56,7 +56,7 @@ export const configFileApi = {
             responseType: 'text',
             headers: { Accept: 'application/yaml, text/yaml, text/plain' },
         })
-        const etag     = response.headers.etag
+        const etag = response.headers.etag
         return {
             content: configYamlContent(response.data),
             etag: typeof etag === 'string' ? etag : '',
@@ -73,17 +73,12 @@ export const configFileApi = {
                     Accept: 'application/json, text/plain, */*',
                     ...(etag ? { 'If-Match': etag } : {}),
                 },
-                onMutationReceipt: (value) => {
+                onMutationReceipt: value => {
                     receipt = value
                 },
             })
         } catch (error: unknown) {
-            const failure = error as ApiError
-            if (failure?.mutation) {
-                failure.mutation  = await apiClient.reconcileMutation(failure.mutation)
-                failure.requestId = failure.mutation.request_id
-                failure.message   = `${failure.message} ${mutationReceiptError(failure.mutation).message}`
-            }
+            await reconcileMutationFailure(error)
             throw error
         }
         if (receipt?.metadata_present) {
@@ -105,32 +100,34 @@ export const configFileApi = {
         if (!result.valid || baseline === undefined) {
             return result
         }
-        const current  = parseDocument(content)
-        const original = parseDocument(baseline)
+        const current = parseDocument(content, { merge: true })
         if (current.errors.length) {
             throw new Error(current.errors[0].message)
         }
-        const block = (document: typeof current, source: string) => {
-            const node = document.get('oauth-model-alias', true)
-            return isNode(node) && node.range ? source.slice(node.range[0], node.range[1]) : ''
-        }
-        if (block(current, content) === block(original, baseline)) {
+        const currentAliases = (current.toJS() as Record<string, unknown> | null)?.['oauth-model-alias']
+        if (currentAliases === undefined) {
             return result
         }
-        const currentAliases  = (current.toJS() as Record<string, unknown> | null)?.['oauth-model-alias']
-        const originalAliases = original.errors.length ?
-                                undefined :
-                                (original.toJS() as Record<string, unknown> | null)?.['oauth-model-alias']
+        const original = parseDocument(baseline, { merge: true })
+        const originalAliases = original.errors.length
+            ? undefined
+            : (original.toJS() as Record<string, unknown> | null)?.['oauth-model-alias']
         if (JSON.stringify(currentAliases) === JSON.stringify(originalAliases)) {
             return result
         }
-        const error = getOAuthModelAliasError(JSON.stringify(currentAliases) ?? '')
-        return error ? {
-            ...result, valid: false, errors: [
-                ...(result.errors ?? []), {
-                    field: 'oauth-model-alias', message: i18n.t(`config_management.visual.validation.${error}`),
-                },
-            ],
-        } : result
+        const error = getOAuthModelAliasIssues(currentAliases)[0]?.key
+        return error
+            ? {
+                  ...result,
+                  valid: false,
+                  errors: [
+                      ...(result.errors ?? []),
+                      {
+                          field: 'oauth-model-alias',
+                          message: i18n.t(`config_management.visual.validation.${error}`),
+                      },
+                  ],
+              }
+            : result
     },
 }

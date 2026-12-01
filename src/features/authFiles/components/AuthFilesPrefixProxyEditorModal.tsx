@@ -9,6 +9,7 @@ import type {
     PrefixProxyEditorFieldValue,
     PrefixProxyEditorState,
 } from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
+import {authFileSelectionKey} from '@/features/authFiles/identity'
 import {useNotificationStore} from '@/stores'
 import type {CredentialOverrides} from '@/types'
 import {getCredentialRetryValidationKey} from '@/utils/credentialOverrides'
@@ -31,6 +32,7 @@ type AuthFilesPrefixProxyEditorModalProps = {
 
 function ReadonlyJsonBlock({ label, value }: { label: string; value: string }) {
     const { t }               = useTranslation()
+    const id                  = useId()
     const [copied, setCopied] = useState(false)
 
     const handleCopy = async () => {
@@ -45,12 +47,12 @@ function ReadonlyJsonBlock({ label, value }: { label: string; value: string }) {
     return (
         <div className={styles.previewBlock}>
             <div className={styles.previewHeader}>
-                <span>{label}</span>
+                <label htmlFor={id}>{label}</label>
                 <Button variant='secondary' size='xs' onClick={() => void handleCopy()} disabled={!value}>
                     {copied ? t('common.copied', { defaultValue: 'Copied' }) : t('common.copy')}
                 </Button>
             </div>
-            <textarea className={`input ${styles.previewTextarea}`} value={value} readOnly spellCheck={false} />
+            <textarea id={id} className={`input ${styles.previewTextarea}`} value={value} readOnly spellCheck={false} />
         </div>
     )
 }
@@ -72,6 +74,7 @@ export function AuthFilesPrefixProxyEditorModal({
     const fieldsDisabled             = disableControls || readOnly || Boolean(editor?.loading || editor?.saving)
     const aliasesId                  = useId()
     const rulesId                    = useId()
+    const headersId                  = useId()
     const hasValidationError         = Boolean(
         editor?.weightError || (editor?.headersTouched && editor.headersError) ||
         (editor?.modelAliasesTouched && editor.modelAliasesError) ||
@@ -233,31 +236,35 @@ export function AuthFilesPrefixProxyEditorModal({
                                         />
                                     </div>
                                     {(editor.supportsWebsockets || editor.supportsUsingApi) && (
-                                        <div className={styles.switches}>
-                                            {editor.supportsWebsockets && (
-                                                <ToggleSwitch
-                                                    checked={editor.websockets}
-                                                    disabled={fieldsDisabled}
-                                                    onChange={(value) => onBooleanChange(
-                                                        'websockets',
-                                                        value,
-                                                    )}
-                                                    label={t('credentials.websockets')}
-                                                />
-                                            )}
-                                            {editor.supportsUsingApi && (
-                                                <ToggleSwitch
-                                                    checked={editor.usingApi}
-                                                    disabled={fieldsDisabled}
-                                                    onChange={(value) => onBooleanChange('usingApi', value)}
-                                                    label={t('auth_files.using_api_label', {
-                                                        defaultValue: 'Use official xAI API (using_api)',
-                                                    })}
-                                                />
-                                            )}
-                                        </div>
-                                    )}
+                                         <div className={styles.switches}>
+                                             {editor.supportsWebsockets && (
+                                                 <ToggleSwitch
+                                                     checked={editor.websockets}
+                                                     disabled={fieldsDisabled}
+                                                     onChange={(value) => onBooleanChange(
+                                                         'websockets',
+                                                         value,
+                                                     )}
+                                                     label={t('credentials.websockets')}
+                                                 />
+                                             )}
+                                             {editor.supportsUsingApi && (
+                                                 <ToggleSwitch
+                                                     checked={editor.usingApi}
+                                                     disabled={fieldsDisabled}
+                                                     onChange={(value) => onBooleanChange('usingApi', value)}
+                                                     label={t('auth_files.using_api_label', {
+                                                         defaultValue: 'Use official xAI API (using_api)',
+                                                     })}
+                                                 />
+                                             )}
+                                         </div>
+                                     )}
                                     <AuthFileExcludedModelsField
+                                        key={authFileSelectionKey({
+                                                                      name: editor.fileName,
+                                                                      authIndex: editor.authIndex,
+                                                                  })}
                                         fileName={editor.fileName}
                                         authIndex={editor.authIndex}
                                         value={editor.excludedModelsText}
@@ -273,6 +280,7 @@ export function AuthFilesPrefixProxyEditorModal({
                                                  'auth_files.model_aliases_label')}</label>
                                              <textarea
                                                  id={aliasesId}
+                                                 aria-describedby={`${aliasesId}-hint`}
                                                  className={`input ${styles.headersTextarea}`}
                                                  placeholder='[{"name":"gpt-5","alias":"local-gpt","fork":true}]'
                                                  value={editor.modelAliasesText}
@@ -284,7 +292,8 @@ export function AuthFilesPrefixProxyEditorModal({
                                                  aria-invalid={Boolean(editor.modelAliasesError)}
                                                  spellCheck={false}
                                              />
-                                             <div className='hint'>{t('auth_files.policy_array_hint')}</div>
+                                             <div id={`${aliasesId}-hint`} className='hint'>{t(
+                                                 'auth_files.policy_array_hint')}</div>
                                              {editor.modelAliasesTouched && editor.modelAliasesError && (
                                                  <div className='error-box'
                                                       role='alert'>{editor.modelAliasesError}</div>
@@ -300,6 +309,7 @@ export function AuthFilesPrefixProxyEditorModal({
                                                  'auth_files.request_rules_label')}</label>
                                              <textarea
                                                  id={rulesId}
+                                                 aria-describedby={`${rulesId}-hint`}
                                                  className={`input ${styles.headersTextarea}`}
                                                  placeholder='[{"status":429,"match":["quota"],"action":"stop"}]'
                                                  value={editor.requestRulesText}
@@ -311,7 +321,8 @@ export function AuthFilesPrefixProxyEditorModal({
                                                  aria-invalid={Boolean(editor.requestRulesError)}
                                                  spellCheck={false}
                                              />
-                                             <div className='hint'>{t('auth_files.policy_array_hint')}</div>
+                                             <div id={`${rulesId}-hint`} className='hint'>{t(
+                                                 'auth_files.policy_array_hint')}</div>
                                              {editor.requestRulesTouched && editor.requestRulesError && (
                                                  <div className='error-box'
                                                       role='alert'>{editor.requestRulesError}</div>
@@ -319,8 +330,10 @@ export function AuthFilesPrefixProxyEditorModal({
                                          </div>
                                      )}
                                     <div className='form-group'>
-                                        <label>{t('auth_files.headers_label')}</label>
+                                        <label htmlFor={headersId}>{t('auth_files.headers_label')}</label>
                                         <textarea
+                                            id={headersId}
+                                            aria-describedby={`${headersId}-hint`}
                                             className={`input ${styles.headersTextarea}`}
                                             placeholder={t('auth_files.headers_placeholder')}
                                             value={editor.headersText}
@@ -329,7 +342,8 @@ export function AuthFilesPrefixProxyEditorModal({
                                             disabled={fieldsDisabled}
                                             spellCheck={false}
                                         />
-                                        <div className='hint'>{t('auth_files.headers_hint')}</div>
+                                        <div id={`${headersId}-hint`}
+                                             className='hint'>{t('auth_files.headers_hint')}</div>
                                         {editor.headersTouched && editor.headersError && (
                                             <div className='error-box'>{editor.headersError}</div>
                                         )}
