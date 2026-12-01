@@ -796,7 +796,7 @@ async function runCrossTabRestoreClaimScenario(): Promise<void> {
     const currentCiphertext                 = await encryptData(JSON.stringify({
                                                                                    version: 2,
                                                                                    apiBase: 'https://current.test',
-                                                                                   sessionToken: tokenFor('current-key'),
+        sessionToken: tokenFor('current-key'),
                                                                                    transactionId: currentTransactionId,
                                                                                }))
     const originalGetItem                   = localStorage.getItem
@@ -912,7 +912,7 @@ async function runCrossTabStale401Scenario(): Promise<ReloadPayload> {
     const currentCiphertext                 = await encryptData(JSON.stringify({
                                                                                    version: 2,
                                                                                    apiBase: 'https://current.test',
-                                                                                   sessionToken: tokenFor('current-key'),
+        sessionToken: tokenFor('current-key'),
                                                                                    transactionId: currentTransactionId,
                                                                                }))
     const originalGetItem                   = localStorage.getItem
@@ -1015,7 +1015,7 @@ async function runCrossTabLogoutOrderingScenario(): Promise<void> {
     const currentCiphertext                 = await encryptData(JSON.stringify({
                                                                                    version: 2,
                                                                                    apiBase: 'https://current.test',
-                                                                                   sessionToken: tokenFor('current-key'),
+        sessionToken: tokenFor('current-key'),
                                                                                    transactionId: currentTransactionId,
                                                                                }))
     const originalRemoveItem                = localStorage.removeItem
@@ -1036,11 +1036,10 @@ async function runCrossTabLogoutOrderingScenario(): Promise<void> {
     }
 
     try {
-        useAuthStore.getState().logout()
+        const logout = useAuthStore.getState().logout()
         assert.equal(injected, true)
         assert.ok(currentCommit)
-        // noinspection ES6RedundantAwait
-        await currentCommit
+        await Promise.all([logout, currentCommit])
         await delay()
     } finally {
         localStorage.removeItem = originalRemoveItem

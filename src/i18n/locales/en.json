@@ -4,7 +4,8 @@
         "mutation_succeeded": "The recorded changes are confirmed. Review the current resource state.",
         "mutation_rejected": "The server rejected this change.",
         "mutation_partial": "Some changes took effect. Review the current resource state before another change.",
-        "mutation_uncertain": "The change could not be confirmed. Review the current resource state before another change.",
+        "mutation_uncertain":
+            "The change could not be confirmed. Review the current resource state before another change.",
         "mutation_unknown": "No operation record was found. The change remains unconfirmed.",
         "mutation_unavailable": "The operation record is unavailable. The change remains unconfirmed.",
         "mutation_identity": "Change ID: {{mutationId}}; Request ID: {{requestId}}",
@@ -120,12 +121,15 @@
         "error_rate_limited": "This login source is temporarily restricted. Wait before trying again.",
         "error_rate_limited_countdown": "This login source is temporarily restricted. Try again in {{count}} seconds.",
         "storage_warning": "The browser cannot save your sign-in. Sign in again after reloading or closing the page. Use HTTPS or localhost and allow browser storage for this site.",
-        "storage_clear_failed": "Saved login data could not be removed from browser storage. Clear this site's data before reusing this device.",
+        "storage_clear_failed":
+"Saved login data could not be removed from browser storage. Clear this site's data before reusing this device.",
         "storage_restore_failed": "Saved login data could not be restored. Enter the management key again.",
-        "error_session_unsupported": "This server does not support management sessions. Update CLI Proxy API or check the server address.",
+        "error_session_unsupported":
+            "This server does not support management sessions. Update CLI Proxy API or check the server address.",
         "error_session_response": "The server did not return a valid management session.",
         "session_expired": "The management session ended. Sign in again.",
-        "session_revoke_failed": "Signed out of this page, but the session on {{server}} could not be revoked: {{error}}",
+        "session_revoke_failed":
+            "Signed out of this page, but the session on {{server}} could not be revoked: {{error}}",
         "hide_key": "Hide key",
         "show_key": "Show key"
     },

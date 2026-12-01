@@ -113,7 +113,7 @@ try {
 } finally {
     useConfigStore.setState({ fetchConfig: originalFetchConfig })
     useAuthStore.setState({ refreshServerVersion: originalRefreshServerVersion })
-    useAuthStore.getState().logout()
+    await useAuthStore.getState().logout()
 }
 
 console.log('secure-storage-auth-lifecycle=PASS')

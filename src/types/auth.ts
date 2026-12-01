@@ -3,6 +3,8 @@
  * 基于原项目 src/modules/login.js 和 src/core/connection.js
  */
 
+import type { ServerFeatureFlags } from '@/services/api/version'
+
 // 登录凭据
 export interface LoginCredentials {
     apiBase: string
@@ -19,9 +21,7 @@ export interface AuthState {
     serverVersion: string | null
     serverBuildDate: string | null
     serverMinPanelVersion: string | null
-    serverFeatures: {
-        plugins?: boolean
-    }
+    serverFeatures: ServerFeatureFlags
 }
 
 // 连接状态

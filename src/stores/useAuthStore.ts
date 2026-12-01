@@ -7,10 +7,11 @@ import {clearAuthFileModelsCache} from '@/features/authFiles/authFileModelsCache
 import i18n from '@/i18n'
 import {apiClient, isManagementSessionToken} from '@/services/api/client'
 import {type ServerFeatureFlags, versionApi} from '@/services/api/version'
-import {secureStorage} from '@/services/storage/secureStorage'
+import {isSecureStorageProtected, secureStorage} from '@/services/storage/secureStorage'
 import type {ApiError, AuthState, ConnectionStatus, LoginCredentials} from '@/types'
 import {detectApiBaseFromLocation, normalizeApiBase, resolveApiBase} from '@/utils/connection'
 import {STORAGE_KEY_AUTH} from '@/utils/constants'
+import {isProtectedStorageValue} from '@/utils/encryption'
 import {create, type StoreApi} from 'zustand'
 import {createJSONStorage, persist, type StateStorage} from 'zustand/middleware'
 import {useAuthFilesSummaryStore} from './useAuthFilesSummaryStore'
@@ -819,6 +820,36 @@ function preparePersistedAuthState(name: string, value: string | null): string |
     } catch {
         return rejectPersistedAuthState(name)
     }
+}
+
+/** Display a restore indicator only for a committed, encrypted session candidate. */
+export function hasSavedManagementSession(): boolean {
+    const { isAuthenticated, sessionRestoreStatus } = useAuthStore.getState()
+    if (isAuthenticated ||
+        (sessionRestoreStatus !== 'idle' && sessionRestoreStatus !== 'restoring') ||
+        !isSecureStorageProtected() ||
+        typeof navigator ===
+        'undefined' ||
+        typeof navigator.locks?.request !==
+        'function' ||
+        hasBrowserInvalidationBarrier()) {
+        return false
+    }
+    const hasCandidate = (persistent: boolean) => {
+        const transaction = readAuthStorageTransaction(persistent)
+        if (transaction.status !== 'value' || !transaction.value ||
+            matchAuthStorageIntent(persistent, transaction.value) !== 'match' ||
+            (!persistent && matchAuthStorageIntent(true, transaction.value) !== 'match')) {
+            return false
+        }
+        try {
+            const value = authTransactionStorage(persistent).getItem(STORAGE_KEY_AUTH_CREDENTIALS)
+            return value !== null && isProtectedStorageValue(value)
+        } catch {
+            return false
+        }
+    }
+    return (hasRememberedLoginMarker() && hasCandidate(true)) || hasCandidate(false)
 }
 
 async function readCredentialBundle(

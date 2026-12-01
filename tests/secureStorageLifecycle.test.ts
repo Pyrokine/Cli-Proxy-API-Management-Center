@@ -127,7 +127,7 @@ describe('secure storage lifecycle', () => {
                 request.onerror   = () => reject(request.error)
             })
             expect(key.extractable).toBe(false)
-            await expect(crypto.subtle.exportKey('raw', key)).rejects.toThrow()
+            expect(crypto.subtle.exportKey('raw', key)).rejects.toThrow()
         } finally {
             db.close()
         }

@@ -1,23 +1,26 @@
 import assert from 'node:assert/strict'
-import {createInterface} from 'node:readline'
-import {installTestLockManager} from './browserLockManager'
-import {installMemoryStorageEnvironment} from './memoryStorage'
+import { createInterface } from 'node:readline'
+import { installTestLockManager } from './browserLockManager'
+import { installMemoryStorageEnvironment } from './memoryStorage'
 
 installTestLockManager()
 installMemoryStorageEnvironment(true)
-const lines                   = createInterface({ input: process.stdin })[Symbol.asyncIterator]()
-const bootstrap               = JSON.parse((await lines.next()).value!) as {
-    apiBase: string; managementKey: string; cookie: string; rotationStatus?: number
+const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]()
+const bootstrap = JSON.parse((await lines.next()).value!) as {
+    apiBase: string
+    managementKey: string
+    cookie: string
+    rotationStatus?: number
 }
-const supportsRotation        = !bootstrap.rotationStatus
-let cookie                    = bootstrap.cookie
-const rotations: string[]     = []
+const supportsRotation = !bootstrap.rotationStatus
+let cookie = bootstrap.cookie
+const rotations: string[] = []
 const submittedKeys: string[] = []
 const retiredTokens: string[] = []
-const warnings: unknown[][]   = []
-const originalWarn            = console.warn
-console.warn                  = (...values: unknown[]) => {
-    warnings.push(values);
+const warnings: unknown[][] = []
+const originalWarn = console.warn
+console.warn = (...values: unknown[]) => {
+    warnings.push(values)
     originalWarn(...values)
 }
 
@@ -36,17 +39,19 @@ async function transport(url: string, options: RequestInit = {}): Promise<Respon
     if (cookie && new URL(url).pathname.startsWith('/v0/resource/plugins/')) {
         headers.cookie = cookie
     }
-    process.stdout.write(`${JSON.stringify({
-                                               method: options.method ?? 'GET',
-                                               url,
-                                               headers,
-                                               body: options.body ?? '',
-                                           })}\n`)
+    process.stdout.write(
+        `${JSON.stringify({
+            method: options.method ?? 'GET',
+            url,
+            headers,
+            body: options.body ?? '',
+        })}\n`
+    )
     const line = await lines.next()
     assert.equal(line.done, false)
-    const result          = JSON.parse(line.value!) as {
-        status: number;
-        headers: Record<string, string[]>;
+    const result = JSON.parse(line.value!) as {
+        status: number
+        headers: Record<string, string[]>
         body: string
     }
     const responseHeaders = new Headers()
@@ -65,10 +70,10 @@ async function transport(url: string, options: RequestInit = {}): Promise<Respon
     return new Response(result.status === 204 ? null : result.body, { status: result.status, headers: responseHeaders })
 }
 
-globalThis.fetch                                           = Object.assign(
+globalThis.fetch = Object.assign(
     async (input: string | URL | Request, options?: RequestInit) => {
         const request = new Request(input, options)
-        const url     = new URL(request.url)
+        const url = new URL(request.url)
         assert.equal(request.redirect, 'error')
         if (!(input instanceof Request)) {
             assert.equal(options?.credentials, url.pathname.startsWith('/v0/resource/plugins/') ? 'include' : 'omit')
@@ -83,18 +88,17 @@ globalThis.fetch                                           = Object.assign(
         })
     },
     {
-        preconnect: () => {
-        },
-    },
+        preconnect: () => {},
+    }
 ) as typeof fetch
 const [{ useAuthStore }, { apiClient }, { secureStorage }] = await Promise.all([
-                                                                                   import('../../src/stores/useAuthStore'),
-                                                                                   import('../../src/services/api/client'),
-                                                                                   import('../../src/services/storage/secureStorage'),
-                                                                               ])
+    import('../../src/stores/useAuthStore'),
+    import('../../src/services/api/client'),
+    import('../../src/services/storage/secureStorage'),
+])
 await useAuthStore.persist.rehydrate()
 const credentials = { apiBase: bootstrap.apiBase, managementKey: bootstrap.managementKey, rememberPassword: true }
-const auth        = () => useAuthStore.getState()
+const auth = () => useAuthStore.getState()
 if (bootstrap.rotationStatus === 500) {
     await assert.rejects(auth().login(credentials), (error: unknown) => (error as { status?: number }).status === 500)
     assert.equal(auth().isAuthenticated, false)
@@ -120,10 +124,10 @@ if (supportsRotation) {
 }
 assert.notEqual(auth().sessionToken, firstToken)
 const currentToken = auth().sessionToken
-const stored       = await secureStorage.getItem(
-    'cli-proxy-auth:credentials',
-    { persistent: true },
-) as Record<string, unknown>
+const stored = (await secureStorage.getItem('cli-proxy-auth:credentials', { persistent: true })) as Record<
+    string,
+    unknown
+>
 assert.equal(stored.sessionToken, currentToken)
 assert.equal(stored.managementKey, undefined)
 assert.equal(stored.version, 2)
@@ -136,8 +140,8 @@ assert.equal(rotations.length, supportsRotation ? 2 : 0)
 assert.equal(auth().sessionToken, currentToken)
 assert.equal(submittedKeys.length, 2)
 assert.equal(
-    warnings.filter((values) => values[0] === 'Server does not support plugin resource session rotation').length,
-    supportsRotation ? 0 : 2,
+    warnings.filter(values => values[0] === 'Server does not support plugin resource session rotation').length,
+    supportsRotation ? 0 : 2
 )
 await auth().logout()
 assert.equal(auth().isAuthenticated, false)
@@ -145,7 +149,7 @@ assert.deepEqual(retiredTokens, [firstToken, currentToken])
 assert.equal(await auth().restoreSession(), false)
 await assert.rejects(
     auth().login({ ...credentials, managementKey: 'synthetic-invalid-password' }),
-    (error: unknown) => (error as { status?: number }).status === 401,
+    (error: unknown) => (error as { status?: number }).status === 401
 )
 assert.equal(auth().isAuthenticated, false)
 assert.equal(auth().sessionToken, '')
