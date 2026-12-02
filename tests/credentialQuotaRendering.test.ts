@@ -412,7 +412,7 @@ describe('credential quota query results', () => {
             }
         }
         expect(credentialCardStyles).not.toContain('.refreshButtonLabel')
-        expect(credentialCardStyles).toContain('flex: 0 0 32px')
+        expect(credentialCardStyles).toMatch(/>\s*\.iconButton\s*\{\s*width:\s*32px/)
         expect(credentialCardStyles).toContain('flex-wrap: wrap')
     })
 })

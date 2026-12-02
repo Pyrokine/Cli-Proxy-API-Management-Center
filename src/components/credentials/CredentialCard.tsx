@@ -1397,6 +1397,7 @@ export function CredentialCard({
                             id={editButtonId}
                             variant="secondary"
                             size="sm"
+                            className={styles.iconButton}
                             onClick={onEdit}
                             disabled={disableControls}
                             title={t(runtimeOnly ? 'common.view' : 'common.edit')}
@@ -1409,6 +1410,7 @@ export function CredentialCard({
                         <Button
                             variant="secondary"
                             size="sm"
+                            className={styles.iconButton}
                             onClick={onModels}
                             disabled={disableControls}
                             title={t('auth_files.models_button')}
@@ -1438,7 +1440,11 @@ export function CredentialCard({
                             aria-label={t('auth_files.quota_refresh_hint', {
                                 defaultValue: 'Refresh quota for this credential only',
                             })}
-                            className={refreshState.isRefreshing ? styles.spinning : ''}
+                            className={
+                                refreshState.isRefreshing
+                                    ? `${styles.iconButton} ${styles.spinning}`
+                                    : styles.iconButton
+                            }
                         >
                             <IconRefreshCw size={14} />
                         </Button>
@@ -1447,6 +1453,7 @@ export function CredentialCard({
                         <Button
                             variant="secondary"
                             size="sm"
+                            className={quotaResetState.label ? '' : styles.iconButton}
                             onClick={quotaResetState.onReset}
                             loading={quotaResetState.isResetting}
                             disabled={disableControls || quotaResetState.disabled || refreshState?.isRefreshing}
@@ -1461,6 +1468,7 @@ export function CredentialCard({
                         <Button
                             variant="secondary"
                             size="sm"
+                            className={styles.iconButton}
                             onClick={onDownload}
                             disabled={disableControls}
                             title={t('auth_files.download_button')}
@@ -1472,6 +1480,7 @@ export function CredentialCard({
                         <Button
                             variant="danger"
                             size="sm"
+                            className={styles.iconButton}
                             onClick={onDelete}
                             disabled={disableControls}
                             title={t('common.delete')}

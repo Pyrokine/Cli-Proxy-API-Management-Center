@@ -63,6 +63,7 @@ import { apiKeyMatchesStatus, buildManualKeyCardItems, type ManualKeyCardItem } 
 import { compareAuthFilesBySafeIdentity, filterAuthFiles } from './authFileListLogic'
 import { CookieAuthFlow } from './CookieAuthFlow'
 import { CredentialCard, type CredentialField, type CredentialRuntimeState } from './CredentialCard'
+import credentialCardStyles from './CredentialCard.module.scss'
 import type { VendorData } from './hooks/useCredentialsData'
 import { useVendorActions } from './hooks/useVendorActions'
 import type { VendorDefinition } from './hooks/useVendorRegistry'
@@ -2402,7 +2403,9 @@ export function AuthFileCardWithQuota({
                         <Button
                             variant="secondary"
                             size="sm"
+                            className={credentialCardStyles.iconButton}
                             disabled={disableControls || statusChanging || tokenRefreshBusy}
+                            title={t('auth_login.relogin_button')}
                             aria-label={t('auth_login.relogin_title', { name: identity.primary || file.name })}
                             onClick={() =>
                                 setOAuthAction({
@@ -2412,14 +2415,16 @@ export function AuthFileCardWithQuota({
                                 })
                             }
                         >
-                            {t('auth_login.relogin_button')}
+                            <IconLogIn size={14} />
                         </Button>
                     )}
                     {canBindSiwc && (
                         <Button
                             variant="secondary"
                             size="sm"
+                            className={credentialCardStyles.iconButton}
                             disabled={disableControls || statusChanging || tokenRefreshBusy}
+                            title={t('auth_login.siwc_button')}
                             aria-label={t('auth_login.siwc_title', { name: identity.primary || file.name })}
                             onClick={() =>
                                 setOAuthAction({
@@ -2429,7 +2434,7 @@ export function AuthFileCardWithQuota({
                                 })
                             }
                         >
-                            {t('auth_login.siwc_button')}
+                            <span className={styles.siwcIcon} aria-hidden="true" />
                         </Button>
                     )}
                     {oauthMode && (
