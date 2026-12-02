@@ -1734,67 +1734,68 @@ export function RequestEventsDetailsCard({
                 header: renderSortableHeader('model', t('usage_stats.request_events_request_summary')),
                 headerClassName: `${styles.sortableHeader} ${styles.requestEventsModelCell}`,
                 className: styles.requestEventsModelCell,
-                cell: row => (
-                    <div className={styles.requestEventsSummaryStack}>
-                        <div className={styles.requestEventsModelPrimary}>{row.model}</div>
-                        {row.clientModel && row.clientModel !== row.model && (
+                cell: row => {
+                    const requestedMode = row.requestSpeed || row.sentServiceTier || row.requestServiceTier
+                    const returnedMode = row.requestSpeed ? row.responseSpeed : row.responseServiceTier
+                    return (
+                        <div className={styles.requestEventsSummaryStack}>
+                            <div className={styles.requestEventsModelPrimary}>{row.model}</div>
+                            {row.clientModel && row.clientModel !== row.model && (
+                                <div className={styles.requestEventsSubline}>
+                                    {t('usage_stats.request_events_client_model')}: {row.clientModel}
+                                </div>
+                            )}
                             <div className={styles.requestEventsSubline}>
-                                {t('usage_stats.request_events_client_model')}: {row.clientModel}
+                                {t('usage_stats.request_events_thinking_column')}: {row.thinkingLabel}
                             </div>
-                        )}
-                        <div className={styles.requestEventsSubline}>
-                            {t('usage_stats.request_events_thinking_column')}: {row.thinkingLabel}
-                        </div>
-                        <div className={styles.requestEventsResultLine}>
-                            <span className={styles.requestEventsSubline}>
-                                {t('usage_stats.request_events_service_class')}
-                            </span>
-                            <span
-                                title={row.speedSourceLabel}
-                                className={
-                                    row.speed === 'unknown'
-                                        ? styles.requestEventsPlainMissing
-                                        : styles.requestEventsThinkingBadge
-                                }
-                            >
-                                {row.speedLabel}
-                            </span>
-                            {(row.requestSpeed || row.requestServiceTier) &&
-                                (row.requestSpeed
-                                    ? row.requestSpeed !== row.responseSpeed
-                                    : row.requestServiceTier !== row.responseServiceTier) && (
+                            <div className={styles.requestEventsResultLine}>
+                                <span className={styles.requestEventsSubline}>
+                                    {t('usage_stats.request_events_service_class')}
+                                </span>
+                                <span
+                                    title={row.speedSourceLabel}
+                                    className={
+                                        row.speed === 'unknown'
+                                            ? styles.requestEventsPlainMissing
+                                            : styles.requestEventsThinkingBadge
+                                    }
+                                >
+                                    {row.speedLabel}
+                                </span>
+                                {requestedMode && requestedMode !== returnedMode && (
                                     <span className={styles.requestEventsSubline}>
                                         {t(
                                             row.requestSpeed
                                                 ? 'usage_stats.request_events_requested_speed'
                                                 : 'usage_stats.request_events_requested_tier'
                                         )}
-                                        : {row.requestSpeed || row.requestServiceTier}
+                                        : {requestedMode}
                                     </span>
                                 )}
+                            </div>
+                            {row.upstreamUrl && (
+                                <div className={styles.requestEventsSubline}>
+                                    {t('usage_stats.request_events_upstream_url')}: {new URL(row.upstreamUrl).host}
+                                </div>
+                            )}
+                            {row.responseUrl && row.responseUrl !== row.upstreamUrl && (
+                                <div className={styles.requestEventsSubline}>
+                                    {t('usage_stats.request_events_redirect_target')}: {new URL(row.responseUrl).host}
+                                </div>
+                            )}
+                            {row.upstreamModel && row.upstreamModel !== row.model && (
+                                <div className={styles.requestEventsSubline}>
+                                    {t('usage_stats.request_events_upstream_model')}: {row.upstreamModel}
+                                </div>
+                            )}
+                            {row.responseModel && row.responseModel !== (row.upstreamModel || row.model) && (
+                                <div className={styles.requestEventsSubline}>
+                                    {t('usage_stats.request_events_response_model')}: {row.responseModel}
+                                </div>
+                            )}
                         </div>
-                        {row.upstreamUrl && (
-                            <div className={styles.requestEventsSubline}>
-                                {t('usage_stats.request_events_upstream_url')}: {new URL(row.upstreamUrl).host}
-                            </div>
-                        )}
-                        {row.responseUrl && row.responseUrl !== row.upstreamUrl && (
-                            <div className={styles.requestEventsSubline}>
-                                {t('usage_stats.request_events_redirect_target')}: {new URL(row.responseUrl).host}
-                            </div>
-                        )}
-                        {row.upstreamModel && row.upstreamModel !== row.model && (
-                            <div className={styles.requestEventsSubline}>
-                                {t('usage_stats.request_events_upstream_model')}: {row.upstreamModel}
-                            </div>
-                        )}
-                        {row.responseModel && row.responseModel !== (row.upstreamModel || row.model) && (
-                            <div className={styles.requestEventsSubline}>
-                                {t('usage_stats.request_events_response_model')}: {row.responseModel}
-                            </div>
-                        )}
-                    </div>
-                ),
+                    )
+                },
             },
             {
                 key: 'identity',

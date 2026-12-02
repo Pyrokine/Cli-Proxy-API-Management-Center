@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.29.2-aug.3
+
+- Required server: CLIProxyAPI v8.0.23-aug.7
+
+### Release basis
+
+- Previous fork release: v1.29.2-aug.2 (`7e2f113922af59077bf06e420be5d37f0cf9856e`)
+- Upstream release carried by the fork: v1.29.2 (`3866a16878b04c19627ef0db06a33f5cd79878cf`)
+- Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
+
+This fix was made in this fork after v1.29.2-aug.2. The upstream base and minimum server version stay the same.
+
+### English
+
+- Request summaries show the requested-tier hint again when the tier sent upstream differs from the returned tier. Expanded details still show the client request, outbound tier, and returned tier separately.
+- Install from version history or use `management.html`. GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+
+### 简体中文
+
+- 出站档位与上游返回档位不同时，请求明细列表恢复「申请档位」提示；展开详情仍可分别查看客户端申请、出站与返回档位
+- 从版本历史安装面板，或使用 `management.html`；GitHub Latest 保留 v1.26.0-aug.6，供旧版更新器使用
+
 ## v1.29.2-aug.2
 
 - Required server: CLIProxyAPI v8.0.23-aug.7

@@ -421,6 +421,32 @@ test('request summary shows reasoning, service class, performance, token splits 
     )
 })
 
+test('request summary shows the CPA outbound tier when upstream returns a different tier', async () => {
+    const instance = await locale('zh-CN')
+    const translate = instance.t.bind(instance)
+    const { cell } = columns(translate).find(column => column.key === 'model')!
+    const summary = (event: UsageEvent) => renderToStaticMarkup(<>{cell(rowFor(event, translate))}</>)
+    const event = {
+        ...baseEvent,
+        requested_service_tier: 'default',
+        sent_service_tier: 'priority',
+        response_service_tier: 'default',
+    }
+    const ordinary = summary(event)
+    expect(ordinary).toContain('普通')
+    expect(ordinary).toContain('申请档位: priority')
+    expect(summary({ ...event, response_service_tier: 'priority' })).not.toContain('申请档位')
+    expect(summary({ ...baseEvent, request_service_tier: 'ultrafast', response_service_tier: 'default' })).toContain(
+        '申请档位: ultrafast'
+    )
+    expect(summary({ ...event, provider: 'claude', request_speed: 'fast', response_speed: 'standard' })).toContain(
+        '申请速度: fast'
+    )
+    const details = renderToStaticMarkup(renderDetails({ row: rowFor(event, translate), t: translate }))
+    expect(details).toContain('申请档位</dt><dd>default')
+    expect(details).toContain('出站档位</dt><dd>priority')
+})
+
 test('summary keeps unrecorded performance explicit instead of displaying measured zero', () => {
     const row = rowFor(baseEvent)
     const html = renderToStaticMarkup(
