@@ -1578,6 +1578,7 @@ test('CI-04 refreshes JSON, clean YAML and runtime data; preserves dirty scoped 
             {
                 ...useConfigStore.getState(),
                 apiClient: scope.apiClient,
+                refreshRouteKey: { current: 'config' },
                 triggerHeaderRefresh: header,
                 showNotification: scope.showNotification,
                 t: scope.t,

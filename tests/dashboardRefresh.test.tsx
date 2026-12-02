@@ -212,37 +212,39 @@ test('the outgoing dashboard does not register a header refresh callback', () =>
     expect(registered).toEqual([null])
 })
 
-test('the header reports a real dashboard refresh failure and ignores a result from an older connection', async () => {
+test('the header reports a current refresh failure and ignores results from an older connection or route', async () => {
     let generation = 1
     const notices = mock()
     const pending = Promise.withResolvers<void>()
-    const apiClient = { getAuthGeneration: () => generation }
-    const refresh = sourceInitializer<() => Promise<void>>('components/layout/MainLayout.tsx', 'handleRefreshAll', {
-        apiClient,
+    const shared = {
+        apiClient: { getAuthGeneration: () => generation },
+        refreshRouteKey: { current: 'dashboard' },
         clearCache: noop,
+        showNotification: notices,
+        t: (key: string) => key,
+    }
+    const refresh = sourceInitializer<() => Promise<void>>('components/layout/MainLayout.tsx', 'handleRefreshAll', {
+        ...shared,
         fetchConfig: () => pending.promise,
         triggerHeaderRefresh: async () => {
             throw new Error('synthetic dashboard failure')
         },
-        showNotification: notices,
-        t: (key: string) => key,
     })
     const request = refresh()
     pending.resolve()
     await request
     expect(notices).toHaveBeenCalledWith('notification.refresh_failed: synthetic dashboard failure', 'error')
     notices.mockClear()
-    const gate = Promise.withResolvers<void>()
-    const stale = sourceInitializer<() => Promise<void>>('components/layout/MainLayout.tsx', 'handleRefreshAll', {
-        apiClient,
-        clearCache: noop,
-        fetchConfig: () => gate.promise,
-        triggerHeaderRefresh: async () => {},
-        showNotification: notices,
-        t: (key: string) => key,
-    })()
-    ++generation
-    gate.resolve()
-    await stale
+    for (const change of [() => ++generation, () => (shared.refreshRouteKey.current = 'config')]) {
+        const gate = Promise.withResolvers<void>()
+        const stale = sourceInitializer<() => Promise<void>>('components/layout/MainLayout.tsx', 'handleRefreshAll', {
+            ...shared,
+            fetchConfig: () => gate.promise,
+            triggerHeaderRefresh: async () => {},
+        })()
+        change()
+        gate.resolve()
+        await stale
+    }
     expect(notices).not.toHaveBeenCalled()
 })

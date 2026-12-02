@@ -15,9 +15,20 @@
 
     @media (max-width: $breakpoint-mobile) {
         height: auto;
-        min-height: 100vh;
         overflow: visible;
-        overflow-y: auto;
+    }
+}
+
+.shell-header {
+    position: relative;
+    z-index: 10;
+    flex-shrink: 0;
+    background: var(--bg-primary);
+
+    @media (max-width: $breakpoint-mobile) {
+        position: sticky;
+        top: 0;
+        z-index: $z-dropdown + 1;
     }
 }
 
@@ -29,16 +40,11 @@
     padding: 8px 16px;
     background: var(--bg-primary);
     border-bottom: 1px solid var(--border-color);
-    position: sticky;
-    top: 0;
-    z-index: 10;
+    position: relative;
     width: 100%;
     font-size: $font-size-sm;
 
     @media (max-width: $breakpoint-mobile) {
-        position: fixed;
-        left: 0;
-        right: 0;
         padding: $spacing-xs $spacing-sm;
         gap: $spacing-xs;
     }
@@ -68,7 +74,7 @@
         justify-content: flex-end;
 
         @media (max-width: $breakpoint-mobile) {
-            flex: 0 1 auto;
+            flex: none;
             gap: $spacing-xs;
         }
     }
@@ -206,6 +212,10 @@
                 color: var(--text-primary);
             }
         }
+
+        @media (max-width: 375px) {
+            display: none;
+        }
     }
 
     .mobile-menu-btn {
@@ -320,8 +330,6 @@
 
             @media (max-width: $breakpoint-mobile) {
                 .theme-menu-popover {
-                    right: auto;
-                    left: 0;
                     grid-template-columns: repeat(2, minmax(72px, 1fr));
                 }
             }
@@ -381,13 +389,6 @@
                 font-size: $font-size-sm;
                 line-height: 1;
             }
-
-            @media (max-width: $breakpoint-mobile) {
-                .language-menu-popover {
-                    right: auto;
-                    left: 0;
-                }
-            }
         }
 
         svg {
@@ -446,7 +447,6 @@
         height: auto;
         min-height: calc(100vh - var(--header-height));
         overflow: visible;
-        padding-top: var(--header-height);
 
         @supports (min-height: 100dvh) {
             min-height: calc(100dvh - var(--header-height));
@@ -469,7 +469,7 @@
         &.visible {
             display: block;
             position: fixed;
-            inset: 0;
+            inset: var(--header-height) 0 0;
             background: rgba(0, 0, 0, 0.4);
             z-index: 90;
             cursor: pointer;
@@ -598,10 +598,13 @@
         left: 0;
         top: var(--header-height);
         bottom: 0;
+        height: auto;
+        visibility: hidden;
         transform: translateX(-100%);
         box-shadow: $shadow-lg;
 
         &.open {
+            visibility: visible;
             transform: translateX(0);
         }
     }

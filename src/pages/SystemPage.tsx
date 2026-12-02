@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { IconBookOpen, IconCode, IconExternalLink, IconGithub } from '@/components/ui/icons'
 import { Select } from '@/components/ui/Select'
+import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
 import { versionApi } from '@/services/api'
 import { apiClient } from '@/services/api/client'
 import {
@@ -106,7 +107,9 @@ export function SystemPage() {
     const pageLayerStatus = transitionLayer?.status ?? 'current'
 
     const auth = useAuthStore()
+    const { refreshServerVersion } = auth
     const authGeneration = apiClient.getAuthGeneration()
+    const pageReadScope = useRef<AbortController | null>(null)
 
     const config = useConfigStore(state => state.config)
 
@@ -181,6 +184,7 @@ export function SystemPage() {
         persistent: boolean
     } | null>(null)
     const [serverIdentityError, setServerIdentityError] = useState<number | null>(null)
+    const serverIdentityRequest = useRef(0)
     const displayedServerIdentity = serverIdentity?.generation === authGeneration ? serverIdentity : null
 
     const [bannedIPs, setBannedIPs] = useState<BannedIPEntry[]>([])
@@ -331,9 +335,18 @@ export function SystemPage() {
     }
 
     const fetchRuntimeModels = useCallback(
-        async ({ forceRefresh = false }: { forceRefresh?: boolean } = {}) => {
+        async ({
+            forceRefresh = false,
+            notify = forceRefresh,
+            signal,
+        }: {
+            forceRefresh?: boolean
+            notify?: boolean
+            signal?: AbortSignal
+        } = {}) => {
             const requestGeneration = ++modelsRequestGeneration.current
             const isCurrent = () =>
+                !signal?.aborted &&
                 requestGeneration === modelsRequestGeneration.current &&
                 authGeneration === apiClient.getAuthGeneration()
             if (pageLayerStatus !== 'current' || !isCurrent()) {
@@ -368,7 +381,7 @@ export function SystemPage() {
                         ? t('system_info.models_count', { count: list.length })
                         : t('system_info.models_empty'),
                 })
-                if (forceRefresh && hasModels) {
+                if (notify && hasModels) {
                     addPersistentNotification(
                         t('system_info.models_count', { count: list.length }),
                         'success',
@@ -383,9 +396,10 @@ export function SystemPage() {
                 const suffix = message ? `: ${message}` : ''
                 const text = `${t('system_info.models_error')}${suffix}`
                 setModelStatus({ type: 'error', message: text })
-                if (forceRefresh) {
+                if (notify) {
                     addPersistentNotification(text, 'error', 'model-update')
                 }
+                return text
             } finally {
                 if (isCurrent()) {
                     setModelRequestLoading(false)
@@ -405,10 +419,12 @@ export function SystemPage() {
     )
 
     const fetchRateLimitStatus = useCallback(
-        async (readback?: RateLimitStatusResponse) => {
+        async (readback?: RateLimitStatusResponse, signal?: AbortSignal) => {
             const request = ++rateLimitRequest.current
             const isCurrent = () =>
-                request === rateLimitRequest.current && authGeneration === apiClient.getAuthGeneration()
+                !signal?.aborted &&
+                request === rateLimitRequest.current &&
+                authGeneration === apiClient.getAuthGeneration()
             if (!isCurrent()) {
                 return
             }
@@ -482,7 +498,11 @@ export function SystemPage() {
                     setRateLimitError(getErrorMessage(error))
                     setRateLimitStale(rateLimitLoaded.current)
                     setRateLimitLoadState(rateLimitLoaded.current ? 'loaded' : 'unavailable')
-                    showNotification(t('system_info.rate_limit_refresh_failed'), 'error')
+                    const message = t('system_info.rate_limit_refresh_failed')
+                    if (!signal) {
+                        showNotification(message, 'error')
+                    }
+                    return message
                 }
             } finally {
                 if (isCurrent()) {
@@ -766,7 +786,9 @@ export function SystemPage() {
             }
         } catch (error: unknown) {
             if (isCurrent()) {
-                setCatalogMetaError(getErrorMessage(error) || 'failed')
+                const message = getErrorMessage(error) || 'failed'
+                setCatalogMetaError(message)
+                return message
             }
         }
     }, [])
@@ -912,15 +934,17 @@ export function SystemPage() {
         }
     }, [auth.connectionStatus, authGeneration, fetchCatalogMeta, pageLayerStatus])
 
-    useEffect(() => {
-        if (pageLayerStatus !== 'current' || auth.connectionStatus !== 'connected') {
-            return
-        }
-        const controller = new AbortController()
-        const isCurrent = () => !controller.signal.aborted && authGeneration === apiClient.getAuthGeneration()
-        void apiClient
-            .get<{ 'server-id'?: unknown; persistent?: unknown }>('/server-id', { signal: controller.signal })
-            .then(result => {
+    const fetchServerIdentity = useCallback(
+        async (signal: AbortSignal) => {
+            const request = ++serverIdentityRequest.current
+            const isCurrent = () =>
+                !signal.aborted &&
+                request === serverIdentityRequest.current &&
+                authGeneration === apiClient.getAuthGeneration()
+            try {
+                const result = await apiClient.get<{ 'server-id'?: unknown; persistent?: unknown }>('/server-id', {
+                    signal,
+                })
                 if (!isCurrent()) {
                     return
                 }
@@ -930,14 +954,63 @@ export function SystemPage() {
                 }
                 setServerIdentity({ generation: authGeneration, id, persistent: result.persistent })
                 setServerIdentityError(null)
-            })
-            .catch((error: ApiError) => {
-                if (isCurrent() && error.status !== 404) {
+            } catch (error: unknown) {
+                if (isCurrent() && (error as ApiError | null)?.status !== 404) {
                     setServerIdentityError(authGeneration)
+                    return getErrorMessage(error)
                 }
-            })
-        return () => controller.abort()
-    }, [auth.connectionStatus, authGeneration, pageLayerStatus])
+            }
+        },
+        [authGeneration]
+    )
+
+    useEffect(() => {
+        if (pageLayerStatus !== 'current' || auth.connectionStatus !== 'connected') {
+            return
+        }
+        const controller = new AbortController()
+        pageReadScope.current = controller
+        void fetchServerIdentity(controller.signal)
+        return () => {
+            pageReadScope.current = null
+            controller.abort()
+        }
+    }, [auth.connectionStatus, fetchServerIdentity, pageLayerStatus])
+
+    const handleHeaderRefresh = useCallback(async () => {
+        const signal = pageReadScope.current?.signal
+        const isCurrent = () => !!signal && !signal.aborted && authGeneration === apiClient.getAuthGeneration()
+        if (!signal || !isCurrent()) {
+            return
+        }
+        const catalogRead = catalogInFlight.current === null ? ++catalogRequest.current : null
+        const results = await Promise.allSettled([
+            refreshServerVersion(),
+            fetchServerIdentity(signal),
+            fetchRuntimeModels({ forceRefresh: true, notify: false, signal }),
+            fetchRateLimitStatus(undefined, signal),
+            catalogRead === null
+                ? undefined
+                : fetchCatalogMeta(() => isCurrent() && catalogRequest.current === catalogRead),
+        ])
+        if (!isCurrent()) {
+            return
+        }
+        const failed = results.find(result => result.status === 'rejected' || result.value !== undefined)
+        if (failed) {
+            const message = failed.status === 'rejected' ? getErrorMessage(failed.reason) : failed.value
+            throw new Error(redactSensitiveText(message || t('notification.refresh_failed')))
+        }
+    }, [
+        authGeneration,
+        fetchCatalogMeta,
+        fetchRateLimitStatus,
+        fetchRuntimeModels,
+        fetchServerIdentity,
+        refreshServerVersion,
+        t,
+    ])
+    useHeaderRefresh(handleHeaderRefresh)
 
     useEffect(() => {
         if (auth.connectionStatus !== 'connected') {

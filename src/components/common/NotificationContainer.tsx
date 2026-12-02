@@ -38,13 +38,31 @@ function NotificationCard({
             return () => clearTimeout(exitTimer)
         }
         const syncVisibility = () => readableTimer.setPaused('hidden', document.hidden)
+        // 鼠标悬停时保留通知，通知正文仍允许点击下方的页面控件。
+        const syncHover = ({ pointerType, clientX, clientY }: PointerEvent) => {
+            if (pointerType === 'touch') {
+                return
+            }
+            const rect = cardRef.current?.getBoundingClientRect()
+            const hovering =
+                rect && clientX >= rect.left && clientX < rect.right && clientY >= rect.top && clientY < rect.bottom
+            readableTimer.setPaused('hover', Boolean(hovering))
+        }
+        const clearHover = ({ pointerType }: PointerEvent) => {
+            if (pointerType !== 'touch') {
+                readableTimer.setPaused('hover', false)
+            }
+        }
         syncVisibility()
-        readableTimer.setPaused('hover', Boolean(cardRef.current?.matches(':hover')))
         readableTimer.setPaused('focus', Boolean(cardRef.current?.contains(document.activeElement)))
         readableTimer.start()
         document.addEventListener('visibilitychange', syncVisibility)
+        document.addEventListener('pointermove', syncHover, true)
+        document.documentElement.addEventListener('pointerleave', clearHover)
         return () => {
             document.removeEventListener('visibilitychange', syncVisibility)
+            document.removeEventListener('pointermove', syncHover, true)
+            document.documentElement.removeEventListener('pointerleave', clearHover)
             readableTimer.stop()
         }
     }, [id, isExiting, onExited, readableTimer])
@@ -76,12 +94,6 @@ function NotificationCard({
             className={`notification ${type} ${isExiting ? 'exiting' : 'entering'}`}
             aria-hidden={isExiting || undefined}
             inert={isExiting || undefined}
-            onPointerEnter={event => {
-                if (event.pointerType !== 'touch') {
-                    readableTimer.setPaused('hover', true)
-                }
-            }}
-            onPointerLeave={() => readableTimer.setPaused('hover', false)}
             onFocusCapture={() => readableTimer.setPaused('focus', true)}
             onBlurCapture={event => {
                 if (!event.currentTarget.contains(event.relatedTarget)) {

@@ -288,13 +288,24 @@ textarea {
 
 .notification-container {
     position: fixed;
-    top: $spacing-lg;
+    bottom: $spacing-lg;
     right: $spacing-lg;
     display: flex;
     flex-direction: column;
     gap: $spacing-sm;
     z-index: $z-notification;
-    max-width: 360px;
+    max-width: min(360px, calc(100% - 2 * $spacing-lg));
+    pointer-events: none;
+
+    .message {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .close-btn:not(:disabled) {
+        flex-shrink: 0;
+        pointer-events: auto;
+    }
 }
 
 @keyframes notification-enter {

@@ -235,7 +235,12 @@ export function MainLayout() {
     const languageMenuRef = useRef<HTMLDivElement | null>(null)
     const themeMenuRef = useRef<HTMLDivElement | null>(null)
     const brandCollapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-    const headerRef = useRef<HTMLElement | null>(null)
+    const headerRef = useRef<HTMLDivElement | null>(null)
+    const refreshRouteKey = useRef(pageLocation.key)
+
+    useLayoutEffect(() => {
+        refreshRouteKey.current = pageLocation.key
+    }, [pageLocation.key])
 
     const fullBrandName = 'CLI Proxy API Management Center'
     const abbrBrandName = t('title.abbr')
@@ -672,9 +677,10 @@ export function MainLayout() {
 
     const handleRefreshAll = async () => {
         const authGeneration = apiClient.getAuthGeneration()
+        const routeKey = refreshRouteKey.current
         clearCache()
         const results = await Promise.allSettled([fetchConfig(undefined, true), triggerHeaderRefresh()])
-        if (authGeneration !== apiClient.getAuthGeneration()) {
+        if (authGeneration !== apiClient.getAuthGeneration() || routeKey !== refreshRouteKey.current) {
             return
         }
         const rejected = results.find(result => result.status === 'rejected')
@@ -689,203 +695,213 @@ export function MainLayout() {
 
     return (
         <div className="app-shell">
-            <VersionCompatBanner />
-            <header className="main-header" ref={headerRef}>
-                <div className="left">
-                    <div
-                        className="sidebar-toggle-wrap"
-                        ref={sidebarHintRef}
-                        onPointerEnter={event => {
-                            if (event.pointerType === 'mouse') {
-                                setSidebarHintVisible(true)
-                            }
-                        }}
-                        onPointerLeave={event => {
-                            if (event.pointerType === 'mouse') {
-                                setSidebarHintVisible(false)
-                            }
-                        }}
-                    >
-                        <button
-                            className="sidebar-toggle-header"
-                            onClick={() => {
-                                setSidebarCollapsed(prev => !prev)
-                                setSidebarHintVisible(true)
+            <div className="shell-header" ref={headerRef}>
+                <VersionCompatBanner />
+                <header className="main-header">
+                    <div className="left">
+                        <div
+                            className="sidebar-toggle-wrap"
+                            ref={sidebarHintRef}
+                            onPointerEnter={event => {
+                                if (event.pointerType === 'mouse') {
+                                    setSidebarHintVisible(true)
+                                }
                             }}
-                            onFocus={() => setSidebarHintVisible(true)}
-                            onBlur={() => setSidebarHintVisible(false)}
-                            aria-describedby={sidebarHintId}
-                            aria-label={sidebarToggleLabel}
-                            aria-expanded={!sidebarCollapsed}
-                            aria-keyshortcuts="Control+B Meta+B"
+                            onPointerLeave={event => {
+                                if (event.pointerType === 'mouse') {
+                                    setSidebarHintVisible(false)
+                                }
+                            }}
                         >
-                            {sidebarCollapsed ? headerIcons.chevronRight : headerIcons.chevronLeft}
-                        </button>
-                        <span
-                            id={sidebarHintId}
-                            role="tooltip"
-                            className="sidebar-shortcut-hint"
-                            hidden={!sidebarHintVisible}
-                        >
-                            {sidebarToggleLabel} ({sidebarShortcutLabel})
-                        </span>
-                    </div>
-                    <Button
-                        className="mobile-menu-btn"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setSidebarOpen(prev => !prev)}
-                        title={mobileSidebarToggleLabel}
-                        aria-label={mobileSidebarToggleLabel}
-                    >
-                        {sidebarOpen ? headerIcons.close : headerIcons.menu}
-                    </Button>
-                    <img src={INLINE_LOGO_JPEG} alt="CPAMC logo" className="brand-logo" />
-                    <div
-                        className={`brand-header ${brandExpanded ? 'expanded' : 'collapsed'}`}
-                        onClick={handleBrandClick}
-                        title={brandExpanded ? undefined : fullBrandName}
-                    >
-                        <span className="brand-full">{fullBrandName}</span>
-                        <span className="brand-abbr">{abbrBrandName}</span>
-                    </div>
-                </div>
-
-                <div className="right">
-                    <div className="connection">
-                        <span className={`status-badge ${statusClass}`}>
-                            {t(
-                                connectionStatus === 'connected'
-                                    ? 'common.connected_status'
-                                    : connectionStatus === 'connecting'
-                                      ? 'common.connecting_status'
-                                      : 'common.disconnected_status'
-                            )}
-                        </span>
-                        <span className="base">{apiBase || '-'}</span>
-                    </div>
-
-                    <div className="header-actions">
-                        <Button variant="ghost" size="sm" onClick={handleRefreshAll} title={t('header.refresh_all')}>
-                            {headerIcons.refresh}
-                        </Button>
-                        <NotificationCenter />
-                        <div className={`language-menu ${languageMenuOpen ? 'open' : ''}`} ref={languageMenuRef}>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={toggleLanguageMenu}
-                                title={t('language.switch')}
-                                aria-label={t('language.switch')}
-                                aria-haspopup="menu"
-                                aria-expanded={languageMenuOpen}
+                            <button
+                                className="sidebar-toggle-header"
+                                onClick={() => {
+                                    setSidebarCollapsed(prev => !prev)
+                                    setSidebarHintVisible(true)
+                                }}
+                                onFocus={() => setSidebarHintVisible(true)}
+                                onBlur={() => setSidebarHintVisible(false)}
+                                aria-describedby={sidebarHintId}
+                                aria-label={sidebarToggleLabel}
+                                aria-expanded={!sidebarCollapsed}
+                                aria-keyshortcuts="Control+B Meta+B"
                             >
-                                {headerIcons.language}
-                            </Button>
-                            {languageMenuOpen && (
-                                <div
-                                    className="notification entering language-menu-popover"
-                                    role="menu"
-                                    aria-label={t('language.switch')}
-                                >
-                                    {LANGUAGE_ORDER.map(lang => (
-                                        <button
-                                            key={lang}
-                                            type="button"
-                                            className={`language-menu-option ${language === lang ? 'active' : ''}`}
-                                            onClick={() => handleLanguageSelect(lang)}
-                                            role="menuitemradio"
-                                            aria-checked={language === lang}
-                                        >
-                                            <span>{t(LANGUAGE_LABEL_KEYS[lang])}</span>
-                                            {language === lang ? <span className="language-menu-check">✓</span> : null}
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
+                                {sidebarCollapsed ? headerIcons.chevronRight : headerIcons.chevronLeft}
+                            </button>
+                            <span
+                                id={sidebarHintId}
+                                role="tooltip"
+                                className="sidebar-shortcut-hint"
+                                hidden={!sidebarHintVisible}
+                            >
+                                {sidebarToggleLabel} ({sidebarShortcutLabel})
+                            </span>
                         </div>
-                        <div className={`theme-menu ${themeMenuOpen ? 'open' : ''}`} ref={themeMenuRef}>
+                        <Button
+                            className="mobile-menu-btn"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setSidebarOpen(prev => !prev)}
+                            title={mobileSidebarToggleLabel}
+                            aria-label={mobileSidebarToggleLabel}
+                            aria-expanded={sidebarOpen}
+                        >
+                            {sidebarOpen ? headerIcons.close : headerIcons.menu}
+                        </Button>
+                        <img src={INLINE_LOGO_JPEG} alt="CPAMC logo" className="brand-logo" />
+                        <div
+                            className={`brand-header ${brandExpanded ? 'expanded' : 'collapsed'}`}
+                            onClick={handleBrandClick}
+                            title={brandExpanded ? undefined : fullBrandName}
+                        >
+                            <span className="brand-full">{fullBrandName}</span>
+                            <span className="brand-abbr">{abbrBrandName}</span>
+                        </div>
+                    </div>
+
+                    <div className="right">
+                        <div className="connection">
+                            <span className={`status-badge ${statusClass}`}>
+                                {t(
+                                    connectionStatus === 'connected'
+                                        ? 'common.connected_status'
+                                        : connectionStatus === 'connecting'
+                                          ? 'common.connecting_status'
+                                          : 'common.disconnected_status'
+                                )}
+                            </span>
+                            <span className="base">{apiBase || '-'}</span>
+                        </div>
+
+                        <div className="header-actions">
                             <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={toggleThemeMenu}
-                                title={t('theme.switch')}
-                                aria-label={t('theme.switch')}
-                                aria-haspopup="menu"
-                                aria-expanded={themeMenuOpen}
+                                onClick={handleRefreshAll}
+                                title={t('header.refresh_all')}
                             >
-                                {theme === 'auto'
-                                    ? headerIcons.autoTheme
-                                    : theme === 'dark'
-                                      ? headerIcons.moon
-                                      : theme === 'white'
-                                        ? headerIcons.whiteTheme
-                                        : headerIcons.sun}
+                                {headerIcons.refresh}
                             </Button>
-                            {themeMenuOpen && (
-                                <div
-                                    className="notification entering theme-menu-popover"
-                                    role="menu"
-                                    aria-label={t('theme.switch')}
+                            <NotificationCenter />
+                            <div className={`language-menu ${languageMenuOpen ? 'open' : ''}`} ref={languageMenuRef}>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={toggleLanguageMenu}
+                                    title={t('language.switch')}
+                                    aria-label={t('language.switch')}
+                                    aria-haspopup="menu"
+                                    aria-expanded={languageMenuOpen}
                                 >
-                                    {THEME_CARDS.map(tc => (
-                                        <button
-                                            key={tc.key}
-                                            type="button"
-                                            className={`theme-card ${theme === tc.key ? 'active' : ''}`}
-                                            onClick={() => handleThemeSelect(tc.key)}
-                                            role="menuitemradio"
-                                            aria-checked={theme === tc.key}
-                                        >
-                                            <div
-                                                className="theme-card-preview"
-                                                style={{
-                                                    background: tc.colors.bg,
-                                                    border: `1px solid ${tc.colors.border}`,
-                                                }}
+                                    {headerIcons.language}
+                                </Button>
+                                {languageMenuOpen && (
+                                    <div
+                                        className="notification entering language-menu-popover"
+                                        role="menu"
+                                        aria-label={t('language.switch')}
+                                    >
+                                        {LANGUAGE_ORDER.map(lang => (
+                                            <button
+                                                key={lang}
+                                                type="button"
+                                                className={`language-menu-option ${language === lang ? 'active' : ''}`}
+                                                onClick={() => handleLanguageSelect(lang)}
+                                                role="menuitemradio"
+                                                aria-checked={language === lang}
+                                            >
+                                                <span>{t(LANGUAGE_LABEL_KEYS[lang])}</span>
+                                                {language === lang ? (
+                                                    <span className="language-menu-check">✓</span>
+                                                ) : null}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                            <div className={`theme-menu ${themeMenuOpen ? 'open' : ''}`} ref={themeMenuRef}>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={toggleThemeMenu}
+                                    title={t('theme.switch')}
+                                    aria-label={t('theme.switch')}
+                                    aria-haspopup="menu"
+                                    aria-expanded={themeMenuOpen}
+                                >
+                                    {theme === 'auto'
+                                        ? headerIcons.autoTheme
+                                        : theme === 'dark'
+                                          ? headerIcons.moon
+                                          : theme === 'white'
+                                            ? headerIcons.whiteTheme
+                                            : headerIcons.sun}
+                                </Button>
+                                {themeMenuOpen && (
+                                    <div
+                                        className="notification entering theme-menu-popover"
+                                        role="menu"
+                                        aria-label={t('theme.switch')}
+                                    >
+                                        {THEME_CARDS.map(tc => (
+                                            <button
+                                                key={tc.key}
+                                                type="button"
+                                                className={`theme-card ${theme === tc.key ? 'active' : ''}`}
+                                                onClick={() => handleThemeSelect(tc.key)}
+                                                role="menuitemradio"
+                                                aria-checked={theme === tc.key}
                                             >
                                                 <div
-                                                    className="theme-card-header"
+                                                    className="theme-card-preview"
                                                     style={{
-                                                        background: tc.colors.card,
-                                                        borderBottom: `1px solid ${tc.colors.border}`,
+                                                        background: tc.colors.bg,
+                                                        border: `1px solid ${tc.colors.border}`,
                                                     }}
-                                                />
-                                                <div className="theme-card-body">
+                                                >
                                                     <div
-                                                        className="theme-card-sidebar"
+                                                        className="theme-card-header"
                                                         style={{
                                                             background: tc.colors.card,
-                                                            borderRight: `1px solid ${tc.colors.border}`,
+                                                            borderBottom: `1px solid ${tc.colors.border}`,
                                                         }}
                                                     />
-                                                    <div
-                                                        className="theme-card-content"
-                                                        style={{ background: tc.colors.bg }}
-                                                    >
+                                                    <div className="theme-card-body">
                                                         <div
-                                                            className="theme-card-line"
-                                                            style={{ background: tc.colors.textMuted }}
+                                                            className="theme-card-sidebar"
+                                                            style={{
+                                                                background: tc.colors.card,
+                                                                borderRight: `1px solid ${tc.colors.border}`,
+                                                            }}
                                                         />
                                                         <div
-                                                            className="theme-card-line short"
-                                                            style={{ background: tc.colors.textMuted }}
-                                                        />
+                                                            className="theme-card-content"
+                                                            style={{ background: tc.colors.bg }}
+                                                        >
+                                                            <div
+                                                                className="theme-card-line"
+                                                                style={{ background: tc.colors.textMuted }}
+                                                            />
+                                                            <div
+                                                                className="theme-card-line short"
+                                                                style={{ background: tc.colors.textMuted }}
+                                                            />
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
-                                            <span className="theme-card-label">{t(tc.labelKey)}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
+                                                <span className="theme-card-label">{t(tc.labelKey)}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                            <Button variant="ghost" size="sm" onClick={logout} title={t('header.logout')}>
+                                {headerIcons.logout}
+                            </Button>
                         </div>
-                        <Button variant="ghost" size="sm" onClick={logout} title={t('header.logout')}>
-                            {headerIcons.logout}
-                        </Button>
                     </div>
-                </div>
-            </header>
+                </header>
+            </div>
 
             <div className="main-body">
                 <button

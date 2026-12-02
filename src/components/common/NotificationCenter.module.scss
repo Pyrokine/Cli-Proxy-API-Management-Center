@@ -4,6 +4,10 @@
     position: relative;
     display: inline-flex;
     align-items: center;
+
+    @media (max-width: $breakpoint-mobile) {
+        position: static;
+    }
 }
 
 .bellButton {
@@ -33,6 +37,7 @@
     right: 0;
     z-index: $z-dropdown;
     width: 360px;
+    max-height: calc(100dvh - var(--header-height) - 8px - $spacing-sm);
     display: flex;
     flex-direction: column;
     background: var(--bg-primary);
@@ -42,8 +47,8 @@
     animation: notification-enter 0.2s ease-out forwards;
 
     @media (max-width: $breakpoint-mobile) {
-        width: 300px;
-        right: -40px;
+        width: min(360px, calc(100% - 2 * $spacing-sm));
+        right: $spacing-sm;
     }
 }
 
@@ -70,7 +75,7 @@
 
 .panelBody {
     flex: 1;
-    overflow-y: visible;
+    overflow-y: auto;
     overscroll-behavior: contain;
 }
 
