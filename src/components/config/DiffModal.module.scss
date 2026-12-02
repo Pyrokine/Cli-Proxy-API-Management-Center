@@ -9,6 +9,10 @@ $diff-prefix-width: 20px;
 
 // Diff 颜色通过 CSS 自定义属性跟随主题切换（定义在 themes.scss）
 
+:global(body):has(> :global(.modal-overlay) > .diffModal) :global(.notification-container) {
+    z-index: $z-modal - 1;
+}
+
 .diffModal {
     :global(.modal-body) {
         padding: 0;
@@ -43,6 +47,7 @@ $diff-prefix-width: 20px;
     margin: $spacing-md $spacing-md 0;
     padding: $spacing-sm $spacing-md;
     border-radius: $radius-md;
+    color: var(--text-primary);
     font-size: $font-size-sm;
     line-height: 1.5;
 
@@ -64,13 +69,11 @@ $diff-prefix-width: 20px;
 .validationErrors {
     background: color-mix(in srgb, var(--danger-color, #e53e3e) 10%, var(--bg-primary));
     border: 1px solid color-mix(in srgb, var(--danger-color, #e53e3e) 30%, var(--border-color));
-    color: var(--danger-color, #e53e3e);
 }
 
 .validationWarnings {
     background: color-mix(in srgb, var(--warning-color, #d69e2e) 10%, var(--bg-primary));
     border: 1px solid color-mix(in srgb, var(--warning-color, #d69e2e) 30%, var(--border-color));
-    color: var(--warning-color, #d69e2e);
 }
 
 .diffContainer {

@@ -143,6 +143,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
 
     const [error, setError] = useState('')
 
+    const [saveError, setSaveError] = useState('')
+
     const [dirty, setDirty] = useState(false)
 
     const [diffModalOpen, setDiffModalOpen] = useState(false)
@@ -514,6 +516,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         }
 
         const request = revisionStateRef.current.beginSave()
+        setSaveError('')
         setSaving(true)
         try {
             const restartFields = getConfigRestartFields(prepared.serverYaml, prepared.content)
@@ -651,7 +654,6 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                             setValidationWarnings([])
                             setValidationErrors([{ field: '', message }])
                             setDiffModalOpen(true)
-                            showNotification(t('config_management.config_changed'), 'warning')
                             return
                         }
                         nextMergedYaml = applyVisualChangesToYaml(latestSnapshot.content)
@@ -665,11 +667,9 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                         if (!revisionStateRef.current.isCurrentRequest(request)) {
                             return
                         }
-                        const detail =
-                            validationError instanceof Error
-                                ? validationError.message
-                                : t('config_management.validation_unavailable')
-                        const message = t('config_management.validation_unavailable_message', { message: detail })
+                        const title = t('config_management.validation_unavailable')
+                        const message =
+                            validationError instanceof Error ? `${title}: ${validationError.message}` : title
                         revisionStateRef.current.observeServerRevision()
                         preparedSaveRef.current = null
                         setDiffOriginalYaml(diffOriginal)
@@ -677,8 +677,6 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                         setValidationWarnings([])
                         setValidationErrors([{ field: '', message }])
                         setDiffModalOpen(true)
-                        showNotification(t('config_management.config_changed'), 'warning')
-                        showNotification(message, 'error')
                         return
                     }
                     if (!revisionStateRef.current.isCurrentRequest(request)) {
@@ -699,34 +697,38 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     setDiffOriginalYaml(nextPrepared.diffOriginalYaml)
                     setMergedYaml(nextPrepared.content)
                     setValidationErrors(validation.valid ? [] : (validation.errors ?? []))
-                    setValidationWarnings(validation.warnings ?? [])
+                    setValidationWarnings([t('config_management.config_changed'), ...(validation.warnings ?? [])])
                     setDiffModalOpen(true)
-                    showNotification(t('config_management.config_changed'), 'warning')
                     return
                 } catch (reloadError: unknown) {
                     if (!revisionStateRef.current.isCurrentRequest(request)) {
                         return
                     }
                     revisionStateRef.current.observeServerRevision()
+                    const title = t('notification.refresh_failed')
+                    const message = reloadError instanceof Error ? `${title}: ${reloadError.message}` : title
                     setMergedYaml(prepared.content)
-                    setDiffModalOpen(true)
-                    const message = reloadError instanceof Error ? reloadError.message : ''
+                    setValidationWarnings([])
                     setValidationErrors([{ field: '', message }])
-                    showNotification(`${t('notification.refresh_failed')}: ${message}`, 'error')
+                    setDiffModalOpen(true)
                     return
                 }
             }
             const status = apiErrorStatus(err)
             const mutation = (err as ApiError | null)?.mutation
             const cleanupError = (err as { data?: { cleanup_error?: unknown } } | null)?.data?.cleanup_error
-            if (typeof cleanupError === 'string' && cleanupError.trim()) {
-                showNotification(t('config_management.cleanup_warning', { message: cleanupError.trim() }), 'warning')
-            }
+            const cleanupWarning =
+                typeof cleanupError === 'string' && cleanupError.trim()
+                    ? t('config_management.cleanup_warning', { message: cleanupError.trim() })
+                    : ''
             if (
                 mutation?.result?.outcome !== 'rejected' &&
                 (mutation || status === undefined || status >= 500 || status === 408)
             ) {
                 clearPreparedSave()
+                if (cleanupWarning) {
+                    showNotification(cleanupWarning, 'warning')
+                }
                 setSaveNeedsReload(true)
                 try {
                     const latestSnapshot = await configFileApi.fetchConfigYaml()
@@ -774,8 +776,9 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 showNotification(message, 'error')
                 return
             }
-            const message = err instanceof Error ? err.message : ''
-            showNotification(`${t('notification.save_failed')}: ${message}`, 'error')
+            const title = t('notification.save_failed')
+            const message = err instanceof Error ? `${title}: ${err.message}` : title
+            setSaveError(cleanupWarning ? `${message} ${cleanupWarning}` : message)
         } finally {
             if (revisionStateRef.current.isCurrentGeneration(request)) {
                 setSaving(false)
@@ -810,6 +813,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         const request = revisionStateRef.current.beginSave()
         preparedSaveRef.current = null
         setDiffModalOpen(false)
+        setError('')
+        setSaveError('')
         setLoading(false)
         setSaving(true)
         try {
@@ -863,7 +868,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                         ? latestDocument.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 })
                         : latestServerYaml
                 )
-                showNotification(t('config_management.validation_unavailable_message', { message }), 'error')
+                setError(t('config_management.validation_unavailable_message', { message }))
                 return
             }
             if (!revisionStateRef.current.isCurrentRequest(request)) {
@@ -1434,7 +1439,11 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
 
             <div className={styles.workspaceShell}>
                 <div className={styles.content}>
-                    {error && <div className="error-box">{error}</div>}
+                    {error && (
+                        <div className="error-box" role="alert">
+                            {error}
+                        </div>
+                    )}
                     {!error && hasVisualModeError && (
                         <div className="error-box">
                             {t('config_management.visual_mode_unavailable_detail', { message: visualParseError })}
@@ -1590,6 +1599,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 loading={saving}
                 warnings={previewWarnings}
                 errors={validationErrors}
+                saveError={saveError}
                 getErrorAction={getValidationErrorAction}
             />
         </div>

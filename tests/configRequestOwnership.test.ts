@@ -95,6 +95,7 @@ function editorScope(serverYaml = 'debug: false\n', draft = 'debug: true\n') {
         setLoading: setter('loading'),
         setSaving: setter('saving'),
         setError: setter('error'),
+        setSaveError: setter('saveError'),
         setDiffModalOpen: setter('diffModalOpen'),
         setDiffOriginalYaml: setter('diffOriginalYaml'),
         setMergedYaml: setter('mergedYaml'),
@@ -204,10 +205,13 @@ test('management session lifetime uses ConfigPage validation, conflict preview a
         expect(state.mergedYaml).toContain('session-ttl-seconds: 3600 # lifetime')
         expect(validate).toHaveBeenCalledTimes(1)
         expect(put).not.toHaveBeenCalled()
+        validate.mockResolvedValueOnce({ valid: true, errors: [], warnings: ['server warning'] })
         await confirm(scope)()
         expect(put).toHaveBeenCalledTimes(1)
         expect(validate).toHaveBeenCalledTimes(2)
         expect(state.diffModalOpen).toBe(true)
+        expect(state.validationWarnings).toEqual(['config_management.config_changed', 'server warning'])
+        expect(scope.showNotification).not.toHaveBeenCalledWith('config_management.config_changed', 'warning')
         expect(state.mergedYaml).toContain('allow-remote: true # remote access')
         expect(state.mergedYaml).toContain('session-ttl-seconds: 3600 # lifetime')
         await confirm(scope)()
@@ -223,6 +227,63 @@ test('management session lifetime uses ConfigPage validation, conflict preview a
         validate.mockRestore()
         get.mockRestore()
     }
+})
+
+test.each(['reload', 'yaml', 'validation'] as const)(
+    'reports a failed conflict preview in the dialog and keeps the draft (%s)',
+    async failure => {
+        const { scope, state } = editorScope()
+        const draft = scope.preparedSaveRef.current?.content
+        scope.configFileApi.saveConfigYaml.mockRejectedValue(
+            Object.assign(new Error('config changed'), { status: 412 })
+        )
+        if (failure === 'reload') {
+            scope.configFileApi.fetchConfigYaml.mockRejectedValue(new Error('read failed'))
+        } else if (failure === 'yaml') {
+            scope.configFileApi.fetchConfigYaml.mockResolvedValue({ content: 'invalid: [', etag: 'latest' })
+        } else {
+            scope.configFileApi.validateConfigYaml.mockRejectedValue(new Error('validator offline'))
+        }
+        const message = {
+            reload: 'notification.refresh_failed: read failed',
+            yaml: 'config_management.visual_mode_latest_yaml_invalid',
+            validation: 'config_management.validation_unavailable: validator offline',
+        }[failure]
+
+        await confirm(scope)()
+
+        expect(state.diffModalOpen).toBe(true)
+        expect(state.validationWarnings).toEqual([])
+        expect(state.validationErrors).toEqual([{ field: '', message }])
+        expect(state.dirty).toBe(true)
+        expect(state.content).toBe(draft)
+        expect(state.saving).toBe(false)
+        expect(scope.preparedSaveRef.current).toBeNull()
+        expect(scope.showNotification).not.toHaveBeenCalled()
+        await confirm(scope)()
+        expect(scope.configFileApi.saveConfigYaml).toHaveBeenCalledTimes(1)
+    }
+)
+
+test('reports a rejected save in the open preview and allows the same draft to be retried', async () => {
+    const { scope, state } = editorScope()
+    const draft = scope.preparedSaveRef.current
+    scope.configFileApi.saveConfigYaml.mockRejectedValueOnce(
+        Object.assign(new Error('request rejected'), { status: 422 })
+    )
+
+    await confirm(scope)()
+    expect(state.saveError).toBe('notification.save_failed: request rejected')
+    expect(scope.preparedSaveRef.current).toBe(draft)
+    expect(state.saving).toBe(false)
+    expect(scope.showNotification).not.toHaveBeenCalled()
+
+    scope.configFileApi.fetchConfigYaml.mockResolvedValue({ content: 'debug: true\n', etag: 'saved' })
+    await confirm(scope)()
+    expect(scope.configFileApi.saveConfigYaml).toHaveBeenCalledTimes(2)
+    expect(state.saveError).toBe('')
+    expect(state.diffModalOpen).toBe(false)
+    expect(state.dirty).toBe(false)
 })
 
 test('resolves inherited alias fields in both configuration validation paths', async () => {

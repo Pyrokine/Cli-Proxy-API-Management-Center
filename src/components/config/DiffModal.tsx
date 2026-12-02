@@ -15,6 +15,7 @@ type DiffModalProps = {
     loading?: boolean
     warnings?: string[]
     errors?: Array<{ field: string; message: string }>
+    saveError?: string
     getErrorAction?: (field: string) => (() => void) | undefined
 }
 
@@ -203,6 +204,7 @@ export function DiffModal({
     loading = false,
     warnings = [],
     errors = [],
+    saveError,
     getErrorAction,
 }: DiffModalProps) {
     const { t } = useTranslation()
@@ -230,8 +232,13 @@ export function DiffModal({
             }
         >
             <div className={styles.content}>
+                {saveError && (
+                    <div className={styles.validationErrors} role="alert">
+                        {saveError}
+                    </div>
+                )}
                 {errors.length > 0 && (
-                    <div className={styles.validationErrors}>
+                    <div className={styles.validationErrors} role="alert">
                         <strong>{t('config_management.validation.errors_title')}</strong>
                         <ul>
                             {errors.map((err, i) => {

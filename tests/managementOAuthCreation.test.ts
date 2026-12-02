@@ -378,6 +378,7 @@ function editor() {
         setDirty: setter('dirty'),
         setContent: setter('content'),
         setError: setter('error'),
+        setSaveError: setter('saveError'),
         setDiffModalOpen: setter('diffModalOpen'),
         setDiffOriginalYaml: setter('diffOriginalYaml'),
         setMergedYaml: setter('mergedYaml'),
