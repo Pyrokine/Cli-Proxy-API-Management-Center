@@ -117,6 +117,21 @@
             font-size: $font-size-xs;
             white-space: nowrap;
         }
+
+        @include mobile {
+            flex-wrap: wrap;
+            padding-block: $spacing-sm;
+
+            span {
+                flex-basis: 100%;
+            }
+
+            code {
+                max-width: 100%;
+                overflow-wrap: anywhere;
+                white-space: normal;
+            }
+        }
     }
 }
 
@@ -779,8 +794,13 @@
 .fieldChangeHeader,
 .fieldChange {
     display: grid;
-    grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: 120px repeat(2, minmax(0, 1fr));
     gap: $spacing-sm;
+
+    @include mobile {
+        grid-template-columns: minmax(0, 0.75fr) repeat(2, minmax(0, 1fr));
+        overflow-wrap: anywhere;
+    }
 }
 
 .fieldChangeHeader {
@@ -811,10 +831,6 @@
         white-space: pre-wrap;
         word-break: break-word;
     }
-
-    @include mobile {
-        grid-template-columns: minmax(0, 1fr);
-    }
 }
 
 .fieldName {
@@ -842,10 +858,23 @@
 .updateFooter {
     justify-content: space-between;
     width: 100%;
+
+    @include mobile {
+        flex-wrap: wrap;
+
+        > :global(.btn) {
+            width: auto;
+        }
+    }
 }
 
 .updatePager {
     justify-content: flex-end;
+
+    @include mobile {
+        margin-left: auto;
+        flex-wrap: wrap;
+    }
 }
 
 .updatePrimaryAction {

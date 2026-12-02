@@ -1940,6 +1940,7 @@ export function ModelManagementPage() {
                 open={editDraft !== null}
                 title={editDraft?.originalModel ?? ''}
                 onClose={() => setEditDraft(null)}
+                closeDisabled={Boolean(savingModel)}
                 width={720}
                 footer={
                     <div className={styles.modalActions}>
@@ -2136,6 +2137,7 @@ export function ModelManagementPage() {
                 open={addDraft !== null}
                 title={t('model_management.add_model')}
                 onClose={() => setAddDraft(null)}
+                closeDisabled={Boolean(savingModel)}
                 width={620}
                 footer={
                     <div className={styles.modalActions}>
