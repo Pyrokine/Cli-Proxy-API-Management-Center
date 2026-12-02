@@ -171,6 +171,7 @@
 }
 
 .requestEventsTableWrapper {
+    container-type: inline-size;
     overflow-x: auto;
     overflow-y: hidden;
     border: 1px solid var(--border-color);
@@ -215,10 +216,7 @@
 
 .requestEventsDetailsCell {
     width: 8%;
-
-    :global(.btn) {
-        white-space: normal;
-    }
+    white-space: nowrap;
 }
 
 .requestEventsDetailsRow {
@@ -226,6 +224,12 @@
 
     > td {
         padding: 20px;
+
+        > div {
+            position: sticky;
+            left: 20px;
+            max-width: calc(100cqw - 40px);
+        }
     }
 }
 

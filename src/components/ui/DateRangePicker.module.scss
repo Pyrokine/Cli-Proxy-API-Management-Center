@@ -60,8 +60,12 @@
 
 .presets {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
-    margin-left: 4px;
+
+    @media (min-width: 721px) {
+        margin-left: 4px;
+    }
 }
 
 .preset {

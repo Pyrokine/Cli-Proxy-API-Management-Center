@@ -3,7 +3,8 @@ import { Button } from '@/components/ui/Button'
 import { IconRefreshCw } from '@/components/ui/icons'
 import styles from '@/pages/UsagePage.module.scss'
 import type { SummaryTimePoint, UsageSummary } from '@/services/api/usage'
-import { formatDateTime, formatUnixTimestamp } from '@/utils/format'
+import { getEffectiveTimezone } from '@/stores/useTimezoneStore'
+import { formatDateTime } from '@/utils/format'
 import { rateToColor, type ServiceHealthData, type StatusBlockDetail } from '@/utils/usage'
 import { type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -275,6 +276,11 @@ export function ServiceHealthCard({
     // would yield step=2 for cols=24h, packing 30-char date strings into a
     // 26px slot.
     const labelStep = Math.max(5, Math.floor(healthData.cols / 8))
+    const labelDate = new Intl.DateTimeFormat(i18n.language, {
+        month: 'numeric',
+        day: 'numeric',
+        timeZone: getEffectiveTimezone(),
+    })
 
     const status = hasData ? 'ready' : error ? 'error' : loading ? 'loading' : 'empty'
     const errorMessage = error instanceof Error ? error.message : typeof error === 'string' ? error : undefined
@@ -333,12 +339,9 @@ export function ServiceHealthCard({
                         if (!detail) {
                             return <span key={col} />
                         }
-                        const [datePart = ''] = formatUnixTimestamp(detail.startTime).split(' ')
-                        const dateBits = datePart.split('/')
-                        const label = dateBits.length >= 3 ? `${dateBits[1]}/${dateBits[2]}` : datePart
                         return (
                             <span key={col} className={styles.healthDateLabel}>
-                                {label}
+                                {labelDate.format(detail.startTime)}
                             </span>
                         )
                     })}
