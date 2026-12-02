@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.29.2-aug.2
+
+- Required server: CLIProxyAPI v8.0.23-aug.7
+
+### Release basis
+
+- Previous fork release: v1.29.2-aug.1 (`985446dc599125b9a43ccf9639cb05f63f8f4db5`)
+- Upstream release carried by the fork: v1.29.2 (`3866a16878b04c19627ef0db06a33f5cd79878cf`)
+- Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
+
+These fixes were made in this fork after v1.29.2-aug.1. The upstream version and minimum server version stay the same.
+
+### English
+
+- Credential cards use icon buttons for reauthorization and ChatGPT binding. Tooltips identify both actions, and the card controls stay in view on narrow screens.
+- Configuration conflicts show the updated diff in the save dialog. Confirmation and cancellation stay visible, and a rejected save can be retried with the same draft.
+- Header menus and the mobile sidebar stay usable on narrow screens. System refresh reads the current configuration, models, and access limits; notifications stay with the page that started the refresh.
+- Time filters and expanded request details stay readable on narrow screens. Service health dates follow the panel language and time zone.
+- The model editor stays open while a save is pending. Model comparison labels and image endpoints remain readable on narrow screens. The plugin manager reports the last known state when its wait ends.
+- Install the panel from version history or use `management.html`. GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+
+### 简体中文
+
+- 凭证卡的重新授权和 ChatGPT 绑定改为图标，悬停显示操作名称，窄屏仍可看到并操作底栏按钮
+- 保存发生并发冲突时，在弹窗内显示最新差异，「确认保存」和「取消」保持可见；服务器拒绝保存后，可以用原草稿重试
+- 窄屏的顶栏菜单和侧栏可正常操作；中心信息刷新会读取当前配置、模型和访问限制，离开页面后不再弹出旧请求的结果
+- 窄屏可使用时间筛选并查看展开的请求详情，服务健康日期按面板语言和时区显示
+- 模型保存期间保留编辑弹窗，窄屏可查看完整的默认值对比和图像端点；插件等待达到期限时显示最后一次读取的状态
+- 从版本历史安装面板，或使用 `management.html`；GitHub Latest 保留 v1.26.0-aug.6，供旧版更新器使用
+
 ## v1.29.2-aug.1
 
 - Required server: CLIProxyAPI v8.0.23-aug.7
