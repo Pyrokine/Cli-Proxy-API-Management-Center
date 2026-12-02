@@ -63,12 +63,16 @@ export async function waitForPluginStoreState(
         if (plugin && predicate(plugin, latest)) {
             return { response: latest, plugin, timedOut: false }
         }
-        if (Date.now() >= deadline) {
+        const pause = Math.min(intervalMs, deadline - Date.now())
+        if (pause > 0) {
+            await wait(pause, signal)
+        }
+        throwIfInactive()
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) {
             return { response: latest, plugin, timedOut: true }
         }
-        await wait(Math.min(intervalMs, Math.max(0, deadline - Date.now())), signal)
-        throwIfInactive()
-        latest = await pluginStoreApi.list({ signal, timeout: Math.max(1, deadline - Date.now()) })
+        latest = await pluginStoreApi.list({ signal, timeout: remaining })
     }
 }
 
@@ -80,11 +84,12 @@ export async function waitForPluginRuntimeState(
     intervalMs = PLUGIN_STATE_INTERVAL_MS
 ): Promise<{ response: Awaited<ReturnType<typeof pluginsApi.list>>; plugin: PluginEntry | null; timedOut: boolean }> {
     const deadline = Date.now() + timeoutMs
+    let remaining = Math.max(1, deadline - Date.now())
+    if (!isCurrent()) {
+        throw abortError()
+    }
     while (true) {
-        if (!isCurrent()) {
-            throw abortError()
-        }
-        const response = await pluginsApi.list({ timeout: Math.max(1, deadline - Date.now()) })
+        const response = await pluginsApi.list({ timeout: remaining })
         if (!isCurrent()) {
             throw abortError()
         }
@@ -92,9 +97,16 @@ export async function waitForPluginRuntimeState(
         if (plugin && predicate(plugin, response)) {
             return { response, plugin, timedOut: false }
         }
-        if (Date.now() >= deadline) {
+        const pause = Math.min(intervalMs, deadline - Date.now())
+        if (pause > 0) {
+            await wait(pause)
+        }
+        if (!isCurrent()) {
+            throw abortError()
+        }
+        remaining = deadline - Date.now()
+        if (remaining <= 0) {
             return { response, plugin, timedOut: true }
         }
-        await wait(Math.min(intervalMs, Math.max(0, deadline - Date.now())))
     }
 }

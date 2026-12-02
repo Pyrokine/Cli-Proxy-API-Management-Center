@@ -1243,6 +1243,12 @@ describe('plugin install polling connection ownership', () => {
         expect(budgets).toEqual([15000, 13500])
         expect(result.timedOut).toBe(false)
         expect(result.plugin?.registered).toBe(true)
+
+        budgets.length = 0
+        const expired = await callback(entry.id, entry.source_id, item => item.registered, 1500, 500, controller.signal)
+        expect(budgets).toEqual([1500])
+        expect(expired.timedOut).toBe(true)
+        expect(expired.plugin?.registered).toBe(false)
     })
     test('current matched state is returned without another request', async () => {
         const flow = polling()

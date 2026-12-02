@@ -985,6 +985,7 @@ test(
                 )
             ).timedOut
         ).toBe(true)
+        expect(calls).toBe(1)
         load = async () => {
             throw new Error('runtime list failed')
         }
