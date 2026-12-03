@@ -24,15 +24,17 @@ export async function copyToClipboard(text: string): Promise<boolean> {
         const textarea = document.createElement('textarea')
         textarea.value = text
         textarea.setAttribute('readonly', '')
-        textarea.style.position = 'fixed'
-        textarea.style.opacity = '0'
-        textarea.style.pointerEvents = 'none'
-        textarea.style.left = '-9999px'
-        textarea.style.top = '0'
-        textarea.style.width = '1px'
-        textarea.style.height = '1px'
-        textarea.style.padding = '0'
-        textarea.style.border = '0'
+        Object.assign(textarea.style, {
+            position: 'fixed',
+            opacity: '0',
+            pointerEvents: 'none',
+            left: '-9999px',
+            top: '0',
+            width: '1px',
+            height: '1px',
+            padding: '0',
+            border: '0',
+        })
 
         try {
             document.body.appendChild(textarea)

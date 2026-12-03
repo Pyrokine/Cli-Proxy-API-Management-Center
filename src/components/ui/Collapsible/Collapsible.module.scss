@@ -26,7 +26,7 @@
     }
 
     &:hover {
-        background: color-mix(in srgb, var(--accent-bg) 35%, transparent);
+        background: var(--bg-hover);
     }
 
     &:focus-visible {

@@ -9,24 +9,28 @@ export interface ModelEntry extends ModelAlias {
     preserveImportedThinkingRange?: boolean
 }
 
+const NUMERIC_DRAFT_KEYS = {
+    maxContextLength: 'maxContextLengthDraft',
+    min: 'thinkingMinDraft',
+    max: 'thinkingMaxDraft',
+} as const
+
+function isIntegerAtLeast(value: number, minimum: number): boolean {
+    return Number.isSafeInteger(value) && value >= minimum
+}
+
 export const updateModelNumericField = (
     entry: ModelEntry,
     field: 'maxContextLength' | 'min' | 'max',
     value: string
 ): ModelEntry => {
-    const draftKey =
-        field === 'maxContextLength'
-            ? 'maxContextLengthDraft'
-            : field === 'min'
-              ? 'thinkingMinDraft'
-              : 'thinkingMaxDraft'
+    const draftKey = NUMERIC_DRAFT_KEYS[field]
     const trimmed = value.trim()
     const parsed = Number(trimmed)
     const updated = { ...entry }
-    if (
-        trimmed &&
-        (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(parsed) || (field === 'maxContextLength' && parsed === 0))
-    ) {
+    const minimum = field === 'maxContextLength' ? 1 : 0
+    const validInteger = /^\d+$/.test(trimmed) && isIntegerAtLeast(parsed, minimum)
+    if (trimmed && !validInteger) {
         updated[draftKey] = value
         return updated
     }
@@ -52,23 +56,18 @@ export const updateModelNumericField = (
 
 export const getModelEntriesValidationKey = (entries: ModelEntry[]): string | undefined => {
     for (const entry of entries) {
-        if (!entry.name.trim()) {
+        if (entry.name.trim().length === 0) {
             continue
         }
-        if (
-            entry.maxContextLengthDraft !== undefined ||
-            (entry.maxContextLength !== undefined &&
-                (!Number.isSafeInteger(entry.maxContextLength) || entry.maxContextLength < 1))
-        ) {
+        const contextLength = entry.maxContextLength
+        const invalidContext = contextLength !== undefined && !isIntegerAtLeast(contextLength, 1)
+        if (entry.maxContextLengthDraft !== undefined || invalidContext) {
             return 'ai_providers.model_context_invalid'
         }
         const min = entry.thinking?.min
         const max = entry.thinking?.max
-        if (
-            entry.thinkingMinDraft !== undefined ||
-            entry.thinkingMaxDraft !== undefined ||
-            [min, max].some(bound => bound !== undefined && (!Number.isSafeInteger(bound) || bound < 0))
-        ) {
+        const invalidBound = [min, max].some(bound => bound !== undefined && !isIntegerAtLeast(bound, 0))
+        if (entry.thinkingMinDraft !== undefined || entry.thinkingMaxDraft !== undefined || invalidBound) {
             return 'ai_providers.model_thinking_budget_invalid'
         }
         if ((min ?? 0) > (max ?? 0) && !entry.preserveImportedThinkingRange) {

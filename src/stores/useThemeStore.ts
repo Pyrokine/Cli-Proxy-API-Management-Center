@@ -3,10 +3,11 @@
  * 从原项目 src/modules/theme.js 迁移
  */
 
+import { optionalLocalStorage } from '@/services/storage/optionalLocalStorage'
 import type { Theme } from '@/types'
 import { STORAGE_KEY_THEME } from '@/utils/constants'
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
 
 type ResolvedTheme = 'light' | 'dark'
 type AppliedTheme = ResolvedTheme | 'white'
@@ -109,6 +110,7 @@ export const useThemeStore = create<ThemeState>()(
         }),
         {
             name: STORAGE_KEY_THEME,
+            storage: createJSONStorage(() => optionalLocalStorage),
         }
     )
 )

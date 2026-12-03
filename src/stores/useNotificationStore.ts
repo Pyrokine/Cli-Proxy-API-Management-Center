@@ -38,6 +38,9 @@ interface PersistentNotificationOptions {
 }
 
 interface NotificationState {
+    sessionRevision: number
+    clearSession: () => void
+
     // Toast 通知
     notifications: Notification[]
     showNotification: (message: string, type?: NotificationType, duration?: number) => void
@@ -71,6 +74,15 @@ interface NotificationState {
 }
 
 export const useNotificationStore = create<NotificationState>((set, get) => ({
+    sessionRevision: 0,
+    clearSession: () =>
+        set(state => ({
+            sessionRevision: state.sessionRevision + 1,
+            notifications: [],
+            confirmation: { isOpen: false, isLoading: false, options: null },
+            persistentNotifications: [],
+            panelOpen: false,
+        })),
     notifications: [],
     confirmation: {
         isOpen: false,
@@ -111,13 +123,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     },
 
     hideConfirmation: () => {
-        set(state => ({
-            confirmation: {
-                ...state.confirmation,
-                isOpen: false,
-                options: null, // Cleanup
-            },
-        }))
+        set({ confirmation: { isOpen: false, isLoading: false, options: null } })
     },
 
     setConfirmationLoading: loading => {

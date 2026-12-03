@@ -44,9 +44,13 @@ function NotificationCard({
                 return
             }
             const rect = cardRef.current?.getBoundingClientRect()
-            const hovering =
-                rect && clientX >= rect.left && clientX < rect.right && clientY >= rect.top && clientY < rect.bottom
-            readableTimer.setPaused('hover', Boolean(hovering))
+            if (!rect) {
+                readableTimer.setPaused('hover', false)
+                return
+            }
+            const withinWidth = clientX >= rect.left && clientX < rect.right
+            const withinHeight = clientY >= rect.top && clientY < rect.bottom
+            readableTimer.setPaused('hover', withinWidth && withinHeight)
         }
         const clearHover = ({ pointerType }: PointerEvent) => {
             if (pointerType !== 'touch') {

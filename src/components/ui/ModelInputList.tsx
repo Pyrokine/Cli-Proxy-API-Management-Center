@@ -120,14 +120,20 @@ export function ModelInputList({
             lastEntryRef.current?.focus()
         }
     }, [entries])
-    const advancedFlags = ADVANCED_BOOLEAN_FIELDS.filter(
-        ({ field }) =>
-            field === 'forceMapping' ||
-            (field === 'isCompat' && provider !== 'vertex') ||
-            (field === 'supportConfigurationUpdate' && provider === 'codex') ||
-            (field === 'image' && provider === 'openai') ||
-            (field === 'openapi' && provider === 'vertex' && vertexOpenAPIAvailable)
-    )
+    const advancedFlags = ADVANCED_BOOLEAN_FIELDS.filter(({ field }) => {
+        switch (field) {
+            case 'forceMapping':
+                return true
+            case 'isCompat':
+                return provider !== 'vertex'
+            case 'supportConfigurationUpdate':
+                return provider === 'codex'
+            case 'image':
+                return provider === 'openai'
+            case 'openapi':
+                return provider === 'vertex' && vertexOpenAPIAvailable
+        }
+    })
 
     const updateMetadata = (index: number, patch: Partial<ModelEntry>) => {
         onChange(currentEntries.map((entry, idx) => (idx === index ? { ...entry, ...patch } : entry)))
@@ -155,11 +161,12 @@ export function ModelInputList({
             if (idx !== index) {
                 return entry
             }
+            if (field === 'levels') {
+                const levels = Array.isArray(value) ? value.map(String) : []
+                return { ...entry, thinking: { ...entry.thinking, levels } }
+            }
             const updated = { ...entry }
-            const thinking =
-                field === 'levels'
-                    ? { ...entry.thinking, levels: Array.isArray(value) ? value.map(String) : [] }
-                    : normalizeModelThinking({ ...entry.thinking, [field]: value })
+            const thinking = normalizeModelThinking({ ...entry.thinking, [field]: value })
             if (thinking) {
                 updated.thinking = thinking
             } else {
@@ -182,13 +189,12 @@ export function ModelInputList({
                 delete next.preserveImportedThinkingRange
                 if (mode === 'inherit') {
                     delete next.thinking
+                } else if (mode === 'empty') {
+                    next.thinking = {}
+                } else if (entry.thinking && Object.keys(entry.thinking).length > 0) {
+                    next.thinking = { ...entry.thinking }
                 } else {
-                    next.thinking =
-                        mode === 'empty'
-                            ? {}
-                            : entry.thinking && Object.keys(entry.thinking).length
-                              ? { ...entry.thinking }
-                              : { min: 0, max: 0 }
+                    next.thinking = { min: 0, max: 0 }
                 }
                 return next
             })
@@ -241,6 +247,9 @@ export function ModelInputList({
                 )}
                 {visibleEntries.map(({ entry, index }) => {
                     const validationKey = getModelEntriesValidationKey([entry])
+                    const hasOverrides = entry.thinking && Object.keys(entry.thinking).length > 0
+                    const explicitMode = hasOverrides ? 'override' : 'empty'
+                    const thinkingMode = entry.thinking === undefined ? 'inherit' : explicitMode
                     return (
                         <Fragment key={index}>
                             <div
@@ -337,13 +346,7 @@ export function ModelInputList({
                                             <label className={styles.metadataField}>
                                                 <span>{t('ai_providers.model_thinking_mode')}</span>
                                                 <Select
-                                                    value={
-                                                        entry.thinking === undefined
-                                                            ? 'inherit'
-                                                            : Object.keys(entry.thinking).length === 0
-                                                              ? 'empty'
-                                                              : 'override'
-                                                    }
+                                                    value={thinkingMode}
                                                     options={[
                                                         {
                                                             value: 'inherit',

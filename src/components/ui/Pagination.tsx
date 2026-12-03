@@ -95,22 +95,26 @@ export function Pagination({
                     {t('pagination.prev')}
                 </button>
 
-                {pages.map((p, idx) =>
-                    p === 'ellipsis' ? (
-                        <span key={`e${idx}`} className={styles.ellipsis}>
-                            &hellip;
-                        </span>
-                    ) : (
+                {pages.map((pageNumber, index) => {
+                    if (pageNumber === 'ellipsis') {
+                        return (
+                            <span key={`e${index}`} className={styles.ellipsis}>
+                                &hellip;
+                            </span>
+                        )
+                    }
+                    const isCurrent = pageNumber === safePage
+                    return (
                         <button
-                            key={p}
-                            className={`${styles.pageBtn} ${p === safePage ? styles.pageBtnActive : ''}`}
-                            onClick={() => onPageChange(p)}
-                            aria-current={p === safePage ? 'page' : undefined}
+                            key={pageNumber}
+                            className={`${styles.pageBtn} ${isCurrent ? styles.pageBtnActive : ''}`}
+                            onClick={() => onPageChange(pageNumber)}
+                            aria-current={isCurrent ? 'page' : undefined}
                         >
-                            {p}
+                            {pageNumber}
                         </button>
                     )
-                )}
+                })}
 
                 <button
                     className={styles.pageBtn}

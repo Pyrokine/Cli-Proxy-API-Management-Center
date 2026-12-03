@@ -3,11 +3,18 @@
  * 从原项目 src/utils/array.js, dom.js, html.js 迁移
  */
 
+const ID_RANDOM_RADIX = 36
+const ID_RANDOM_MAX_LENGTH = 9
+
 /**
  * 生成唯一 ID
  */
 export function generateId(): string {
-    return `${Date.now()}-${Math.random().toString(36).substring(2, 11)}`
+    const now = Date.now()
+    const random = Math.random()
+        .toString(ID_RANDOM_RADIX)
+        .substring(2, 2 + ID_RANDOM_MAX_LENGTH)
+    return `${now}-${random}`
 }
 
 /**

@@ -42,12 +42,11 @@ export function MultiSelect({
 
     // Clear search when dropdown closes
     const [prevOpen, setPrevOpen] = useState(isOpen)
-    if (prevOpen && !isOpen) {
-        setPrevOpen(false)
-        setSearch('')
-    }
-    if (!prevOpen && isOpen) {
-        setPrevOpen(true)
+    if (prevOpen !== isOpen) {
+        setPrevOpen(isOpen)
+        if (!isOpen) {
+            setSearch('')
+        }
     }
 
     useEffect(() => {
@@ -59,22 +58,22 @@ export function MultiSelect({
     const selectedSet = useMemo(() => new Set(values), [values])
     const isAllSelected = values.length === 0
 
+    const query = search.trim()
     const filteredOptions = useMemo(() => {
-        if (!search.trim()) {
+        if (query.length === 0) {
             return options
         }
-        const query = search.trim().toLowerCase()
-        return options.filter(opt => opt.label.toLowerCase().includes(query))
-    }, [options, search])
+        const normalizedQuery = query.toLowerCase()
+        return options.filter(opt => opt.label.toLowerCase().includes(normalizedQuery))
+    }, [options, query])
 
     const showSearch = options.length > 8
 
     const highlightMatch = useCallback(
         (text: string): ReactNode => {
-            if (!search.trim()) {
+            if (query.length === 0) {
                 return text
             }
-            const query = search.trim()
             const idx = text.toLowerCase().indexOf(query.toLowerCase())
             if (idx === -1) {
                 return text
@@ -87,7 +86,7 @@ export function MultiSelect({
                 </>
             )
         },
-        [search]
+        [query]
     )
 
     const handleOptionClick = useCallback(
@@ -177,7 +176,7 @@ export function MultiSelect({
                             autoComplete="off"
                         />
                     )}
-                    {!search.trim() && (
+                    {query.length === 0 && (
                         <button
                             type="button"
                             role="option"
@@ -189,26 +188,25 @@ export function MultiSelect({
                             <span>{allLabel ?? placeholder ?? t('multi_select.all')}</span>
                         </button>
                     )}
-                    {filteredOptions.length === 0 ? (
+                    {filteredOptions.length === 0 && (
                         <div className={styles.emptyResult}>{t('multi_select.no_match')}</div>
-                    ) : (
-                        filteredOptions.map(opt => {
-                            const active = selectedSet.has(opt.value)
-                            return (
-                                <button
-                                    key={opt.value}
-                                    type="button"
-                                    role="option"
-                                    aria-selected={active}
-                                    className={`${styles.option} ${active ? styles.optionActive : ''}`}
-                                    onClick={() => handleOptionClick(opt.value)}
-                                >
-                                    <span className={styles.optionCheck}>{active && <IconCheck size={14} />}</span>
-                                    <span className={styles.optionLabel}>{highlightMatch(opt.label)}</span>
-                                </button>
-                            )
-                        })
                     )}
+                    {filteredOptions.map(opt => {
+                        const active = selectedSet.has(opt.value)
+                        return (
+                            <button
+                                key={opt.value}
+                                type="button"
+                                role="option"
+                                aria-selected={active}
+                                className={`${styles.option} ${active ? styles.optionActive : ''}`}
+                                onClick={() => handleOptionClick(opt.value)}
+                            >
+                                <span className={styles.optionCheck}>{active && <IconCheck size={14} />}</span>
+                                <span className={styles.optionLabel}>{highlightMatch(opt.label)}</span>
+                            </button>
+                        )
+                    })}
                 </DropdownPanel>
             )}
         </div>

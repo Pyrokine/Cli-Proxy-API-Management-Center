@@ -900,6 +900,7 @@ export default {
         batch_disable: 'Disable',
         prefix_proxy_button: 'Edit Auth Fields',
         auth_field_editor_title: 'Edit Auth Fields - {{name}}',
+        edit_file_missing: 'This credential file is no longer available',
         auth_field_viewer_title: 'Auth Field Details - {{name}}',
         runtime_only_readonly_hint:
             'This credential exists only in server runtime and has no downloadable auth file. ' +
@@ -1599,12 +1600,13 @@ export default {
         request_events_response_url_no_response: 'No upstream response received',
         request_events_response_url_source: 'URL evidence',
         request_events_service_class: 'Processing mode',
+        request_events_upstream_mode: 'Processing mode (upstream response)',
         request_events_redirect_target: 'Final response URL',
         request_events_usage_cost: 'Usage / cost',
         request_events_result_duration: 'Result / duration',
         request_events_request_summary: 'Request',
         request_events_speed_filter_unsupported:
-            'The server did not confirm speed filtering. Upgrade the server and retry.',
+            'The server did not confirm filtering by actual processing mode. Upgrade the server and retry.',
         request_events_actual_speed: 'Actual processing mode',
         request_events_speed_standard: 'Standard',
         request_events_speed_fast: 'Fast',
@@ -1671,6 +1673,10 @@ export default {
         range_30d: 'Last 30 Days',
         range_from: 'From',
         range_to: 'To',
+        range_date_part: '{{bound}} date',
+        range_time_part: '{{bound}} time (24-hour)',
+        range_date_time_hint: 'Browser local time, 24-hour (e.g. 17:45:06.125)',
+        range_date_time_invalid: 'Enter a valid date and time. The previous range is still applied.',
         filter_all: 'All',
         clear_filters: 'Clear Filters',
         auto_refresh: 'Auto Refresh',
@@ -1970,7 +1976,9 @@ export default {
         oldest: 'Oldest',
         no_requests: 'No requests',
         refresh: 'Refresh',
-        daily_buckets: 'Grouped by UTC day within the selected range',
+        daily_buckets: '1 UTC day per cell',
+        hourly_buckets: '1 hour per cell',
+        page: 'Page {{page}} of {{total}}',
     },
     logs: {
         request_log_disabled_status: 'Full request logging is off; failed requests are still recorded',
@@ -2400,6 +2408,9 @@ export default {
         save_committed_runtime_failed:
             'Configuration was saved but could not be applied. The saved configuration has been reloaded. ' +
             'Check the service status.',
+        save_committed_directory_sync_failed:
+            'The new configuration was written and reloaded. ' +
+            'Directory sync failed; check the filesystem before restarting.',
         save_result_uncertain:
             'The save result could not be confirmed. Your draft is retained. ' +
             'Reload the configuration before saving again.',
@@ -2983,25 +2994,24 @@ export default {
                 model_limit_button: 'Model limits',
                 model_limit_title: 'Model access limits',
                 model_limit_hint:
-                    'All models are allowed by default, including new models. Move models to the right to deny ' +
-                    'this key access.',
+                    'Move a runtime-ready model to the deny list to block it for this key. ' +
+                    'Other access rules still apply to models on the left.',
                 model_limit_search: 'Search models or providers',
                 model_limit_count: '{{count}} models denied',
-                model_limit_allowed: 'Allowed access (default)',
-                model_limit_blocked: 'Denied access (blacklist)',
+                model_limit_allowed: 'Not on the deny list',
+                model_limit_blocked: 'On the deny list',
                 model_limit_move_blocked: 'Move to denied',
-                model_limit_move_allowed: 'Restore access',
-                model_limit_block_all: 'Deny all',
-                model_limit_allow_all: 'Allow all',
-                model_limit_allowed_empty: 'This key is denied access to all models and cannot make API requests',
+                model_limit_move_allowed: 'Remove from deny list',
+                model_limit_block_all: 'Deny all ready models',
+                model_limit_allow_all: 'Remove all ready models',
+                model_limit_allowed_empty: 'All runtime-ready models are on the deny list for this key',
                 model_limit_blocked_empty: 'No denied models. Move models here to block access.',
                 model_limit_search_empty_allowed: 'No matching models in allowed access',
                 model_limit_search_empty_blocked: 'No matching models in denied access',
-                model_limit_all_allowed: 'Model access: all allowed',
-                model_limit_blocked_summary: 'Model access: {{count}} models denied',
+                model_limit_all_allowed: 'Model deny list: empty',
+                model_limit_blocked_summary: 'Model deny list: {{count}}',
                 model_limit_unavailable_summary:
-                    '{{count}} models are globally disabled or currently unavailable and are excluded from the ' +
-                    'allowed list: {{models}}',
+                    '{{count}} models are not runtime-ready and are hidden from the editor: {{models}}',
                 model_limit_global_disabled_summary:
                     '{{count}} models are globally disabled and are hidden from allowed access',
                 model_alias_load_failed:
@@ -3010,8 +3020,7 @@ export default {
                 model_limit_loading: 'Loading model list',
                 model_limit_registry_empty: 'No configurable models',
                 model_limit_global_empty:
-                    'No models are currently requestable. Check enablement and runtime support in Model ' +
-                    'Management.',
+                    'No runtime-ready models. Check which models are enabled and have available credentials.',
                 model_limit_search_empty: 'No matching models',
                 model_catalog_disconnected: 'Management endpoint is disconnected. Model catalog cannot be loaded',
                 policy_button: 'Quota policy',
@@ -3441,6 +3450,9 @@ export default {
         confirm_downgrade: 'Downgrade CPA backend to {{version}}? This may cause compatibility issues.',
         confirm_upgrade_target: 'Upgrade {{target}} to {{version}}?',
         confirm_downgrade_target: 'Downgrade {{target}} to {{version}}? This may cause compatibility issues.',
+        confirm_downgrade_validation_pending:
+            'After confirmation, the server checks the target release and database formats ' +
+            'before replacing the current version.',
         confirm_upgrade_to: 'Confirm upgrade to {{version}}',
         confirm_downgrade_to: 'Confirm downgrade to {{version}}',
         confirm_target_version: 'Target version',
@@ -4249,9 +4261,11 @@ export default {
         recovery_warning_error: 'Original file error',
         provider_count: 'Providers',
         provider_count_hint: 'Grouped by model provider',
-        requestable_models: 'Requestable models',
+        requestable_models: 'Runtime-ready models',
         model_table_title: 'Models and price records',
-        requestable_summary: 'Models enabled, supported by the current service, and not blocked by access rules',
+        requestable_summary:
+            'Enabled with available credentials. ' +
+            'Access depends on the API key and eligible credentials for each request.',
         enabled_summary: '{{enabled}} enabled, {{disabled}} disabled',
         price_records: 'Price records',
         price_records_hint: '{{count}} price records are merged into the model table for cost calculation',
@@ -4275,7 +4289,7 @@ export default {
         group: 'Group',
         enabled: 'Enabled',
         enable_toggle: 'Enable toggle',
-        requestable: 'Requestable',
+        requestable: 'Runtime ready',
         alias: 'Alias',
         alias_channel: 'Alias channel',
         price: 'Price',
@@ -4326,7 +4340,6 @@ export default {
         source_builtin: 'Built-in',
         not_requestable_price: 'Cost only',
         not_requestable_disabled: 'Disabled',
-        not_requestable_access_restricted: 'Restricted by access rules',
         not_requestable_credentials_excluded: 'Credentials excluded',
         not_requestable_not_runtime: 'Not supported by the current service',
         not_requestable_quota_cooldown: 'All credentials are in quota cooldown',
@@ -4334,8 +4347,7 @@ export default {
         not_requestable_runtime_unavailable: 'Runtime unavailable',
         not_requestable_not_public: 'Not returned by /v1/models',
         enable_not_applicable: 'N/A',
-        enable_runtime_hint:
-            'Enabled state is saved; the model becomes requestable only when the current service supports ' + 'it',
+        enable_runtime_hint: 'A model shows as runtime-ready when enabled and credentials are available.',
         enable_not_runtime_hint:
             'The current service does not support requests for this model yet; you can still save the ' +
             'enabled state',
@@ -4344,7 +4356,7 @@ export default {
         enable_unavailable_channel_missing: 'This model cannot be edited through the enable toggle',
         enable_channel_missing: 'This model cannot be edited through the enable toggle',
         matrix_summary:
-            '{{providers}} providers · {{total}} models · {{requestable}} requestable · {{enabled}} enabled',
+            '{{providers}} providers · {{total}} models · {{requestable}} runtime-ready · {{enabled}} enabled',
         price_only_records: 'Price records',
         price_only_summary:
             '{{count}} records are used for cost calculation and do not mean the model is currently ' + 'requestable',
@@ -4432,9 +4444,8 @@ export default {
             'Manual OpenAI-compatible image models must have image: true in backend models[]. ' +
             'GPT Image 2 and the official GPT Image 2.5 and 2.6 Flare/Sunburst IDs are built in.',
         source_help:
-            'Saved models, prices, aliases, and enabled state come from backend models.json. ' +
-            'Runtime discovery adds models that have not been saved yet. Requestable is calculated from ' +
-            'enabled state, current service support, and API key / credential access rules.',
+            'The catalog includes saved and runtime-discovered models. ' +
+            'Prices are for billing. Access is checked per request.',
         user_created_summary: 'User-created model',
         alias_edit_hint: 'Edit these aliases by channel on the OAuth model aliases page',
         alias_channel_required: 'Enter a channel that supports OAuth aliases, such as codex or claude',

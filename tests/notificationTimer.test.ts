@@ -2,9 +2,50 @@ import { createNotificationTimer } from '@/components/common/notificationTimer'
 import { useNotificationStore } from '@/stores/useNotificationStore'
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { sourceInitializer } from './sourceCallbacks'
 
 const initialState = useNotificationStore.getInitialState()
 afterEach(() => useNotificationStore.setState(initialState, true))
+
+test('retiring a session clears notifications and an old confirmation cannot dismiss its replacement', async () => {
+    const undo = Promise.withResolvers<void>()
+    const store = useNotificationStore.getState()
+    const onConfirm = () => undo.promise
+    const session = store.sessionRevision
+    const file = 'components/common/ConfirmationModal.tsx'
+    const scope = { useNotificationStore, onConfirm, session }
+    const isCurrent = sourceInitializer<() => boolean>(file, 'isCurrent', scope)
+    const handleConfirm = sourceInitializer<() => Promise<void>>(file, 'handleConfirm', {
+        ...scope,
+        isCurrent,
+        confirmDisabled: false,
+        hideConfirmation: store.hideConfirmation,
+        setConfirmationLoading: store.setConfirmationLoading,
+    })
+    store.showNotification('old-session toast')
+    store.addPersistentNotification('old-session entry', 'info', 'connection')
+    store.togglePanel()
+    store.showConfirmation({ message: 'old-session prompt', onConfirm })
+    const pending = handleConfirm()
+    expect(useNotificationStore.getState().confirmation.isLoading).toBe(true)
+    store.clearSession()
+    expect(useNotificationStore.getState()).toMatchObject({
+        sessionRevision: session + 1,
+        notifications: [],
+        persistentNotifications: [],
+        panelOpen: false,
+        confirmation: { isOpen: false, isLoading: false, options: null },
+    })
+    store.showConfirmation({ message: 'new-session prompt', onConfirm: () => {} })
+    store.setConfirmationLoading(true)
+    undo.resolve()
+    await pending
+    expect(useNotificationStore.getState().confirmation).toMatchObject({
+        isOpen: true,
+        isLoading: true,
+        options: { message: 'new-session prompt' },
+    })
+})
 
 function createClock() {
     let now = 0

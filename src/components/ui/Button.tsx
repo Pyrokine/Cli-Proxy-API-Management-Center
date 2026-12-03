@@ -21,13 +21,8 @@ export function Button({
     ...rest
 }: PropsWithChildren<ButtonProps>) {
     const hasChildren = children !== null && children !== undefined && children !== false
-    const classes = [
-        'btn',
-        `btn-${variant}`,
-        size === 'sm' ? 'btn-sm' : size === 'xs' ? 'btn-xs' : '',
-        fullWidth ? 'btn-full' : '',
-        className,
-    ]
+    const sizeClass = size === 'sm' || size === 'xs' ? `btn-${size}` : ''
+    const classes = ['btn', `btn-${variant}`, sizeClass, fullWidth ? 'btn-full' : '', className]
         .filter(Boolean)
         .join(' ')
 

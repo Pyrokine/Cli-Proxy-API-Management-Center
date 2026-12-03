@@ -35,35 +35,38 @@ export function Input({
     const errorId = error ? `${inputId}-error` : undefined
     const describedBy = [rest['aria-describedby'], hintId, errorId].filter(Boolean).join(' ') || undefined
     const [secretVisible, setSecretVisible] = useState(false)
-    const resolvedType = secret ? (secretVisible ? 'text' : 'password') : type
+    const secretType = secretVisible ? 'text' : 'password'
+    const resolvedType = secret ? secretType : type
     const resolvedAutoComplete = secret ? (autoComplete ?? 'new-password') : autoComplete
     const resolvedSpellCheck = secret ? false : spellCheck
     const resolvedAutoCapitalize = secret ? (autoCapitalize ?? 'none') : autoCapitalize
     const resolvedAutoCorrect = secret ? (autoCorrect ?? 'off') : autoCorrect
-    const resolvedRightElement = secret ? (
-        <button
-            type="button"
-            onClick={() => setSecretVisible(value => !value)}
-            disabled={Boolean(rest.disabled)}
-            aria-label={t(secretVisible ? 'common.hide_value' : 'common.show_value')}
-            style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: 24,
-                height: 24,
-                padding: 0,
-                border: 0,
-                background: 'transparent',
-                color: 'var(--text-secondary)',
-                cursor: rest.disabled ? 'not-allowed' : 'pointer',
-            }}
-        >
-            {secretVisible ? <IconEyeOff size={16} /> : <IconEye size={16} />}
-        </button>
-    ) : (
-        rightElement
-    )
+    let resolvedRightElement = rightElement
+    if (secret) {
+        const Icon = secretVisible ? IconEyeOff : IconEye
+        resolvedRightElement = (
+            <button
+                type="button"
+                onClick={() => setSecretVisible(value => !value)}
+                disabled={Boolean(rest.disabled)}
+                aria-label={t(secretVisible ? 'common.hide_value' : 'common.show_value')}
+                style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: 24,
+                    height: 24,
+                    padding: 0,
+                    border: 0,
+                    background: 'transparent',
+                    color: 'var(--text-secondary)',
+                    cursor: rest.disabled ? 'not-allowed' : 'pointer',
+                }}
+            >
+                <Icon size={16} />
+            </button>
+        )
+    }
     const inputStyle = {
         ...(leftElement ? { paddingLeft: 32 } : {}),
         ...(resolvedRightElement ? { paddingRight: 36 } : {}),

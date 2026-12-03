@@ -31,7 +31,7 @@ export const lockScroll = () => {
         const html = document.documentElement
         const contentEl = resolveContentScrollContainer()
 
-        scrollLockSnapshot.scrollY = window.scrollY || window.pageYOffset || html.scrollTop || 0
+        scrollLockSnapshot.scrollY = window.scrollY || html.scrollTop
         scrollLockSnapshot.contentEl = contentEl
         scrollLockSnapshot.contentScrollTop = contentEl?.scrollTop ?? 0
         scrollLockSnapshot.bodyPosition = body.style.position

@@ -1,3 +1,4 @@
+import { optionalLocalStorage } from '@/services/storage/optionalLocalStorage'
 import { secureStorage } from '@/services/storage/secureStorage'
 import { encryptData } from '@/utils/encryption'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
@@ -49,6 +50,24 @@ afterEach(() => {
 })
 
 describe('secure storage lifecycle', () => {
+    test('browser-denied preferences remain optional for reads and writes', () => {
+        const check = () => {
+            expect(optionalLocalStorage.getItem('synthetic-theme')).toBeNull()
+            expect(() => optionalLocalStorage.setItem('synthetic-theme', 'dark')).not.toThrow()
+            expect(() => optionalLocalStorage.removeItem('synthetic-theme')).not.toThrow()
+        }
+        const denied = () => {
+            throw new DOMException('denied by synthetic policy', 'SecurityError')
+        }
+        Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: denied })
+        check()
+        Object.defineProperty(globalThis, 'localStorage', {
+            configurable: true,
+            value: { getItem: denied, setItem: denied, removeItem: denied },
+        })
+        check()
+    })
+
     test('does not write plaintext when Web Crypto is unavailable', async () => {
         browserWindow.isSecureContext = false
         localStorage.setItem('secret', 'plain::stale-local')

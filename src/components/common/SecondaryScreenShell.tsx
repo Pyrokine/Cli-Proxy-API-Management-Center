@@ -52,13 +52,9 @@ export const SecondaryScreenShell = forwardRef<HTMLDivElement, SecondaryScreenSh
     const floatingActionRef = useRef<HTMLDivElement | null>(null)
 
     useLayoutEffect(() => {
-        if (!shouldRenderFloatingAction) {
-            return
-        }
-
         const element = floatingActionRef.current
-        if (!element) {
-            return
+        if (!shouldRenderFloatingAction || !element) {
+            return undefined
         }
 
         const updateHeight = () => {

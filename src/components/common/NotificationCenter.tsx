@@ -40,7 +40,7 @@ function NotificationItem({
 }) {
     const sourceLabel = t(PERSISTENT_NOTIFICATION_SOURCES[item.source]?.labelKey ?? 'notifications.sources.unknown')
     return (
-        <div className={`${styles.item} ${!item.read ? styles.unread : ''}`} onClick={() => onClick(item.id)}>
+        <div className={`${styles.item} ${item.read ? '' : styles.unread}`} onClick={() => onClick(item.id)}>
             <span className={`${styles.itemDot} ${styles[item.type]}`} />
             <div className={styles.itemContent}>
                 <div className={styles.itemMessage}>{item.message}</div>
@@ -64,14 +64,19 @@ export function NotificationCenter() {
     const clearAllPersistent = useNotificationStore(s => s.clearAllPersistent)
     const unreadCount = useNotificationStore(s => s.unreadCount)
 
-    const { currentItems, currentPage, pageSize, goToPage, setPageSize } = usePagination(persistentNotifications, 5)
+    const pageSizes = [5, 10, 20]
+    const maxBadgeCount = 99
+    const { currentItems, currentPage, pageSize, goToPage, setPageSize } = usePagination(
+        persistentNotifications,
+        pageSizes[0]
+    )
     const count = unreadCount()
     const wrapperRef = useRef<HTMLDivElement>(null)
 
     // 点击外部关闭面板
     useEffect(() => {
         if (!panelOpen) {
-            return
+            return undefined
         }
         const handler = (e: MouseEvent) => {
             if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
@@ -99,7 +104,9 @@ export function NotificationCenter() {
                 className={styles.bellButton}
             >
                 <IconBell size={16} />
-                {count > 0 && <span className={styles.badge}>{count > 99 ? '99+' : count}</span>}
+                {count > 0 && (
+                    <span className={styles.badge}>{count > maxBadgeCount ? `${maxBadgeCount}+` : count}</span>
+                )}
             </Button>
 
             {panelOpen && (
@@ -141,7 +148,7 @@ export function NotificationCenter() {
                             total={persistentNotifications.length}
                             page={currentPage}
                             pageSize={pageSize}
-                            pageSizeOptions={[5, 10, 20]}
+                            pageSizeOptions={pageSizes}
                             onPageChange={goToPage}
                             onPageSizeChange={setPageSize}
                         />

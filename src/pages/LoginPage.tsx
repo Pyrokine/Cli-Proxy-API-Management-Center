@@ -92,8 +92,8 @@ const appendBackendDetail = (baseMessage: string, detail: string) => {
 type Translate = (key: string) => string
 
 const rateLimitDeadlineFromError = (error: unknown): number | null => {
-    const apiError = error as Partial<ApiError>
-    if (apiError.status !== 429) {
+    const apiError = error as Partial<ApiError> | null | undefined
+    if (apiError?.status !== 429) {
         return null
     }
     const explicitDeadline =
@@ -108,23 +108,23 @@ const rateLimitDeadlineFromError = (error: unknown): number | null => {
 }
 
 function getLocalizedErrorMessage(error: unknown, t: Translate): string {
-    const apiError = error as Partial<ApiError>
-    const status = typeof apiError.status === 'number' ? apiError.status : undefined
-    const code = typeof apiError.code === 'string' ? apiError.code : undefined
-    const message =
-        error instanceof Error
-            ? error.message
-            : typeof apiError.message === 'string'
-              ? apiError.message
-              : typeof error === 'string'
-                ? error
-                : ''
-    const backendDetail = readBackendErrorDetail(apiError.details) || readBackendErrorDetail(apiError.data) || message
+    const apiError = error as Partial<ApiError> | null | undefined
+    const status = typeof apiError?.status === 'number' ? apiError.status : undefined
+    const code = typeof apiError?.code === 'string' ? apiError.code : undefined
+    let message = ''
+    if (error instanceof Error) {
+        message = error.message
+    } else if (typeof apiError?.message === 'string') {
+        message = apiError.message
+    } else if (typeof error === 'string') {
+        message = error
+    }
+    const backendDetail = readBackendErrorDetail(apiError?.details) || readBackendErrorDetail(apiError?.data) || message
 
-    if (apiError.backendCode === 'management_session_unsupported') {
+    if (apiError?.backendCode === 'management_session_unsupported') {
         return t('login.error_session_unsupported')
     }
-    if (apiError.backendCode === 'management_session_invalid_response') {
+    if (apiError?.backendCode === 'management_session_invalid_response') {
         return t('login.error_session_response')
     }
     if (status === 429) {
@@ -241,13 +241,14 @@ export function LoginPage() {
 
     const presentRestoreResult = useEffectEvent((restored: boolean, error?: unknown) => {
         const state = useAuthStore.getState()
-        const warning = state.storageClearFailed
-            ? 'login.storage_clear_failed'
-            : state.storageRestoreFailed
-              ? 'login.storage_restore_failed'
-              : insecureStorage || state.storagePersistenceFailed
-                ? 'login.storage_warning'
-                : null
+        let warning: string | undefined
+        if (state.storageClearFailed) {
+            warning = 'login.storage_clear_failed'
+        } else if (state.storageRestoreFailed) {
+            warning = 'login.storage_restore_failed'
+        } else if (insecureStorage || state.storagePersistenceFailed) {
+            warning = 'login.storage_warning'
+        }
         if (restored && state.isAuthenticated) {
             if (warning) {
                 showNotification(t(warning), 'warning')
@@ -310,17 +311,18 @@ export function LoginPage() {
                 const storagePersistenceFailed = authState.storagePersistenceFailed
                 const storageClearFailed = authState.storageClearFailed
                 const storageUnavailable = insecureStorage || storagePersistenceFailed
-                const storageMessage = storageClearFailed
-                    ? t('login.storage_clear_failed')
-                    : storageUnavailable
-                      ? t('login.storage_warning')
-                      : ''
+                let storageMessage = ''
+                if (storageClearFailed) {
+                    storageMessage = t('login.storage_clear_failed')
+                } else if (storageUnavailable) {
+                    storageMessage = t('login.storage_warning')
+                }
                 setRememberPassword(rememberPassword && !storageUnavailable)
                 setStorageWarning(storageMessage)
                 const rateLimitStatus = await rateLimitsApi
                     .getStatus({ consumeFailedLoginNotices: true })
                     .catch((error: unknown) => {
-                        if ((error as Partial<ApiError>).status === 401) {
+                        if ((error as Partial<ApiError> | null | undefined)?.status === 401) {
                             throw error
                         }
                         return null
@@ -350,7 +352,7 @@ export function LoginPage() {
             } catch (err: unknown) {
                 const deadline = applyLoginError(err)
                 const message = getLocalizedErrorMessage(err, t)
-                const apiError = err as Partial<ApiError>
+                const apiError = err as Partial<ApiError> | null | undefined
                 if (useAuthStore.getState().storageClearFailed) {
                     const storageMessage = t('login.storage_clear_failed')
                     setStorageWarning(storageMessage)
@@ -358,7 +360,7 @@ export function LoginPage() {
                 }
                 showNotification(`${t('notification.login_failed')}: ${message}`, 'error')
                 addPersistentNotification(
-                    apiError.status === 429
+                    apiError?.status === 429
                         ? t('notifications.security_login_rate_limited', {
                               count: apiError.retryAfterSeconds ?? 0,
                           })
@@ -369,7 +371,7 @@ export function LoginPage() {
                     'security',
                     {
                         dedupeKey:
-                            apiError.status === 429
+                            apiError?.status === 429
                                 ? `security:login-rate-limited:${deadline ?? 0}`
                                 : 'security:login-failed:current',
                     }

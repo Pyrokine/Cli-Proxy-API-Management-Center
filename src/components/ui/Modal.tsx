@@ -113,7 +113,7 @@ export function Modal({
 
     useLayoutEffect(() => {
         if (!open) {
-            return
+            return undefined
         }
         if (closeTimerRef.current !== null) {
             window.clearTimeout(closeTimerRef.current)
@@ -135,7 +135,7 @@ export function Modal({
 
     useEffect(() => {
         if (open || !isVisible) {
-            return
+            return undefined
         }
         let cancelled = false
         queueMicrotask(() => {
@@ -192,7 +192,7 @@ export function Modal({
 
     useEffect(() => {
         if (!shouldLockScroll) {
-            return
+            return undefined
         }
         activeModalStack.push(modalId)
         lockScroll()
@@ -203,8 +203,9 @@ export function Modal({
     }, [modalId, shouldLockScroll])
 
     useEffect(() => {
-        if (!open || !isVisible || focusCapturedRef.current || typeof document === 'undefined') {
-            return
+        const shouldCaptureFocus = open && isVisible && !focusCapturedRef.current
+        if (!shouldCaptureFocus || typeof document === 'undefined') {
+            return undefined
         }
         const active = document.activeElement
         previousFocusRef.current = active instanceof HTMLElement ? active : null
@@ -237,7 +238,7 @@ export function Modal({
 
     useEffect(() => {
         if (!shouldLockScroll || typeof document === 'undefined') {
-            return
+            return undefined
         }
         const handleKeyDown = (event: KeyboardEvent) => {
             if (activeModalStack[activeModalStack.length - 1] !== modalId) {
@@ -265,12 +266,11 @@ export function Modal({
             const active = document.activeElement
             const first = elements[0]
             const last = elements[elements.length - 1]
-            if (event.shiftKey && (active === first || !dialog.contains(active))) {
+            const currentEdge = event.shiftKey ? first : last
+            if (active === currentEdge || !dialog.contains(active)) {
                 event.preventDefault()
-                last.focus({ preventScroll: true })
-            } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
-                event.preventDefault()
-                first.focus({ preventScroll: true })
+                const next = event.shiftKey ? last : first
+                next.focus({ preventScroll: true })
             }
         }
         document.addEventListener('keydown', handleKeyDown, true)

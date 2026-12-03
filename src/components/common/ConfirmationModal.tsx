@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 export function ConfirmationModal() {
     const { t } = useTranslation()
     const confirmation = useNotificationStore(state => state.confirmation)
+    const session = useNotificationStore(state => state.sessionRevision)
     const hideConfirmation = useNotificationStore(state => state.hideConfirmation)
     const setConfirmationLoading = useNotificationStore(state => state.setConfirmationLoading)
 
@@ -26,31 +27,37 @@ export function ConfirmationModal() {
         confirmDisabled = false,
     } = options
 
+    const isCurrent = () => {
+        const current = useNotificationStore.getState()
+        return current.sessionRevision === session && current.confirmation.options?.onConfirm === onConfirm
+    }
     const handleConfirm = async () => {
-        if (confirmDisabled) {
+        if (confirmDisabled || !isCurrent()) {
             return
         }
         try {
             setConfirmationLoading(true)
             await onConfirm()
-            hideConfirmation()
+            if (isCurrent()) {
+                hideConfirmation()
+            }
         } catch (error) {
             console.error('Confirmation action failed:', error)
-            // Optional: show error notification here if needed,
-            // but usually the calling component handles specific errors.
         } finally {
-            setConfirmationLoading(false)
+            if (isCurrent()) {
+                setConfirmationLoading(false)
+            }
         }
     }
 
     const handleCancel = () => {
-        if (isLoading) {
+        if (isLoading || !isCurrent()) {
             return
         }
-        if (onCancel) {
-            onCancel()
+        onCancel?.()
+        if (isCurrent()) {
+            hideConfirmation()
         }
-        hideConfirmation()
     }
 
     return (

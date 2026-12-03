@@ -5,7 +5,7 @@ import { UnsavedChangesBlockerHost } from '@/hooks/useUnsavedChangesGuard'
 import i18n from '@/i18n'
 import { LoginPage } from '@/pages/LoginPage'
 import { ProtectedRoute } from '@/router/ProtectedRoute'
-import { useLanguageStore, useThemeStore } from '@/stores'
+import { useLanguageStore, useNotificationStore, useThemeStore } from '@/stores'
 import React, { useEffect } from 'react'
 import { createHashRouter, Outlet } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
@@ -32,9 +32,10 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
 }
 
 function RootShell() {
+    const notificationSession = useNotificationStore(state => state.sessionRevision)
     return (
         <>
-            <NotificationContainer />
+            <NotificationContainer key={notificationSession} />
             <ConfirmationModal />
             <UnsavedChangesBlockerHost />
             <Outlet />

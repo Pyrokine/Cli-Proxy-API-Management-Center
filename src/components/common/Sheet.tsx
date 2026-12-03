@@ -52,6 +52,9 @@ interface SheetProps<T> {
     refreshingText?: string
 }
 
+const DEFAULT_PAGE_SIZE = 25
+const DEFAULT_PAGE_SIZES = [10, DEFAULT_PAGE_SIZE, 50, 100]
+
 function compareSortValue(left: string | number, right: string | number): number {
     if (typeof left === 'number' && typeof right === 'number') {
         return left - right
@@ -84,8 +87,8 @@ export function Sheet<T>({
     defaultSortKey,
     defaultSortDir = 'desc',
     pagination = false,
-    defaultPageSize = 25,
-    pageSizeOptions = [10, 25, 50, 100],
+    defaultPageSize = DEFAULT_PAGE_SIZE,
+    pageSizeOptions = DEFAULT_PAGE_SIZES,
     toolbarContent,
     summaryContent,
     footerContent,
@@ -167,8 +170,10 @@ export function Sheet<T>({
         const headerClassName = column.headerClassName
             ? `${styles.sortableHeader} ${column.headerClassName}`
             : styles.sortableHeader
-        const ariaSort: 'none' | 'ascending' | 'descending' =
-            sortKey === column.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+        const isSorted = sortKey === column.key
+        const isAscending = sortDir === 'asc'
+        const direction = isAscending ? 'ascending' : 'descending'
+        const sortIndicator = isAscending ? ' ▲' : ' ▼'
 
         if (!column.sortable) {
             return (
@@ -179,10 +184,10 @@ export function Sheet<T>({
         }
 
         return (
-            <th key={column.key} className={headerClassName} aria-sort={ariaSort}>
+            <th key={column.key} className={headerClassName} aria-sort={isSorted ? direction : 'none'}>
                 <button type="button" className={styles.sortHeaderButton} onClick={() => handleSort(column.key)}>
                     {column.header}
-                    {sortKey === column.key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
+                    {isSorted && sortIndicator}
                 </button>
             </th>
         )
@@ -208,9 +213,11 @@ export function Sheet<T>({
         return renderDefaultRow(row, index)
     }
 
+    const hasToolbar = Boolean(searchable || toolbarContent || summaryContent)
+
     return (
         <div className={rootClassName}>
-            {(searchable || toolbarContent || summaryContent) && (
+            {hasToolbar && (
                 <div className={styles.sheetToolbar}>
                     <div className={styles.sheetMeta}>{summaryContent}</div>
                     <div className={styles.sheetMeta}>

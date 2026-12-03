@@ -944,6 +944,16 @@ async function revokeSession(apiBase: string, sessionToken: string): Promise<voi
     }
 }
 
+function clearAuthViewState(): void {
+    useNotificationStore.getState().clearSession()
+    useConfigStore.getState().clearCache()
+    useModelsStore.getState().clearCache()
+    useQuotaStore.getState().clearQuotaCache()
+    useAuthFilesSummaryStore.getState().clear()
+    clearAuthFileModelsCache()
+    useUsageStatsStore.getState().clearUsageStats()
+}
+
 async function connect(
     credentials: LoginCredentials | RestorableAuthCredentials,
     set: StoreApi<AuthStoreState>['setState'],
@@ -959,12 +969,7 @@ async function connect(
     const storageWriteGeneration = authStorageWriteGeneration
     const isCurrent = () => storageWriteGeneration === authStorageWriteGeneration
     apiClient.setConfig({ apiBase })
-    useConfigStore.getState().clearCache()
-    useModelsStore.getState().clearCache()
-    useQuotaStore.getState().clearQuotaCache()
-    useAuthFilesSummaryStore.getState().clear()
-    clearAuthFileModelsCache()
-    useUsageStatsStore.getState().clearUsageStats()
+    clearAuthViewState()
     set({
         isAuthenticated: false,
         apiBase,
@@ -1235,12 +1240,7 @@ export const useAuthStore = create<AuthStoreState>()(
                 const storageCleanup = invalidateAuthenticationForActiveTransaction()
                 const logoutGeneration = authStorageWriteGeneration
                 apiClient.setConfig({ apiBase: '' })
-                useConfigStore.getState().clearCache()
-                useModelsStore.getState().clearCache()
-                useQuotaStore.getState().clearQuotaCache()
-                useAuthFilesSummaryStore.getState().clear()
-                clearAuthFileModelsCache()
-                useUsageStatsStore.getState().clearUsageStats()
+                clearAuthViewState()
                 set({
                     isAuthenticated: false,
                     apiBase: '',
@@ -1421,6 +1421,7 @@ if (typeof window !== 'undefined') {
             return
         }
         apiClient.invalidateSession()
+        useNotificationStore.getState().clearSession()
         restoreSessionPromise = null
         const storageCleanup = invalidateAuthenticationForActiveTransaction()
         const invalidationGeneration = authStorageWriteGeneration

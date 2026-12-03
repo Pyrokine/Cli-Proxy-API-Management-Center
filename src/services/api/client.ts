@@ -24,6 +24,11 @@ export const MANAGEMENT_SESSION_HEADER = 'X-CPA-Management-Session-Token'
 export const isManagementSessionToken = (value: unknown): value is string =>
     typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 
+const UUID_VERSION_RANDOM_BITS = 0x0f
+const UUID_V4_VERSION_BITS = 0x40
+const UUID_VARIANT_RANDOM_BITS = 0x3f
+const UUID_RFC_VARIANT_BITS = 0x80
+
 const OAUTH_CREATION_PATHS = new Set([
     '/anthropic-auth-url',
     '/codex-auth-url',
@@ -545,8 +550,8 @@ class ApiClient {
                 const readsBackMutation = typeof authScopedConfig.mutationReadback === 'function'
                 if (trackedWrite || (config.method === 'get' && (createsOAuthSession || readsBackMutation))) {
                     const bytes = crypto.getRandomValues(new Uint8Array(16))
-                    bytes[6] = (bytes[6] & 0x0f) | 0x40
-                    bytes[8] = (bytes[8] & 0x3f) | 0x80
+                    bytes[6] = (bytes[6] & UUID_VERSION_RANDOM_BITS) | UUID_V4_VERSION_BITS
+                    bytes[8] = (bytes[8] & UUID_VARIANT_RANDOM_BITS) | UUID_RFC_VARIANT_BITS
                     const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
                     const id =
                         this.readHeader(config.headers, ['X-CPA-Mutation-ID']) ??

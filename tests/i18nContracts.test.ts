@@ -474,22 +474,20 @@ describe('global i18n contract', () => {
     })
 
     test('describes the merged models.json and runtime-discovered catalog in every locale', () => {
-        const runtimeTerms = {
-            en: 'runtime',
-            ru: 'runtime',
-            'zh-CN': '运行时',
-            'zh-TW': '執行階段',
+        const terms = {
+            en: { saved: 'saved', runtime: 'runtime' },
+            ru: { saved: 'сохранённые', runtime: 'runtime', helpRuntime: 'во время работы' },
+            'zh-CN': { saved: '已保存', runtime: '运行时' },
+            'zh-TW': { saved: '已儲存', runtime: '執行階段' },
         } as const
-
-        localeNames.forEach(localeName => {
-            const descriptions = [
-                flatLocales[localeName]['model_management.total_models_hint'],
-                flatLocales[localeName]['model_management.source_help'],
-            ]
-            descriptions.forEach(description => {
-                expect(description).toContain('models.json')
-                expect(description.toLocaleLowerCase()).toContain(runtimeTerms[localeName])
-            })
-        })
+        for (const locale of localeNames) {
+            const { saved, runtime } = terms[locale]
+            const total = flatLocales[locale]['model_management.total_models_hint'].toLocaleLowerCase()
+            const help = flatLocales[locale]['model_management.source_help'].toLocaleLowerCase()
+            expect(total).toContain('models.json')
+            expect(total).toContain(runtime)
+            expect(help).toContain(saved)
+            expect(help).toContain(locale === 'ru' ? terms.ru.helpRuntime : runtime)
+        }
     })
 })

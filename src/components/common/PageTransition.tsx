@@ -48,6 +48,107 @@ type TransitionDirection = 'forward' | 'backward'
 
 type TransitionVariant = 'vertical' | 'ios'
 
+function animateTransitionLayers({
+    currentLayerEl,
+    exitingLayerEl,
+    transitionVariant,
+    isForward,
+    exitBaseY,
+}: {
+    currentLayerEl: HTMLElement
+    exitingLayerEl: HTMLElement | null
+    transitionVariant: TransitionVariant
+    isForward: boolean
+    exitBaseY: number
+}): AnimationPlaybackControlsWithThen[] {
+    const activeAnimations: AnimationPlaybackControlsWithThen[] = []
+    if (transitionVariant === 'ios') {
+        const exitToXPercent = isForward ? IOS_EXIT_TO_X_PERCENT_FORWARD : IOS_EXIT_TO_X_PERCENT_BACKWARD
+        const enterFromXPercent = isForward ? IOS_ENTER_FROM_X_PERCENT : IOS_ENTER_FROM_X_PERCENT_BACKWARD
+
+        if (exitingLayerEl) {
+            exitingLayerEl.style.transform = buildIosTransform(0, exitBaseY)
+            exitingLayerEl.style.opacity = '1'
+        }
+
+        currentLayerEl.style.transform = buildIosTransform(enterFromXPercent, 0)
+        currentLayerEl.style.opacity = '1'
+
+        const topLayerEl = isForward ? currentLayerEl : exitingLayerEl
+        if (topLayerEl) {
+            topLayerEl.style.boxShadow = IOS_SHADOW_VALUE
+        }
+
+        if (exitingLayerEl) {
+            activeAnimations.push(
+                animate(
+                    exitingLayerEl,
+                    {
+                        transform: [buildIosTransform(0, exitBaseY), buildIosTransform(exitToXPercent, exitBaseY)],
+                        opacity: [1, isForward ? IOS_EXIT_DIM_OPACITY : 1],
+                    },
+                    {
+                        duration: IOS_TRANSITION_DURATION,
+                        ease: easePower2Out,
+                    }
+                )
+            )
+        }
+
+        activeAnimations.push(
+            animate(
+                currentLayerEl,
+                {
+                    transform: [buildIosTransform(enterFromXPercent, 0), buildIosTransform(0, 0)],
+                    opacity: [1, 1],
+                },
+                {
+                    duration: IOS_TRANSITION_DURATION,
+                    ease: easePower2Out,
+                }
+            )
+        )
+    } else {
+        const enterFromY = isForward ? VERTICAL_TRAVEL_DISTANCE : -VERTICAL_TRAVEL_DISTANCE
+        const exitToY = -enterFromY
+        // Exit animation: fade out with slight movement (runs simultaneously)
+        if (exitingLayerEl) {
+            exitingLayerEl.style.transform = buildVerticalTransform(exitBaseY)
+            activeAnimations.push(
+                animate(
+                    exitingLayerEl,
+                    {
+                        transform: [buildVerticalTransform(exitBaseY), buildVerticalTransform(exitBaseY + exitToY)],
+                        opacity: [1, 0],
+                    },
+                    {
+                        duration: VERTICAL_TRANSITION_DURATION,
+                        ease: easeCircOut,
+                    }
+                )
+            )
+        }
+
+        // Enter animation: fade in with slight movement (runs simultaneously)
+        currentLayerEl.style.transform = buildVerticalTransform(enterFromY)
+        currentLayerEl.style.opacity = '0'
+        activeAnimations.push(
+            animate(
+                currentLayerEl,
+                {
+                    transform: [buildVerticalTransform(enterFromY), buildVerticalTransform(0)],
+                    opacity: [0, 1],
+                },
+                {
+                    duration: VERTICAL_TRANSITION_DURATION,
+                    ease: easeCircOut,
+                }
+            )
+        )
+    }
+    return activeAnimations
+}
+
 const getLayerKey = (location: Location) => `${location.key}:${location.pathname}${location.search}${location.hash}`
 
 export function PageTransition({
@@ -132,18 +233,10 @@ export function PageTransition({
         transitionDirectionRef.current = nextDirection
         transitionVariantRef.current = nextVariant
 
-        const shouldSkipExitLayer = (() => {
-            if (nextVariant !== 'ios' || nextDirection !== 'backward') {
-                return false
-            }
-            const normalizeSegments = (pathname: string) => pathname.split('/').filter(Boolean)
-            const fromSegments = normalizeSegments(currentLayerPathname ?? '')
-            const toSegments = normalizeSegments(location.pathname)
-            if (!fromSegments.length || !toSegments.length) {
-                return false
-            }
-            return fromSegments[0] === toSegments[0] && toSegments.length === 1
-        })()
+        const fromSection = currentLayerPathname?.split('/').find(Boolean)
+        const toSegments = location.pathname.split('/').filter(Boolean)
+        const isIosBack = nextVariant === 'ios' && nextDirection === 'backward'
+        const shouldSkipExitLayer = isIosBack && toSegments.length === 1 && fromSection === toSegments[0]
 
         setLayers(prev => {
             const variant = transitionVariantRef.current
@@ -179,7 +272,7 @@ export function PageTransition({
     // Run Motion animation when animating starts
     useLayoutEffect(() => {
         if (!isAnimating) {
-            return
+            return undefined
         }
 
         if (!currentLayerRef.current) {
@@ -188,7 +281,7 @@ export function PageTransition({
             nextLayersRef.current = null
             setLayers(prev => nextLayers ?? prev.filter(l => l.status !== 'exiting'))
             setIsAnimating(false)
-            return
+            return undefined
         }
 
         const currentLayerEl = currentLayerRef.current
@@ -207,10 +300,7 @@ export function PageTransition({
 
         const transitionDirection = transitionDirectionRef.current
         const isForward = transitionDirection === 'forward'
-        const enterFromY = isForward ? VERTICAL_TRAVEL_DISTANCE : -VERTICAL_TRAVEL_DISTANCE
-        const exitToY = isForward ? -VERTICAL_TRAVEL_DISTANCE : VERTICAL_TRAVEL_DISTANCE
         const exitBaseY = enterScrollOffset - exitScrollOffset
-        const activeAnimations: AnimationPlaybackControlsWithThen[] = []
         let cancelled = false
         let completed = false
         const completeTransition = () => {
@@ -230,91 +320,16 @@ export function PageTransition({
 
         if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
             completeTransition()
-            return
+            return undefined
         }
 
-        if (transitionVariant === 'ios') {
-            const exitToXPercent = isForward ? IOS_EXIT_TO_X_PERCENT_FORWARD : IOS_EXIT_TO_X_PERCENT_BACKWARD
-            const enterFromXPercent = isForward ? IOS_ENTER_FROM_X_PERCENT : IOS_ENTER_FROM_X_PERCENT_BACKWARD
-
-            if (exitingLayerEl) {
-                exitingLayerEl.style.transform = buildIosTransform(0, exitBaseY)
-                exitingLayerEl.style.opacity = '1'
-            }
-
-            currentLayerEl.style.transform = buildIosTransform(enterFromXPercent, 0)
-            currentLayerEl.style.opacity = '1'
-
-            const topLayerEl = isForward ? currentLayerEl : exitingLayerEl
-            if (topLayerEl) {
-                topLayerEl.style.boxShadow = IOS_SHADOW_VALUE
-            }
-
-            if (exitingLayerEl) {
-                activeAnimations.push(
-                    animate(
-                        exitingLayerEl,
-                        {
-                            transform: [buildIosTransform(0, exitBaseY), buildIosTransform(exitToXPercent, exitBaseY)],
-                            opacity: [1, isForward ? IOS_EXIT_DIM_OPACITY : 1],
-                        },
-                        {
-                            duration: IOS_TRANSITION_DURATION,
-                            ease: easePower2Out,
-                        }
-                    )
-                )
-            }
-
-            activeAnimations.push(
-                animate(
-                    currentLayerEl,
-                    {
-                        transform: [buildIosTransform(enterFromXPercent, 0), buildIosTransform(0, 0)],
-                        opacity: [1, 1],
-                    },
-                    {
-                        duration: IOS_TRANSITION_DURATION,
-                        ease: easePower2Out,
-                    }
-                )
-            )
-        } else {
-            // Exit animation: fade out with slight movement (runs simultaneously)
-            if (exitingLayerEl) {
-                exitingLayerEl.style.transform = buildVerticalTransform(exitBaseY)
-                activeAnimations.push(
-                    animate(
-                        exitingLayerEl,
-                        {
-                            transform: [buildVerticalTransform(exitBaseY), buildVerticalTransform(exitBaseY + exitToY)],
-                            opacity: [1, 0],
-                        },
-                        {
-                            duration: VERTICAL_TRANSITION_DURATION,
-                            ease: easeCircOut,
-                        }
-                    )
-                )
-            }
-
-            // Enter animation: fade in with slight movement (runs simultaneously)
-            currentLayerEl.style.transform = buildVerticalTransform(enterFromY)
-            currentLayerEl.style.opacity = '0'
-            activeAnimations.push(
-                animate(
-                    currentLayerEl,
-                    {
-                        transform: [buildVerticalTransform(enterFromY), buildVerticalTransform(0)],
-                        opacity: [0, 1],
-                    },
-                    {
-                        duration: VERTICAL_TRANSITION_DURATION,
-                        ease: easeCircOut,
-                    }
-                )
-            )
-        }
+        const activeAnimations = animateTransitionLayers({
+            currentLayerEl,
+            exitingLayerEl,
+            transitionVariant,
+            isForward,
+            exitBaseY,
+        })
 
         // 浏览器在后台 tab 中会节流 WAAPI 动画，导致 .finished 永远不 resolve
         // 增加超时保底，确保转场在预期时间内一定完成
@@ -339,13 +354,14 @@ export function PageTransition({
         }
         document.addEventListener('visibilitychange', handleVisibilityChange)
 
-        void Promise.all(activeAnimations.map(animation => animation.finished.catch(() => undefined))).then(() => {
-            clearTimeout(safetyTimeout)
-            if (cancelled) {
-                return
-            }
-            completeTransition()
-        })
+        Promise.allSettled(activeAnimations.map(animation => animation.finished))
+            .then(() => {
+                clearTimeout(safetyTimeout)
+                if (!cancelled) {
+                    completeTransition()
+                }
+            })
+            .catch(error => console.error('Failed to complete page transition', error))
 
         return () => {
             cancelled = true

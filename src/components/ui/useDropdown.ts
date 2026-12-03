@@ -49,7 +49,7 @@ export function useDropdown(optionCount: number, maxHeight: number, disabled: bo
     // Close on click outside
     useEffect(() => {
         if (!open || disabled) {
-            return
+            return undefined
         }
         const handleClickOutside = (event: MouseEvent) => {
             const target = event.target as Node
@@ -64,7 +64,7 @@ export function useDropdown(optionCount: number, maxHeight: number, disabled: bo
     // Recalculate on scroll/resize while open
     useEffect(() => {
         if (!open) {
-            return
+            return undefined
         }
         const handleReposition = () => calcPos()
         window.addEventListener('scroll', handleReposition, true)
@@ -93,7 +93,7 @@ export function useDropdown(optionCount: number, maxHeight: number, disabled: bo
 
     useLayoutEffect(() => {
         if (!isOpen || !dropdownRef.current) {
-            return
+            return undefined
         }
         calcPos()
         const observer = new ResizeObserver(calcPos)
@@ -138,20 +138,24 @@ export function useDropdown(optionCount: number, maxHeight: number, disabled: bo
                 }
                 const current = options.indexOf(document.activeElement as HTMLButtonElement)
                 const selected = options.findIndex(option => option.getAttribute('aria-selected') === 'true')
-                const index =
-                    key === 'Home'
-                        ? 0
-                        : key === 'End'
-                          ? options.length - 1
-                          : current < 0
-                            ? selected >= 0
-                                ? selected
-                                : key === 'ArrowUp'
-                                  ? options.length - 1
-                                  : 0
-                            : (current + (key === 'ArrowUp' ? -1 : 1) + options.length) % options.length
-                options[index].focus({ preventScroll: true })
-                options[index].scrollIntoView({ block: 'nearest' })
+                const last = options.length - 1
+                const goesBack = key === 'ArrowUp'
+                let index = 0
+                if (key === 'End') {
+                    index = last
+                } else if (key !== 'Home') {
+                    if (current >= 0) {
+                        const step = goesBack ? -1 : 1
+                        index = (current + step + options.length) % options.length
+                    } else if (selected >= 0) {
+                        index = selected
+                    } else if (goesBack) {
+                        index = last
+                    }
+                }
+                const option = options[index]
+                option.focus({ preventScroll: true })
+                option.scrollIntoView({ block: 'nearest' })
             })
         },
         [disabled, isOpen, close, calcPos]

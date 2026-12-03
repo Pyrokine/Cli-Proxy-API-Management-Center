@@ -82,23 +82,35 @@ export function sourceInitializer<T>(file: string, name: string, scope: Record<s
     return evaluateSource<T>(initializer, scope)
 }
 
+function findSourceText(file: string, matches: (node: ts.Node, tree: ts.SourceFile) => boolean): string {
+    const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    let text: string | undefined
+    const visit = (node: ts.Node) => {
+        if (text === undefined && matches(node, tree)) {
+            text = node.getText(tree)
+        }
+        ts.forEachChild(node, visit)
+    }
+    visit(tree)
+    if (text === undefined) {
+        throw new Error(`Missing matching source node in ${file}`)
+    }
+    return text
+}
+
 export function sourceExpression<T>(
     file: string,
     matches: (node: ts.Node, tree: ts.SourceFile) => boolean,
     scope: Record<string, unknown>
 ): T {
-    const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
-    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-    let expression: string | undefined
-    const visit = (node: ts.Node) => {
-        if (expression === undefined && matches(node, tree)) {
-            expression = node.getText(tree)
-        }
-        ts.forEachChild(node, visit)
-    }
-    visit(tree)
-    if (expression === undefined) {
-        throw new Error(`Missing source expression in ${file}`)
-    }
-    return evaluateSource<T>(expression, scope)
+    return evaluateSource<T>(findSourceText(file, matches), scope)
+}
+
+export function runSourceStatement(
+    file: string,
+    matches: (node: ts.Node, tree: ts.SourceFile) => boolean,
+    scope: Record<string, unknown>
+): void {
+    evaluateSource<() => void>(`() => {\n${findSourceText(file, matches)}\n}`, scope)()
 }

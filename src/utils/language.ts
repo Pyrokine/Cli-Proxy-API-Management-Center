@@ -39,12 +39,7 @@ const getBrowserLanguage = (): Language => {
     }
     const raw = navigator.languages?.[0] || navigator.language || 'zh-CN'
     const lower = raw.toLowerCase()
-    if (
-        lower.startsWith('zh-hant') ||
-        lower.startsWith('zh-tw') ||
-        lower.startsWith('zh-hk') ||
-        lower.startsWith('zh-mo')
-    ) {
+    if (['zh-hant', 'zh-tw', 'zh-hk', 'zh-mo'].some(prefix => lower.startsWith(prefix))) {
         return 'zh-TW'
     }
     if (lower.startsWith('zh')) {

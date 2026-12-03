@@ -920,6 +920,7 @@ export default {
         batch_disable: 'Отключить',
         prefix_proxy_button: 'Редактировать поля файла авторизации',
         auth_field_editor_title: 'Редактировать поля файла авторизации - {{name}}',
+        edit_file_missing: 'Этот файл авторизации больше недоступен',
         auth_field_viewer_title: 'Поля учётных данных - {{name}}',
         runtime_only_readonly_hint:
             'Эти учётные данные существуют только во время работы сервера и не имеют доступного для ' +
@@ -1635,12 +1636,13 @@ export default {
         request_events_response_url_no_response: 'Ответ провайдера не получен',
         request_events_response_url_source: 'Источник адреса',
         request_events_service_class: 'Режим обработки',
+        request_events_upstream_mode: 'Режим обработки (ответ провайдера)',
         request_events_redirect_target: 'Конечный URL ответа',
         request_events_usage_cost: 'Токены и стоимость',
         request_events_result_duration: 'Результат и время',
         request_events_request_summary: 'Запрос',
         request_events_speed_filter_unsupported:
-            'Сервер не подтвердил фильтрацию по скорости. Обновите сервер и повторите попытку.',
+            'Сервер не подтвердил фильтрацию по режиму обработки. Обновите сервер и повторите попытку.',
         request_events_actual_speed: 'Фактический режим обработки',
         request_events_speed_standard: 'Стандартный',
         request_events_speed_fast: 'Быстрый',
@@ -1707,6 +1709,10 @@ export default {
         range_30d: 'Последние 30 дней',
         range_from: 'С',
         range_to: 'По',
+        range_date_part: 'Дата ({{bound}})',
+        range_time_part: 'Время ({{bound}}, 24-часовой формат)',
+        range_date_time_hint: 'Местное время браузера, 24-часовой формат (например, 17:45:06.125)',
+        range_date_time_invalid: 'Введите корректные дату и время. Прежний диапазон ещё действует.',
         filter_all: 'Все',
         clear_filters: 'Сбросить фильтры',
         auto_refresh: 'Автообновление',
@@ -2014,7 +2020,9 @@ export default {
         oldest: 'Самое раннее',
         no_requests: 'Нет запросов',
         refresh: 'Обновить',
-        daily_buckets: 'Группировка по дням UTC в выбранном периоде',
+        daily_buckets: '1 день UTC на ячейку',
+        hourly_buckets: '1 час на ячейку',
+        page: 'Страница {{page}} из {{total}}',
     },
     logs: {
         request_log_disabled_status: 'Полное журналирование выключено; неудачные запросы продолжают записываться',
@@ -2457,6 +2465,9 @@ export default {
         save_committed_runtime_failed:
             'Конфигурация сохранена, но не применена. Сохранённая конфигурация загружена заново. ' +
             'Проверьте состояние сервиса.',
+        save_committed_directory_sync_failed:
+            'Новая конфигурация записана и загружена. Не удалось синхронизировать каталог; ' +
+            'проверьте файловую систему перед перезапуском.',
         save_result_uncertain:
             'Не удалось подтвердить результат сохранения. Черновик сохранён. ' +
             'Загрузите конфигурацию заново перед повторным сохранением.',
@@ -3054,25 +3065,24 @@ export default {
                 model_limit_button: 'Ограничения моделей',
                 model_limit_title: 'Ограничения доступа к моделям',
                 model_limit_hint:
-                    'По умолчанию разрешены все модели, включая новые. Переместите модели вправо, чтобы ' +
-                    'запретить доступ этому ключу.',
+                    'Переместите готовую к работе модель вправо, чтобы запретить её для этого ключа. ' +
+                    'Для моделей слева действуют другие правила доступа.',
                 model_limit_search: 'Поиск моделей или провайдеров',
                 model_limit_count: 'Запрещено моделей: {{count}}',
-                model_limit_allowed: 'Доступ разрешён (по умолчанию)',
-                model_limit_blocked: 'Доступ запрещён (чёрный список)',
+                model_limit_allowed: 'Вне списка запретов',
+                model_limit_blocked: 'В списке запретов',
                 model_limit_move_blocked: 'Запретить',
-                model_limit_move_allowed: 'Разрешить снова',
-                model_limit_block_all: 'Запретить всё',
-                model_limit_allow_all: 'Разрешить всё',
-                model_limit_allowed_empty: 'Для этого ключа запрещены все модели, API-запросы будут недоступны',
+                model_limit_move_allowed: 'Убрать из списка запретов',
+                model_limit_block_all: 'Запретить все готовые модели',
+                model_limit_allow_all: 'Убрать все готовые модели',
+                model_limit_allowed_empty: 'Все готовые к работе модели в списке запретов для этого ключа',
                 model_limit_blocked_empty: 'Запрещённых моделей нет. Переместите модели сюда, чтобы запретить доступ.',
                 model_limit_search_empty_allowed: 'В разрешённых моделях совпадений нет',
                 model_limit_search_empty_blocked: 'В запрещённых моделях совпадений нет',
-                model_limit_all_allowed: 'Доступ к моделям: всё разрешено',
-                model_limit_blocked_summary: 'Доступ к моделям: запрещено {{count}}',
+                model_limit_all_allowed: 'Список запретов пуст',
+                model_limit_blocked_summary: 'Моделей в списке запретов: {{count}}',
                 model_limit_unavailable_summary:
-                    'Модели ({{count}}) глобально отключены или сейчас недоступны и исключены из разрешённого ' +
-                    'списка: {{models}}',
+                    'Модели ({{count}}) пока не готовы к работе и скрыты в редакторе: {{models}}',
                 model_limit_global_disabled_summary:
                     'Глобально отключено моделей: {{count}}. Они скрыты из разрешённого списка',
                 model_alias_load_failed:
@@ -3081,8 +3091,8 @@ export default {
                 model_limit_loading: 'Загрузка списка моделей',
                 model_limit_registry_empty: 'Нет настраиваемых моделей',
                 model_limit_global_empty:
-                    'Сейчас нет доступных для запроса моделей. Проверьте включение и поддержку в управлении ' +
-                    'моделями.',
+                    'Нет готовых к работе моделей. ' +
+                    'Проверьте, какие модели включены и есть ли для них доступные учётные данные.',
                 model_limit_search_empty: 'Подходящие модели не найдены',
                 model_catalog_disconnected: 'Management endpoint не подключён, catalog models недоступен',
                 policy_button: 'Политика квот',
@@ -3519,6 +3529,9 @@ export default {
         confirm_downgrade: 'Откатить бэкенд CPA до {{version}}? Это может вызвать проблемы совместимости.',
         confirm_upgrade_target: 'Обновить {{target}} до {{version}}?',
         confirm_downgrade_target: 'Откатить {{target}} до {{version}}? Это может вызвать проблемы совместимости.',
+        confirm_downgrade_validation_pending:
+            'После подтверждения сервер проверит файлы выбранного релиза и форматы базы данных, ' +
+            'прежде чем заменить текущую версию.',
         confirm_upgrade_to: 'Подтвердить обновление до {{version}}',
         confirm_downgrade_to: 'Подтвердить откат до {{version}}',
         confirm_target_version: 'Целевая версия',
@@ -4332,9 +4345,10 @@ export default {
         recovery_warning_error: 'Ошибка исходного файла',
         provider_count: 'Провайдеры',
         provider_count_hint: 'Группировка по провайдеру модели',
-        requestable_models: 'Запрашиваемые модели',
+        requestable_models: 'Готовые к работе модели',
         model_table_title: 'Модели и ценовые записи',
-        requestable_summary: 'Модели включены, поддерживаются текущим сервисом и не заблокированы правилами доступа',
+        requestable_summary:
+            'Модели включены, есть доступные учётные данные. Доступ зависит от ключа API и учётных данных для запроса.',
         enabled_summary: 'включено {{enabled}}, отключено {{disabled}}',
         price_records: 'Ценовые записи',
         price_records_hint: '{{count}} ценовых записей объединены в таблице моделей для расчёта стоимости',
@@ -4358,7 +4372,7 @@ export default {
         group: 'Группа',
         enabled: 'Включена',
         enable_toggle: 'Переключатель',
-        requestable: 'Доступна для запроса',
+        requestable: 'Готовность к работе',
         alias: 'Псевдоним',
         alias_channel: 'Канал псевдонима',
         price: 'Цена',
@@ -4409,7 +4423,6 @@ export default {
         source_builtin: 'Встроенная',
         not_requestable_price: 'Только расчёт цены',
         not_requestable_disabled: 'Отключена',
-        not_requestable_access_restricted: 'Ограничена правилами доступа',
         not_requestable_credentials_excluded: 'Учётные данные исключены',
         not_requestable_not_runtime: 'Текущий сервис не поддерживает запросы',
         not_requestable_quota_cooldown: 'Все учётные данные ожидают квоту',
@@ -4417,9 +4430,7 @@ export default {
         not_requestable_runtime_unavailable: 'Runtime недоступен',
         not_requestable_not_public: 'Не возвращается /v1/models',
         enable_not_applicable: 'Недоступно',
-        enable_runtime_hint:
-            'Состояние включения сохранено; модель станет доступна для запросов только при поддержке ' +
-            'текущим сервисом',
+        enable_runtime_hint: 'Модель готова к работе, когда она включена и есть доступные учётные данные.',
         enable_not_runtime_hint:
             'Текущий сервис пока не поддерживает запросы к этой модели; состояние включения всё равно ' +
             'можно сохранить',
@@ -4428,7 +4439,7 @@ export default {
         enable_unavailable_channel_missing: 'Эту модель нельзя изменить через переключатель включения',
         enable_channel_missing: 'Эту модель нельзя изменить через переключатель включения',
         matrix_summary:
-            '{{providers}} провайдеров · {{total}} моделей · доступно {{requestable}} · включено ' + '{{enabled}}',
+            'Провайдеры: {{providers}} · модели: {{total}} · готовы: {{requestable}} · включены: {{enabled}}',
         price_only_records: 'Ценовые записи',
         price_only_summary:
             '{{count}} записей используются для расчёта стоимости и не означают, что модель сейчас ' +
@@ -4518,9 +4529,8 @@ export default {
             'Для ручных OpenAI-совместимых моделей изображений в backend models[] нужно задать image: ' +
             'true. GPT Image 2 и официальные ID GPT Image 2.5 и 2.6 Flare/Sunburst встроены.',
         source_help:
-            'Сохранённые модели, цены, псевдонимы и состояние включения берутся из backend models.json. ' +
-            'Runtime добавляет ещё не сохранённые модели. Доступность для запроса определяется состоянием ' +
-            'включения, поддержкой текущего сервиса и правилами доступа API key / учётных данных.',
+            'Каталог включает сохранённые и обнаруженные во время работы модели. ' +
+            'Цены нужны для расчёта стоимости. Доступ проверяется при запросе.',
         user_created_summary: 'Пользовательская модель',
         alias_edit_hint: 'Изменяйте псевдонимы по каналам на странице «Псевдонимы моделей OAuth»',
         alias_channel_required: 'Укажите канал с поддержкой псевдонимов OAuth, например codex или claude',

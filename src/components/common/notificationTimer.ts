@@ -29,7 +29,9 @@ export function createNotificationTimer(duration: number, onExpire: () => void, 
     }
 
     function resumeCountdown() {
-        if (!active || finished || running || pauses.size || !(duration > 0)) {
+        const canStart = active && !finished && !running
+        const canExpire = duration > 0 && pauses.size === 0
+        if (!canStart || !canExpire) {
             return
         }
         startedAt = timing.now()
