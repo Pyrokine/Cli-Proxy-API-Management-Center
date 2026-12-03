@@ -76,7 +76,8 @@ function mount<P extends object>(file: string, name: string, initialProps: P, sc
         useMemo: <T,>(build: () => T) => build(),
         useId: () => 'synthetic-endpoint',
         useState: (initial: unknown) => {
-            const index = stateIndex++
+            const index = stateIndex
+            ++stateIndex
             if (index >= state.length) {
                 state[index] = initial
             }
@@ -90,9 +91,9 @@ function mount<P extends object>(file: string, name: string, initialProps: P, sc
             ]
         },
         useRef: (initial: unknown) => {
-            const index = refIndex++
-            refs[index] ??= { current: initial }
-            return refs[index]
+            const index = refIndex
+            ++refIndex
+            return (refs[index] ??= { current: initial })
         },
         useEffect: noop,
         ...scope,
@@ -336,6 +337,55 @@ test('discovery renders a bounded page, retains full alias/id/description and ma
     expect(html).toContain('Description 0')
     expect(html).toContain('model-019')
     expect(html).not.toContain('model-020')
+})
+
+test('discovery renders failure, loading and successful empty results separately and keeps retry available', () => {
+    const onRefresh = mock(noop)
+    const mounted = mount(
+        contentFile,
+        'ProviderModelSelectionContent',
+        {
+            i18nPrefix: 'codex_models',
+            endpoint: 'https://fixture.invalid/v1/models',
+            discoveredModels: [],
+            filteredModels: [],
+            search: '',
+            fetching: false,
+            error: 'Synthetic discovery failure',
+            disabled: false,
+            selected: new Set<string>(),
+            missingModelNames: new Set<string>(),
+            onSearchChange: noop,
+            onToggleSelection: noop,
+            onRefresh,
+        },
+        { Input, Button, ToggleSwitch, ModelCheckboxList }
+    )
+    const empty = 'ai_providers.codex_models_fetch_empty'
+    const loading = 'ai_providers.codex_models_fetch_loading'
+    let html = renderToStaticMarkup(mounted.render())
+    expect(html).toContain('role="alert">Synthetic discovery failure')
+    expect(html).not.toContain(empty)
+    expect(html).not.toContain(loading)
+    click(
+        element(
+            mounted.render(),
+            node => node.type === Button && node.props.children === 'ai_providers.codex_models_fetch_refresh'
+        )
+    )
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+
+    mounted.props.fetching = true
+    html = renderToStaticMarkup(mounted.render())
+    expect(html).toContain(loading)
+    expect(html).not.toContain(empty)
+    expect(html).not.toContain('role="alert"')
+
+    mounted.props.fetching = false
+    mounted.props.error = ''
+    html = renderToStaticMarkup(mounted.render())
+    expect(html).toContain(empty)
+    expect(html).not.toContain('role="alert"')
 })
 
 test('cancel remains available while fetching and never applies a selection', () => {

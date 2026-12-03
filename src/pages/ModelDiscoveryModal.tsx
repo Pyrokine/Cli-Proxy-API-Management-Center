@@ -3,12 +3,12 @@ import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import type { ModelInfo } from '@/utils/models'
-import { useId, useState } from 'react'
+import { type ReactNode, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelCheckboxList } from './ModelCheckboxList'
 import styles from './ModelDiscovery.module.scss'
 
-interface ProviderModelSelectionContentProps {
+interface ModelSelectionProps {
     i18nPrefix: string
     endpoint: string
     discoveredModels: ModelInfo[]
@@ -44,7 +44,7 @@ export function ProviderModelSelectionContent({
     hint,
     loadingLabel,
     emptyLabel,
-}: ProviderModelSelectionContentProps) {
+}: ModelSelectionProps) {
     const { t } = useTranslation()
     const endpointId = useId()
     const [onlySelected, setOnlySelected] = useState(false)
@@ -59,6 +59,36 @@ export function ProviderModelSelectionContent({
                 onToggleSelection(model.name)
             }
         })
+    }
+
+    const emptySearchMessage =
+        onlySelected && selected.size === 0
+            ? t('ai_providers.models_selected_empty')
+            : t(`ai_providers.${i18nPrefix}_search_empty`)
+    let results: ReactNode
+    if (fetching) {
+        results = <div className={styles.hint}>{loadingLabel ?? t(`ai_providers.${i18nPrefix}_fetch_loading`)}</div>
+    } else if (error) {
+        results = (
+            <div className="error-box" role="alert">
+                {error}
+            </div>
+        )
+    } else if (discoveredModels.length === 0) {
+        results = <div className={styles.hint}>{emptyLabel ?? t(`ai_providers.${i18nPrefix}_fetch_empty`)}</div>
+    } else if (filteredModels.length === 0) {
+        results = <div className={styles.hint}>{emptySearchMessage}</div>
+    } else {
+        results = (
+            <ModelCheckboxList
+                key={`${search}:${onlySelected}`}
+                models={filteredModels}
+                selected={selected}
+                missingModelNames={missingModelNames}
+                onToggle={onToggleSelection}
+                disabled={disabled || fetching}
+            />
+        )
     }
 
     return (
@@ -125,31 +155,7 @@ export function ProviderModelSelectionContent({
                 </div>
             </div>
             <div className={styles.hint}>{t('ai_providers.models_append_hint')}</div>
-            {error && (
-                <div className="error-box" role="alert">
-                    {error}
-                </div>
-            )}
-            {fetching ? (
-                <div className={styles.hint}>{loadingLabel ?? t(`ai_providers.${i18nPrefix}_fetch_loading`)}</div>
-            ) : discoveredModels.length === 0 ? (
-                <div className={styles.hint}>{emptyLabel ?? t(`ai_providers.${i18nPrefix}_fetch_empty`)}</div>
-            ) : filteredModels.length === 0 ? (
-                <div className={styles.hint}>
-                    {onlySelected && selected.size === 0
-                        ? t('ai_providers.models_selected_empty')
-                        : t(`ai_providers.${i18nPrefix}_search_empty`)}
-                </div>
-            ) : (
-                <ModelCheckboxList
-                    key={`${search}:${onlySelected}`}
-                    models={filteredModels}
-                    selected={selected}
-                    missingModelNames={missingModelNames}
-                    onToggle={onToggleSelection}
-                    disabled={disabled || fetching}
-                />
-            )}
+            {results}
         </div>
     )
 }

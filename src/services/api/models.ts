@@ -6,7 +6,7 @@ import i18n from '@/i18n'
 import { normalizeApiBase } from '@/utils/connection'
 import { REQUEST_TIMEOUT_MS } from '@/utils/constants'
 import { normalizeModelList, readModelListEntries, readModelName } from '@/utils/models'
-import axios, { type AxiosRequestConfig } from 'axios'
+import axios, { type AxiosRequestConfig, HttpStatusCode } from 'axios'
 import { apiCallApi, getApiCallErrorMessage, isCredentialHeaderName, prepareApiCallAuth } from './apiCall'
 import { apiClient, MUTATION_TARGET_REACHED } from './client'
 import type { RequestSpeed } from './usage'
@@ -224,15 +224,39 @@ export type ModelCatalogApplyDefaultUpdateResponse = {
     catalog: ModelCatalogResponse
 }
 
+type ModelRequestOptions = {
+    proxyUrl?: string
+    authIndex?: string
+    signal?: AbortSignal
+}
+
+function ensureModelRequestActive(authGeneration: number, signal?: AbortSignal): void {
+    signal?.throwIfAborted()
+    if (authGeneration !== apiClient.getAuthGeneration()) {
+        throw new axios.Cancel(i18n.t('common.connection_changed'))
+    }
+}
+
+function readModelPage(
+    result: Awaited<ReturnType<typeof apiCallApi.request>>,
+    authGeneration: number,
+    signal?: AbortSignal
+): unknown {
+    ensureModelRequestActive(authGeneration, signal)
+    if (result.statusCode < HttpStatusCode.Ok || result.statusCode >= HttpStatusCode.MultipleChoices) {
+        throw new Error(getApiCallErrorMessage(result))
+    }
+    return result.body ?? result.bodyText
+}
+
 /** Fetch models from an endpoint via apiCall proxy and return a deduplicated list. */
 async function fetchModelList(
     endpoint: string,
-    headers: Record<string, string>,
-    proxyUrl?: string,
-    authIndex?: string,
-    draftToken?: string,
-    signal?: AbortSignal
+    { headers, draftToken }: ReturnType<typeof prepareApiCallAuth>,
+    { proxyUrl, authIndex, signal }: ModelRequestOptions
 ): Promise<ReturnType<typeof normalizeModelList>> {
+    const authGeneration = apiClient.getAuthGeneration()
+    signal?.throwIfAborted()
     const result = await apiCallApi.request(
         {
             method: 'GET',
@@ -244,13 +268,7 @@ async function fetchModelList(
         },
         { signal }
     )
-
-    if (result.statusCode < 200 || result.statusCode >= 300) {
-        throw new Error(getApiCallErrorMessage(result))
-    }
-
-    const payload = result.body ?? result.bodyText
-    return parseModelListResponse(payload)
+    return parseModelListResponse(readModelPage(result, authGeneration, signal))
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -430,11 +448,9 @@ const normalizeAnthropicDiscoveryHeaders = (
 
 const fetchModelsViaApiCallWithEndpoint = async (
     endpoint: string,
-    apiKey?: string,
-    headers: Record<string, string> = {},
-    proxyUrl?: string,
-    authIndex?: string,
-    signal?: AbortSignal
+    apiKey: string | undefined,
+    headers: Record<string, string>,
+    options: ModelRequestOptions
 ) => {
     if (!endpoint) {
         throw new Error('Invalid base url')
@@ -443,12 +459,12 @@ const fetchModelsViaApiCallWithEndpoint = async (
     const prepared = prepareApiCallAuth({
         headers,
         apiKey,
-        authIndex,
+        authIndex: options.authIndex,
         preferredHeader: 'Authorization',
         authorizationScheme: 'Bearer',
     })
 
-    return fetchModelList(endpoint, prepared.headers, proxyUrl, authIndex, prepared.draftToken, signal)
+    return fetchModelList(endpoint, prepared, options)
 }
 
 export const modelsApi = {
@@ -489,13 +505,9 @@ export const modelsApi = {
                 ...(revision ? { headers: { 'If-Match': revision } } : {}),
                 mutationReadback: async data => {
                     const catalog = await modelsApi.fetchModelCatalog()
-                    if (
-                        decisions.every(({ action }) => action === 'keep_current' || action === 'skip') &&
-                        isRecord(data) &&
-                        isRecord(data.result) &&
-                        data.result.status === 'ok' &&
-                        data.result.applied === 0
-                    ) {
+                    const keptCurrent = decisions.every(({ action }) => action === 'keep_current' || action === 'skip')
+                    const result = isRecord(data) && isRecord(data.result) ? data.result : undefined
+                    if (keptCurrent && result?.status === 'ok' && result.applied === 0) {
                         return MUTATION_TARGET_REACHED
                     }
                     return catalog
@@ -545,14 +557,11 @@ export const modelsApi = {
         authIndex?: string,
         signal?: AbortSignal
     ) {
-        return fetchModelsViaApiCallWithEndpoint(
-            buildV1ModelsEndpoint(baseUrl),
-            apiKey,
-            headers,
+        return fetchModelsViaApiCallWithEndpoint(buildV1ModelsEndpoint(baseUrl), apiKey, headers, {
             proxyUrl,
             authIndex,
-            signal
-        )
+            signal,
+        })
     },
 
     /**
@@ -566,14 +575,11 @@ export const modelsApi = {
         authIndex?: string,
         signal?: AbortSignal
     ) {
-        return fetchModelsViaApiCallWithEndpoint(
-            buildModelsEndpoint(baseUrl),
-            apiKey,
-            headers,
+        return fetchModelsViaApiCallWithEndpoint(buildModelsEndpoint(baseUrl), apiKey, headers, {
             proxyUrl,
             authIndex,
-            signal
-        )
+            signal,
+        })
     },
 
     buildV1ModelsEndpoint(baseUrl: string) {
@@ -640,8 +646,9 @@ export const modelsApi = {
             prepared.headers['anthropic-version'] = DEFAULT_ANTHROPIC_VERSION
         }
 
+        const options = { proxyUrl, authIndex, signal }
         if (signal || !canDeduplicateModelRequest(prepared.headers, proxyUrl, prepared.draftToken)) {
-            return fetchModelList(endpoint, prepared.headers, proxyUrl, authIndex, prepared.draftToken, signal)
+            return fetchModelList(endpoint, prepared, options)
         }
 
         const signature = buildRequestSignature(endpoint, prepared.headers, authIndex)
@@ -650,7 +657,7 @@ export const modelsApi = {
             return existing
         }
 
-        const request = fetchModelList(endpoint, prepared.headers, proxyUrl, authIndex)
+        const request = fetchModelList(endpoint, prepared, options)
         CLAUDE_MODELS_IN_FLIGHT.set(signature, request)
         try {
             return await request
@@ -691,9 +698,7 @@ export const modelsApi = {
             let pageToken = ''
 
             for (let page = 0; page < 20; page += 1) {
-                if (authGeneration !== apiClient.getAuthGeneration()) {
-                    throw new axios.Cancel(i18n.t('common.connection_changed'))
-                }
+                ensureModelRequestActive(authGeneration, signal)
                 const url = new URL(endpoint)
                 if (pageToken) {
                     url.searchParams.set('pageToken', pageToken)
@@ -711,11 +716,7 @@ export const modelsApi = {
                     { signal }
                 )
 
-                if (result.statusCode < 200 || result.statusCode >= 300) {
-                    throw new Error(getApiCallErrorMessage(result))
-                }
-
-                const payload = result.body ?? result.bodyText
+                const payload = readModelPage(result, authGeneration, signal)
                 const normalized = parseModelListResponse(payload, { dedupe: false })
                 normalized.forEach(model => {
                     const name = stripGeminiModelResourceName(model.name)
@@ -733,14 +734,11 @@ export const modelsApi = {
 
                 pageToken = isRecord(payload) && typeof payload.nextPageToken === 'string' ? payload.nextPageToken : ''
                 if (!pageToken) {
-                    break
+                    return collected
                 }
             }
 
-            if (pageToken) {
-                throw new Error(i18n.t('models.incomplete_discovery_response'))
-            }
-            return collected
+            throw new Error(i18n.t('models.incomplete_discovery_response'))
         }
 
         if (signal || !canDeduplicateModelRequest(prepared.headers, proxyUrl, prepared.draftToken)) {

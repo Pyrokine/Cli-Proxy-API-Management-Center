@@ -44,7 +44,7 @@ export function ModelTestPanel({
     availableModels,
     isTesting,
     disabled,
-    i18nPrefix,
+    i18nPrefix: translationPrefix,
     onTest,
     testButtonDisabled,
     testButtonLabel,
@@ -60,8 +60,8 @@ export function ModelTestPanel({
         <>
             <div className={styles.modelTestPanel}>
                 <div className={styles.modelTestMeta}>
-                    <label className={styles.modelTestLabel}>{t(`${i18nPrefix}_test_title`)}</label>
-                    <span className={styles.modelTestHint}>{t(`${i18nPrefix}_test_hint`)}</span>
+                    <label className={styles.modelTestLabel}>{t(`${translationPrefix}_test_title`)}</label>
+                    <span className={styles.modelTestHint}>{t(`${translationPrefix}_test_hint`)}</span>
                 </div>
                 <div className={styles.modelTestControls}>
                     <Select
@@ -74,11 +74,11 @@ export function ModelTestPanel({
                         }}
                         placeholder={
                             hasModels
-                                ? t(`${i18nPrefix}_test_select_placeholder`)
-                                : t(`${i18nPrefix}_test_select_empty`)
+                                ? t(`${translationPrefix}_test_select_placeholder`)
+                                : t(`${translationPrefix}_test_select_empty`)
                         }
                         className={styles.openaiTestSelect}
-                        ariaLabel={t(`${i18nPrefix}_test_title`)}
+                        ariaLabel={t(`${translationPrefix}_test_title`)}
                         disabled={controlsDisabled || !hasModels}
                     />
                     <Button
@@ -90,7 +90,7 @@ export function ModelTestPanel({
                         title={testButtonTitle}
                         className={styles.modelTestAllButton}
                     >
-                        {testButtonLabel ?? t(`${i18nPrefix}_test_action`)}
+                        {testButtonLabel ?? t(`${translationPrefix}_test_action`)}
                     </Button>
                 </div>
             </div>

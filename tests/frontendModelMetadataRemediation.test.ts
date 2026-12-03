@@ -13,8 +13,8 @@ import {
     serializeModelMetadataForManagement,
 } from '@/utils/modelMetadata'
 import { expect, spyOn, test } from 'bun:test'
-import { sourceInitializer } from './sourceCallbacks'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
+import { sourceInitializer } from './sourceCallbacks'
 
 const raw = {
     name: 'synthetic-provider',

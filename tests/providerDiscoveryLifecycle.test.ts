@@ -130,10 +130,28 @@ describe('provider model discovery lifecycle', () => {
         }
     })
 
+    test('a committed input change retires an in-flight result before queued discovery work', async () => {
+        const current = discovery()
+        try {
+            const pending = current.fetch()
+            const controller = current.requestControllerRef.current
+            const scope = { ...current.scope, formState: { ...current.scope.formState, apiKey: 'new-synthetic' } }
+            const cleanup = sourceCallback<() => (() => void) | void>(file, 'useLayoutEffect', scope, 1)()
+            expect(controller?.signal.aborted).toBe(true)
+            cleanup?.()
+            const before = [...current.updates]
+            current.response.resolve([{ name: 'stale-model' }])
+            await pending
+            expect(current.updates).toEqual(before)
+        } finally {
+            current.generation.mockRestore()
+        }
+    })
+
     test('an auto-fetch queued by a discarded effect never dispatches', async () => {
         const current = discovery()
         try {
-            const cleanup = sourceCallback<() => (() => void) | void>(file, 'useEffect', current.scope, 1)()
+            const cleanup = sourceCallback<() => (() => void) | void>(file, 'useLayoutEffect', current.scope, 1)()
             cleanup?.()
             const unmount = sourceCallback<() => () => void>(
                 file,
@@ -157,14 +175,14 @@ describe('provider model discovery lifecycle', () => {
         const fetchDiscovery = mock(async () => {})
         try {
             const scope = { ...current.scope, fetchDiscovery }
-            sourceCallback<() => (() => void) | void>(file, 'useEffect', scope, 1)()
+            sourceCallback<() => (() => void) | void>(file, 'useLayoutEffect', scope, 1)()
             await Promise.resolve()
             const controller = new AbortController()
             current.requestControllerRef.current = controller
             const before = [...current.updates]
             sourceCallback<() => (() => void) | void>(
                 file,
-                'useEffect',
+                'useLayoutEffect',
                 { ...scope, formState: { ...scope.formState, modelEntries: [] } },
                 1
             )()
@@ -186,12 +204,12 @@ describe('provider model discovery lifecycle', () => {
                 fetchDiscovery,
                 formState: { ...current.scope.formState, authIndex: 'first', headers: [{ key: 'a', value: 'b|c:d' }] },
             }
-            sourceCallback<() => (() => void) | void>(file, 'useEffect', scope, 1)()
+            sourceCallback<() => (() => void) | void>(file, 'useLayoutEffect', scope, 1)()
             await Promise.resolve()
             const first = scope.autoFetchSignatureRef.current
             sourceCallback<() => (() => void) | void>(
                 file,
-                'useEffect',
+                'useLayoutEffect',
                 {
                     ...scope,
                     formState: {
@@ -209,7 +227,7 @@ describe('provider model discovery lifecycle', () => {
             expect(second).not.toBe(first)
             sourceCallback<() => (() => void) | void>(
                 file,
-                'useEffect',
+                'useLayoutEffect',
                 {
                     ...scope,
                     formState: { ...scope.formState, authIndex: 'second' },
@@ -229,11 +247,11 @@ describe('provider model discovery lifecycle', () => {
         const fetchDiscovery = mock(async () => {})
         try {
             const scope = { ...current.scope, fetchDiscovery }
-            sourceCallback<() => (() => void) | void>(file, 'useEffect', scope, 1)()
+            sourceCallback<() => (() => void) | void>(file, 'useLayoutEffect', scope, 1)()
             await Promise.resolve()
             const first = scope.autoFetchSignatureRef.current
             current.generation.mockReturnValue(3)
-            sourceCallback<() => (() => void) | void>(file, 'useEffect', { ...scope, authGeneration: 3 }, 1)()
+            sourceCallback<() => (() => void) | void>(file, 'useLayoutEffect', { ...scope, authGeneration: 3 }, 1)()
             await Promise.resolve()
             expect(scope.autoFetchSignatureRef.current).not.toBe(first)
             expect(fetchDiscovery).toHaveBeenCalledTimes(2)
@@ -314,12 +332,12 @@ for (const provider of ['Claude', 'Gemini'] as const) {
                 bodyText: '',
                 body: { data: [{ id: 'second-model' }] },
             })
-            expect((await first).map(model => model.name)).toEqual(['first-model'])
+            expect(first).rejects.toThrow()
             expect((await second).map(model => model.name)).toEqual(['second-model'])
         } finally {
             firstResponse.resolve({ statusCode: 200, header: {}, bodyText: '', body: { data: [] } })
             secondResponse.resolve({ statusCode: 200, header: {}, bodyText: '', body: { data: [] } })
-            await Promise.all([first, second])
+            await Promise.allSettled([first, second])
             request.mockRestore()
             generation.mockRestore()
         }

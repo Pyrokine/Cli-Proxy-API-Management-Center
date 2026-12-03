@@ -54,14 +54,7 @@ function titleCase(value: string): string {
 
 export function getModelProvider(model: string): string {
     const lower = model.toLowerCase()
-    if (
-        lower.includes('gpt') ||
-        lower.startsWith('codex-') ||
-        lower.includes('openai') ||
-        /\bo\d\b/i.test(lower) ||
-        /\bo\d+\.?/i.test(lower) ||
-        lower.includes('chatgpt')
-    ) {
+    if (lower.startsWith('codex-') || /gpt|openai|\bo\d+/.test(lower)) {
         return 'GPT'
     }
     if (lower.includes('claude')) {
@@ -263,11 +256,14 @@ export function getModelMetadata(model: string): ModelMetadata {
         }
     }
     if (provider === 'DeepSeek') {
+        if (lower.startsWith('deepseek-r1')) {
+            return { provider, generation: 'DeepSeek R1', family: 'R1' }
+        }
         const version = lower.match(/^deepseek-v(?<version>\d+(?:\.\d+)?)/)?.groups?.version
         return {
             provider,
-            generation: lower.startsWith('deepseek-r1') ? 'DeepSeek R1' : version ? `DeepSeek V${version}` : 'DeepSeek',
-            family: lower.startsWith('deepseek-r1') ? 'R1' : version ? `V${version}` : 'DeepSeek',
+            generation: version ? `DeepSeek V${version}` : 'DeepSeek',
+            family: version ? `V${version}` : 'DeepSeek',
         }
     }
     if (provider === 'Grok') {
@@ -427,58 +423,4 @@ export function modelKeyCandidates(model: string): string[] {
     }
     const withoutModels = key.startsWith('models/') ? key.slice('models/'.length) : key
     return Array.from(new Set([key, withoutModels, `models/${withoutModels}`]))
-}
-
-export function getGloballyExcludedModelKeys(excludedModels?: Record<string, string[]> | null): Set<string> {
-    const keys = new Set<string>()
-    Object.values(excludedModels ?? {}).forEach(models => {
-        models.forEach(model => {
-            modelKeyCandidates(model).forEach(candidate => keys.add(candidate))
-        })
-    })
-    return keys
-}
-
-function matchWildcard(pattern: string, value: string): boolean {
-    if (!pattern) {
-        return false
-    }
-    if (!pattern.includes('*')) {
-        return pattern === value
-    }
-    const parts = pattern.split('*')
-    const prefix = parts[0]
-    let rest = value
-    if (prefix) {
-        if (!rest.startsWith(prefix)) {
-            return false
-        }
-        rest = rest.slice(prefix.length)
-    }
-    const suffix = parts[parts.length - 1]
-    if (suffix) {
-        if (!rest.endsWith(suffix)) {
-            return false
-        }
-        rest = rest.slice(0, rest.length - suffix.length)
-    }
-    for (let i = 1; i < parts.length - 1; i++) {
-        const segment = parts[i]
-        if (!segment) {
-            continue
-        }
-        const index = rest.indexOf(segment)
-        if (index < 0) {
-            return false
-        }
-        rest = rest.slice(index + segment.length)
-    }
-    return true
-}
-
-export function isModelGloballyExcluded(model: string, excludedKeys: Set<string>): boolean {
-    const excludedPatterns = Array.from(excludedKeys)
-    return modelKeyCandidates(model).some(candidate =>
-        excludedPatterns.some(pattern => matchWildcard(pattern, candidate))
-    )
 }

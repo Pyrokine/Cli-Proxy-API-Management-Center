@@ -45,8 +45,8 @@ type ModelRow = {
     generation: string
     family: string
     enabled: boolean
-    requestable: boolean
-    notRequestableReason: string
+    runtimeReady: boolean
+    notReadyReason: string
     speed: string
     speedOptions: string[]
     aliases: string[]
@@ -200,89 +200,49 @@ function priceToInputs(price: ModelCatalogPrice | null) {
 }
 
 function parseOptionalPrice(
-    prompt: string,
-    completion: string,
-    cacheRead: string,
-    cacheWrite: string,
-    cacheWrite5m: string,
-    cacheWrite1h: string,
-    original: ModelCatalogPrice | null = null,
-    cacheWrite30m: string = priceInput(original?.cache_write_30m),
-    cacheWrite12h: string = priceInput(original?.cache_write_12h)
+    draft: ReturnType<typeof priceToInputs>,
+    original: ModelCatalogPrice | null = null
 ): OptionalPriceParseResult {
-    const inputs = {
-        prompt: prompt.trim(),
-        completion: completion.trim(),
-        cacheRead: cacheRead.trim(),
-        cacheWrite: cacheWrite.trim(),
-        cacheWrite5m: cacheWrite5m.trim(),
-        cacheWrite1h: cacheWrite1h.trim(),
-        cacheWrite30m: cacheWrite30m.trim(),
-        cacheWrite12h: cacheWrite12h.trim(),
+    const fields = [
+        ['prompt', 'prompt'],
+        ['completion', 'completion'],
+        ['cacheRead', 'cache_read'],
+        ['cacheWrite', 'cache_write'],
+        ['cacheWrite5m', 'cache_write_5m'],
+        ['cacheWrite1h', 'cache_write_1h'],
+        ['cacheWrite30m', 'cache_write_30m'],
+        ['cacheWrite12h', 'cache_write_12h'],
+    ] as const
+    const inputs = fields.map(([key, field]) => ({ key, field, input: draft[key].trim() }))
+    if (original) {
+        const originalInputs = priceToInputs(original)
+        if (inputs.every(({ key, input }) => input === originalInputs[key])) {
+            return { ok: true, price: original }
+        }
     }
-    const originalInputs = priceToInputs(original)
-    if (
-        original &&
-        Object.entries(inputs).every(([key, value]) => value === originalInputs[key as keyof typeof originalInputs])
-    ) {
-        return { ok: true, price: original }
-    }
-    if (Object.values(inputs).every(value => !value)) {
+    if (inputs.every(({ input }) => input === '')) {
         return { ok: true, price: null }
     }
 
-    const promptValue = inputs.prompt ? Number(inputs.prompt) : undefined
-    const completionValue = inputs.completion ? Number(inputs.completion) : undefined
-    const cacheReadValue = inputs.cacheRead ? Number(inputs.cacheRead) : undefined
-    const cacheWriteValue = inputs.cacheWrite ? Number(inputs.cacheWrite) : undefined
-    const cacheWrite5mValue = inputs.cacheWrite5m ? Number(inputs.cacheWrite5m) : undefined
-    const cacheWrite1hValue = inputs.cacheWrite1h ? Number(inputs.cacheWrite1h) : undefined
-    const cacheWrite30mValue = inputs.cacheWrite30m ? Number(inputs.cacheWrite30m) : undefined
-    const cacheWrite12hValue = inputs.cacheWrite12h ? Number(inputs.cacheWrite12h) : undefined
-    const values = [
-        promptValue,
-        completionValue,
-        cacheReadValue,
-        cacheWriteValue,
-        cacheWrite5mValue,
-        cacheWrite1hValue,
-        cacheWrite30mValue,
-        cacheWrite12hValue,
-    ].filter((value): value is number => value !== undefined)
-    if (!values.every(value => Number.isFinite(value) && value >= 0)) {
-        return { ok: false }
-    }
-
-    const metadata: ModelCatalogPrice = original
+    const price: ModelCatalogPrice = original
         ? { ...original }
-        : {
-              status: 'complete',
-              auto_apply: true,
-              currency: 'USD',
-          }
-    delete metadata.prompt
-    delete metadata.completion
-    delete metadata.cache
-    delete metadata.cache_read
-    delete metadata.cache_write
-    delete metadata.cache_write_5m
-    delete metadata.cache_write_1h
-    delete metadata.cache_write_30m
-    delete metadata.cache_write_12h
-    return {
-        ok: true,
-        price: {
-            ...metadata,
-            ...(promptValue === undefined ? {} : { prompt: promptValue }),
-            ...(completionValue === undefined ? {} : { completion: completionValue }),
-            ...(cacheReadValue === undefined ? {} : { cache: cacheReadValue, cache_read: cacheReadValue }),
-            ...(cacheWriteValue === undefined ? {} : { cache_write: cacheWriteValue }),
-            ...(cacheWrite5mValue === undefined ? {} : { cache_write_5m: cacheWrite5mValue }),
-            ...(cacheWrite1hValue === undefined ? {} : { cache_write_1h: cacheWrite1hValue }),
-            ...(cacheWrite30mValue === undefined ? {} : { cache_write_30m: cacheWrite30mValue }),
-            ...(cacheWrite12hValue === undefined ? {} : { cache_write_12h: cacheWrite12hValue }),
-        },
+        : { status: 'complete', auto_apply: true, currency: 'USD' }
+    delete price.cache
+    for (const { field, input } of inputs) {
+        if (input === '') {
+            delete price[field]
+            continue
+        }
+        const value = Number(input)
+        if (!Number.isFinite(value) || value < 0) {
+            return { ok: false }
+        }
+        price[field] = value
     }
+    if (price.cache_read !== undefined) {
+        price.cache = price.cache_read
+    }
+    return { ok: true, price }
 }
 
 function speedRatesToInputs(rules: ModelCatalogSpeedRate[] = []): SpeedRateDraft[] {
@@ -691,7 +651,6 @@ function modelSubtitle(row: ModelRow): string {
 function notRequestableFallback(reason: string, t: (key: string) => string): string {
     const labels: Record<string, string> = {
         disabled: t('model_management.not_requestable_disabled'),
-        access_restricted: t('model_management.not_requestable_access_restricted'),
         credentials_excluded: t('model_management.not_requestable_credentials_excluded'),
         not_runtime: t('model_management.not_requestable_not_runtime'),
         quota_cooldown: t('model_management.not_requestable_quota_cooldown'),
@@ -759,6 +718,12 @@ export function ModelManagementPage() {
     const [searchValue, setSearchValue] = useState('')
     const [editDraft, setEditDraft] = useState<EditDraft | null>(null)
     const [addDraft, setAddDraft] = useState<AddDraft | null>(null)
+    const updateEditDraft = (patch: Partial<EditDraft>) => {
+        setEditDraft(previous => (previous ? { ...previous, ...patch } : previous))
+    }
+    const updateAddDraft = (patch: Partial<AddDraft>) => {
+        setAddDraft(previous => (previous ? { ...previous, ...patch } : previous))
+    }
     const [updatePreview, setUpdatePreview] = useState<ModelCatalogDefaultUpdatePreview | null>(null)
     const [updateError, setUpdateError] = useState<string | null>(null)
     const [skippedUpdateIds, setSkippedUpdateIds] = useState<Set<string>>(() => new Set())
@@ -843,10 +808,14 @@ export function ModelManagementPage() {
                     const provider = configuredProvider || metadata.provider
                     const channel = String(catalogRow.channel || '').trim()
                     const catalogGroup = catalogGroupLabel(catalogRow)
-                    const requestable = Boolean(catalogRow.requestable)
-                    const notRequestableReason =
-                        catalogRow.not_requestable_reason ||
-                        (!catalogRow.enabled ? 'disabled' : !catalogRow.runtime_available ? 'not_runtime' : '')
+                    const runtimeReady = catalogRow.enabled && catalogRow.runtime_available
+                    const reason = catalogRow.not_requestable_reason
+                    let notReadyReason = ''
+                    if (!catalogRow.enabled) {
+                        notReadyReason = 'disabled'
+                    } else if (!runtimeReady) {
+                        notReadyReason = reason && reason !== 'access_restricted' ? reason : 'runtime_unavailable'
+                    }
                     return {
                         id: catalogRow.id || `model:${modelKey(model)}`,
                         model,
@@ -856,8 +825,8 @@ export function ModelManagementPage() {
                         generation: catalogGroup || metadata.generation,
                         family: metadata.family,
                         enabled: catalogRow.enabled,
-                        requestable,
-                        notRequestableReason,
+                        runtimeReady,
+                        notReadyReason,
                         speed: catalogRow.speed || 'inherit',
                         speedOptions: catalogRow.speed_options ?? [],
                         aliases: uniqueSorted(catalogRow.aliases ?? []),
@@ -909,7 +878,7 @@ export function ModelManagementPage() {
         [effectiveCollapsedRows, filteredTreeTableRows, isTreeSearchActive]
     )
 
-    const requestableRows = modelRows.filter(row => row.requestable)
+    const runtimeReadyCount = modelRows.filter(row => row.runtimeReady).length
     const enabledCount = modelRows.filter(row => row.enabled).length
     const disabledCount = modelRows.length - enabledCount
     const userCreatedCount = modelRows.filter(row => row.userCreated).length
@@ -989,17 +958,7 @@ export function ModelManagementPage() {
         if (!editDraft) {
             return
         }
-        const parsedPrice = parseOptionalPrice(
-            editDraft.prompt,
-            editDraft.completion,
-            editDraft.cacheRead,
-            editDraft.cacheWrite,
-            editDraft.cacheWrite5m,
-            editDraft.cacheWrite1h,
-            editDraft.originalPrice,
-            editDraft.cacheWrite30m,
-            editDraft.cacheWrite12h
-        )
+        const parsedPrice = parseOptionalPrice(editDraft, editDraft.originalPrice)
         if (!parsedPrice.ok) {
             showNotification(
                 t('model_management.price_invalid', { defaultValue: '价格必须是大于等于 0 的数字' }),
@@ -1128,17 +1087,7 @@ export function ModelManagementPage() {
             )
             return
         }
-        const parsedPrice = parseOptionalPrice(
-            addDraft.prompt,
-            addDraft.completion,
-            addDraft.cacheRead,
-            addDraft.cacheWrite,
-            addDraft.cacheWrite5m,
-            addDraft.cacheWrite1h,
-            null,
-            addDraft.cacheWrite30m,
-            addDraft.cacheWrite12h
-        )
+        const parsedPrice = parseOptionalPrice(addDraft)
         if (!parsedPrice.ok) {
             showNotification(
                 t('model_management.price_invalid', { defaultValue: '价格必须是大于等于 0 的数字' }),
@@ -1390,7 +1339,7 @@ export function ModelManagementPage() {
             },
             {
                 key: 'requestable',
-                header: t('model_management.requestable', { defaultValue: '可请求' }),
+                header: t('model_management.requestable', { defaultValue: '运行就绪' }),
                 headerClassName: styles.centerCell,
                 cell: () => null,
             },
@@ -1467,9 +1416,9 @@ export function ModelManagementPage() {
             }
             const firstAlias = row.aliases[0]
             const runtimeLabel = runtimeSummary(row, t)
-            const notRequestableLabel = row.notRequestableReason
-                ? t(`model_management.not_requestable_${row.notRequestableReason}`, {
-                      defaultValue: notRequestableFallback(row.notRequestableReason, t),
+            const notReadyLabel = row.notReadyReason
+                ? t(`model_management.not_requestable_${row.notReadyReason}`, {
+                      defaultValue: notRequestableFallback(row.notReadyReason, t),
                   })
                 : ''
             const cacheRead = row.price?.cache_read ?? row.price?.cache
@@ -1515,20 +1464,20 @@ export function ModelManagementPage() {
                     </td>
                     <td className={styles.centerCell}>
                         <div className={styles.centerContent}>
-                            <div className={styles.requestableCell} title={notRequestableLabel || undefined}>
+                            <div className={styles.requestableCell} title={notReadyLabel || undefined}>
                                 <span
                                     className={`${styles.requestableBadge} ${
-                                        row.requestable ? styles.requestableYes : styles.requestableNo
+                                        row.runtimeReady ? styles.requestableYes : styles.requestableNo
                                     }`}
                                 >
-                                    {row.requestable
+                                    {row.runtimeReady
                                         ? t('common.yes')
-                                        : row.notRequestableReason === 'ambiguous_alias'
+                                        : row.notReadyReason === 'ambiguous_alias'
                                           ? t('model_management.requestable_unknown', { defaultValue: '待确认' })
                                           : t('common.no')}
                                 </span>
-                                {notRequestableLabel ? (
-                                    <span className={styles.requestableReason}>{notRequestableLabel}</span>
+                                {notReadyLabel ? (
+                                    <span className={styles.requestableReason}>{notReadyLabel}</span>
                                 ) : null}
                             </div>
                         </div>
@@ -1720,15 +1669,14 @@ export function ModelManagementPage() {
     )
 
     const currentUpdateChange = updateChanges[updatePage] ?? null
-    const updateFields = currentUpdateChange
-        ? {
-              ...(currentUpdateChange.type !== 'changed_default' &&
-              (currentUpdateChange.current || currentUpdateChange.default)
-                  ? { model: { current: currentUpdateChange.current, default: currentUpdateChange.default } }
-                  : {}),
-              ...currentUpdateChange.fields,
-          }
-        : {}
+    const showModelChange =
+        currentUpdateChange &&
+        currentUpdateChange.type !== 'changed_default' &&
+        (currentUpdateChange.current || currentUpdateChange.default)
+    const modelChange = showModelChange
+        ? { model: { current: currentUpdateChange.current, default: currentUpdateChange.default } }
+        : undefined
+    const updateFields = { ...modelChange, ...currentUpdateChange?.fields }
 
     return (
         <div className={styles.page}>
@@ -1741,7 +1689,7 @@ export function ModelManagementPage() {
                     <Button variant="secondary" onClick={() => void navigate('/models/oauth-aliases')}>
                         {t('config_management.oauth_aliases_title')}
                     </Button>
-                    <Button variant="secondary" onClick={() => void loadAll()} loading={loading}>
+                    <Button variant="secondary" onClick={loadAll} loading={loading}>
                         {t('common.refresh')}
                     </Button>
                     <Button variant="secondary" onClick={openDefaultUpdateModal} loading={updateLoading}>
@@ -1799,12 +1747,12 @@ export function ModelManagementPage() {
                 </Card>
                 <Card
                     className={styles.statCard}
-                    title={t('model_management.requestable_models', { defaultValue: '可请求模型' })}
+                    title={t('model_management.requestable_models', { defaultValue: '运行就绪模型' })}
                 >
-                    <strong>{requestableRows.length}</strong>
+                    <strong>{runtimeReadyCount}</strong>
                     <span>
                         {t('model_management.requestable_summary', {
-                            defaultValue: '已启用、当前服务支持且未被访问规则限制的模型数量',
+                            defaultValue: '已启用且有可用凭证；实际访问以调用方的 API Key 和可选凭证为准',
                         })}
                     </span>
                     <span>
@@ -1868,7 +1816,7 @@ export function ModelManagementPage() {
                             })}
                         </strong>
                         {error && <span>{error}</span>}
-                        <Button variant="secondary" size="sm" loading={loading} onClick={() => void loadAll()}>
+                        <Button variant="secondary" size="sm" loading={loading} onClick={loadAll}>
                             {t('common.retry')}
                         </Button>
                     </div>
@@ -1881,7 +1829,7 @@ export function ModelManagementPage() {
                     rowKey={item => item.key}
                     status={treeStatus}
                     errorMessage={error ?? undefined}
-                    onRetry={() => void loadAll()}
+                    onRetry={loadAll}
                     emptyText={treeEmptyText}
                     emptyHint={treeEmptyHint}
                     skeletonRowCount={8}
@@ -1891,19 +1839,18 @@ export function ModelManagementPage() {
                                 {t('model_management.matrix_summary', {
                                     defaultValue:
                                         '{{providers}} 个供应商 · {{total}} 个模型 · ' +
-                                        '{{requestable}} 个可请求 · {{enabled}} 个启用',
+                                        '{{requestable}} 个运行就绪 · {{enabled}} 个启用',
                                     providers: modelTree.length,
                                     total: modelRows.length,
-                                    requestable: requestableRows.length,
+                                    requestable: runtimeReadyCount,
                                     enabled: enabledCount,
                                 })}
                             </span>
                             <span className={styles.sourceHelp}>
                                 {t('model_management.source_help', {
                                     defaultValue:
-                                        '已保存的模型、价格、别名和启用状态来自后端 models.json；' +
-                                        '运行时发现结果会追加尚未保存的模型，可请求由启用状态、' +
-                                        '当前服务支持情况和 API key / 凭证访问规则共同决定',
+                                        '目录包含已保存和运行时发现的模型，价格只用于计费；' +
+                                        '实际访问以调用方的 API Key 和可选凭证为准',
                                 })}
                             </span>
                         </div>
@@ -1947,7 +1894,7 @@ export function ModelManagementPage() {
                         <Button variant="secondary" onClick={() => setEditDraft(null)} disabled={Boolean(savingModel)}>
                             {t('common.cancel')}
                         </Button>
-                        <Button variant="primary" onClick={() => void saveEdit()} loading={Boolean(savingModel)}>
+                        <Button variant="primary" onClick={saveEdit} loading={Boolean(savingModel)}>
                             {t('common.save')}
                         </Button>
                     </div>
@@ -1966,31 +1913,23 @@ export function ModelManagementPage() {
                                 label={t('model_management.display_name', { defaultValue: '页面显示名' })}
                                 value={editDraft.displayName}
                                 placeholder={editDraft.model}
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, displayName: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ displayName: event.target.value })}
                             />
                             <Input
                                 label={t('model_management.provider', { defaultValue: '供应商' })}
                                 value={editDraft.provider}
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, provider: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ provider: event.target.value })}
                             />
                             <Input
                                 label={t('model_management.channel', { defaultValue: '接入类型' })}
                                 value={editDraft.channel}
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, channel: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ channel: event.target.value })}
                             />
                             <Input
                                 label={t('model_management.model_group', { defaultValue: '模型分组' })}
                                 value={editDraft.group}
                                 list="model-management-group-options"
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, group: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ group: event.target.value })}
                             />
                         </div>
                         <div className={styles.formGrid}>
@@ -2000,9 +1939,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, prompt: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ prompt: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.completion_price')} ($/1M)`}
@@ -2010,9 +1947,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, completion: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ completion: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_read_price')} ($/1M)`}
@@ -2020,9 +1955,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, cacheRead: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ cacheRead: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_write_price')} ($/1M)`}
@@ -2030,9 +1963,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, cacheWrite: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ cacheWrite: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_write_5m_price')} ($/1M)`}
@@ -2040,9 +1971,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, cacheWrite5m: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ cacheWrite5m: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_write_1h_price')} ($/1M)`}
@@ -2050,9 +1979,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, cacheWrite1h: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ cacheWrite1h: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_write_30m_price', {
@@ -2063,9 +1990,7 @@ export function ModelManagementPage() {
                                 min="0"
                                 step="any"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, cacheWrite30m: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ cacheWrite30m: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_write_12h_price', {
@@ -2076,20 +2001,18 @@ export function ModelManagementPage() {
                                 min="0"
                                 step="any"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setEditDraft(prev => (prev ? { ...prev, cacheWrite12h: event.target.value } : prev))
-                                }
+                                onChange={event => updateEditDraft({ cacheWrite12h: event.target.value })}
                             />
                         </div>
                         <ModelPriceRulesEditor
                             value={editDraft.priceRules}
-                            onChange={priceRules => setEditDraft(prev => (prev ? { ...prev, priceRules } : prev))}
+                            onChange={priceRules => updateEditDraft({ priceRules })}
                             disabled={Boolean(savingModel)}
                             t={t}
                         />
                         <SpeedRateEditor
                             rules={editDraft.speedRates}
-                            onChange={speedRates => setEditDraft(prev => (prev ? { ...prev, speedRates } : prev))}
+                            onChange={speedRates => updateEditDraft({ speedRates })}
                             disabled={Boolean(savingModel)}
                             t={t}
                         />
@@ -2117,7 +2040,7 @@ export function ModelManagementPage() {
                                       })
                                     : editDraft.runtimeAvailable
                                       ? t('model_management.enable_runtime_hint', {
-                                            defaultValue: '启用状态已保存；当前服务支持请求该模型时才会变为可请求',
+                                            defaultValue: '启用且有可用凭证时，模型会显示运行就绪',
                                         })
                                       : t('model_management.enable_not_runtime_hint', {
                                             defaultValue: '当前服务暂不可请求；仍可先保存启用状态',
@@ -2126,7 +2049,7 @@ export function ModelManagementPage() {
                             <ToggleSwitch
                                 checked={editDraft.enabled}
                                 label={t('model_management.enable_toggle', { defaultValue: '启用开关' })}
-                                onChange={value => setEditDraft(prev => (prev ? { ...prev, enabled: value } : prev))}
+                                onChange={value => updateEditDraft({ enabled: value })}
                             />
                         </div>
                     </div>
@@ -2144,7 +2067,7 @@ export function ModelManagementPage() {
                         <Button variant="secondary" onClick={() => setAddDraft(null)} disabled={Boolean(savingModel)}>
                             {t('common.cancel')}
                         </Button>
-                        <Button variant="primary" onClick={() => void handleAddModel()} loading={Boolean(savingModel)}>
+                        <Button variant="primary" onClick={handleAddModel} loading={Boolean(savingModel)}>
                             {t('common.save')}
                         </Button>
                     </div>
@@ -2158,31 +2081,23 @@ export function ModelManagementPage() {
                             placeholder={t('model_management.model_placeholder', {
                                 defaultValue: '例如 gpt-5.5-mini 或 vendor-model-name',
                             })}
-                            onChange={event =>
-                                setAddDraft(prev => (prev ? { ...prev, model: event.target.value } : prev))
-                            }
+                            onChange={event => updateAddDraft({ model: event.target.value })}
                         />
                         <div className={styles.formGrid}>
                             <Input
                                 label={t('model_management.display_name', { defaultValue: '页面显示名' })}
                                 value={addDraft.displayName}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, displayName: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ displayName: event.target.value })}
                             />
                             <Input
                                 label={t('model_management.provider', { defaultValue: '供应商' })}
                                 value={addDraft.provider}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, provider: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ provider: event.target.value })}
                             />
                             <Input
                                 label={t('model_management.channel', { defaultValue: '接入类型' })}
                                 value={addDraft.channel}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, channel: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ channel: event.target.value })}
                             />
                             <Input
                                 label={t('model_management.model_group', { defaultValue: '模型分组' })}
@@ -2191,9 +2106,7 @@ export function ModelManagementPage() {
                                 placeholder={t('model_management.model_group_auto_placeholder', {
                                     defaultValue: '留空按规则自动分组，例如 Gemini Other',
                                 })}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, group: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ group: event.target.value })}
                             />
                         </div>
                         <div className={styles.formGrid}>
@@ -2203,9 +2116,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, prompt: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ prompt: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.completion_price')} ($/1M)`}
@@ -2213,9 +2124,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, completion: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ completion: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_read_price')} ($/1M)`}
@@ -2223,9 +2132,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, cacheRead: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ cacheRead: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_write_price')} ($/1M)`}
@@ -2233,9 +2140,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, cacheWrite: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ cacheWrite: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_write_5m_price')} ($/1M)`}
@@ -2243,9 +2148,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, cacheWrite5m: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ cacheWrite5m: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_write_1h_price')} ($/1M)`}
@@ -2253,9 +2156,7 @@ export function ModelManagementPage() {
                                 type="number"
                                 step="0.0001"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, cacheWrite1h: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ cacheWrite1h: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_write_30m_price', {
@@ -2266,9 +2167,7 @@ export function ModelManagementPage() {
                                 min="0"
                                 step="any"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, cacheWrite30m: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ cacheWrite30m: event.target.value })}
                             />
                             <Input
                                 label={`${t('model_management.cache_write_12h_price', {
@@ -2279,20 +2178,18 @@ export function ModelManagementPage() {
                                 min="0"
                                 step="any"
                                 placeholder={t('model_management.price_empty_placeholder')}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, cacheWrite12h: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ cacheWrite12h: event.target.value })}
                             />
                         </div>
                         <ModelPriceRulesEditor
                             value={addDraft.priceRules}
-                            onChange={priceRules => setAddDraft(prev => (prev ? { ...prev, priceRules } : prev))}
+                            onChange={priceRules => updateAddDraft({ priceRules })}
                             disabled={Boolean(savingModel)}
                             t={t}
                         />
                         <SpeedRateEditor
                             rules={addDraft.speedRates}
-                            onChange={speedRates => setAddDraft(prev => (prev ? { ...prev, speedRates } : prev))}
+                            onChange={speedRates => updateAddDraft({ speedRates })}
                             disabled={Boolean(savingModel)}
                             t={t}
                         />
@@ -2303,9 +2200,7 @@ export function ModelManagementPage() {
                                 placeholder={t('model_management.alias_textarea_placeholder', {
                                     defaultValue: '每行一个别名，也可以用逗号分隔',
                                 })}
-                                onChange={event =>
-                                    setAddDraft(prev => (prev ? { ...prev, aliasesText: event.target.value } : prev))
-                                }
+                                onChange={event => updateAddDraft({ aliasesText: event.target.value })}
                             />
                         </label>
                         <div className={styles.inlineHint}>

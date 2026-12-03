@@ -44,10 +44,11 @@ export function readCatalogRefreshResults(response: unknown): ModelCatalogRefres
         if (typeof value?.refreshed !== 'boolean') {
             return []
         }
+        const incomplete = value.skipped === true ? 'skipped' : 'failed'
         return [
             {
                 id,
-                status: value.refreshed ? 'refreshed' : value.skipped === true ? 'skipped' : 'failed',
+                status: value.refreshed ? 'refreshed' : incomplete,
                 source: typeof value.source === 'string' ? value.source.trim() : undefined,
                 error: typeof value.error === 'string' ? value.error.trim() : undefined,
             },

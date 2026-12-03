@@ -10,7 +10,7 @@ import {
     findMissingProviderModelNames,
     mergeProviderModelEntries,
 } from '@/utils/providerModels'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 // ---- Types ----
@@ -123,7 +123,7 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
     const requestControllerRef = useRef<AbortController | null>(null)
     const discoveryConfigRef = useRef(discoveryConfig)
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         discoveryConfigRef.current = discoveryConfig
     }, [discoveryConfig])
 
@@ -245,59 +245,45 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
 
     // ---- Auto-fetch when modal opens ----
 
-    useEffect(() => {
+    useLayoutEffect(() => {
+        const config = discoveryConfigRef.current
+        const nextEndpoint = config.buildEndpoint(formState.baseUrl ?? '')
+        const headerObject = buildHeaderObject(formState.headers)
+        const headerSignature = Object.entries(headerObject).sort(([a], [b]) =>
+            a.toLowerCase().localeCompare(b.toLowerCase())
+        )
+        const signature = JSON.stringify([
+            authGeneration,
+            config.i18nPrefix,
+            formState.authIndex?.trim() ?? '',
+            nextEndpoint,
+            formState.apiKey.trim(),
+            formState.proxyUrl?.trim() ?? '',
+            formState.originalProxyUrl?.trim() ?? '',
+            headerSignature,
+        ])
+        if (open && autoFetchSignatureRef.current === signature) {
+            return
+        }
+        requestControllerRef.current?.abort()
+        requestControllerRef.current = null
+        requestIdRef.current += 1
+
         let cancelled = false
         queueMicrotask(() => {
             if (cancelled || authGeneration !== apiClient.getAuthGeneration()) {
                 return
             }
-            if (!open) {
-                autoFetchSignatureRef.current = ''
-                requestControllerRef.current?.abort()
-                requestControllerRef.current = null
-                requestIdRef.current += 1
-                setFetching(false)
-                setDiscoveredModels([])
-                setSelected(new Set())
-                setEndpoint('')
-                setError('')
-                setSearch('')
-                setDiscoveryGeneration(authGeneration)
-                return
-            }
-
-            const config = discoveryConfigRef.current
-            const nextEndpoint = config.buildEndpoint(formState.baseUrl ?? '')
-            const headerObject = buildHeaderObject(formState.headers)
-            const headerSignature = Object.entries(headerObject).sort(([a], [b]) =>
-                a.toLowerCase().localeCompare(b.toLowerCase())
-            )
-            const signature = JSON.stringify([
-                authGeneration,
-                formState.authIndex?.trim() ?? '',
-                nextEndpoint,
-                formState.apiKey.trim(),
-                formState.proxyUrl?.trim() ?? '',
-                formState.originalProxyUrl?.trim() ?? '',
-                headerSignature,
-            ])
-            if (autoFetchSignatureRef.current === signature) {
-                return
-            }
-            autoFetchSignatureRef.current = signature
-
-            requestControllerRef.current?.abort()
-            requestControllerRef.current = null
-            requestIdRef.current += 1
+            autoFetchSignatureRef.current = open ? signature : ''
             setFetching(false)
-            setEndpoint(nextEndpoint)
+            setEndpoint(open ? nextEndpoint : '')
             setDiscoveredModels([])
             setSearch('')
             setSelected(new Set())
             setError('')
             setDiscoveryGeneration(authGeneration)
 
-            if (nextEndpoint && config.canAutoFetch(formState.apiKey.trim(), headerObject)) {
+            if (open && nextEndpoint && config.canAutoFetch(formState.apiKey.trim(), headerObject)) {
                 void fetchDiscovery()
             }
         })
@@ -306,6 +292,7 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
         }
     }, [
         authGeneration,
+        discoveryConfig.i18nPrefix,
         fetchDiscovery,
         formState.apiKey,
         formState.authIndex,

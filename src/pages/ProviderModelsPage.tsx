@@ -100,7 +100,12 @@ export function ProviderModelsPage({
         requestControllerRef.current?.abort()
         const controller = new AbortController()
         requestControllerRef.current = controller
-        const generation = ++requestGenerationRef.current
+        ++requestGenerationRef.current
+        const generation = requestGenerationRef.current
+        const isStale = () =>
+            authGeneration !== apiClient.getAuthGeneration() ||
+            requestGenerationRef.current !== generation ||
+            controller.signal.aborted
         setModels([])
         setSelected(new Set())
         setDiscoveryGeneration(authGeneration)
@@ -108,35 +113,28 @@ export function ProviderModelsPage({
         setError('')
         try {
             const list = await fetchModels(controller.signal)
-            if (
-                authGeneration !== apiClient.getAuthGeneration() ||
-                requestGenerationRef.current !== generation ||
-                controller.signal.aborted
-            ) {
+            if (isStale()) {
                 return
             }
             setModels(list)
         } catch (err: unknown) {
-            if (
-                authGeneration !== apiClient.getAuthGeneration() ||
-                requestGenerationRef.current !== generation ||
-                controller.signal.aborted
-            ) {
+            if (isStale()) {
                 return
             }
             setModels([])
-            const message = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+            let message = ''
+            if (err instanceof Error) {
+                message = err.message
+            } else if (typeof err === 'string') {
+                message = err
+            }
             const diag = buildErrorDiagnostic?.(message) ?? ''
             setError(`${fetchErrorLabel ?? t(`ai_providers.${i18nPrefix}_fetch_error`)}: ${message}${diag}`)
         } finally {
             if (requestControllerRef.current === controller) {
                 requestControllerRef.current = null
             }
-            if (
-                authGeneration === apiClient.getAuthGeneration() &&
-                requestGenerationRef.current === generation &&
-                !controller.signal.aborted
-            ) {
+            if (!isStale()) {
                 setFetching(false)
             }
         }
@@ -260,7 +258,7 @@ export function ProviderModelsPage({
                 selected={sourceLoaded ? selected : new Set<string>()}
                 missingModelNames={sourceLoaded ? missingModelNames : new Set<string>()}
                 onToggleSelection={toggleSelection}
-                onRefresh={() => void doFetch()}
+                onRefresh={doFetch}
                 disabled={disableControls || saving}
                 hint={fetchHint}
                 loadingLabel={fetchLoadingLabel}

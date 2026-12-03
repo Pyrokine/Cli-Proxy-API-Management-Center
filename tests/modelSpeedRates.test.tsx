@@ -272,7 +272,11 @@ test('the actual model editor initializes rules and both existing price dialogs 
     const change = (update: (value: Draft) => Draft) => {
         input = update(input!)
     }
-    for (const name of ['editDraft', 'addDraft']) {
+    for (const [name, setter, updater] of [
+        ['editDraft', 'setEditDraft', 'updateEditDraft'],
+        ['addDraft', 'setAddDraft', 'updateAddDraft'],
+    ]) {
+        const updateDraft = sourceInitializer<(patch: Partial<Draft>) => void>(file, updater, { [setter]: change })
         const view = sourceExpression<ReactElement<Record<string, unknown>>>(
             file,
             (node, tree) =>
@@ -283,7 +287,7 @@ test('the actual model editor initializes rules and both existing price dialogs 
                 React,
                 SpeedRateEditor: noop,
                 [name]: input,
-                [name === 'editDraft' ? 'setEditDraft' : 'setAddDraft']: change,
+                [updater]: updateDraft,
                 savingModel: null,
                 t,
             }
