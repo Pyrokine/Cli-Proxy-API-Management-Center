@@ -8,8 +8,8 @@ import {
 } from '@/services/api/providers'
 import { normalizeClaudeFingerprintProfile, normalizeProviderKeyConfig } from '@/services/api/transformers'
 import { describe, expect, mock, spyOn, test } from 'bun:test'
-import { sourceCallback } from './sourceCallbacks'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
+import { sourceCallback } from './sourceCallbacks'
 
 describe('resolveProviderDraftInitAction', () => {
     test('waits for edit data before seeding a draft', () => {

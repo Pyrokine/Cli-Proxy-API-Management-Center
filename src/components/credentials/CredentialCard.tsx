@@ -162,12 +162,18 @@ interface CredentialCardProps {
     quotaResetState?: QuotaResetState
 }
 
+const QUOTA_REMAINING_HIGH_PERCENT = 50
+const QUOTA_REMAINING_MEDIUM_PERCENT = 20
+const REQUEST_SUCCESS_HIGH_PERCENT = 90
+const REQUEST_SUCCESS_MEDIUM_PERCENT = 50
+const CREDENTIAL_ACTION_ICON_SIZE = 14
+
 /** Classify quota bar color by remaining percentage. */
 function quotaBarClass(percent: number): string {
-    if (percent >= 50) {
+    if (percent >= QUOTA_REMAINING_HIGH_PERCENT) {
         return styles.barHigh
     }
-    if (percent >= 20) {
+    if (percent >= QUOTA_REMAINING_MEDIUM_PERCENT) {
         return styles.barMedium
     }
     return styles.barLow
@@ -177,10 +183,10 @@ function statusRateClass(rate: number): string {
     if (rate < 0) {
         return styles.statusRateIdle
     }
-    if (rate >= 90) {
+    if (rate >= REQUEST_SUCCESS_HIGH_PERCENT) {
         return styles.statusRateHigh
     }
-    if (rate >= 50) {
+    if (rate >= REQUEST_SUCCESS_MEDIUM_PERCENT) {
         return styles.statusRateMedium
     }
     return styles.statusRateLow
@@ -227,24 +233,33 @@ function refreshStatusLabel(
     freshness: QuotaFreshness | undefined,
     t: ReturnType<typeof useTranslation>['t']
 ): string {
-    if (status !== 'loading' && status !== 'error' && status !== 'banned' && status !== 'quota_exceeded') {
-        if (freshness === 'partial') {
-            return t('credentials.refresh_status_partial', { defaultValue: '部分更新' })
-        }
-    }
     switch (status) {
         case 'loading':
             return t('credentials.refresh_status_loading', { defaultValue: '刷新中' })
-        case 'success':
-            return t('credentials.refresh_status_success', { defaultValue: '刷新成功' })
         case 'error':
             return t('credentials.refresh_status_error', { defaultValue: '刷新失败' })
         case 'banned':
             return t('credentials.quota_status_banned', { defaultValue: '账号封禁' })
         case 'quota_exceeded':
             return t('credentials.quota_status_exceeded', { defaultValue: '配额耗尽' })
+    }
+    if (freshness === 'partial') {
+        return t('credentials.refresh_status_partial', { defaultValue: '部分更新' })
+    }
+    return status === 'success' ? t('credentials.refresh_status_success', { defaultValue: '刷新成功' }) : ''
+}
+
+function quotaCapabilityLabel(
+    capability: NonNullable<CredentialCardProps['quotaCapability']>,
+    t: ReturnType<typeof useTranslation>['t']
+): string {
+    switch (capability) {
+        case 'meta_unavailable':
+            return t('meta_quota.usage_unavailable')
+        case 'kimi_ai_unavailable':
+            return t('credentials.kimi_ai_quota_unavailable')
         default:
-            return ''
+            return t('credentials.quota_not_supported', { defaultValue: '该凭证类型没有可查询的配额接口' })
     }
 }
 
@@ -529,34 +544,34 @@ export function CredentialCard({
                 : fields,
         [fields, quotaSubscriptionError, t]
     )
+    const quotaUnavailable = quotaStatus === 'banned' || quotaStatus === 'quota_exceeded'
+    const settledRefreshStatus = quotaError && quotaFreshness !== 'partial' && !quotaUnavailable ? 'error' : quotaStatus
     const refreshResultLabel = refreshStatusLabel(
-        refreshState?.isRefreshing || quotaLoading
-            ? 'loading'
-            : quotaError && quotaFreshness !== 'partial' && quotaStatus !== 'banned' && quotaStatus !== 'quota_exceeded'
-              ? 'error'
-              : quotaStatus,
+        refreshState?.isRefreshing || quotaLoading ? 'loading' : settledRefreshStatus,
         quotaFreshness,
         t
     )
     const hasQuotaItems = Boolean(quotaItems?.length)
-    const quotaStatusReasonShown = Boolean(
-        quotaErrorText && (quotaStatus === 'banned' || quotaStatus === 'quota_exceeded')
-    )
+    const quotaStatusReasonShown = Boolean(quotaErrorText && quotaUnavailable)
     const showFreshnessNotice = Boolean((freshnessLabel || quotaObservationWarning) && !quotaStatusReasonShown)
     const showQuotaSection =
         Boolean(quotaCapability) ||
         category === 'auth-file' ||
-        Boolean(
-            quotaLoading ||
-            quotaError ||
-            antigravityVerification ||
-            quotaItems?.length ||
-            quotaSummary?.length ||
-            quotaFreshness ||
-            quotaObservationWarning ||
-            quotaSuccessfulEmpty ||
-            refreshState
-        )
+        [
+            quotaLoading,
+            quotaError,
+            antigravityVerification,
+            hasQuotaItems,
+            quotaSummary?.length,
+            quotaFreshness,
+            quotaObservationWarning,
+            quotaSuccessfulEmpty,
+            refreshState,
+        ].some(Boolean)
+    const quotaActionBusy = refreshState?.isRefreshing || quotaResetState?.isResetting
+    const autoRefreshOff = refreshState && !refreshState.isRefreshing && !refreshState.autoRefreshEnabled
+    const nextRefreshTime =
+        refreshState?.autoRefreshEnabled && !refreshState.isRefreshing ? refreshState.nextRefreshTime : null
     const displayStats = statusBar ? { success: statusBar.totalSuccess, failure: statusBar.totalFailure } : stats
     const sharedNowMs = useSyncExternalStore(
         MINUTE_CLOCK.subscribe,
@@ -1087,15 +1102,7 @@ export function CredentialCard({
                         </span>
                     </div>
                     {quotaCapability ? (
-                        <div className={styles.quotaUnsupported}>
-                            {quotaCapability === 'meta_unavailable'
-                                ? t('meta_quota.usage_unavailable')
-                                : quotaCapability === 'kimi_ai_unavailable'
-                                  ? t('credentials.kimi_ai_quota_unavailable')
-                                  : t('credentials.quota_not_supported', {
-                                        defaultValue: '该凭证类型没有可查询的配额接口',
-                                    })}
-                        </div>
+                        <div className={styles.quotaUnsupported}>{quotaCapabilityLabel(quotaCapability, t)}</div>
                     ) : (
                         <>
                             {quotaStatus === 'banned' && (
@@ -1357,24 +1364,26 @@ export function CredentialCard({
                             ) : null}
                         </span>
                         <span className={styles.refreshMetaLine}>
-                            {refreshState.isRefreshing ? (
+                            {refreshState.isRefreshing && (
                                 <span className={`${styles.refreshMetaItem} ${styles.refreshingHint}`}>
                                     {t('credentials.refreshing', { defaultValue: 'Refreshing...' })}
                                 </span>
-                            ) : !refreshState.autoRefreshEnabled ? (
+                            )}
+                            {autoRefreshOff && (
                                 <span className={`${styles.refreshMetaItem} ${styles.refreshHint}`}>
                                     {t('credentials.auto_refresh_off', { defaultValue: 'Auto-refresh off' })}
                                 </span>
-                            ) : refreshState.nextRefreshTime ? (
+                            )}
+                            {nextRefreshTime && (
                                 <span className={styles.refreshMetaItem}>
                                     <span className={styles.refreshMetaLabel}>
                                         {t('credentials.next_refresh_at', { defaultValue: 'Next refresh' })}
                                     </span>
                                     <span className={styles.refreshNext}>
-                                        {formatDateTime(refreshState.nextRefreshTime, i18n.language)}
+                                        {formatDateTime(nextRefreshTime, i18n.language)}
                                     </span>
                                 </span>
-                            ) : null}
+                            )}
                         </span>
                     </div>
                 </div>
@@ -1403,7 +1412,7 @@ export function CredentialCard({
                             title={t(runtimeOnly ? 'common.view' : 'common.edit')}
                             aria-label={`${t(runtimeOnly ? 'common.view' : 'common.edit')}: ${controlLabel}`}
                         >
-                            <IconPencil size={14} />
+                            <IconPencil size={CREDENTIAL_ACTION_ICON_SIZE} />
                         </Button>
                     )}
                     {onModels && (
@@ -1416,7 +1425,7 @@ export function CredentialCard({
                             title={t('auth_files.models_button')}
                             aria-label={`${t('auth_files.models_button')}: ${controlLabel}`}
                         >
-                            <IconBot size={14} />
+                            <IconBot size={CREDENTIAL_ACTION_ICON_SIZE} />
                         </Button>
                     )}
                     {refreshState && (
@@ -1424,12 +1433,7 @@ export function CredentialCard({
                             variant="secondary"
                             size="sm"
                             onClick={refreshState.onRefresh}
-                            disabled={
-                                disableControls ||
-                                refreshState.disabled ||
-                                refreshState.isRefreshing ||
-                                quotaResetState?.isResetting
-                            }
+                            disabled={disableControls || refreshState.disabled || quotaActionBusy}
                             title={
                                 refreshState.isRefreshing
                                     ? t('credentials.refreshing', { defaultValue: 'Refreshing...' })
@@ -1446,7 +1450,7 @@ export function CredentialCard({
                                     : styles.iconButton
                             }
                         >
-                            <IconRefreshCw size={14} />
+                            <IconRefreshCw size={CREDENTIAL_ACTION_ICON_SIZE} />
                         </Button>
                     )}
                     {quotaResetState && (
@@ -1460,7 +1464,7 @@ export function CredentialCard({
                             title={quotaResetState.title}
                             aria-label={quotaResetState.label ?? t('auth_files.quota_reset_codex_title')}
                         >
-                            {quotaResetState.isResetting ? null : <IconTimer size={14} />}
+                            {quotaResetState.isResetting ? null : <IconTimer size={CREDENTIAL_ACTION_ICON_SIZE} />}
                             {quotaResetState.label}
                         </Button>
                     )}
@@ -1473,7 +1477,7 @@ export function CredentialCard({
                             disabled={disableControls}
                             title={t('auth_files.download_button')}
                         >
-                            <IconDownload size={14} />
+                            <IconDownload size={CREDENTIAL_ACTION_ICON_SIZE} />
                         </Button>
                     )}
                     {onDelete && !runtimeOnly && (
@@ -1485,7 +1489,7 @@ export function CredentialCard({
                             disabled={disableControls}
                             title={t('common.delete')}
                         >
-                            <IconTrash2 size={14} />
+                            <IconTrash2 size={CREDENTIAL_ACTION_ICON_SIZE} />
                         </Button>
                     )}
                 </div>

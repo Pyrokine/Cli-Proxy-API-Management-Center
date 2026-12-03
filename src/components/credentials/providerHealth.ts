@@ -102,10 +102,12 @@ const deriveStatus = (row: ProviderHealthRow): ProviderHealthStatus => {
         return 'unknown'
     }
     const errorRate = row.errorRate ?? 0
-    if (row.unavailable > 0 || row.quotaBanned > 0 || row.quotaExceeded > 0 || errorRate >= 0.5) {
+    const errors = [row.unavailable, row.quotaBanned, row.quotaExceeded]
+    if (errors.some(count => count > 0) || errorRate >= 0.5) {
         return 'error'
     }
-    if (row.abnormal > 0 || row.refreshFailed > 0 || row.tokenInvalid > 0 || row.quotaError > 0 || errorRate > 0) {
+    const warnings = [row.abnormal, row.refreshFailed, row.tokenInvalid, row.quotaError]
+    if (warnings.some(count => count > 0) || errorRate > 0) {
         return 'warning'
     }
     return 'healthy'

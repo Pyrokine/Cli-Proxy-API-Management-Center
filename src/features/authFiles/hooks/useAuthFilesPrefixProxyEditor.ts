@@ -100,7 +100,7 @@ export type PrefixProxyEditorState = {
     excludedModelsTouched: boolean
 }
 
-type UseAuthFilesPrefixProxyEditorOptions = {
+type PrefixProxyEditorOptions = {
     disableControls: boolean
     completeMutation: (name: string, fields: AuthFileFieldsPatch, authIndex?: string | number | null) => Promise<void>
 }
@@ -152,15 +152,16 @@ const parseHeadersText = (
 
 type AuthFilePolicyField = 'model_aliases' | 'request_scoped_errors'
 
-const readAuthFilePolicyField = (file: Record<string, unknown>, field: AuthFilePolicyField): unknown =>
-    Object.prototype.hasOwnProperty.call(file, field)
-        ? file[field]
-        : file[field === 'model_aliases' ? 'model-aliases' : 'request-scoped-errors']
+const readAuthFilePolicyField = (file: Record<string, unknown>, field: AuthFilePolicyField): unknown => {
+    if (Object.prototype.hasOwnProperty.call(file, field)) {
+        return file[field]
+    }
+    const legacyField = field === 'model_aliases' ? 'model-aliases' : 'request-scoped-errors'
+    return file[legacyField]
+}
 
 const formatAuthFilePolicyRows = (value: unknown): string =>
-    value === undefined || value === null || (Array.isArray(value) && value.length === 0)
-        ? ''
-        : JSON.stringify(value, null, 2)
+    value == null || (Array.isArray(value) && value.length === 0) ? '' : JSON.stringify(value, null, 2)
 
 const parseAuthFilePolicyRows = (
     text: string,
@@ -501,7 +502,7 @@ export const hasPrefixProxyValidationError = (editor: PrefixProxyEditorState | n
     )
 }
 
-export function useAuthFilesPrefixProxyEditor(options: UseAuthFilesPrefixProxyEditorOptions) {
+export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions) {
     const { disableControls, completeMutation } = options
     const { t } = useTranslation()
     const showNotification = useNotificationStore(state => state.showNotification)
@@ -581,8 +582,8 @@ export function useAuthFilesPrefixProxyEditor(options: UseAuthFilesPrefixProxyEd
                 json,
                 prefix: normalizeTextField(json.prefix),
                 proxyUrl: normalizeTextField(json.proxy_url),
-                priority: file.priority !== undefined ? String(file.priority) : '',
-                weight: file.weight !== undefined ? String(file.weight) : '',
+                priority: String(file.priority ?? ''),
+                weight: String(file.weight ?? ''),
                 weightError: null,
                 note: file.note ?? '',
                 noteTouched: false,
@@ -725,8 +726,8 @@ export function useAuthFilesPrefixProxyEditor(options: UseAuthFilesPrefixProxyEd
                           json,
                           prefix: typeof json.prefix === 'string' ? json.prefix : '',
                           proxyUrl: typeof json.proxy_url === 'string' ? json.proxy_url : '',
-                          priority: priority !== undefined ? String(priority) : '',
-                          weight: weight !== undefined ? String(weight) : '',
+                          priority: String(priority ?? ''),
+                          weight: String(weight ?? ''),
                           weightError: null,
                           note: typeof json.note === 'string' ? json.note : '',
                           noteTouched: false,
@@ -873,7 +874,7 @@ export function useAuthFilesPrefixProxyEditor(options: UseAuthFilesPrefixProxyEd
         })
     }
 
-    const handlePrefixProxySave = async () => {
+    const handlePrefixProxySave = async (): Promise<true | undefined> => {
         if (
             disableControls ||
             !isCurrentEditor() ||
@@ -884,7 +885,7 @@ export function useAuthFilesPrefixProxyEditor(options: UseAuthFilesPrefixProxyEd
             hasBlockingValidationError ||
             !prefixProxyDirty
         ) {
-            return
+            return undefined
         }
         const name = prefixProxyEditor.fileName
         const authIndex = prefixProxyEditor.authIndex
@@ -894,10 +895,10 @@ export function useAuthFilesPrefixProxyEditor(options: UseAuthFilesPrefixProxyEd
         } catch (err: unknown) {
             const errorMessage = err instanceof Error ? err.message : 'Invalid format'
             showNotification(errorMessage, 'error')
-            return
+            return undefined
         }
         if (!hasKeys(payload)) {
-            return
+            return undefined
         }
 
         const request = { authGeneration }
@@ -908,32 +909,34 @@ export function useAuthFilesPrefixProxyEditor(options: UseAuthFilesPrefixProxyEd
         try {
             await authFilesApi.patchFields(name, payload, authIndex)
             if (!isCurrentEditor(request)) {
-                return
+                return undefined
             }
             await completeMutation(name, payload, authIndex)
             if (!isCurrentEditor(request)) {
-                return
+                return undefined
             }
             showNotification(t('auth_files.prefix_proxy_saved_success', { name }), 'success')
             editorRequestRef.current = null
             setPrefixProxyEditor(null)
+            return true
         } catch (err: unknown) {
             if (!isCurrentEditor(request)) {
-                return
+                return undefined
             }
             const status = err && typeof err === 'object' && 'status' in err ? err.status : undefined
-            const errorMessage =
-                payload.use_siwc !== undefined && status === 412
-                    ? t('auth_login.siwc_credential_changed')
-                    : payload.use_siwc !== undefined && status === 409
-                      ? t('auth_login.siwc_preference_unavailable')
-                      : err instanceof Error
-                        ? err.message
-                        : ''
+            let errorMessage: string
+            if (payload.use_siwc !== undefined && status === 412) {
+                errorMessage = t('auth_login.siwc_credential_changed')
+            } else if (payload.use_siwc !== undefined && status === 409) {
+                errorMessage = t('auth_login.siwc_preference_unavailable')
+            } else {
+                errorMessage = err instanceof Error ? err.message : ''
+            }
             showNotification(`${t('notification.update_failed')}: ${errorMessage}`, 'error')
             setPrefixProxyEditor(prev =>
                 isCurrentEditor(request) && isEditorIdentity(prev, name, authIndex) ? { ...prev, saving: false } : prev
             )
+            return undefined
         }
     }
 

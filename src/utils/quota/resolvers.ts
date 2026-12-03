@@ -38,8 +38,8 @@ function normalizeBooleanFlag(value: unknown): boolean | null {
     if (typeof value === 'boolean') {
         return value
     }
-    if (typeof value === 'number') {
-        return value === 1 ? true : value === 0 ? false : null
+    if (value === 1 || value === 0) {
+        return value === 1
     }
     if (typeof value === 'string') {
         const normalized = value.trim().toLowerCase()

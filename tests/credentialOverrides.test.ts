@@ -22,8 +22,8 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import { sourceExpression, sourceInitializer } from './sourceCallbacks'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
+import { sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const base = {
     apiKey: 'synthetic-key',

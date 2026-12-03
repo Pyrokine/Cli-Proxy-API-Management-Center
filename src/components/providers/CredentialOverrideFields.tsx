@@ -65,13 +65,11 @@ export function CredentialOverrideFields({
                 value={requestRetry === undefined || Number.isNaN(requestRetry) ? '' : requestRetry}
                 onChange={event => {
                     const raw = event.target.value.trim()
-                    const value =
-                        event.target.validity.badInput || (raw !== '' && !/^[+-]?\d+$/.test(raw))
-                            ? NaN
-                            : raw === ''
-                              ? undefined
-                              : Number(raw)
-                    onChange({ requestRetry: value })
+                    if (event.target.validity.badInput || (raw !== '' && !/^[+-]?\d+$/.test(raw))) {
+                        onChange({ requestRetry: NaN })
+                        return
+                    }
+                    onChange({ requestRetry: raw === '' ? undefined : Number(raw) })
                 }}
                 disabled={disabled}
             />
@@ -101,6 +99,13 @@ export function RequestScopedErrorsField({ rules, onChange, validationKeys, disa
             ),
             source
         )
+    const moveRule = (from: number, to: number) => {
+        const next = [...current]
+        next[from] = current[to]
+        next[to] = current[from]
+        pendingFocus.current = `${id}-status-${to}`
+        onChange(next)
+    }
 
     useEffect(() => {
         if (!pendingFocus.current) {
@@ -274,18 +279,7 @@ export function RequestScopedErrorsField({ rules, onChange, validationKeys, disa
                                 variant="secondary"
                                 size="sm"
                                 disabled={disabled || index === 0}
-                                onClick={() => {
-                                    pendingFocus.current = `${id}-status-${index - 1}`
-                                    onChange(
-                                        current.map((entry, position) =>
-                                            position === index - 1
-                                                ? current[index]
-                                                : position === index
-                                                  ? current[index - 1]
-                                                  : entry
-                                        )
-                                    )
-                                }}
+                                onClick={() => moveRule(index, index - 1)}
                             >
                                 {t('ai_providers.error_rules_move_up')}
                             </Button>
@@ -294,18 +288,7 @@ export function RequestScopedErrorsField({ rules, onChange, validationKeys, disa
                                 variant="secondary"
                                 size="sm"
                                 disabled={disabled || index === current.length - 1}
-                                onClick={() => {
-                                    pendingFocus.current = `${id}-status-${index + 1}`
-                                    onChange(
-                                        current.map((entry, position) =>
-                                            position === index + 1
-                                                ? current[index]
-                                                : position === index
-                                                  ? current[index + 1]
-                                                  : entry
-                                        )
-                                    )
-                                }}
+                                onClick={() => moveRule(index, index + 1)}
                             >
                                 {t('ai_providers.error_rules_move_down')}
                             </Button>

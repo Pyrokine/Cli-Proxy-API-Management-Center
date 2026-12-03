@@ -6,8 +6,8 @@ import { findProviderConfigIndexByAuthIndex, providersApi } from '@/services/api
 import { normalizeConfigResponse } from '@/services/api/transformers'
 import { describe, expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { expectSourceToContain } from './sourceContractAssertions'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
+import { expectSourceToContain } from './sourceContractAssertions'
 
 const metaEditorSource = readFileSync(new URL('../src/pages/AiProvidersMetaEditPage.tsx', import.meta.url), 'utf8')
 const oauthActionSource = readFileSync(

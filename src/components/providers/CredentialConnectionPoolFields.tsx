@@ -6,7 +6,7 @@ import { getConnectionPoolError, readConnectionPool } from '@/utils/credentialCo
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
-interface CredentialConnectionPoolFieldsProps {
+interface ConnectionPoolFieldsProps {
     value?: unknown
     inherited?: unknown
     disabled: boolean
@@ -19,8 +19,12 @@ type PoolError = ReturnType<typeof getConnectionPoolError>
 type PoolField = 'enabled' | 'idle-conn-timeout' | 'max-idle-conns-per-host'
 
 const inputValue = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value) : '')
-const poolMode = (value: unknown, pool: Record<string, unknown> | undefined, invalid: boolean) =>
-    value === undefined ? 'inherit' : invalid ? '' : String(pool?.enabled ?? 'default')
+function poolMode(value: unknown, pool: Record<string, unknown> | undefined, invalid: boolean) {
+    if (value === undefined) {
+        return 'inherit'
+    }
+    return invalid ? '' : String(pool?.enabled ?? 'default')
+}
 
 const withPoolField = (pool: Record<string, unknown> | undefined, field: PoolField, value: unknown) => {
     const next = { ...pool, [field]: value }
@@ -88,7 +92,7 @@ export function CredentialConnectionPoolFields({
     onChange,
     className,
     keyNumber,
-}: CredentialConnectionPoolFieldsProps) {
+}: ConnectionPoolFieldsProps) {
     const available = useAuthStore(state => state.serverFeatures.credential_connection_pool === true)
     const { t } = useTranslation()
     const id = useId()

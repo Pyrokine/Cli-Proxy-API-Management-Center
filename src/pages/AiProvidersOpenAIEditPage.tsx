@@ -208,7 +208,8 @@ export function AiProvidersOpenAIEditPage() {
             return
         }
 
-        const requestId = ++activeTestRequestIdRef.current
+        ++activeTestRequestIdRef.current
+        const requestId = activeTestRequestIdRef.current
         const controller = new AbortController()
         activeTestAbortRef.current = controller
         const isCurrentTest = () =>
@@ -600,7 +601,7 @@ export function AiProvidersOpenAIEditPage() {
             invalidIndexParam={invalidIndexParam}
             invalidIndex={invalidIndex}
             onBack={handleBack}
-            onSave={() => void handleSave()}
+            onSave={handleSave}
         >
             <div className={styles.openaiEditForm}>
                 <QuickFillField

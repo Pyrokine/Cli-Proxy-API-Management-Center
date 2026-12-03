@@ -239,7 +239,8 @@ export function AiProvidersClaudeEditPage() {
             headers['anthropic-version'] = DEFAULT_ANTHROPIC_VERSION
         }
 
-        const requestId = ++activeTestRequestIdRef.current
+        ++activeTestRequestIdRef.current
+        const requestId = activeTestRequestIdRef.current
         const controller = new AbortController()
         activeTestAbortRef.current = controller
         setIsTesting(true)
@@ -342,7 +343,7 @@ export function AiProvidersClaudeEditPage() {
             invalidIndexParam={invalidIndexParam}
             invalidIndex={invalidIndex}
             onBack={handleBack}
-            onSave={() => void handleSave()}
+            onSave={handleSave}
         >
             <div className={styles.openaiEditForm}>
                 <QuickFillField

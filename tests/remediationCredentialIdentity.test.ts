@@ -1,5 +1,5 @@
 import { formatAuthFileDisplayName, inferProviderFromAuthFileName } from '@/features/authFiles/constants'
-import type { SummaryCredentialStats, UsageEvent, UsageSummary } from '@/services/api/usage'
+import { REQUEST_SPEEDS, type SummaryCredentialStats, type UsageEvent, type UsageSummary } from '@/services/api/usage'
 import type { CredentialInfo } from '@/types/sourceInfo'
 import { formatDateTime, formatNumber, maskApiKey } from '@/utils/format'
 import { buildSourceInfoMap, resolveSourceDisplay } from '@/utils/sourceResolver'
@@ -34,6 +34,7 @@ type DetailRow = {
     failed: boolean
 }
 const detailScope: Record<string, unknown> = {
+    REQUEST_SPEEDS,
     resolveSourceDisplay,
     formatDateTime,
     formatNumber,
@@ -65,6 +66,8 @@ for (const name of [
     'formatPricingReason',
     'formatPricingReceiptTitle',
     'sanitizeUpstreamUrl',
+    'normalizeSpeedValue',
+    'requestSpeedFromValue',
     'observedRequestSpeed',
     'readRequestEventFields',
 ]) {

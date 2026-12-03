@@ -420,13 +420,19 @@ const mergeAuthFileNameGroup = (rows: AuthFileItem[]): AuthFileItem[] => {
 
 export const normalizeAuthFilesResponse = (value: unknown, receivedAtMs = Date.now()): AuthFilesResponse => {
     const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
-    const filesRaw = Array.isArray(record?.files) ? record.files : []
-    const observedAt = normalizeTimestamp(record?.observed_at ?? record?.observedAt)
+    if (!Array.isArray(record?.files)) {
+        throw new TypeError('Invalid credential list response')
+    }
+    const filesRaw = record.files
+    const observedAt = normalizeTimestamp(record.observed_at ?? record.observedAt)
     const byName = new Map<string, AuthFileItem[]>()
     filesRaw.forEach(item => {
+        if (typeof item?.name !== 'string' || !item.name.trim()) {
+            throw new TypeError('Invalid credential list entry')
+        }
         const normalized = normalizeAuthFileItem(item, observedAt, receivedAtMs)
         if (!normalized) {
-            return
+            throw new TypeError('Invalid credential list entry')
         }
         byName.set(normalized.name, [...(byName.get(normalized.name) ?? []), normalized])
     })
@@ -480,71 +486,57 @@ const normalizeRequestedAuthFileNames = (names: string[]): string[] => {
     return normalized
 }
 
-const normalizeBatchFileNames = (value: unknown): string[] => {
-    if (!Array.isArray(value)) {
-        return []
-    }
-    return normalizeRequestedAuthFileNames(value.map(item => String(item ?? '')))
-}
-
-const normalizeBatchFailures = (value: unknown): AuthFileBatchFailure[] => {
-    if (!Array.isArray(value)) {
-        return []
-    }
-
-    return value.reduce<AuthFileBatchFailure[]>((result, item) => {
-        if (!item || typeof item !== 'object') {
-            return result
-        }
-        const entry = item as Record<string, unknown>
-        const name = String(entry.name ?? '').trim()
-        const error = [entry.error, entry.message].find(value => typeof value === 'string')?.trim() ?? ''
-
-        if (!name && !error) {
-            return result
-        }
-        result.push({ name, error: error || 'Unknown error' })
-        return result
-    }, [])
-}
-
-const deriveSuccessfulFileNames = (requestedNames: string[], failed: AuthFileBatchFailure[]): string[] => {
-    const failedNames = new Set(failed.map(entry => entry.name.trim()).filter(Boolean))
-
-    if (failedNames.size === 0) {
-        return [...requestedNames]
-    }
-
-    return requestedNames.filter(name => !failedNames.has(name))
-}
-
 function normalizeAuthFileBatchResult(
     payload: Pick<AuthFileBatchUploadResponse, 'status' | 'files' | 'failed'> | undefined,
     reportedCount: unknown,
     requestedNames: string[]
 ) {
-    const failed = normalizeBatchFailures(payload?.failed)
-    const reportedFiles = normalizeBatchFileNames(payload?.files)
-    const singleSuccess = requestedNames.length === 1 && failed.length === 0
-    const inferredCount = reportedFiles.length || Number(singleSuccess)
-    const count = typeof reportedCount === 'number' ? reportedCount : inferredCount
-    const inferredStatus = failed.length > 0 ? 'partial' : 'ok'
-    let files = reportedFiles
-    if (files.length === 0 && count > 0) {
-        const successfulNames = deriveSuccessfulFileNames(requestedNames, failed)
-        if (successfulNames.length === count) {
-            files = successfulNames
-        }
+    if (
+        payload?.status === 'ok' &&
+        requestedNames.length === 1 &&
+        reportedCount === undefined &&
+        payload.files === undefined &&
+        payload.failed === undefined
+    ) {
+        return { status: 'ok', count: 1, files: [...requestedNames], failed: [] }
     }
-    const status = typeof payload?.status === 'string' ? payload.status : inferredStatus
-    return { status, count, files, failed }
+    if (
+        !Array.isArray(payload?.files) ||
+        !payload.files.every(name => typeof name === 'string') ||
+        payload.files.length !== reportedCount ||
+        (payload.failed !== undefined && !Array.isArray(payload.failed))
+    ) {
+        return undefined
+    }
+
+    const remaining = new Set(requestedNames)
+    const files = payload.files as string[]
+    if (!files.every(name => remaining.delete(name))) {
+        return undefined
+    }
+    const failed: AuthFileBatchFailure[] = []
+    for (const entry of payload.failed ?? []) {
+        if (typeof entry?.name !== 'string' || !remaining.delete(entry.name)) {
+            return undefined
+        }
+        const error = [entry.error, entry.message].find(value => typeof value === 'string')?.trim()
+        failed.push({ name: entry.name, error: error || i18n.t('common.unknown_error') })
+    }
+    if (remaining.size || payload.status !== (failed.length ? 'partial' : 'ok')) {
+        return undefined
+    }
+    return { status: payload.status, count: files.length, files, failed }
 }
 
 const normalizeBatchUploadResponse = (
     payload: AuthFileBatchUploadResponse | undefined,
     requestedNames: string[]
 ): AuthFileBatchUploadResult => {
-    const { count: uploaded, ...result } = normalizeAuthFileBatchResult(payload, payload?.uploaded, requestedNames)
+    const confirmed = normalizeAuthFileBatchResult(payload, payload?.uploaded, requestedNames)
+    if (!confirmed) {
+        throw new Error(i18n.t('common.mutation_uncertain'))
+    }
+    const { count: uploaded, ...result } = confirmed
     return { ...result, uploaded }
 }
 
@@ -552,35 +544,11 @@ const normalizeBatchDeleteResponse = (
     payload: AuthFileBatchDeleteResponse | undefined,
     requestedNames: string[]
 ): AuthFileBatchDeleteResult | undefined => {
-    if (
-        payload?.status === 'partial' &&
-        Array.isArray(payload.files) &&
-        payload.files.every((name: unknown): name is string => typeof name === 'string')
-    ) {
-        const files = payload.files
-        const failed = normalizeBatchFailures(payload.failed)
-        const reported = new Set([...files, ...failed.map(entry => entry.name)])
-        if (
-            payload.deleted === files.length &&
-            failed.length > 0 &&
-            files.length + failed.length === requestedNames.length &&
-            requestedNames.every(name => reported.has(name))
-        ) {
-            return { status: 'partial', deleted: files.length, files, failed }
-        }
+    const confirmed = normalizeAuthFileBatchResult(payload, payload?.deleted, requestedNames)
+    if (confirmed) {
+        const { count: deleted, ...result } = confirmed
+        return { ...result, deleted }
     }
-    if (payload?.status === 'ok') {
-        const { count: deleted, ...result } = normalizeAuthFileBatchResult(payload, payload.deleted, requestedNames)
-        if (
-            deleted === requestedNames.length &&
-            deleted === result.files.length &&
-            result.failed.length === 0 &&
-            result.files.every(name => requestedNames.includes(name))
-        ) {
-            return { ...result, deleted }
-        }
-    }
-    return undefined
 }
 
 const normalizeOauthModelAlias = (payload: unknown): Record<string, OAuthModelAliasEntry[]> => {
@@ -621,6 +589,13 @@ const normalizeOauthModelAlias = (payload: unknown): Record<string, OAuthModelAl
                 }
                 const forceMappingValue = entry['force-mapping'] ?? entry.forceMapping
                 const normalizedEntry: OAuthModelAliasEntry = { name, alias }
+                const displayName = entry['display-name'] ?? entry.displayName
+                if (typeof displayName === 'string') {
+                    normalizedEntry.displayName = displayName
+                }
+                if (typeof entry.openapi === 'boolean') {
+                    normalizedEntry.openapi = entry.openapi
+                }
                 if (typeof entry.fork === 'boolean') {
                     normalizedEntry.fork = entry.fork
                 }
@@ -640,6 +615,8 @@ const normalizeOauthModelAlias = (payload: unknown): Record<string, OAuthModelAl
                     aliasEntry.alias.toLowerCase(),
                     forkFlag,
                     forceMappingFlag,
+                    aliasEntry.displayName,
+                    aliasEntry.openapi,
                 ])
                 if (seen.has(dedupeKey)) {
                     return false
@@ -1027,7 +1004,10 @@ export const authFilesApi = {
         const data = await apiClient.get<Record<string, unknown>>('/auth-files/models', {
             params: { name, ...(identity ? { auth_index: identity } : {}) },
         })
-        return Array.isArray(data.models) ? (data.models as AuthFileModelItem[]) : []
+        if (!Array.isArray(data?.models)) {
+            throw new TypeError('Invalid credential model list response')
+        }
+        return data.models as AuthFileModelItem[]
     },
 
     // OAuth 模型别名

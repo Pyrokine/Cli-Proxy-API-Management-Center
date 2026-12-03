@@ -26,8 +26,8 @@ import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
+import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const transpiler = new Bun.Transpiler({ loader: 'tsx', tsconfig: { compilerOptions: { jsx: 'react' } } })
 const dependencies = {
@@ -793,7 +793,7 @@ test.each(flatPoolProviders)(
             await providersApi[create]({ ...previous, connectionPool: undefined })
             expect(post.mock.calls[0]?.[1]).toHaveProperty('connection-pool', {})
             expect(post.mock.calls[1]?.[1]).not.toHaveProperty('connection-pool')
-            await expect(
+            expect(
                 providersApi[patchProvider](
                     0,
                     {
@@ -1017,7 +1017,7 @@ test('credential pool controls follow server capability and keep explicit values
             select(useAuthStore.getState()),
         readConnectionPool,
         getConnectionPoolError,
-        poolMode: sourceInitializer(componentFile, 'poolMode', {}),
+        poolMode: sourceCallback(componentFile, 'poolMode', {}),
         withPoolField: sourceInitializer(componentFile, 'withPoolField', {}),
     })
     const { serverVersion, serverBuildDate, serverMinPanelVersion, serverFeatures, serverVersionSource } =

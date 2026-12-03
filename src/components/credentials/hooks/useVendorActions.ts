@@ -249,8 +249,7 @@ export function useVendorActions(
                     showNotification(t('common.error'), 'error')
                     return
                 }
-                const uploadedNames = result.files.length > 0 ? result.files : [file.name]
-                await completeMutation({ kind: 'upload', names: uploadedNames })
+                await completeMutation({ kind: 'upload', names: result.files })
                 if (generation === apiClient.getAuthGeneration()) {
                     showNotification(t('common.success'), 'success')
                 }

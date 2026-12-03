@@ -4,6 +4,7 @@ import { buildPluginQuotaIdentity } from '@/components/credentials/pluginQuota'
 import { AuthFileCardWithQuota } from '@/components/credentials/VendorSection'
 import { Pagination } from '@/components/ui/Pagination'
 import { downloadAuthFilesBatch } from '@/features/authFiles/batchDownload'
+import { createProviderEditModalState, resolveProviderEditModalState } from '@/hooks/useProviderEditPresentation'
 import { translations } from '@/i18n/locales'
 import { normalizeAuthFilesResponse } from '@/services/api/authFiles'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -309,7 +310,7 @@ describe('credential recovery ordering in the consolidated page', () => {
                 toggleAuthFile: async (...args: unknown[]) => {
                     operations.push(['toggle', ...args])
                 },
-                openPrefixProxyEditor: (entry: AuthFileItem) => {
+                openAuthFileEditor: (entry: AuthFileItem) => {
                     operations.push(['edit', entry])
                 },
                 deleteAuthFile: (name: string) => {
@@ -475,7 +476,7 @@ describe('credential recovery ordering in the consolidated page', () => {
             (node, tree) =>
                 ts.isCallExpression(node) && node.expression.getText(tree) === 'useAuthFilesPrefixProxyEditor',
             {
-                disableFileControls: false,
+                disableControls: false,
                 completeMutation,
                 useAuthFilesPrefixProxyEditor: (options: {
                     disableControls: boolean
@@ -496,6 +497,84 @@ describe('credential recovery ordering in the consolidated page', () => {
                 authIndex: 'stable-auth-index',
             },
         ])
+    })
+
+    test('ordinary credential editor routes restore the listed file identity and retain the list query', () => {
+        const target = { name: 'fixture + #凭证.json', authIndex: 'fixture:auth-a' }
+        const sameName = { ...target, authIndex: 'fixture:auth-b' }
+        const location = { pathname: '/credentials', search: '?keep=list', hash: '', state: null, key: 'fixture-list' }
+        const navigations: unknown[][] = []
+        const navigate = (...args: unknown[]) => navigations.push(args)
+        const open = sourceInitializer<(file: AuthFileItem) => void>(pagePath, 'openAuthFileEditor', {
+            disableFileControls: false,
+            authGeneration: 1,
+            apiClient: { getAuthGeneration: () => 1 },
+            createProviderEditModalState,
+            location,
+            navigate,
+        })
+        open(target)
+        const [route, options] = navigations[0] as [{ search: string; hash: string }, { state: object }]
+        const editorSearch = new URLSearchParams(route.search)
+        expect(editorSearch.get('keep')).toBe('list')
+        expect(editorSearch.get('editFile')).toBe(target.name)
+        expect(editorSearch.get('authIndex')).toBe(target.authIndex)
+        const readFile = () => {
+            const editFileName = sourceInitializer<string>(pagePath, 'editFileName', { editorSearch })
+            const editFileKey = sourceInitializer<string>(pagePath, 'editFileKey', {
+                editFileName,
+                editorSearch,
+                authFileSelectionKey,
+            })
+            return sourceInitializer<AuthFileItem | undefined>(pagePath, 'fileToEdit', {
+                editFileKey,
+                authFileSelectionKey,
+                authFiles: [sameName, target],
+            })
+        }
+        expect(readFile()).toBe(target)
+        editorSearch.set('authIndex', 'missing-or-replaced')
+        expect(readFile()).toBeUndefined()
+
+        const close = (state: unknown) => {
+            const editorPresentation = sourceInitializer(pagePath, 'editorPresentation', {
+                editFileKey: authFileSelectionKey(target),
+                location: { ...location, state },
+                resolveProviderEditModalState,
+            })
+            sourceInitializer<() => void>(pagePath, 'closeAuthFileEditor', {
+                editorPresentation,
+                location: { ...route, state },
+                navigate,
+            })()
+        }
+        close(options.state)
+        expect(navigations[1]).toEqual([-1])
+        close({ ...options.state, presentationToken: 'fixture-from-a-previous-document' })
+        expect(navigations[2]).toEqual([{ search: 'keep=list', hash: '' }, { replace: true }])
+        close(null)
+        expect(navigations[3]).toEqual([{ search: 'keep=list', hash: '' }, { replace: true }])
+    })
+
+    test('the routed editor leaves on successful save and keeps an unsuccessful draft open', async () => {
+        const calls: string[] = []
+        for (const success of [false, true]) {
+            const save = sourceExpression<() => Promise<void>>(
+                pagePath,
+                (node, tree) =>
+                    ts.isArrowFunction(node) && node.getText(tree).includes('await handlePrefixProxySave()'),
+                {
+                    handlePrefixProxySave: async () => {
+                        calls.push('save')
+                        return success
+                    },
+                    allowNextNavigation: () => calls.push('allow'),
+                    onClose: () => calls.push('close'),
+                }
+            )
+            await save()
+        }
+        expect(calls).toEqual(['save', 'save', 'allow', 'close'])
     })
 
     test('a single-file download stops saving when the connection changes during its response', async () => {

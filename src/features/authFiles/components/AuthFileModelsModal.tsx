@@ -12,7 +12,7 @@ import { useAuthStore, useConfigStore, useNotificationStore } from '@/stores'
 import type { AuthFileItem, AuthFileModelItem } from '@/types/authFile'
 import { copyToClipboard } from '@/utils/clipboard'
 import { isModelExcludedByRules } from '@/utils/excludedModels'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './AuthFileModelsModal.module.scss'
 
@@ -101,6 +101,65 @@ export function AuthFileModelsModal({ file, onClose }: { file: AuthFileItem | nu
         }
     }
 
+    let content: ReactNode
+    if (current.loading) {
+        content = <div role="status">{t('auth_files.models_loading')}</div>
+    } else if (current.unsupported) {
+        content = (
+            <EmptyState
+                title={t('auth_files.models_unsupported')}
+                description={t('auth_files.models_unsupported_desc')}
+            />
+        )
+    } else if (current.error) {
+        content = (
+            <div role="alert">
+                <div className="error-box">{current.error}</div>
+                <Button variant="secondary" onClick={reload}>
+                    {t('common.retry')}
+                </Button>
+            </div>
+        )
+    } else if (current.models.length === 0) {
+        content = <EmptyState title={t('auth_files.models_empty')} description={t('auth_files.models_empty_desc')} />
+    } else {
+        content = (
+            <>
+                <div className={styles.modelsList}>
+                    {pagination.currentItems.map(model => {
+                        const disabled = isModelExcludedByRules(rules, model.id)
+                        return (
+                            <button
+                                key={model.id}
+                                type="button"
+                                className={`${styles.model} ${disabled ? styles.excluded : ''}`}
+                                onClick={() => void copyModel(model.id)}
+                                title={t('common.copy')}
+                            >
+                                <span className={styles.modelId}>{model.id}</span>
+                                {model.display_name && model.display_name !== model.id && (
+                                    <span>{model.display_name}</span>
+                                )}
+                                {model.type && <span className={styles.modelType}>{model.type}</span>}
+                                {disabled && (
+                                    <span title={t('auth_files.models_excluded_hint')}>
+                                        {t('auth_files.models_excluded_badge')}
+                                    </span>
+                                )}
+                            </button>
+                        )
+                    })}
+                </div>
+                <Pagination
+                    total={current.models.length}
+                    page={pagination.currentPage}
+                    pageSize={pagination.pageSize}
+                    onPageChange={pagination.goToPage}
+                />
+            </>
+        )
+    }
+
     return (
         <Modal
             open={Boolean(file)}
@@ -112,57 +171,7 @@ export function AuthFileModelsModal({ file, onClose }: { file: AuthFileItem | nu
                 </Button>
             }
         >
-            {current.loading ? (
-                <div role="status">{t('auth_files.models_loading')}</div>
-            ) : current.unsupported ? (
-                <EmptyState
-                    title={t('auth_files.models_unsupported')}
-                    description={t('auth_files.models_unsupported_desc')}
-                />
-            ) : current.error ? (
-                <div role="alert">
-                    <div className="error-box">{current.error}</div>
-                    <Button variant="secondary" onClick={reload}>
-                        {t('common.retry')}
-                    </Button>
-                </div>
-            ) : current.models.length === 0 ? (
-                <EmptyState title={t('auth_files.models_empty')} description={t('auth_files.models_empty_desc')} />
-            ) : (
-                <>
-                    <div className={styles.modelsList}>
-                        {pagination.currentItems.map(model => {
-                            const disabled = isModelExcludedByRules(rules, model.id)
-                            return (
-                                <button
-                                    key={model.id}
-                                    type="button"
-                                    className={`${styles.model} ${disabled ? styles.excluded : ''}`}
-                                    onClick={() => void copyModel(model.id)}
-                                    title={t('common.copy')}
-                                >
-                                    <span className={styles.modelId}>{model.id}</span>
-                                    {model.display_name && model.display_name !== model.id && (
-                                        <span>{model.display_name}</span>
-                                    )}
-                                    {model.type && <span className={styles.modelType}>{model.type}</span>}
-                                    {disabled && (
-                                        <span title={t('auth_files.models_excluded_hint')}>
-                                            {t('auth_files.models_excluded_badge')}
-                                        </span>
-                                    )}
-                                </button>
-                            )
-                        })}
-                    </div>
-                    <Pagination
-                        total={current.models.length}
-                        page={pagination.currentPage}
-                        pageSize={pagination.pageSize}
-                        onPageChange={pagination.goToPage}
-                    />
-                </>
-            )}
+            {content}
         </Modal>
     )
 }

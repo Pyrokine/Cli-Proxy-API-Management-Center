@@ -1,31 +1,36 @@
+import { SecondaryScreenShell } from '@/components/common/SecondaryScreenShell'
 import { CredentialOverrideFields } from '@/components/providers/CredentialOverrideFields'
 import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { AuthFileExcludedModelsField } from '@/features/authFiles/components/AuthFileExcludedModelsField'
 import {
     hasPrefixProxyValidationError,
-    readEditedAuthFilePriority,
     type PrefixProxyBooleanField,
     type PrefixProxyEditorField,
     type PrefixProxyEditorFieldValue,
     type PrefixProxyEditorState,
+    readEditedAuthFilePriority,
 } from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
 import { authFileSelectionKey } from '@/features/authFiles/identity'
 import { useNotificationStore } from '@/stores'
 import type { CredentialOverrides } from '@/types'
 import { copyToClipboard } from '@/utils/clipboard'
 import { MAX_CREDENTIAL_WEIGHT } from '@/utils/credentialWeight'
-import { type MouseEvent, useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import styles from './AuthFilesPrefixProxyEditorModal.module.scss'
 
-type AuthFilesPrefixProxyEditorModalProps = {
+type PrefixProxyEditorProps = {
+    fileName: string
+    loadError?: string
     editor: PrefixProxyEditorState | null
     dirty: boolean
     disableControls: boolean
+    fullPage?: boolean
     onClose: () => void
     onChange: (field: PrefixProxyEditorField, value: PrefixProxyEditorFieldValue) => void
     onBooleanChange: (field: PrefixProxyBooleanField, value: boolean) => void
@@ -55,7 +60,7 @@ function ReadonlyJsonBlock({ label, value }: { label: string; value: string }) {
         <div className={styles.previewBlock}>
             <div className={styles.previewHeader}>
                 <label htmlFor={id}>{label}</label>
-                <Button variant="secondary" size="xs" onClick={() => void handleCopy()} disabled={!value}>
+                <Button variant="secondary" size="xs" onClick={handleCopy} disabled={!value}>
                     {copied ? t('common.copied', { defaultValue: 'Copied' }) : t('common.copy')}
                 </Button>
             </div>
@@ -65,18 +70,19 @@ function ReadonlyJsonBlock({ label, value }: { label: string; value: string }) {
 }
 
 export function AuthFilesPrefixProxyEditorModal({
+    fileName,
+    loadError,
     editor,
     dirty,
     disableControls,
+    fullPage,
     onClose,
     onChange,
     onBooleanChange,
     onOverridesChange,
     onSave,
-}: AuthFilesPrefixProxyEditorModalProps) {
+}: PrefixProxyEditorProps) {
     const { t } = useTranslation()
-    const navigate = useNavigate()
-    const showConfirmation = useNotificationStore(state => state.showConfirmation)
     const readOnly = editor?.readOnly ?? false
     const fieldsDisabled = disableControls || readOnly || Boolean(editor?.loading || editor?.saving)
     const aliasesId = useId()
@@ -84,68 +90,21 @@ export function AuthFilesPrefixProxyEditorModal({
     const headersId = useId()
     const hasValidationError = hasPrefixProxyValidationError(editor)
     const canSave = Boolean(editor?.json && dirty && !fieldsDisabled && !hasValidationError)
-    const requestClose = useCallback(
-        (afterClose?: () => void) => {
-            if (editor?.saving) {
-                return
-            }
-            const close = () => {
-                onClose()
-                afterClose?.()
-            }
-            if (!dirty || readOnly) {
-                close()
-                return
-            }
-            showConfirmation({
-                title: t('common.unsaved_changes_title'),
-                message: t('common.unsaved_changes_message'),
-                confirmText: t('common.leave'),
-                cancelText: t('common.stay'),
-                variant: 'danger',
-                onConfirm: close,
-            })
-        },
-        [dirty, editor?.saving, onClose, readOnly, showConfirmation, t]
+    const title = t(readOnly ? 'auth_files.auth_field_viewer_title' : 'auth_files.auth_field_editor_title', {
+        name: fileName,
+    })
+    const saveAction = editor && !readOnly && (
+        <Button size={fullPage ? 'sm' : undefined} onClick={onSave} loading={editor.saving} disabled={!canSave}>
+            {t('common.save')}
+        </Button>
     )
-    const handleRoutingSettingsClick = useCallback(
-        (event: MouseEvent<HTMLAnchorElement>) => {
-            event.preventDefault()
-            requestClose(() => navigate('/config?field=routingStrategy'))
-        },
-        [navigate, requestClose]
-    )
-
-    return (
-        <Modal
-            open={Boolean(editor)}
-            title={
-                editor
-                    ? t(editor.readOnly ? 'auth_files.auth_field_viewer_title' : 'auth_files.auth_field_editor_title', {
-                          name: editor.fileName,
-                      })
-                    : ''
-            }
-            onClose={() => requestClose()}
-            width="min(980px, 92vw)"
-            className={styles.modal}
-            closeDisabled={editor?.saving}
-            closeBehavior="immediate"
-            closeLabel={t('common.close')}
-            footer={
-                <>
-                    <Button variant="secondary" onClick={() => requestClose()} disabled={editor?.saving}>
-                        {t(readOnly ? 'common.close' : 'common.cancel')}
-                    </Button>
-                    {!readOnly && (
-                        <Button onClick={() => void onSave()} loading={editor?.saving} disabled={!canSave}>
-                            {t('common.save')}
-                        </Button>
-                    )}
-                </>
-            }
-        >
-            {!editor ? null : editor.loading ? (
+    const form = (
+        <>
+            {loadError ? (
+                <div className="error-box" role="alert">
+                    {loadError}
+                </div>
+            ) : !editor || editor.loading ? (
                 <div className={styles.loading}>{t('auth_files.prefix_proxy_loading')}</div>
             ) : (
                 <div className={styles.content}>
@@ -204,7 +163,11 @@ export function AuthFilesPrefixProxyEditorModal({
                                                     <Link
                                                         className={styles.settingsLink}
                                                         to="/config?field=routingStrategy"
-                                                        onClick={handleRoutingSettingsClick}
+                                                        onClick={event => {
+                                                            if (editor.saving) {
+                                                                event.preventDefault()
+                                                            }
+                                                        }}
                                                         aria-disabled={editor.saving}
                                                         tabIndex={editor.saving ? -1 : undefined}
                                                     />
@@ -347,6 +310,43 @@ export function AuthFilesPrefixProxyEditorModal({
                     )}
                 </div>
             )}
+        </>
+    )
+
+    if (fullPage) {
+        const backLabel = t('common.back')
+        return (
+            <SecondaryScreenShell
+                title={title}
+                onBack={editor?.saving ? undefined : onClose}
+                backLabel={backLabel}
+                rightAction={saveAction}
+            >
+                <Card>{form}</Card>
+            </SecondaryScreenShell>
+        )
+    }
+
+    return (
+        <Modal
+            open
+            title={title}
+            onClose={onClose}
+            width="min(980px, 92vw)"
+            className={styles.modal}
+            closeDisabled={editor?.saving}
+            closeBehavior="immediate"
+            closeLabel={t('common.close')}
+            footer={
+                <>
+                    <Button variant="secondary" onClick={onClose} disabled={editor?.saving}>
+                        {t(readOnly ? 'common.close' : 'common.cancel')}
+                    </Button>
+                    {saveAction}
+                </>
+            }
+        >
+            {form}
         </Modal>
     )
 }

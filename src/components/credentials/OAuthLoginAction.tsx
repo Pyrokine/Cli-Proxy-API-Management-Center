@@ -44,9 +44,8 @@ function isAbsoluteUrl(value: string): boolean {
 function readQueryLikeCallbackInput(value: string): URLSearchParams | null {
     const trimmed = value.trim()
     const queryStart = trimmed.indexOf('?')
-    const hashStart = trimmed.indexOf('#')
-    const start = queryStart >= 0 ? queryStart + 1 : hashStart >= 0 ? hashStart + 1 : 0
-    const params = new URLSearchParams(trimmed.slice(start))
+    const delimiter = queryStart >= 0 ? queryStart : trimmed.indexOf('#')
+    const params = new URLSearchParams(trimmed.slice(delimiter + 1))
     return params.has('code') || params.has('state') || params.has('error') ? params : null
 }
 
@@ -245,17 +244,17 @@ export function OAuthLoginAction({
     useLayoutEffect(() => {
         mountedRef.current = true
         const attempts = attemptsRef.current
-        let authGeneration = apiClient.getAuthGeneration()
+        let observedGeneration = apiClient.getAuthGeneration()
         const unsubscribe = useAuthStore.subscribe((current, previous) => {
             const nextGeneration = apiClient.getAuthGeneration()
             if (
-                nextGeneration === authGeneration &&
+                nextGeneration === observedGeneration &&
                 current.apiBase === previous.apiBase &&
                 current.isAuthenticated === previous.isAuthenticated
             ) {
                 return
             }
-            authGeneration = nextGeneration
+            observedGeneration = nextGeneration
             attempts.invalidateAll()
             nonceRef.current = ''
             setUrl('')
@@ -358,7 +357,8 @@ export function OAuthLoginAction({
             ) {
                 return
             }
-            if (options?.proxyUrl && !isSessionProxyValid(options.proxyUrl)) {
+            const proxyUrl = options?.proxyUrl
+            if (proxyUrl && !isSessionProxyValid(proxyUrl)) {
                 setError(t('auth_login.session_proxy_invalid'))
                 return
             }
@@ -379,7 +379,7 @@ export function OAuthLoginAction({
                 attempt.invalidate()
                 nonceRef.current = ''
                 setStatus('error')
-                setError(!options?.proxyUrl && message !== undefined ? message : t('credentials.oauth_error'))
+                setError(!proxyUrl && message !== undefined ? message : t('credentials.oauth_error'))
             }
             try {
                 if (options?.target && !(await verifyCredentialTarget(options.target, attempt.signal, options.siwc))) {
@@ -399,21 +399,32 @@ export function OAuthLoginAction({
                         return
                     }
                 }
-                if (options?.proxyUrl !== undefined) {
+                const requestOptions: NonNullable<Parameters<typeof oauthApi.startAuth>[1]> = {
+                    nonce,
+                    signal: attempt.signal,
+                }
+                if (plugin?.exact) {
+                    requestOptions.pluginId = plugin.id
+                } else if (plugin) {
+                    requestOptions.plugin = true
+                }
+                if (needsProjectId && projectId) {
+                    requestOptions.projectId = projectId
+                }
+                if (options?.target) {
+                    requestOptions.target = options.target
+                }
+                let proxyMode: OAuthSessionDetails['proxyMode']
+                if (proxyUrl !== undefined) {
+                    requestOptions.proxyUrl = proxyUrl
+                    proxyMode = proxyUrl ? 'explicit' : 'inherit'
                     setLoginProxy('')
                     setInheritProxy(false)
                 }
                 const response =
                     options?.siwc && options.target
                         ? await oauthApi.startSiwcBinding(options.target.name, nonce, attempt.signal)
-                        : await oauthApi.startAuth(provider, {
-                              ...(plugin ? (plugin.exact ? { pluginId: plugin.id } : { plugin: true }) : {}),
-                              ...(needsProjectId && projectId ? { projectId } : {}),
-                              ...(options?.target ? { target: options.target } : {}),
-                              ...(options?.proxyUrl !== undefined ? { proxyUrl: options.proxyUrl } : {}),
-                              nonce,
-                              signal: attempt.signal,
-                          })
+                        : await oauthApi.startAuth(provider, requestOptions)
                 if (!attempt.isCurrent()) {
                     return
                 }
@@ -459,18 +470,8 @@ export function OAuthLoginAction({
                         ? Date.now() + lifetime * 1000
                         : undefined
                 const session: OAuthSessionDetails | undefined =
-                    options?.target || options?.proxyUrl !== undefined || copilot
-                        ? {
-                              target: options?.target,
-                              siwc: options?.siwc,
-                              proxyMode:
-                                  options?.proxyUrl === undefined
-                                      ? undefined
-                                      : options.proxyUrl
-                                        ? 'explicit'
-                                        : 'inherit',
-                              expiresAt,
-                          }
+                    options?.target || proxyMode !== undefined || copilot
+                        ? { target: options?.target, siwc: options?.siwc, proxyMode, expiresAt }
                         : undefined
                 if (session) {
                     setSessionDetails(session)
@@ -728,6 +729,16 @@ export function OAuthLoginAction({
     }
 
     if (status === 'waiting' || canContinueAfterError) {
+        const waitingLabel = callbackAccepted ? 'credentials.oauth_callback_processing' : 'credentials.oauth_waiting'
+        let callbackPlaceholder = 'auth_login.oauth_callback_placeholder'
+        let callbackHint = 'auth_login.oauth_callback_hint'
+        if (!plugin && provider === 'xai') {
+            callbackPlaceholder = 'auth_login.xai_callback_placeholder'
+            callbackHint = 'auth_login.xai_callback_hint'
+        } else if (!plugin && provider === 'devin') {
+            callbackPlaceholder = 'auth_login.devin_callback_placeholder'
+            callbackHint = 'auth_login.devin_callback_hint'
+        }
         return (
             <div className={styles.flow}>
                 <div className={styles.waitingArea}>
@@ -767,14 +778,7 @@ export function OAuthLoginAction({
                     ) : (
                         <div className={styles.statusLine}>
                             <span className="loading-spinner" aria-hidden="true" />
-                            <span>
-                                {t(
-                                    oauthPhaseMessages[phase] ??
-                                        (callbackAccepted
-                                            ? 'credentials.oauth_callback_processing'
-                                            : 'credentials.oauth_waiting')
-                                )}
-                            </span>
+                            <span>{t(oauthPhaseMessages[phase] ?? waitingLabel)}</span>
                         </div>
                     )}
 
@@ -830,13 +834,7 @@ export function OAuthLoginAction({
                                             ? 'auth_login.xai_callback_label'
                                             : 'credentials.oauth_callback_hint'
                                     )}
-                                    placeholder={t(
-                                        !plugin && provider === 'xai'
-                                            ? 'auth_login.xai_callback_placeholder'
-                                            : !plugin && provider === 'devin'
-                                              ? 'auth_login.devin_callback_placeholder'
-                                              : 'auth_login.oauth_callback_placeholder'
-                                    )}
+                                    placeholder={t(callbackPlaceholder)}
                                     value={callbackUrl}
                                     onChange={(e: ChangeEvent<HTMLInputElement>) => setCallbackUrl(e.target.value)}
                                     disabled={
@@ -860,13 +858,7 @@ export function OAuthLoginAction({
                                 </Button>
                             </div>
                             <div className={styles.callbackHint}>
-                                {siwc
-                                    ? t('auth_login.siwc_callback_hint')
-                                    : !plugin && provider === 'xai'
-                                      ? t('auth_login.xai_callback_hint')
-                                      : !plugin && provider === 'devin'
-                                        ? t('auth_login.devin_callback_hint')
-                                        : t('auth_login.oauth_callback_hint')}
+                                {t(siwc ? 'auth_login.siwc_callback_hint' : callbackHint)}
                             </div>
                         </div>
                     )}
@@ -890,17 +882,15 @@ export function OAuthLoginAction({
     }
 
     // idle or starting
+    const bindingLabel = bindingStatus?.status ? `auth_login.siwc_status_${bindingStatus.status}` : 'common.loading'
+    const sessionProxyAllowed = allowSessionProxy && !siwc
     return (
         <div className={styles.flow}>
             <div className={styles.startArea}>
                 {devinSessionNotice}
                 {siwc && (
                     <div className={styles.callbackHint} role="status">
-                        {bindingStatus?.failed
-                            ? t('auth_login.siwc_status_unconfirmed')
-                            : bindingStatus?.status
-                              ? t(`auth_login.siwc_status_${bindingStatus.status}`)
-                              : t('common.loading')}
+                        {t(bindingStatus?.failed ? 'auth_login.siwc_status_unconfirmed' : bindingLabel)}
                         {bindingStatus?.bindable === false && <> · {t('auth_login.siwc_not_bindable')}</>}
                     </div>
                 )}
@@ -918,7 +908,7 @@ export function OAuthLoginAction({
                         disabled={disableControls || status === 'starting'}
                     />
                 )}
-                {!plugin && !siwc && allowSessionProxy && (
+                {!plugin && sessionProxyAllowed && (
                     <Input
                         label={t('auth_login.session_proxy_label')}
                         hint={t('auth_login.session_proxy_hint')}
@@ -931,7 +921,7 @@ export function OAuthLoginAction({
                         error={error || undefined}
                     />
                 )}
-                {target && !siwc && allowSessionProxy && (
+                {target && sessionProxyAllowed && (
                     <ToggleSwitch
                         checked={inheritProxy}
                         onChange={setInheritProxy}
@@ -943,18 +933,13 @@ export function OAuthLoginAction({
                     <Button
                         variant="primary"
                         size="sm"
-                        onClick={() =>
-                            void startAuth({
-                                target,
-                                siwc,
-                                proxyUrl:
-                                    !allowSessionProxy || siwc
-                                        ? undefined
-                                        : inheritProxy
-                                          ? ''
-                                          : loginProxy.trim() || undefined,
-                            })
-                        }
+                        onClick={() => {
+                            let proxyUrl: string | undefined
+                            if (sessionProxyAllowed) {
+                                proxyUrl = inheritProxy ? '' : loginProxy.trim() || undefined
+                            }
+                            void startAuth({ target, siwc, proxyUrl })
+                        }}
                         loading={status === 'starting'}
                         disabled={disableControls || Boolean(siwc && bindingStatus?.bindable !== true)}
                     >

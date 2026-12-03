@@ -44,7 +44,8 @@ export const deriveAuthFileIdentity = (file: AuthFileItem): AuthFileIdentity => 
     const base = stripJsonExtension(fullName)
     const email = readIdentityText(file.email)
     const projectId = readIdentityText(file.projectId)
-    const kind: AuthFileIdentityKind = email ? 'email' : projectId ? 'projectId' : 'fileName'
+    const fallbackKind = projectId ? 'projectId' : 'fileName'
+    const kind: AuthFileIdentityKind = email ? 'email' : fallbackKind
     const primary = email || projectId || base
     const secondary = kind === 'fileName' || !base || base.toLowerCase() === primary.toLowerCase() ? null : base
 
@@ -91,14 +92,23 @@ const SAFE_DISPLAY_FIELDS: Array<keyof AuthFileItem> = [
 export const buildSafeAuthFileDisplayInfo = (file: AuthFileItem): Record<string, unknown> =>
     Object.fromEntries(
         SAFE_DISPLAY_FIELDS.flatMap(key => {
-            const value =
-                key === 'name'
-                    ? sanitizeAuthFileName(file.name)
-                    : key === 'disableCooling'
-                      ? readAuthFileDisableCooling(file)
-                      : key === 'requestRetry'
-                        ? readAuthFileRequestRetry(file)
-                        : file[key]
-            return value === undefined ? [] : [[key, Array.isArray(value) ? [...value] : value]]
+            let value: unknown
+            switch (key) {
+                case 'name':
+                    value = sanitizeAuthFileName(file.name)
+                    break
+                case 'disableCooling':
+                    value = readAuthFileDisableCooling(file)
+                    break
+                case 'requestRetry':
+                    value = readAuthFileRequestRetry(file)
+                    break
+                default:
+                    value = file[key]
+            }
+            if (value === undefined) {
+                return []
+            }
+            return [[key, Array.isArray(value) ? [...value] : value]]
         })
     )

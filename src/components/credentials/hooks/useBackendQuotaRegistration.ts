@@ -712,6 +712,7 @@ function extractCloudCodeBuckets(quota: Record<string, unknown> | null) {
         return buckets
     }
 
+    const firstString = (...values: unknown[]) => values.find(value => typeof value === 'string')
     for (const bucket of bucketsRaw) {
         const bucketRecord = bucket !== null && typeof bucket === 'object' ? (bucket as Record<string, unknown>) : null
         if (!bucketRecord) {
@@ -721,24 +722,9 @@ function extractCloudCodeBuckets(quota: Record<string, unknown> | null) {
         if (remainingFraction === null) {
             continue
         }
-        const modelId =
-            typeof bucketRecord.modelId === 'string'
-                ? bucketRecord.modelId
-                : typeof bucketRecord.model_id === 'string'
-                  ? bucketRecord.model_id
-                  : null
-        const tokenType =
-            typeof bucketRecord.tokenType === 'string'
-                ? bucketRecord.tokenType
-                : typeof bucketRecord.token_type === 'string'
-                  ? bucketRecord.token_type
-                  : null
-        const resetTime =
-            typeof bucketRecord.resetTime === 'string'
-                ? bucketRecord.resetTime
-                : typeof bucketRecord.reset_time === 'string'
-                  ? bucketRecord.reset_time
-                  : undefined
+        const modelId = firstString(bucketRecord.modelId, bucketRecord.model_id) ?? null
+        const tokenType = firstString(bucketRecord.tokenType, bucketRecord.token_type) ?? null
+        const resetTime = firstString(bucketRecord.resetTime, bucketRecord.reset_time)
         buckets.push({
             id: `${modelId ?? 'unknown'}-${tokenType ?? 'unknown'}`,
             label: modelId ?? tokenType ?? 'Quota',
@@ -881,7 +867,7 @@ export function mapAntigravity(data: unknown): AntigravityQuotaState {
                         windowLabel: {
                             period: labelPeriod,
                             prefix: labelPeriod && groupLabel === bucketLabel ? undefined : groupLabel,
-                            window: groupLabel !== bucketLabel ? bucketLabel : undefined,
+                            window: groupLabel === bucketLabel ? undefined : bucketLabel,
                         },
                         models: [] as string[],
                         remainingFraction,
@@ -929,23 +915,16 @@ function parseClaudeExtraUsage(value: unknown): ClaudeExtraUsage | null {
     if (!record) {
         return null
     }
-    const isEnabled =
-        record.user_disabled === true || record.disabled_reason === 'user_disabled'
-            ? false
-            : typeof record.is_enabled === 'boolean'
-              ? record.is_enabled
-              : null
+    const userDisabled = record.user_disabled === true || record.disabled_reason === 'user_disabled'
+    const reportedEnabled = typeof record.is_enabled === 'boolean' ? record.is_enabled : null
+    const isEnabled = userDisabled ? false : reportedEnabled
     const monthlyLimit = numberValue(record.monthly_limit)
     const usedCredits = numberValue(record.used_credits)
     const utilization = numberValue(record.utilization)
     const spendLimitReached = typeof record.spend_limit_reached === 'boolean' ? record.spend_limit_reached : undefined
-    if (
-        isEnabled === null &&
-        monthlyLimit === null &&
-        usedCredits === null &&
-        utilization === null &&
-        spendLimitReached === undefined
-    ) {
+    const hasUsage = monthlyLimit !== null || usedCredits !== null || utilization !== null
+    const hasKnownState = isEnabled !== null || spendLimitReached !== undefined
+    if (!hasUsage && !hasKnownState) {
         return null
     }
     return {
@@ -1129,11 +1108,9 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
             if (usedPercent === null) {
                 continue
             }
-            let resetLabel = ''
-            let resetAtMs: number | null = resolveResetMs([wRecord.reset_at, wRecord.resetAt])
-            if (resetAtMs !== null) {
-                resetLabel = formatDateTime(new Date(resetAtMs))
-            } else {
+            let resetAtMs = resolveResetMs([wRecord.reset_at, wRecord.resetAt])
+            const resetLabel = resetAtMs === null ? '' : formatDateTime(new Date(resetAtMs))
+            if (resetAtMs === null) {
                 const resetAfterSeconds = numberValue(wRecord.reset_after_seconds ?? wRecord.resetAfterSeconds)
                 resetAtMs = referenceMs === null ? null : parseOffsetSecondsToMs(resetAfterSeconds, referenceMs)
             }
@@ -1184,7 +1161,7 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
             const used = numberValue(cu.premium_completions_used ?? cu.completions_used)
             const limit = numberValue(cu.premium_completions_limit ?? cu.completions_limit)
             const resetAtMs = resolveResetMs([cu.reset_date])
-            const resetLabel = resetAtMs !== null ? formatDateTime(new Date(resetAtMs)) : ''
+            const resetLabel = resetAtMs === null ? '' : formatDateTime(new Date(resetAtMs))
             if (used !== null && limit !== null && limit > 0) {
                 windows.push({
                     id: 'completions',
@@ -1201,14 +1178,9 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
         resetCredits.availableCount.state !== 'missing' ||
         resetCredits.applicableAvailableCount.state !== 'missing' ||
         resetCreditsDetailsState !== 'missing'
-    if (
-        windows.length === 0 &&
-        !planType &&
-        !hasResetCreditSummary &&
-        subscriptionActiveUntil === null &&
-        accountCredits.balance === null &&
-        !accountCredits.unlimited
-    ) {
+    const hasSubscription = Boolean(planType) || subscriptionActiveUntil !== null
+    const hasCredits = hasResetCreditSummary || accountCredits.balance !== null || accountCredits.unlimited
+    if (windows.length === 0 && !hasSubscription && !hasCredits) {
         throw invalidQuotaPayload('Codex')
     }
 
@@ -1248,14 +1220,9 @@ function mapGemini(data: unknown): GeminiCliQuotaState {
                 typeof (c.metricName ?? c.metric_name) === 'string' ? String(c.metricName ?? c.metric_name).trim() : ''
             const remaining = numberValue(c.remainingValue ?? c.remaining_value)
             const total = numberValue(c.totalValue ?? c.total_value)
-            if (
-                metricName === '' ||
-                remaining === null ||
-                total === null ||
-                total <= 0 ||
-                remaining < 0 ||
-                remaining > total
-            ) {
+            const hasAmounts = total !== null && total > 0 && remaining !== null
+            const validBalance = hasAmounts && remaining >= 0 && remaining <= total
+            if (metricName === '' || !validBalance) {
                 continue
             }
             const resetTime =

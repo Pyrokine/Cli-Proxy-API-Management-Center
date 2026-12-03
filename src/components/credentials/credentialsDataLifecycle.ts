@@ -27,7 +27,10 @@ interface LatestCredentialsRequestTracker {
 export const createLatestCredentialsRequestTracker = (): LatestCredentialsRequestTracker => {
     let requestId = 0
     return {
-        begin: authGeneration => ({ id: ++requestId, authGeneration }),
+        begin: authGeneration => {
+            requestId += 1
+            return { id: requestId, authGeneration }
+        },
         invalidate: () => {
             requestId += 1
         },
@@ -181,8 +184,10 @@ export function applyAuthFileMutation(files: AuthFileItem[], mutation: AuthFileM
 export const authFileMutationNames = (mutation: AuthFileMutation): string[] | undefined =>
     mutation.kind === 'fields' ? [mutation.name] : mutation.names
 
-const quotaProviderForAuthFile = (file: AuthFileItem): string =>
-    String(file.type || file.provider || inferProviderFromAuthFileName(file.name) || '').trim()
+const quotaProviderForAuthFile = (file: AuthFileItem): string => {
+    const declaredProvider = file.type || file.provider
+    return String(declaredProvider || inferProviderFromAuthFileName(file.name) || '').trim()
+}
 
 export function authFileRefreshIdentifiers(
     files: AuthFileItem[],

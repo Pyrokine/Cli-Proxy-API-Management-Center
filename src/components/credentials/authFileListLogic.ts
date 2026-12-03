@@ -32,6 +32,11 @@ export function matchesAuthFileSearch(
     )
 }
 
+function quotaProviderForAuthFile(file: AuthFileItem): string {
+    const typeOrInferredProvider = file.type || inferProviderFromAuthFileName(file.name)
+    return String(typeOrInferredProvider || file.provider || '').trim()
+}
+
 export function filterAuthFiles(
     files: AuthFileItem[],
     options: {
@@ -50,12 +55,10 @@ export function filterAuthFiles(
     const query = options.searchQuery.trim().toLowerCase()
     const wildcard = buildAuthFileWildcardSearch(query)
     return files.filter(file => {
-        const provider = String(file.provider || file.type || inferProviderFromAuthFileName(file.name) || '').trim()
-        const quotaProvider = String(
-            file.type || inferProviderFromAuthFileName(file.name) || file.provider || ''
-        ).trim()
+        const quotaProvider = quotaProviderForAuthFile(file)
         const quotaStatus = options.quotaStatusMap[quotaCredentialKey(quotaProvider, file.name, file.authIndex)]
         if (query && !matchesAuthFileSearch(file, options.searchQuery, wildcard)) {
+            const provider = file.provider ? String(file.provider).trim() : quotaProvider
             const searchable = [
                 options.vendorLabel,
                 options.vendorId,
@@ -114,7 +117,7 @@ export function sortAuthFilesByRecovery(
 ): AuthFileItem[] {
     return files
         .map((file, index) => {
-            const provider = String(file.type || inferProviderFromAuthFileName(file.name) || file.provider || '').trim()
+            const provider = quotaProviderForAuthFile(file)
             const key = quotaCredentialKey(provider, file.name, file.authIndex)
             const isPluginQuota = isPluginQuotaFile(file)
             let atMs: number | null = null
@@ -163,8 +166,8 @@ export function sortAuthFilesByRecovery(
                 }
             }
             const authIndex = String(file.authIndex ?? file['auth_index'] ?? '').trim()
-            const plugin = state.pluginQuota[key]?.[authIndex]
-            if (isPluginQuota && plugin?.payload !== undefined && !plugin.error && !plugin.loading) {
+            const plugin = isPluginQuota ? state.pluginQuota[key]?.[authIndex] : undefined
+            if (plugin?.payload !== undefined && !plugin.error && !plugin.loading) {
                 const generation = JSON.stringify([
                     state.cacheGeneration,
                     state.subjectVersions[key]?.localGeneration ?? 0,

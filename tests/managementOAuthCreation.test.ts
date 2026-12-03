@@ -25,6 +25,7 @@ const response = (config: InternalAxiosRequestConfig, data: unknown, headers = {
 })
 const state = 'synthetic-oauth-state'
 const nonce = 'synthetic-oauth-nonce'
+const configETag = '"synthetic-etag"'
 const startBody = { url: 'https://login.synthetic.invalid/authorize', state }
 const providers = [
     'anthropic',
@@ -352,7 +353,7 @@ function editor() {
         origin: 'source',
         content: 'debug: true\n',
         serverYaml: 'debug: false\n',
-        serverEtag: 'synthetic-etag',
+        serverEtag: configETag,
         validationPassed: true,
     }
     const preparedSaveRef = { current: prepared as typeof prepared | null }
@@ -406,7 +407,7 @@ for (const outcome of ['partial', 'uncertain'] as const) {
         const { scope, data } = editor()
         await sourceInitializer<() => Promise<void>>('pages/ConfigPage.tsx', 'handleConfirmSave', scope)()
         expect(wire.calls.filter(c => c.method === 'put')).toHaveLength(1)
-        expect(wire.calls[0].headers['If-Match']).toBe('synthetic-etag')
+        expect(wire.calls[0].headers['If-Match']).toBe(configETag)
         expect(data.dirty).toBe(true)
         expect(data.saveNeedsReload).toBe(true)
         expect(
@@ -424,7 +425,7 @@ test('actual configuration validation preserves rejected HTTP 200 field feedback
     const { scope, data } = editor()
     scope.configFileApi = {
         ...configFileApi,
-        fetchConfigYaml: async () => ({ content: 'debug: false\n', etag: 'synthetic-etag' }),
+        fetchConfigYaml: async () => ({ content: 'debug: false\n', etag: configETag }),
     }
     await sourceInitializer<() => Promise<void>>('pages/ConfigPage.tsx', 'handleSave', scope)()
     expect(data.errors).toEqual(errors)

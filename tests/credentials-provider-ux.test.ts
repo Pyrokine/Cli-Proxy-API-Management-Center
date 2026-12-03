@@ -385,9 +385,11 @@ describe('provider identity and status UX', () => {
         expect(accountInspectionPanelSource).toContain("busyAction === 'refresh-all-tokens'")
         expect(accountInspectionPanelSource).toContain('if (result.results.length === 0)')
         expect(accountInspectionPanelSource).toContain("t('credentials.manual_token_refresh_all_none'")
-        expect(accountInspectionPanelSource).toContain(
-            "failed === 0 ? 'success' : succeeded === 0 ? 'error' : 'warning'"
+        expectSourceToContain(
+            accountInspectionPanelSource,
+            "const failureSeverity = succeeded === 0 ? 'error' : 'warning'"
         )
+        expectSourceToContain(accountInspectionPanelSource, "failed === 0 ? 'success' : failureSeverity")
         expect(quotaApiSource).toContain('apiClient.post<QuotaRefreshTask>(')
         expect(quotaApiSource).toContain('const quotaRefreshTaskPath')
         expect(quotaApiSource).toContain('quotaRefreshTaskPath(taskId)')
@@ -511,7 +513,7 @@ describe('provider identity and status UX', () => {
     })
 
     test('presents runtime-only auth fields as read-only details', () => {
-        expect(authFileEditorSource).toContain('editor.readOnly')
+        expectSourceToContain(authFileEditorSource, 'const readOnly = editor?.readOnly ?? false')
         expect(authFileEditorSource).toContain("t('auth_files.runtime_only_readonly_hint')")
         expect(authFileEditorSource).toContain("t(readOnly ? 'common.close' : 'common.cancel')")
     })
@@ -625,13 +627,18 @@ describe('provider request and discovery contracts', () => {
         )
         expectSourceToContain(modelDiscoveryHookSource, 'if (!isCurrentRequest()) { return } setDiscoveredModels(list)')
         expect(providerModelsPageSource).toContain('requestControllerRef.current?.abort()')
-        expectSourceToContain(providerModelsPageSource, 'const generation = ++requestGenerationRef.current')
-        expect(providerModelsPageSource).toContain('fetchModels(controller.signal)')
         expectSourceToContain(
             providerModelsPageSource,
-            'if (authGeneration !== apiClient.getAuthGeneration() || ' +
-                'requestGenerationRef.current !== generation || controller.' +
-                'signal.aborted)'
+            '++requestGenerationRef.current\nconst generation = requestGenerationRef.current'
+        )
+        expectSourceToContain(
+            providerModelsPageSource,
+            'const isStale = () => authGeneration !== apiClient.getAuthGeneration() || ' +
+                'requestGenerationRef.current !== generation || controller.signal.aborted'
+        )
+        expectSourceToContain(
+            providerModelsPageSource,
+            'const list = await fetchModels(controller.signal)\nif (isStale()) { return } setModels(list)'
         )
         expect(claudeModelsPageSource).toMatch(
             /const fetchModels\s*=\s*useCallback\(\s*async\s*\(signal:\s*AbortSignal\)\s*=>/

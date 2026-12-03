@@ -278,41 +278,43 @@ function formatInspectionLogMessage(
     t: ReturnType<typeof useTranslation>['t']
 ): string {
     const message = entry.message.trim()
-    let match = /^account inspection started trigger=(?<trigger>\S+)$/.exec(message)
-    if (match?.groups) {
+    const started = /^account inspection started trigger=(?<trigger>\S+)$/.exec(message)?.groups
+    if (started) {
         return t('credentials.inspection_log_started', {
-            trigger: translateLogToken('credentials.inspection_log_trigger_', match.groups.trigger, t),
+            trigger: translateLogToken('credentials.inspection_log_trigger_', started.trigger, t),
             defaultValue: 'Account inspection started, trigger: {{trigger}}',
         })
     }
 
-    match = /^checked (?<account>.+) result=(?<result>\S+) reason=(?<reason>\S+)$/.exec(message)
-    if (match?.groups) {
+    const checked = /^checked (?<account>.+) result=(?<result>\S+) reason=(?<reason>\S+)$/.exec(message)?.groups
+    if (checked) {
         return t('credentials.inspection_log_checked', {
-            account: match.groups.account,
-            result: translateLogToken('credentials.inspection_status_', match.groups.result, t),
-            reason: translateLogToken('credentials.inspection_reason_', match.groups.reason, t),
+            account: checked.account,
+            result: translateLogToken('credentials.inspection_status_', checked.result, t),
+            reason: translateLogToken('credentials.inspection_reason_', checked.reason, t),
             defaultValue: '{{account}} checked, result: {{result}}, reason: {{reason}}',
         })
     }
 
-    match = /^account inspection (?<status>\S+) checked=(?<count>\d+)$/.exec(message)
-    if (match?.groups) {
+    const finished = /^account inspection (?<status>\S+) checked=(?<count>\d+)$/.exec(message)?.groups
+    if (finished) {
         return t('credentials.inspection_log_finished', {
-            status: translateLogToken('credentials.inspection_status_', match.groups.status, t),
-            count: match.groups.count,
+            status: translateLogToken('credentials.inspection_status_', finished.status, t),
+            count: finished.count,
             defaultValue: 'Account inspection {{status}}, checked {{count}} accounts',
         })
     }
 
-    match = /^account inspection schedule updated enabled=(?<enabled>\S+) interval=(?<interval>\S+)$/.exec(message)
-    if (match?.groups) {
+    const schedule = /^account inspection schedule updated enabled=(?<enabled>\S+) interval=(?<interval>\S+)$/.exec(
+        message
+    )?.groups
+    if (schedule) {
         return t('credentials.inspection_log_schedule_updated', {
             enabled:
-                match.groups.enabled === 'true'
+                schedule.enabled === 'true'
                     ? t('credentials.inspection_log_schedule_enabled', { defaultValue: 'enabled' })
                     : t('credentials.inspection_log_schedule_disabled', { defaultValue: 'disabled' }),
-            interval: match.groups.interval,
+            interval: schedule.interval,
             defaultValue: 'Inspection schedule updated, status: {{enabled}}, interval: {{interval}}',
         })
     }
@@ -714,7 +716,9 @@ function AccountInspectionSession({
         }
         const [interval, maximum] = minutes.map(value => Math.round(value * 60))
         const enabled = quotaDraft.enabled && interval > 0
-        if ((enabled && (interval < 60 || maximum < 300)) || (maximum > 0 && maximum < interval)) {
+        const belowEnabledMinimum = enabled && (interval < 60 || maximum < 300)
+        const reversedIntervals = maximum > 0 && maximum < interval
+        if (belowEnabledMinimum || reversedIntervals) {
             setActionError(t('credentials.quota_config_invalid'))
             return
         }
@@ -766,6 +770,7 @@ function AccountInspectionSession({
                     )
                     return
                 }
+                const failureSeverity = succeeded === 0 ? 'error' : 'warning'
                 showNotification(
                     failed > 0
                         ? t('credentials.manual_token_refresh_all_partial', {
@@ -777,7 +782,7 @@ function AccountInspectionSession({
                               count: succeeded,
                               defaultValue: 'Refreshed {{count}} token(s)',
                           }),
-                    failed === 0 ? 'success' : succeeded === 0 ? 'error' : 'warning'
+                    failed === 0 ? 'success' : failureSeverity
                 )
             } finally {
                 if (isCurrent()) {
@@ -799,17 +804,17 @@ function AccountInspectionSession({
         }
         const nextSchedule = { ...status.schedule, enabled: enabled ?? status.schedule.enabled }
         if (enabled === undefined) {
-            const invalid = inspectionScheduleFields
-                .filter(([field, key, , min, max]) => {
-                    const input = scheduleDraft[field].trim()
-                    const value = Number(input)
-                    if (!/^\d+$/.test(input) || !Number.isSafeInteger(value) || value < min || value > max) {
-                        return true
-                    }
+            const invalid: ScheduleDraftField[] = []
+            for (const [field, key, , min, max] of inspectionScheduleFields) {
+                const input = scheduleDraft[field].trim()
+                const value = Number(input)
+                const wholeNumber = /^\d+$/.test(input) && Number.isSafeInteger(value)
+                if (wholeNumber && value >= min && value <= max) {
                     nextSchedule[key] = value
-                    return false
-                })
-                .map(([field]) => field)
+                } else {
+                    invalid.push(field)
+                }
+            }
             setInvalidScheduleFields(invalid)
             if (invalid.length > 0) {
                 return
@@ -890,17 +895,16 @@ function AccountInspectionSession({
                     </span>
                 )
             }
+            const hasAuthGeneration = Number.isSafeInteger(result.auth_generation) && result.auth_generation >= 0
             const hasBinding =
-                Number.isSafeInteger(result.auth_generation) &&
-                result.auth_generation >= 0 &&
+                hasAuthGeneration &&
                 Boolean(result.credential_digest && result.probe_revision) &&
                 Number.isFinite(Date.parse(result.checked_at))
-            if (
+            const canEnable =
                 result.advice === 'enable_when_needed' &&
                 result.status === 'disabled' &&
-                result.probe_status === 'passed' &&
-                hasBinding
-            ) {
+                result.probe_status === 'passed'
+            if (canEnable && hasBinding) {
                 return (
                     <Button
                         variant="secondary"
@@ -1271,14 +1275,15 @@ function AccountInspectionSession({
         Boolean(selectedQuotaTask?.targets.length),
         taskRead ?? (reads.quotaTasks && { ...reads.quotaTasks, error: taskHistoryError })
     )
+    const retryQuotaTask = selectedQuotaTask ? () => void fetchQuotaTask(selectedQuotaTask.id) : fetchQuotaTasks
+    const quotaConfigState = quotaConfig.enabled ? 'common.enabled' : 'common.disabled'
     const inspectionScheduleDisabled = !inspectionScheduleLoaded || Boolean(busyAction)
     const invalidTokenLabel = t('credentials.inspection_token_invalid', { defaultValue: 'Token 失效' })
     const latestQuotaTaskLabel = t('credentials.quota_task_latest', { defaultValue: 'Latest quota refresh task' })
+    const disabledAccountsHidden = !includeDisabled && status.summary.disabled > 0
+    const filterIncludesDisabledStatus = statusFilter === '' || statusFilter === 'disabled'
     const sheetEmptyHint =
-        results.length === 0 &&
-        !includeDisabled &&
-        status.summary.disabled > 0 &&
-        (statusFilter === '' || statusFilter === 'disabled')
+        results.length === 0 && disabledAccountsHidden && filterIncludesDisabledStatus
             ? t('credentials.inspection_empty_disabled_hidden', {
                   count: status.summary.disabled,
                   defaultValue: '{{count}} disabled accounts are hidden by the current filter',
@@ -1367,12 +1372,7 @@ function AccountInspectionSession({
                             variant="primary"
                             size="sm"
                             loading={busyAction === 'run'}
-                            disabled={
-                                !inspectionScheduleLoaded ||
-                                status.status === 'running' ||
-                                Boolean(busyAction) ||
-                                tokenRefreshBusy
-                            }
+                            disabled={inspectionScheduleDisabled || status.status === 'running' || tokenRefreshBusy}
                             onClick={() => void runAction('run', accountInspectionApi.run)}
                         >
                             {t('credentials.inspection_run_now', { defaultValue: '立即巡检' })}
@@ -1446,11 +1446,12 @@ function AccountInspectionSession({
                     {renderReadError(reads.quotaStatus, fetchQuotaStatus, t('credentials.quota_auto_refresh'))}
                     {renderReadError(reads.usage, fetchUsage, t('nav.usage_stats'))}
                     {renderReadError(reads.authFiles, fetchAuthFiles, t('nav.credentials'))}
-                    {providerHealthRows.length === 0 ? (
+                    {providerHealthRows.length === 0 && (
                         <div className={styles.providerHealthEmpty}>
                             {t('credentials.provider_health_empty', { defaultValue: '暂无 provider 健康数据' })}
                         </div>
-                    ) : (
+                    )}
+                    {providerHealthRows.length > 0 && (
                         <div className={styles.providerHealthGrid}>
                             {providerHealthRows.map(row => (
                                 <div className={styles.providerHealthCard} key={row.provider}>
@@ -1540,9 +1541,7 @@ function AccountInspectionSession({
                                     quotaConfig.enabled ? styles.statusRunning : styles.statusDisabled
                                 }`}
                             >
-                                {quotaConfigLoaded
-                                    ? t(quotaConfig.enabled ? 'common.enabled' : 'common.disabled')
-                                    : '—'}
+                                {quotaConfigLoaded ? t(quotaConfigState) : '—'}
                             </span>
                         </div>
                         {renderReadError(reads.quotaConfig, fetchQuotaConfig)}
@@ -1745,17 +1744,17 @@ function AccountInspectionSession({
                             {quotaTasks.length > 0 && (
                                 <Select
                                     value={selectedQuotaTask?.id ?? ''}
-                                    options={quotaTasks.map(task => ({
-                                        value: task.id,
-                                        label: `${t(
-                                            `credentials.quota_task_status_${
-                                                task.id === selectedQuotaTask?.id
-                                                    ? selectedQuotaTask.status
-                                                    : task.status
-                                            }`,
-                                            { defaultValue: task.status }
-                                        )} · ${formatTime(task.created_at)} · ${task.id.slice(0, 8)}`,
-                                    }))}
+                                    options={quotaTasks.map(task => {
+                                        const displayStatus =
+                                            task.id === selectedQuotaTask?.id ? selectedQuotaTask.status : task.status
+                                        const label = t(`credentials.quota_task_status_${displayStatus}`, {
+                                            defaultValue: task.status,
+                                        })
+                                        return {
+                                            value: task.id,
+                                            label: `${label} · ${formatTime(task.created_at)} · ${task.id.slice(0, 8)}`,
+                                        }
+                                    })}
                                     onChange={setSelectedTaskId}
                                     ariaLabel={t('credentials.quota_task_select', {
                                         defaultValue: 'Select a refresh task',
@@ -1893,16 +1892,14 @@ function AccountInspectionSession({
                         )}
                         {selectedQuotaTask &&
                             selectedQuotaTask.targets.length > 0 &&
-                            renderReadError(taskRead, () => void fetchQuotaTask(selectedQuotaTask.id))}
+                            renderReadError(taskRead, retryQuotaTask)}
                         <Sheet
                             rows={selectedQuotaTask?.targets ?? []}
                             columns={quotaTaskColumns}
                             rowKey={target => target.id}
                             status={quotaTaskSheetStatus}
                             errorMessage={taskRead?.error || taskHistoryError}
-                            onRetry={
-                                selectedQuotaTask ? () => void fetchQuotaTask(selectedQuotaTask.id) : fetchQuotaTasks
-                            }
+                            onRetry={retryQuotaTask}
                             retrying={taskRead?.loading ?? reads.quotaTasks?.loading}
                             emptyText={t('credentials.quota_task_empty', { defaultValue: '暂无配额刷新任务' })}
                             loadingText={t('common.loading')}

@@ -9,8 +9,12 @@ interface GlobalSettingsProps {
 
 export function GlobalSettings({ config }: GlobalSettingsProps) {
     const { t } = useTranslation()
-    const formatSavedValue = (value: boolean | undefined) =>
-        value === undefined ? '—' : t(value ? 'common.enabled' : 'common.disabled')
+    const formatSavedValue = (value: boolean | undefined) => {
+        if (value === undefined) {
+            return '—'
+        }
+        return t(value ? 'common.enabled' : 'common.disabled')
+    }
 
     return (
         <div className={styles.section}>

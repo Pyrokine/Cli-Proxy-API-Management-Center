@@ -876,6 +876,7 @@ describe('auth-file override hook lifecycle', () => {
             let modal!: React.ReactElement<React.ComponentProps<typeof Modal>>
             const Probe = () => {
                 modal = AuthFilesPrefixProxyEditorModal({
+                    fileName: 'synthetic.json',
                     editor: editor(
                         {},
                         {
@@ -949,9 +950,9 @@ describe('auth-file override hook lifecycle', () => {
                 readFileSync(new URL('../src/pages/CredentialsPage.tsx', import.meta.url), 'utf8'),
                 "connectionStatus !== 'connected'"
             )
-            expect(
-                readFileSync(new URL('../src/components/credentials/VendorSection.tsx', import.meta.url), 'utf8')
-            ).toMatch(/<AuthFilesPrefixProxyEditorModal[\s\S]*?disableControls=\{disableControls}/)
+            expect(readFileSync(new URL('../src/pages/CredentialsPage.tsx', import.meta.url), 'utf8')).toMatch(
+                /<AuthFilesPrefixProxyEditorModal[\s\S]*?disableControls=\{disableControls}/
+            )
         })
     }
 

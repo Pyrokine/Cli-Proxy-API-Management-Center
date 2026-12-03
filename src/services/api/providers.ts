@@ -199,9 +199,10 @@ const unchangedProviderIndex = async <T extends { authIndex?: string }>(
     const latest = await fetch()
     const authIndex = original.authIndex?.trim()
     const snapshot = JSON.stringify(original)
-    const matches = latest.flatMap((entry, entryIndex) =>
-        (authIndex ? entry.authIndex?.trim() === authIndex : JSON.stringify(entry) === snapshot) ? [entryIndex] : []
-    )
+    const matches = latest.flatMap((entry, entryIndex) => {
+        const sameIdentity = authIndex ? entry.authIndex?.trim() === authIndex : JSON.stringify(entry) === snapshot
+        return sameIdentity ? [entryIndex] : []
+    })
     if (generation !== apiClient.getAuthGeneration()) {
         throw new Error(i18n.t('common.connection_changed'))
     }
@@ -366,26 +367,28 @@ export const buildClaudeConfigPatchRequest = (
     }
 }
 
-const serializeVertexModelAliases = (models?: ModelAlias[]) =>
-    Array.isArray(models)
-        ? models
-              .map(model => {
-                  const name = typeof model?.name === 'string' ? model.name.trim() : ''
-                  const alias = typeof model?.alias === 'string' ? model.alias.trim() : ''
-                  if (!name) {
-                      return null
-                  }
-                  return {
-                      name,
-                      ...(alias && alias !== name ? { alias } : {}),
-                      ...(model.displayName ? { 'display-name': model.displayName } : {}),
-                      ...getUnknownModelMetadata(model),
-                      ...(model.forceMapping !== undefined && { 'force-mapping': model.forceMapping }),
-                      ...serializeModelThinkingForManagement(model.thinking),
-                  }
-              })
-              .filter(Boolean)
-        : undefined
+const serializeVertexModelAliases = (models?: ModelAlias[]) => {
+    if (!Array.isArray(models)) {
+        return undefined
+    }
+    return models.flatMap(model => {
+        const name = typeof model?.name === 'string' ? model.name.trim() : ''
+        if (!name) {
+            return []
+        }
+        const alias = typeof model.alias === 'string' ? model.alias.trim() : ''
+        return [
+            {
+                name,
+                ...(alias && alias !== name ? { alias } : {}),
+                ...(model.displayName ? { 'display-name': model.displayName } : {}),
+                ...getUnknownModelMetadata(model),
+                ...(model.forceMapping !== undefined && { 'force-mapping': model.forceMapping }),
+                ...serializeModelThinkingForManagement(model.thinking),
+            },
+        ]
+    })
+}
 
 const serializeVertexKey = (config: ProviderKeyConfig) => {
     const payload = serializeBaseKeyPayload(config)

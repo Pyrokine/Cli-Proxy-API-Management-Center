@@ -9,13 +9,11 @@ export function validateDevinCallback(input: string, expectedState?: string): De
     }
 
     const params = url.searchParams
-    if (
-        !['http:', 'https:'].includes(url.protocol) ||
-        params.getAll('state').length !== 1 ||
-        !params.get('state')?.trim() ||
-        !['code', 'error', 'error_description'].some(key => params.get(key)?.trim())
-    ) {
+    const [state, extraState] = params.getAll('state')
+    const validState = extraState === undefined && Boolean(state?.trim())
+    const hasResult = ['code', 'error', 'error_description'].some(key => params.get(key)?.trim())
+    if (!['http:', 'https:'].includes(url.protocol) || !validState || !hasResult) {
         return 'invalid'
     }
-    return expectedState && params.get('state') === expectedState ? undefined : 'state_mismatch'
+    return state === expectedState ? undefined : 'state_mismatch'
 }

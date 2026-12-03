@@ -7,17 +7,13 @@ import { MultiSelect } from '@/components/ui/MultiSelect'
 import { Pagination } from '@/components/ui/Pagination'
 import { Select } from '@/components/ui/Select'
 import { AuthFileModelsModal } from '@/features/authFiles/components/AuthFileModelsModal'
-import { AuthFilesPrefixProxyEditorModal } from '@/features/authFiles/components/AuthFilesPrefixProxyEditorModal'
 import {
     formatAuthFileDisplayName,
     formatModified,
     inferProviderFromAuthFileName,
     normalizeAuthFileProvider,
 } from '@/features/authFiles/constants'
-import {
-    isRuntimeOnlyAuthFile,
-    useAuthFilesPrefixProxyEditor,
-} from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
+import { isRuntimeOnlyAuthFile } from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
 import { deriveAuthFileIdentity } from '@/features/authFiles/identity'
 import { useCredentialQuota } from '@/hooks/useCredentialQuota'
 import { useLocalStorage } from '@/hooks/useLocalStorage'
@@ -90,6 +86,7 @@ interface VendorSectionProps {
     disableControls: boolean
     onRefresh: () => Promise<void>
     onAuthFileMutation: (mutation: AuthFileMutation | AuthFileMutation[]) => Promise<void>
+    onAuthFileEdit: (file: AuthFileItem) => void
     searchQuery?: string
     statusFilter?: 'all' | 'available' | 'exhausted' | 'error' | 'disabled' | 'problem' | 'disabled-problem'
     initialListPreferences?: { pageSize?: number; sortMode?: 'default' | 'az' | 'priority' }
@@ -441,6 +438,7 @@ export function VendorSection({
     disableControls,
     onRefresh,
     onAuthFileMutation,
+    onAuthFileEdit,
     searchQuery = '',
     statusFilter = 'all',
     initialListPreferences,
@@ -527,25 +525,6 @@ export function VendorSection({
         uploadAuthFile,
         uploadInFlight,
     } = useVendorActions(vendor.id, onRefresh, onAuthFileMutation)
-    const {
-        prefixProxyEditor,
-        prefixProxyDirty,
-        openPrefixProxyEditor,
-        closePrefixProxyEditor,
-        handlePrefixProxyChange,
-        handlePrefixProxyBooleanChange,
-        handlePrefixProxyOverridesChange,
-        handlePrefixProxySave,
-    } = useAuthFilesPrefixProxyEditor({
-        disableControls,
-        completeMutation: (name, fields, authIndex) =>
-            onAuthFileMutation({
-                kind: 'fields',
-                name,
-                authIndex,
-                fields,
-            }),
-    })
 
     const VendorIcon = vendor.icon
     const manualKeyItems = useMemo(() => buildManualKeyCardItems(vendor.id, data.apiKeys), [data.apiKeys, vendor.id])
@@ -1261,17 +1240,6 @@ export function VendorSection({
                 onClose={() => setModelsFileKey(null)}
             />
             {/* Credential cards */}
-            <AuthFilesPrefixProxyEditorModal
-                editor={prefixProxyEditor}
-                dirty={prefixProxyDirty}
-                disableControls={disableControls}
-                onClose={closePrefixProxyEditor}
-                onChange={handlePrefixProxyChange}
-                onBooleanChange={handlePrefixProxyBooleanChange}
-                onOverridesChange={handlePrefixProxyOverridesChange}
-                onSave={handlePrefixProxySave}
-            />
-
             {expanded && (filteredTotal > 0 || showResourceControls) && (
                 <div className={styles.body}>
                     {showResourceControls && (
@@ -1406,7 +1374,7 @@ export function VendorSection({
                                                     ? () => onToggleSelect(authFileSelectionKey(file))
                                                     : undefined
                                             }
-                                            onEdit={openPrefixProxyEditor}
+                                            onEdit={onAuthFileEdit}
                                             onDelete={deleteAuthFile}
                                             onDownload={downloadAuthFile}
                                             onModels={() => setModelsFileKey(authFileSelectionKey(file))}

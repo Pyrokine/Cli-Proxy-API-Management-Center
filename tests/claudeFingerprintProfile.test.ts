@@ -16,8 +16,8 @@ import { normalizeHeaderEntries } from '@/utils/headers'
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
-import { sourceInitializer } from './sourceCallbacks'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
+import { sourceInitializer } from './sourceCallbacks'
 
 const original: ProviderKeyConfig = {
     apiKey: 'synthetic...masked',

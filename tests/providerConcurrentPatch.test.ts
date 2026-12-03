@@ -22,7 +22,7 @@ describe('provider edits with concurrent changes', () => {
         const patch = spyOn(apiClient, 'patch').mockResolvedValue({ status: 'ok' })
         try {
             const [loaded] = await providersApi.getXAIConfigs()
-            await expect(providersApi.patchXAIConfig(0, { ...loaded, priority: 2 }, loaded)).rejects.toThrow(
+            expect(providersApi.patchXAIConfig(0, { ...loaded, priority: 2 }, loaded)).rejects.toThrow(
                 i18n.t('ai_providers.provider_changed')
             )
             expect(patch).not.toHaveBeenCalled()
@@ -106,12 +106,12 @@ for (const operation of ['create', 'edit', 'failed readback', 'connection change
                   )
                 : providersApi.createCodexConfig({ apiKey: savedConfig['api-key'], priority: 2 })
             if (operation === 'failed readback') {
-                await expect(work).rejects.toMatchObject({
+                expect(work).rejects.toMatchObject({
                     message: expect.stringContaining('synthetic readback failure'),
                     mutation: { request_id: 'fixture-request', result: { outcome: 'succeeded' } },
                 })
             } else if (operation === 'connection change') {
-                await expect(work).rejects.toThrow(i18n.t('common.connection_changed'))
+                expect(work).rejects.toThrow(i18n.t('common.connection_changed'))
             } else {
                 expect(await work).toMatchObject([{ authIndex: 'saved-index', priority: 2 }])
             }

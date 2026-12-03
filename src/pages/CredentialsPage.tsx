@@ -14,6 +14,7 @@ import iconOpenaiDark from '@/assets/icons/openai-dark.svg'
 import iconOpenaiLight from '@/assets/icons/openai-light.svg'
 import iconQwen from '@/assets/icons/qwen.svg'
 import iconVertex from '@/assets/icons/vertex.svg'
+import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer'
 import type { VendorDefinition } from '@/components/credentials'
 import {
     AccountInspectionPanel,
@@ -46,6 +47,8 @@ import { AuthFilesPrefixProxyEditorModal } from '@/features/authFiles/components
 import { useAuthFilesPrefixProxyEditor } from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
 import { useAutoRefresh } from '@/hooks/useAutoRefresh'
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
+import { createProviderEditModalState, resolveProviderEditModalState } from '@/hooks/useProviderEditPresentation'
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { accountInspectionApi, type AccountInspectionResult } from '@/services/api/accountInspection'
 import { apiKeyAliasApi } from '@/services/api/apiKeys'
 import { authFilesApi } from '@/services/api/authFiles'
@@ -56,12 +59,13 @@ import { useAuthFileRefreshStore } from '@/stores/useAuthFileRefreshStore'
 import { useAuthFileStatusStore } from '@/stores/useAuthFileStatusStore'
 import { useNotificationStore } from '@/stores/useNotificationStore'
 import { useQuotaStore } from '@/stores/useQuotaStore'
+import type { AuthFileItem } from '@/types/authFile'
 import { resolveAutoRefreshMs } from '@/utils/autoRefresh'
 import { formatDateTime } from '@/utils/format'
 import { getErrorMessage } from '@/utils/helpers'
 import { MINUTE_CLOCK } from '@/utils/time/sharedClock'
 import { calculateStatusBarDataFromSummaryPoints } from '@/utils/usage'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 
@@ -207,56 +211,57 @@ function loadCredentialsUIState(): CredentialsUIState {
                       ...read(() => localStorage.getItem('authFilesPage.uiState')),
                       ...read(() => sessionStorage.getItem('authFilesPage.uiState')),
                   }
-        const statuses = ['all', 'available', 'exhausted', 'error', 'disabled', 'problem', 'disabled-problem']
-        const status = statuses.includes(String(state.statusFilter))
-            ? (state.statusFilter as CredentialsStatusFilter)
-            : legacy.filter === 'disabledProblem' ||
-                legacy.disabledProblem === true ||
-                (legacy.filter === 'disabled' && legacy.problemOnly === true)
-              ? 'disabled-problem'
-              : legacy.problemOnly === true
-                ? 'problem'
-                : statuses.includes(String(legacy.filter))
-                  ? (legacy.filter as CredentialsStatusFilter)
-                  : undefined
+        const statuses = ['all', 'available', 'exhausted', 'error', 'disabled', 'problem', 'disabled-problem'] as const
+        const readStatus = (value: unknown): CredentialsStatusFilter | undefined =>
+            statuses.find(status => status === value)
+        let status = readStatus(state.statusFilter)
+        if (status === undefined) {
+            const disabledProblems = legacy.filter === 'disabled' && legacy.problemOnly === true
+            if (legacy.filter === 'disabledProblem' || legacy.disabledProblem === true || disabledProblems) {
+                status = 'disabled-problem'
+            } else if (legacy.problemOnly === true) {
+                status = 'problem'
+            } else {
+                status = readStatus(legacy.filter)
+            }
+        }
         const oldVendor =
             typeof legacy.filter === 'string' && !['all', 'disabledProblem', ...statuses].includes(legacy.filter)
                 ? legacy.filter
                 : undefined
         const pageSize = [state.pageSize, legacy.regularPageSize, legacy.pageSize].find(
-            (value, index) =>
-                typeof value === 'number' && Number.isInteger(value) && value >= 3 && value <= (index === 0 ? 96 : 30)
+            (value, index): value is number => {
+                if (typeof value !== 'number' || !Number.isInteger(value)) {
+                    return false
+                }
+                const maxPageSize = index === 0 ? 96 : 30
+                return value >= 3 && value <= maxPageSize
+            }
         )
         const sortMode = [state.sortMode, legacy.sortMode].find(
             value => value === 'default' || value === 'az' || value === 'priority'
         )
+        const legacySearch = typeof legacy.search === 'string' ? legacy.search : undefined
+        const preferredVendor = oldVendor || providerVendor
+        const fallbackVendors = preferredVendor ? [preferredVendor] : undefined
+        const types = ['all', 'api-key', 'auth-file'] as const
+        let typeFilter: CredentialsTypeFilter | undefined = types.find(type => type === state.typeFilter)
+        if (typeFilter === undefined) {
+            if (Object.keys(legacy).length > 0) {
+                typeFilter = 'auth-file'
+            } else if (providerVendor) {
+                typeFilter = 'api-key'
+            }
+        }
         return {
-            searchQuery:
-                typeof state.searchQuery === 'string'
-                    ? state.searchQuery
-                    : typeof legacy.search === 'string'
-                      ? legacy.search
-                      : undefined,
+            searchQuery: typeof state.searchQuery === 'string' ? state.searchQuery : legacySearch,
             statusFilter: status,
-            typeFilter: ['all', 'api-key', 'auth-file'].includes(String(state.typeFilter))
-                ? (state.typeFilter as CredentialsTypeFilter)
-                : Object.keys(legacy).length
-                  ? 'auth-file'
-                  : providerVendor
-                    ? 'api-key'
-                    : undefined,
+            typeFilter,
             selectedVendors: Array.isArray(state.selectedVendors)
                 ? state.selectedVendors.filter((value): value is string => typeof value === 'string')
-                : oldVendor
-                  ? [oldVendor]
-                  : providerVendor
-                    ? [providerVendor]
-                    : undefined,
-            pageSize:
-                typeof pageSize === 'number' && Number.isInteger(pageSize) && pageSize >= 3 && pageSize <= 96
-                    ? pageSize
-                    : undefined,
-            sortMode: sortMode === 'default' || sortMode === 'az' || sortMode === 'priority' ? sortMode : undefined,
+                : fallbackVendors,
+            pageSize,
+            sortMode,
             quotaSort:
                 state.quotaSort === 'soonest' || (state.quotaSort === undefined && legacy.sortMode === 'soonest')
                     ? 'soonest'
@@ -268,9 +273,93 @@ function loadCredentialsUIState(): CredentialsUIState {
     }
 }
 
+function CredentialFileEditor({
+    name,
+    file,
+    loadError,
+    disableControls,
+    fullPage,
+    completeMutation,
+    onClose,
+}: {
+    name: string
+    file: AuthFileItem | undefined
+    loadError?: string
+    disableControls: boolean
+    fullPage: boolean
+    completeMutation: (mutation: AuthFileMutation) => Promise<void>
+    onClose: () => void
+}) {
+    const { t } = useTranslation()
+    const {
+        prefixProxyEditor,
+        prefixProxyDirty,
+        openPrefixProxyEditor,
+        handlePrefixProxyChange,
+        handlePrefixProxyBooleanChange,
+        handlePrefixProxyOverridesChange,
+        handlePrefixProxySave,
+    } = useAuthFilesPrefixProxyEditor({
+        disableControls,
+        completeMutation: (name, fields, authIndex) => completeMutation({ kind: 'fields', name, fields, authIndex }),
+    })
+    const { allowNextNavigation } = useUnsavedChangesGuard({
+        shouldBlock: prefixProxyDirty,
+        dialog: {
+            title: t('common.unsaved_changes_title'),
+            message: t('common.unsaved_changes_message'),
+            confirmText: t('common.leave'),
+            cancelText: t('common.stay'),
+        },
+    })
+    const loadEditor = useEffectEvent(() => {
+        if (file && !prefixProxyEditor) {
+            void openPrefixProxyEditor(file)
+        }
+    })
+    const canLoad = Boolean(file && !disableControls)
+    useEffect(() => {
+        if (!canLoad) {
+            return
+        }
+        let cancelled = false
+        queueMicrotask(() => {
+            if (!cancelled) {
+                loadEditor()
+            }
+        })
+        return () => {
+            cancelled = true
+        }
+    }, [canLoad])
+
+    return (
+        <AuthFilesPrefixProxyEditorModal
+            fileName={name}
+            loadError={loadError}
+            editor={prefixProxyEditor}
+            dirty={prefixProxyDirty}
+            disableControls={disableControls}
+            fullPage={fullPage}
+            onClose={onClose}
+            onChange={handlePrefixProxyChange}
+            onBooleanChange={handlePrefixProxyBooleanChange}
+            onOverridesChange={handlePrefixProxyOverridesChange}
+            onSave={async () => {
+                if (await handlePrefixProxySave()) {
+                    allowNextNavigation()
+                    onClose()
+                }
+            }}
+        />
+    )
+}
+
 export default function CredentialsPage() {
     const navigate = useNavigate()
     const location = useLocation()
+    const layer = usePageTransitionLayer()
+    const isCurrentLayer = !layer || layer.status === 'current'
 
     const { t } = useTranslation()
 
@@ -612,25 +701,44 @@ export default function CredentialsPage() {
         completeMutation
     )
     const [modelsFileKey, setModelsFileKey] = useState<string | null>(null)
-    const {
-        prefixProxyEditor,
-        prefixProxyDirty,
-        openPrefixProxyEditor,
-        closePrefixProxyEditor,
-        handlePrefixProxyChange,
-        handlePrefixProxyBooleanChange,
-        handlePrefixProxyOverridesChange,
-        handlePrefixProxySave,
-    } = useAuthFilesPrefixProxyEditor({
-        disableControls: disableFileControls,
-        completeMutation: (name, fields, authIndex) =>
-            completeMutation({
-                kind: 'fields',
-                name,
-                fields,
-                authIndex,
-            }),
-    })
+    const editorSearch = new URLSearchParams(location.search)
+    const editFileName = editorSearch.get('editFile')
+    const editFileKey =
+        editFileName === null
+            ? null
+            : authFileSelectionKey({ name: editFileName, authIndex: editorSearch.get('authIndex') })
+    const fileToEdit =
+        editFileKey === null ? undefined : authFiles.find(file => authFileSelectionKey(file) === editFileKey)
+    const editorPresentation = editFileKey === null ? null : resolveProviderEditModalState(location.state)
+
+    const openAuthFileEditor = (file: AuthFileItem) => {
+        if (disableFileControls || authGeneration !== apiClient.getAuthGeneration()) {
+            return
+        }
+        const search = new URLSearchParams(location.search)
+        search.set('editFile', file.name)
+        const authIndex = String(file.authIndex ?? '').trim()
+        if (authIndex) {
+            search.set('authIndex', authIndex)
+        } else {
+            search.delete('authIndex')
+        }
+        void navigate(
+            { search: search.toString(), hash: location.hash },
+            { state: createProviderEditModalState(location) }
+        )
+    }
+
+    const closeAuthFileEditor = () => {
+        if (editorPresentation) {
+            void navigate(-1)
+            return
+        }
+        const search = new URLSearchParams(location.search)
+        search.delete('editFile')
+        search.delete('authIndex')
+        void navigate({ search: search.toString(), hash: location.hash }, { replace: true })
+    }
 
     const handleCredentialsChanged = useCallback(
         async (names?: string[]) => {
@@ -1033,6 +1141,22 @@ export default function CredentialsPage() {
         ]
     )
 
+    const fileEditor = isCurrentLayer && editFileName !== null && (
+        <CredentialFileEditor
+            key={`${authGeneration}:${editFileKey}`}
+            name={editFileName}
+            file={fileToEdit}
+            loadError={!fileToEdit && !loading && !refreshing ? error || t('auth_files.edit_file_missing') : undefined}
+            disableControls={disableFileControls || !fileToEdit}
+            fullPage={!editorPresentation}
+            completeMutation={completeMutation}
+            onClose={closeAuthFileEditor}
+        />
+    )
+    if (fileEditor && !editorPresentation) {
+        return fileEditor
+    }
+
     return (
         <div className={styles.page}>
             <div className={styles.header}>
@@ -1184,7 +1308,7 @@ export default function CredentialsPage() {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => void handleBatchRefresh()}
+                                    onClick={handleBatchRefresh}
                                     disabled={batchActionsDisabled}
                                 >
                                     {t('credentials.batch_refresh', { defaultValue: 'Refresh Selected' })}
@@ -1192,7 +1316,7 @@ export default function CredentialsPage() {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => void handleBatchDownload()}
+                                    onClick={handleBatchDownload}
                                     disabled={batchActionsDisabled}
                                 >
                                     {t('auth_files.batch_download', { defaultValue: 'Download Selected' })}
@@ -1242,23 +1366,13 @@ export default function CredentialsPage() {
 
             {activeTab === 'inspection' && <AccountInspectionPanel onCredentialsChanged={handleCredentialsChanged} />}
 
+            {fileEditor}
+
             {activeTab === 'credentials' && quotaSort === 'soonest' && (
-                <>
-                    <AuthFileModelsModal
-                        file={authFiles.find(file => authFileSelectionKey(file) === modelsFileKey) ?? null}
-                        onClose={() => setModelsFileKey(null)}
-                    />
-                    <AuthFilesPrefixProxyEditorModal
-                        editor={prefixProxyEditor}
-                        dirty={prefixProxyDirty}
-                        disableControls={disableFileControls}
-                        onClose={closePrefixProxyEditor}
-                        onChange={handlePrefixProxyChange}
-                        onBooleanChange={handlePrefixProxyBooleanChange}
-                        onOverridesChange={handlePrefixProxyOverridesChange}
-                        onSave={handlePrefixProxySave}
-                    />
-                </>
+                <AuthFileModelsModal
+                    file={authFiles.find(file => authFileSelectionKey(file) === modelsFileKey) ?? null}
+                    onClose={() => setModelsFileKey(null)}
+                />
             )}
 
             {activeTab === 'credentials' && quotaSort === 'soonest' && typeFilter !== 'api-key' && (
@@ -1272,7 +1386,7 @@ export default function CredentialsPage() {
                                 scheduler={quotaScheduler}
                                 disableControls={disableFileControls}
                                 onToggle={toggleAuthFile}
-                                onEdit={openPrefixProxyEditor}
+                                onEdit={openAuthFileEditor}
                                 onDelete={deleteAuthFile}
                                 onDownload={downloadAuthFile}
                                 onModels={() => setModelsFileKey(authFileSelectionKey(file))}
@@ -1354,6 +1468,7 @@ export default function CredentialsPage() {
                                     disableControls={disableFileControls}
                                     onRefresh={handleRefresh}
                                     onAuthFileMutation={completeMutation}
+                                    onAuthFileEdit={openAuthFileEditor}
                                     searchQuery={searchQuery}
                                     statusFilter={statusFilter}
                                     initialListPreferences={initialUIState}

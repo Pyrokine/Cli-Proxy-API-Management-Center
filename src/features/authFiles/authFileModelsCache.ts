@@ -6,9 +6,7 @@ type AuthFileModelsLoader = (name: string, authIndex?: AuthFileItem['authIndex']
 
 type CacheEntry = {
     fileName: string
-    authGeneration: number
-    cacheGeneration: number
-    fileGeneration: number
+    signature: string
     models: AuthFileModelItem[]
 }
 
@@ -46,15 +44,17 @@ const normalizeModelItems = (value: unknown): AuthFileModelItem[] => {
         if (typeof entry.owned_by === 'string' && entry.owned_by.trim()) {
             normalized.owned_by = entry.owned_by.trim()
         }
-        const key = id
-        if (!byId.has(key)) {
-            byId.set(key, normalized)
+        if (!byId.has(id)) {
+            byId.set(id, normalized)
         }
     })
     return [...byId.values()].sort((left, right) => left.id.localeCompare(right.id, undefined, { sensitivity: 'base' }))
 }
 
 const fileGenerationFor = (name: string): number => fileGenerations.get(name) ?? 0
+
+const cacheSignature = (fileName: string): string =>
+    `${apiClient.getAuthGeneration()}:${cacheGeneration}:${fileGenerationFor(fileName)}`
 
 export async function loadAuthFileModels(
     name: string,
@@ -67,20 +67,11 @@ export async function loadAuthFileModels(
     }
 
     const cacheKey = authFileSelectionKey({ name: fileName, authIndex })
-    const authGeneration = apiClient.getAuthGeneration()
-    const currentCacheGeneration = cacheGeneration
-    const currentFileGeneration = fileGenerationFor(fileName)
+    const signature = cacheSignature(fileName)
     const cached = cache.get(cacheKey)
-    if (
-        cached &&
-        cached.authGeneration === authGeneration &&
-        cached.cacheGeneration === currentCacheGeneration &&
-        cached.fileGeneration === currentFileGeneration
-    ) {
+    if (cached?.signature === signature) {
         return [...cached.models]
     }
-
-    const signature = `${authGeneration}:${currentCacheGeneration}:${currentFileGeneration}`
     const pending = inFlight.get(cacheKey)
     if (pending?.signature === signature) {
         const result = await pending.promise
@@ -90,20 +81,10 @@ export async function loadAuthFileModels(
     const promise = loader(fileName, authIndex)
         .then(normalizeModelItems)
         .then(models => {
-            const current =
-                authGeneration === apiClient.getAuthGeneration() &&
-                currentCacheGeneration === cacheGeneration &&
-                currentFileGeneration === fileGenerationFor(fileName)
-            if (!current) {
+            if (cacheSignature(fileName) !== signature) {
                 return null
             }
-            cache.set(cacheKey, {
-                fileName,
-                authGeneration,
-                cacheGeneration: currentCacheGeneration,
-                fileGeneration: currentFileGeneration,
-                models,
-            })
+            cache.set(cacheKey, { fileName, signature, models })
             return models
         })
         .finally(() => {
@@ -142,13 +123,5 @@ export const getCachedAuthFileModels = (
 ): AuthFileModelItem[] | null => {
     const fileName = name.trim()
     const entry = cache.get(authFileSelectionKey({ name: fileName, authIndex }))
-    if (
-        !entry ||
-        entry.authGeneration !== apiClient.getAuthGeneration() ||
-        entry.cacheGeneration !== cacheGeneration ||
-        entry.fileGeneration !== fileGenerationFor(fileName)
-    ) {
-        return null
-    }
-    return [...entry.models]
+    return entry && entry.signature === cacheSignature(fileName) ? [...entry.models] : null
 }
