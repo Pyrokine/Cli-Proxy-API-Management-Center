@@ -89,12 +89,12 @@ function isLiteralIP(value: string): boolean {
 
 function isValidIceServerUrl(value: string): boolean {
     const url = value.trim()
-    if (!/^(?:stun|stuns|turn|turns):/i.test(url) || /\s|%(?![\da-f]{2})/i.test(url)) {
+    const scheme = /^(?:stuns?|turns?):/i.exec(url)?.[0]
+    if (!scheme || /\s|%(?![\da-f]{2})/i.test(url)) {
         return false
     }
     try {
-        new URL(url)
-        return true
+        return new URL(url).protocol === scheme.toLowerCase()
     } catch {
         return false
     }

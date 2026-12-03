@@ -16,7 +16,7 @@ import {
     payloadReplaceRuleError,
 } from '@/hooks/visualConfigCodec'
 import { type ModelCatalogRow, modelsApi } from '@/services/api/models'
-import { useAuthStore, useConfigStore, useNotificationStore } from '@/stores'
+import { useAuthStore, useNotificationStore } from '@/stores'
 import type {
     ApiKeyModelRule,
     ApiKeyPolicyLimit,
@@ -45,8 +45,6 @@ import { maskApiKey } from '@/utils/format'
 import {
     buildModelTree,
     countModelLeaves,
-    getGloballyExcludedModelKeys,
-    isModelGloballyExcluded,
     modelKeyCandidates,
     modelLeaves,
     type ModelTreeNode,
@@ -65,8 +63,7 @@ type ModelLimitCatalogEntry = {
     model: string
     provider?: string
     group?: string
-    enabled: boolean
-    requestable: boolean
+    runtimeReady: boolean
 }
 
 function modelKey(model: string): string {
@@ -117,19 +114,16 @@ function catalogModelEntries(rows: ModelCatalogRow[]): ModelLimitCatalogEntry[] 
         if (!model) {
             continue
         }
-        const enabled = row.enabled
-        const requestable = enabled && row.requestable
+        const runtimeReady = row.enabled && row.runtime_available
         const existing = entries.get(key)
         if (existing) {
-            existing.enabled ||= enabled
-            existing.requestable ||= requestable
+            existing.runtimeReady ||= runtimeReady
         } else {
             entries.set(key, {
                 model,
                 provider: row.provider.trim() || undefined,
                 group: row.group.trim() || undefined,
-                enabled,
-                requestable,
+                runtimeReady,
             })
         }
     }
@@ -163,7 +157,7 @@ function getModelLimitUnavailableSummary(t: ReturnType<typeof useTranslation>['t
     return t('config_management.visual.api_keys.model_limit_unavailable_summary', {
         count: models.length,
         models: preview,
-        defaultValue: `当前不可请求的 ${suffix}模型，已从 API Key 可用列表移除：${preview}`,
+        defaultValue: `当前未就绪的 ${suffix}模型，暂不显示在编辑列表：${preview}`,
     })
 }
 
@@ -310,6 +304,8 @@ function collapsedModelTreeNodes(nodes: ModelTreeNode[]): Set<string> {
     return collapsed
 }
 
+const TREE_SELECTION_MARK = { all: '✓', partial: '−', none: '' }
+
 function ModelTreePanel({
     title,
     nodes,
@@ -344,8 +340,12 @@ function ModelTreePanel({
         const state = selectionState(node, selected)
         const expandable = Boolean(node.children?.length)
         const isExpanded = !visibleCollapsed.has(node.id)
-        const leaves = modelLeaves(node)
-        const aliasLabels = node.kind === 'model' ? (aliasLabelsByModel?.get(modelKey(node.id)) ?? []) : []
+        const expandMark = isExpanded ? '▾' : '▸'
+        const checkClass =
+            state === 'all' ? `${styles.modelTreeCheck} ${styles.modelTreeCheckActive}` : styles.modelTreeCheck
+        const isModel = node.kind === 'model'
+        const aliasLabels = isModel ? (aliasLabelsByModel?.get(modelKey(node.id)) ?? []) : []
+        const additionalAliases = aliasLabels.length > 1 ? ` +${aliasLabels.length - 1}` : ''
         return (
             <div key={node.id} className={styles.modelTreeNodeBlock}>
                 <div className={styles.modelTreeNode} style={{ paddingLeft: depth * 14 }}>
@@ -368,21 +368,21 @@ function ModelTreePanel({
                         }}
                         disabled={!expandable}
                     >
-                        {expandable ? (isExpanded ? '▾' : '▸') : ''}
+                        {expandable && expandMark}
                     </button>
                     <button
                         type="button"
-                        className={`${styles.modelTreeCheck} ${state === 'all' ? styles.modelTreeCheckActive : ''}`}
+                        className={checkClass}
                         aria-pressed={state !== 'none'}
                         onClick={() => onToggle(node)}
                     >
-                        {state === 'all' ? '✓' : state === 'partial' ? '−' : ''}
+                        {TREE_SELECTION_MARK[state]}
                     </button>
                     <button
                         type="button"
                         className={styles.modelTreeLabel}
                         onDoubleClick={() => {
-                            if (node.kind === 'model') {
+                            if (isModel) {
                                 onMoveModel(node.id)
                             }
                         }}
@@ -391,11 +391,14 @@ function ModelTreePanel({
                         {aliasLabels.length > 0 ? (
                             <span className={styles.modelTreeAlias} title={aliasLabels.join('\n')}>
                                 {aliasLabels[0]}
-                                {aliasLabels.length > 1 ? ` +${aliasLabels.length - 1}` : ''}
+                                {additionalAliases}
                             </span>
                         ) : null}
-                        {node.kind === 'model' ? <span className={styles.providerTag}>{node.provider}</span> : null}
-                        {node.kind !== 'model' ? <span className={styles.modelTreeCount}>{leaves.length}</span> : null}
+                        {isModel ? (
+                            <span className={styles.providerTag}>{node.provider}</span>
+                        ) : (
+                            <span className={styles.modelTreeCount}>{modelLeaves(node).length}</span>
+                        )}
                     </button>
                 </div>
                 {expandable && isExpanded ? node.children?.map(child => renderNode(child, depth + 1)) : null}
@@ -403,25 +406,25 @@ function ModelTreePanel({
         )
     }
 
+    let content: ReactNode
+    if (nodes.length > 0) {
+        content = <div className={styles.modelTree}>{nodes.map(node => renderNode(node, 0))}</div>
+    } else if (showEmptyState) {
+        const emptyClass =
+            emptyVariant === 'warning'
+                ? `${styles.modelLimitEmpty} ${styles.modelLimitEmptyWarning}`
+                : styles.modelLimitEmpty
+        content = <div className={emptyClass}>{emptyText}</div>
+    } else {
+        content = <div className={styles.modelLimitEmptyPlaceholder} />
+    }
     return (
         <section className={styles.modelLimitPanel}>
             <div className={styles.modelLimitPanelHeader}>
                 <span>{title}</span>
                 <span className={styles.modelTreeCount}>{countModelLeaves(nodes)}</span>
             </div>
-            {nodes.length > 0 ? (
-                <div className={styles.modelTree}>{nodes.map(node => renderNode(node, 0))}</div>
-            ) : showEmptyState ? (
-                <div
-                    className={`${styles.modelLimitEmpty} ${
-                        emptyVariant === 'warning' ? styles.modelLimitEmptyWarning : ''
-                    }`}
-                >
-                    {emptyText}
-                </div>
-            ) : (
-                <div className={styles.modelLimitEmptyPlaceholder} />
-            )}
+            {content}
         </section>
     )
 }
@@ -733,8 +736,6 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
 
     const connectionStatus = useAuthStore(state => state.connectionStatus)
 
-    const oauthExcludedModels = useConfigStore(state => state.config?.oauthExcludedModels)
-
     const apiKeys = useMemo(
         () =>
             value
@@ -789,9 +790,9 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
 
     const [aliasError, setAliasError] = useState('')
 
+    const isEditingKey = editingApiKeyId !== null
     const editingSavedKey =
-        editingApiKeyId !== null &&
-        CONFIG_SECRET_PLACEHOLDER.test(apiKeys[renderApiKeyIds.indexOf(editingApiKeyId)] ?? '')
+        isEditingKey && CONFIG_SECRET_PLACEHOLDER.test(apiKeys[renderApiKeyIds.indexOf(editingApiKeyId)] ?? '')
 
     const {
         document: aliasDocument,
@@ -866,24 +867,29 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
     }, [apiKeys, searchQuery, aliases, keyLabel, hiddenKeyLabel])
 
     useEffect(() => {
+        if (modelLimitKey === null) {
+            return undefined
+        }
+
         let cancelled = false
+        const cancel = () => {
+            cancelled = true
+        }
+        if (connectionStatus !== 'connected' || !apiBase) {
+            queueMicrotask(() => {
+                if (cancelled) {
+                    return
+                }
+                setModelCatalogLoaded(false)
+                setModelCatalogLoading(false)
+                setModelCatalogError(
+                    visualT('api_keys.model_catalog_disconnected', { defaultValue: '管理端未连接，无法加载模型目录' })
+                )
+            })
+            return cancel
+        }
 
         const loadModelCatalog = async () => {
-            if (modelLimitKey === null) {
-                return
-            }
-            if (connectionStatus !== 'connected' || !apiBase) {
-                if (!cancelled) {
-                    setModelCatalogLoaded(false)
-                    setModelCatalogLoading(false)
-                    setModelCatalogError(
-                        visualT('api_keys.model_catalog_disconnected', {
-                            defaultValue: '管理端未连接，无法加载模型目录',
-                        })
-                    )
-                }
-                return
-            }
             setModelCatalogLoading(true)
             setModelCatalogError('')
             try {
@@ -909,47 +915,21 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
         }
 
         void loadModelCatalog()
-        return () => {
-            cancelled = true
-        }
+        return cancel
     }, [apiBase, connectionStatus, modelLimitKey, t, visualT])
 
     const aliasLabelsByModel = useMemo(() => buildCatalogAliasLabelsByModel(modelCatalogRows), [modelCatalogRows])
 
-    const globallyExcludedModelKeys = useMemo(
-        () => getGloballyExcludedModelKeys(oauthExcludedModels),
-        [oauthExcludedModels]
-    )
-
     const catalogEntries = useMemo(() => catalogModelEntries(modelCatalogRows), [modelCatalogRows])
-
-    const catalogModelNames = useMemo(() => catalogEntries.map(entry => entry.model), [catalogEntries])
 
     const draftBlockedModelKeys = useMemo(() => modelLimitKeySet(draftBlockedModels), [draftBlockedModels])
 
     const unavailableModelNames = useMemo(
-        () =>
-            catalogEntries
-                .filter(
-                    entry =>
-                        !entry.enabled ||
-                        !entry.requestable ||
-                        isModelGloballyExcluded(entry.model, globallyExcludedModelKeys)
-                )
-                .map(entry => entry.model),
-        [catalogEntries, globallyExcludedModelKeys]
+        () => catalogEntries.filter(entry => !entry.runtimeReady).map(entry => entry.model),
+        [catalogEntries]
     )
 
-    const availableModelEntries = useMemo(
-        () =>
-            catalogEntries.filter(
-                entry =>
-                    entry.enabled &&
-                    entry.requestable &&
-                    !isModelGloballyExcluded(entry.model, globallyExcludedModelKeys)
-            ),
-        [catalogEntries, globallyExcludedModelKeys]
-    )
+    const availableModelEntries = useMemo(() => catalogEntries.filter(entry => entry.runtimeReady), [catalogEntries])
 
     const availableModelNames = useMemo(() => availableModelEntries.map(entry => entry.model), [availableModelEntries])
 
@@ -993,61 +973,43 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
 
     const modelLimitBothPanelsEmpty = filteredAllowedTree.length === 0 && filteredBlockedTree.length === 0
 
-    const currentModelLimitTitle = modelLimitKey
-        ? aliases[modelLimitKey]
-            ? `${aliases[modelLimitKey]} · ${
-                  CONFIG_SECRET_PLACEHOLDER.test(modelLimitKey)
-                      ? visualT('api_keys.saved_key_hidden')
-                      : maskApiKey(modelLimitKey)
-              }`
-            : CONFIG_SECRET_PLACEHOLDER.test(modelLimitKey)
-              ? visualT('api_keys.saved_key_hidden')
-              : maskApiKey(modelLimitKey)
-        : ''
+    const keyTitle = (key: string | null) => {
+        if (!key) {
+            return ''
+        }
+        const displayKey = CONFIG_SECRET_PLACEHOLDER.test(key) ? hiddenKeyLabel : maskApiKey(key)
+        const alias = aliases[key]
+        return alias ? `${alias} · ${displayKey}` : displayKey
+    }
+    const currentModelLimitTitle = keyTitle(modelLimitKey)
+    const currentPolicyTitle = keyTitle(policyKey)
 
-    const currentPolicyTitle = policyKey
-        ? aliases[policyKey]
-            ? `${aliases[policyKey]} · ${
-                  CONFIG_SECRET_PLACEHOLDER.test(policyKey)
-                      ? visualT('api_keys.saved_key_hidden')
-                      : maskApiKey(policyKey)
-              }`
-            : CONFIG_SECRET_PLACEHOLDER.test(policyKey)
-              ? visualT('api_keys.saved_key_hidden')
-              : maskApiKey(policyKey)
-        : ''
-
-    const modelLimitAllowedEmptyText = hasModelLimitQuery
-        ? visualT('api_keys.model_limit_' + 'search_empty_allowed', {
-              defaultValue: '允许列表中没有匹配模型',
-          })
-        : modelCatalogLoading
-          ? visualT('api_keys.model_limit_' + 'loading', {
-                defaultValue: '模型列表加载中',
-            })
-          : catalogModelNames.length === 0
-            ? visualT('api_keys.model_limit_' + 'registry_empty', {
-                  defaultValue: '模型列表未加载，请刷新后再配置模型限' + '制',
-              })
-            : availableModelNames.length === 0
-              ? visualT('api_keys.model_limit_' + 'global_empty', {
-                    defaultValue: '当前没有可请求的模型，请检查模型管理' + '中的启用状态和运行支持',
-                })
-              : visualT('api_keys.model_limit_' + 'allowed_empty', {
-                    defaultValue: '当前密钥已限制所有模型，将无法发起任' + '何 API 请求',
-                })
-
-    const modelLimitAllowedEmptyVariant: 'neutral' | 'warning' =
-        !hasModelLimitQuery && !modelCatalogLoading && catalogModelNames.length > 0 && availableModelNames.length > 0
-            ? 'warning'
-            : 'neutral'
-
-    const modelLimitPrimaryEmptyText =
-        modelLimitBothPanelsEmpty && hasModelLimitQuery
-            ? visualT('api_keys.model_limit_' + 'search_empty', {
-                  defaultValue: '没有匹配模型',
-              })
-            : modelLimitAllowedEmptyText
+    const emptyState = (() => {
+        if (hasModelLimitQuery) {
+            return modelLimitBothPanelsEmpty ? 'search_empty' : 'search_empty_allowed'
+        }
+        if (modelCatalogLoading) {
+            return 'loading'
+        }
+        if (!catalogEntries.length) {
+            return 'registry_empty'
+        }
+        if (!availableModelNames.length) {
+            return 'global_empty'
+        }
+        return 'allowed_empty'
+    })()
+    const modelLimitPrimaryEmptyText = visualT(`api_keys.model_limit_${emptyState}`, {
+        defaultValue: {
+            search_empty: '没有匹配模型',
+            search_empty_allowed: '允许列表中没有匹配模型',
+            loading: '模型列表加载中',
+            registry_empty: '模型列表未加载，请刷新后再配置模型限制',
+            global_empty: '没有运行就绪的模型，请检查模型的启用状态和可用凭证',
+            allowed_empty: '当前运行就绪的模型均已加入此 Key 的黑名单',
+        }[emptyState],
+    })
+    const modelLimitAllowedEmptyVariant = emptyState === 'allowed_empty' ? 'warning' : 'neutral'
 
     const {
         currentItems: pagedKeys,
@@ -1236,7 +1198,8 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
             setAliasError(aliasConfigError)
             return
         }
-        const editingIndex = editingApiKeyId ? renderApiKeyIds.findIndex(id => id === editingApiKeyId) : -1
+        const editing = editingApiKeyId !== null
+        const editingIndex = editing ? renderApiKeyIds.indexOf(editingApiKeyId) : -1
         const oldKey = editingIndex >= 0 ? apiKeys[editingIndex] : undefined
         const trimmed = inputValue.trim() || (oldKey && CONFIG_SECRET_PLACEHOLDER.test(oldKey) ? oldKey : '')
         const trimmedAlias = aliasValue.trim()
@@ -1259,10 +1222,8 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
 
         // 检查别名是否与其他 key 重复
         if (trimmedAlias) {
-            const editingIndex = editingApiKeyId ? renderApiKeyIds.findIndex(id => id === editingApiKeyId) : -1
-            const currentKey = editingIndex >= 0 ? apiKeys[editingIndex] : undefined
             const duplicate = Object.entries(aliases).some(
-                ([key, alias]) => alias === trimmedAlias && key !== currentKey && key !== trimmed
+                ([key, alias]) => alias === trimmedAlias && key !== oldKey && key !== trimmed
             )
             if (duplicate) {
                 setAliasError(visualT('api_keys.alias_error_duplicate'))
@@ -1270,7 +1231,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
             }
         }
 
-        if (editingApiKeyId !== null && !oldKey) {
+        if (editing && !oldKey) {
             setFormError(t('config_management.config_changed'))
             return
         }
@@ -1278,26 +1239,29 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
             setFormError(visualT('api_keys.error_duplicate'))
             return
         }
-        const nextKeys =
-            editingApiKeyId === null
-                ? [...apiKeys, trimmed]
-                : apiKeys.map((key, idx) => (idx === editingIndex ? trimmed : key))
+        const nextKeys = [...apiKeys]
+        if (editing) {
+            nextKeys[editingIndex] = trimmed
+        } else {
+            nextKeys.push(trimmed)
+        }
         const aliasDraft = aliasDocument.clone()
         if (trimmedAlias) {
             aliasDraft.setIn([trimmed], trimmedAlias)
         } else {
             aliasDraft.deleteIn([trimmed])
         }
-        if (oldKey && oldKey !== trimmed && !nextKeys.includes(oldKey)) {
+        const removeOldKey = oldKey && oldKey !== trimmed && !nextKeys.includes(oldKey)
+        if (removeOldKey) {
             aliasDraft.deleteIn([oldKey])
         }
-        if (editingApiKeyId === null) {
+        if (!editing) {
             setApiKeyIds([...renderApiKeyIds, makeClientId()])
         }
         updateApiKeys(nextKeys, aliasDraft.toString().trimEnd())
         if (oldKey && oldKey !== trimmed && modelRules[oldKey]) {
             const nextRules = { ...modelRules, [trimmed]: modelRules[oldKey] }
-            if (!nextKeys.includes(oldKey)) {
+            if (removeOldKey) {
                 delete nextRules[oldKey]
             }
             onModelRulesChange(nextRules)
@@ -1343,52 +1307,39 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                 <div className="item-list" style={{ marginTop: 4 }}>
                     {pagedKeys.map(item => {
                         const redacted = CONFIG_SECRET_PLACEHOLDER.test(item.key)
+                        const displayKey = redacted ? hiddenKeyLabel : maskApiKey(item.key)
+                        const rule = modelRules[item.key]
+                        const count = rule?.blockedModels?.length ?? 0
+                        const modelSummary = count
+                            ? visualT('api_keys.model_limit_blocked_summary', {
+                                  count,
+                                  defaultValue: '模型访问：已禁止 {{count}} 个模型',
+                              })
+                            : visualT('api_keys.model_limit_all_allowed', { defaultValue: '模型黑名单：空' })
+                        const policySummary = isApiKeyPolicyConfigured(rule)
+                            ? visualT('api_keys.policy_summary', {
+                                  profile:
+                                      rule?.policyProfile || visualT('api_keys.' + 'policy_' + 'profile_' + 'default'),
+                                  ttl: rule?.reservationTtl || visualT('api_keys.' + 'policy_ttl_' + 'default'),
+                                  providers: rule?.providers.length ?? 0,
+                                  models: rule?.canonicalModels.length ?? 0,
+                                  mappings: Object.keys(rule?.modelMappings ?? {}).length,
+                                  limits: rule?.limits.length ?? 0,
+                                  defaultValue:
+                                      '策略：{{profile}} · TTL {{ttl}} · 供应商 {{providers}} · ' +
+                                      '模型 {{models}} · 映射 {{mappings}} · 额度窗口 {{limits}}',
+                              })
+                            : visualT('api_keys.policy_unconfigured', { defaultValue: '额度策略：未配置' })
+                        const alias = aliases[item.key]
+                        const deleteLabel = alias ? `${alias} (${displayKey})` : displayKey
                         return (
                             <div key={renderApiKeyIds[item.index] ?? `${item.key}-${item.index}`} className="item-row">
                                 <div className="item-meta">
                                     <div className="pill">#{item.index + 1}</div>
-                                    <div className="item-title">
-                                        {highlightText(aliases[item.key] || keyLabel, searchQuery)}
-                                    </div>
-                                    <div className="item-subtitle">
-                                        {highlightText(redacted ? hiddenKeyLabel : maskApiKey(item.key), searchQuery)}
-                                    </div>
-                                    <div className={styles.apiKeyModelLimitSummary}>
-                                        {modelRules[item.key]?.blockedModels?.length
-                                            ? visualT('api_keys.model_limit_blocked_summary', {
-                                                  count: modelRules[item.key]?.blockedModels.length,
-                                                  defaultValue: '模型访问：已禁止 {{count}} 个模型',
-                                              })
-                                            : visualT('api_keys.model_limit_all_allowed', {
-                                                  defaultValue: '模型访问：全部允许',
-                                              })}
-                                    </div>
-                                    <div className={styles.apiKeyPolicySummary}>
-                                        {isApiKeyPolicyConfigured(modelRules[item.key])
-                                            ? visualT('api_keys.policy_summary', {
-                                                  profile:
-                                                      modelRules[item.key]?.policyProfile ||
-                                                      visualT('api_keys.' + 'policy_' + 'profile_' + 'default'),
-                                                  ttl:
-                                                      modelRules[item.key]?.reservationTtl ||
-                                                      visualT('api_keys.' + 'policy_ttl_' + 'default'),
-                                                  providers: modelRules[item.key]?.providers.length ?? 0,
-                                                  models: modelRules[item.key]?.canonicalModels.length ?? 0,
-                                                  mappings: Object.keys(modelRules[item.key]?.modelMappings ?? {})
-                                                      .length,
-                                                  limits: modelRules[item.key]?.limits.length ?? 0,
-                                                  defaultValue:
-                                                      '策略：{{profile}} · ' +
-                                                      'TTL {{ttl}} · 供应商 ' +
-                                                      '{{providers}} · ' +
-                                                      '模型 {{models}} · ' +
-                                                      '映射 {{mappings}} · ' +
-                                                      '额度窗口 {{limits}}',
-                                              })
-                                            : visualT('api_keys.policy_unconfigured', {
-                                                  defaultValue: '额度策略：未配置',
-                                              })}
-                                    </div>
+                                    <div className="item-title">{highlightText(alias || keyLabel, searchQuery)}</div>
+                                    <div className="item-subtitle">{highlightText(displayKey, searchQuery)}</div>
+                                    <div className={styles.apiKeyModelLimitSummary}>{modelSummary}</div>
+                                    <div className={styles.apiKeyPolicySummary}>{policySummary}</div>
                                 </div>
                                 <div className="item-actions">
                                     {!redacted && (
@@ -1432,18 +1383,13 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                                         size="sm"
                                         onClick={() => {
                                             const id = renderApiKeyIds[item.index] ?? ''
-                                            const alias = aliases[item.key]
-                                            const displayKey = redacted
-                                                ? visualT('api_keys.' + 'saved_key_' + 'hidden')
-                                                : maskApiKey(item.key)
-                                            const display = alias ? `${alias} (${displayKey})` : displayKey
                                             useNotificationStore.getState().showConfirmation({
                                                 title: visualT('api_keys.delete_title', {
                                                     defaultValue: 'Delete API ' + 'key',
                                                 }),
                                                 message: visualT('api_keys.delete_' + 'confirm', {
-                                                    key: display,
-                                                    defaultValue: `Delete API key "${display}"?`,
+                                                    key: deleteLabel,
+                                                    defaultValue: `Delete API key "${deleteLabel}"?`,
                                                 }),
                                                 variant: 'danger',
                                                 confirmText: visualT('common.delete'),
@@ -1481,7 +1427,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
             <Modal
                 open={modalOpen}
                 onClose={closeModal}
-                title={editingApiKeyId !== null ? visualT('api_keys.edit_title') : visualT('api_keys.add_title')}
+                title={visualT(isEditingKey ? 'api_keys.edit_title' : 'api_keys.add_title')}
                 footer={
                     <>
                         <Button
@@ -1492,7 +1438,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                             {visualT('common.cancel')}
                         </Button>
                         <Button onClick={handleSave} disabled={disabled || Boolean(aliasConfigError)}>
-                            {editingApiKeyId !== null ? visualT('common.update') : visualT('common.add')}
+                            {visualT(isEditingKey ? 'common.update' : 'common.add')}
                         </Button>
                     </>
                 }
@@ -1603,7 +1549,8 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                     <div className={styles.modelLimitTarget}>{currentModelLimitTitle}</div>
                     <div className={styles.modelLimitHint}>
                         {visualT('api_keys.model_limit_hint', {
-                            defaultValue: '默认允许全部模型，系统新增模型也会默认允许；移入右侧后该 key 将无法访问',
+                            defaultValue:
+                                '这里编辑运行就绪模型的黑名单；移到右侧后，此 Key 无法访问该模型，左侧模型仍受其他规则限制',
                         })}
                     </div>
                     {unavailableModelNames.length > 0 ? (
@@ -1629,7 +1576,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                     <div className={styles.modelLimitTransfer}>
                         <ModelTreePanel
                             title={visualT('api_keys.model_limit_allowed', {
-                                defaultValue: '允许访问（默认）',
+                                defaultValue: '未加入黑名单',
                             })}
                             nodes={filteredAllowedTree}
                             selected={selectedAllowed}
@@ -1665,7 +1612,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                                 <span className={styles.modelLimitActionContent}>
                                     <IconChevronLeft size={14} />
                                     {visualT('api_keys.model_limit_move_allowed', {
-                                        defaultValue: '恢复允许',
+                                        defaultValue: '移出黑名单',
                                     })}
                                 </span>
                             </Button>
@@ -1678,7 +1625,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                             >
                                 <span className={styles.modelLimitActionContent}>
                                     {visualT('api_keys.model_limit_block_all', {
-                                        defaultValue: '全部禁止',
+                                        defaultValue: '禁止全部就绪模型',
                                     })}
                                     <IconChevronRight size={14} />
                                 </span>
@@ -1701,7 +1648,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                                 <span className={styles.modelLimitActionContent}>
                                     <IconChevronLeft size={14} />
                                     {visualT('api_keys.model_limit_allow_all', {
-                                        defaultValue: '全部允许',
+                                        defaultValue: '移出全部就绪模型',
                                     })}
                                 </span>
                             </Button>
@@ -1828,13 +1775,11 @@ export const CodexLiveICEServersEditor = memo(function CodexLiveICEServersEditor
     const update = (rowId: string, patch: Partial<CodexLiveICEServerDraft>) =>
         onChange(value.map(row => (row.id === rowId ? { ...row, ...patch } : row)))
     const cannotRemove = (index: number) =>
-        value
-            .slice(index + 1)
-            .some(
-                row =>
-                    (row.usernameConfigured && !row.usernameEdited) ||
-                    (row.credentialConfigured && !row.credentialEdited)
-            )
+        value.slice(index + 1).some(row => {
+            const savedUsername = row.usernameConfigured && !row.usernameEdited
+            const savedCredential = row.credentialConfigured && !row.credentialEdited
+            return savedUsername || savedCredential
+        })
 
     return (
         <div
@@ -1843,120 +1788,126 @@ export const CodexLiveICEServersEditor = memo(function CodexLiveICEServersEditor
             aria-describedby={error ? errorId : undefined}
             className={styles.storeAuthEditor}
         >
-            {value.map((row, index) => (
-                <div
-                    key={row.id}
-                    role="group"
-                    aria-label={label('ice_server', 'ICE server {{index}}', index + 1)}
-                    className={styles.storeAuthRule}
-                >
-                    <div className={styles.storeAuthRuleHeader}>
-                        <strong>{label('ice_server', 'ICE server {{index}}', index + 1)}</strong>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={disabled || cannotRemove(index)}
-                            aria-label={label('ice_remove', 'Remove ICE server {{index}}', index + 1)}
-                            onClick={() => onChange(value.filter(server => server.id !== row.id))}
-                        >
-                            {t('config_management.visual.common.delete')}
-                        </Button>
-                    </div>
-                    <div className={styles.storeAuthGrid}>
-                        <label className={`${styles.storeAuthField} ${styles.iceUrlsField}`}>
-                            <span>{label('ice_urls', 'STUN/TURN URLs, one per line')}</span>
-                            <textarea
-                                className={`input ${styles.yamlTextArea}`}
-                                rows={3}
-                                value={row.urlsText}
-                                disabled={disabled}
-                                spellCheck={false}
-                                aria-invalid={Boolean(error)}
-                                aria-describedby={error ? errorId : undefined}
-                                onChange={event => update(row.id, { urlsText: event.target.value })}
-                            />
-                        </label>
-                        <label className={styles.storeAuthField}>
-                            <span>{label('ice_username', 'TURN username')}</span>
-                            <input
-                                className="input"
-                                value={row.username}
-                                disabled={disabled}
-                                autoComplete="off"
-                                aria-describedby={error ? errorId : undefined}
-                                placeholder={
-                                    row.usernameConfigured && !row.usernameEdited
-                                        ? label('ice_username_saved', 'Saved username (unchanged)')
-                                        : undefined
-                                }
-                                onChange={event =>
-                                    update(row.id, {
-                                        username: event.target.value,
-                                        usernameEdited: true,
-                                    })
-                                }
-                            />
-                        </label>
-                        <label className={styles.storeAuthField}>
-                            <span>{label('ice_credential', 'TURN credential')}</span>
-                            <input
-                                className="input"
-                                type="password"
-                                value={row.credential}
-                                disabled={disabled}
-                                autoComplete="new-password"
-                                aria-describedby={error ? errorId : undefined}
-                                placeholder={
-                                    row.credentialConfigured && !row.credentialEdited
-                                        ? label('ice_credential_saved', 'Saved credential (unchanged)')
-                                        : undefined
-                                }
-                                onChange={event =>
-                                    update(row.id, {
-                                        credential: event.target.value,
-                                        credentialEdited: true,
-                                    })
-                                }
-                            />
-                        </label>
-                    </div>
-                    {cannotRemove(index) ? (
-                        <div role="note" className={styles.storeAuthEmpty}>
-                            {label(
-                                'ice_remove_blocked',
-                                'Replace saved usernames and credentials in later servers before removing this row'
-                            )}
+            {value.map((row, index) => {
+                const usernameAction = row.usernameEdited
+                    ? label('ice_keep_username', 'Keep saved username')
+                    : label('ice_clear_username', 'Clear saved username')
+                const credentialAction = row.credentialEdited
+                    ? label('ice_keep_credential', 'Keep saved credential')
+                    : label('ice_clear_credential', 'Clear saved credential')
+                return (
+                    <div
+                        key={row.id}
+                        role="group"
+                        aria-label={label('ice_server', 'ICE server {{index}}', index + 1)}
+                        className={styles.storeAuthRule}
+                    >
+                        <div className={styles.storeAuthRuleHeader}>
+                            <strong>{label('ice_server', 'ICE server {{index}}', index + 1)}</strong>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={disabled || cannotRemove(index)}
+                                aria-label={label('ice_remove', 'Remove ICE server {{index}}', index + 1)}
+                                onClick={() => onChange(value.filter(server => server.id !== row.id))}
+                            >
+                                {t('config_management.visual.common.delete')}
+                            </Button>
                         </div>
-                    ) : null}
-                    {row.usernameConfigured ? (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={disabled}
-                            onClick={() => update(row.id, { username: '', usernameEdited: !row.usernameEdited })}
-                        >
-                            {row.usernameEdited
-                                ? label('ice_keep_username', 'Keep saved username')
-                                : label('ice_clear_username', 'Clear saved username')}
-                        </Button>
-                    ) : null}
-                    {row.credentialConfigured ? (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={disabled}
-                            onClick={() => update(row.id, { credential: '', credentialEdited: !row.credentialEdited })}
-                        >
-                            {row.credentialEdited
-                                ? label('ice_keep_credential', 'Keep saved credential')
-                                : label('ice_clear_credential', 'Clear saved credential')}
-                        </Button>
-                    ) : null}
-                </div>
-            ))}
+                        <div className={styles.storeAuthGrid}>
+                            <label className={`${styles.storeAuthField} ${styles.iceUrlsField}`}>
+                                <span>{label('ice_urls', 'STUN/TURN URLs, one per line')}</span>
+                                <textarea
+                                    className={`input ${styles.yamlTextArea}`}
+                                    rows={3}
+                                    value={row.urlsText}
+                                    disabled={disabled}
+                                    spellCheck={false}
+                                    aria-invalid={Boolean(error)}
+                                    aria-describedby={error ? errorId : undefined}
+                                    onChange={event => update(row.id, { urlsText: event.target.value })}
+                                />
+                            </label>
+                            <label className={styles.storeAuthField}>
+                                <span>{label('ice_username', 'TURN username')}</span>
+                                <input
+                                    className="input"
+                                    value={row.username}
+                                    disabled={disabled}
+                                    autoComplete="off"
+                                    aria-describedby={error ? errorId : undefined}
+                                    placeholder={
+                                        row.usernameConfigured && !row.usernameEdited
+                                            ? label('ice_username_saved', 'Saved username (unchanged)')
+                                            : undefined
+                                    }
+                                    onChange={event =>
+                                        update(row.id, {
+                                            username: event.target.value,
+                                            usernameEdited: true,
+                                        })
+                                    }
+                                />
+                            </label>
+                            <label className={styles.storeAuthField}>
+                                <span>{label('ice_credential', 'TURN credential')}</span>
+                                <input
+                                    className="input"
+                                    type="password"
+                                    value={row.credential}
+                                    disabled={disabled}
+                                    autoComplete="new-password"
+                                    aria-describedby={error ? errorId : undefined}
+                                    placeholder={
+                                        row.credentialConfigured && !row.credentialEdited
+                                            ? label('ice_credential_saved', 'Saved credential (unchanged)')
+                                            : undefined
+                                    }
+                                    onChange={event =>
+                                        update(row.id, {
+                                            credential: event.target.value,
+                                            credentialEdited: true,
+                                        })
+                                    }
+                                />
+                            </label>
+                        </div>
+                        {cannotRemove(index) ? (
+                            <div role="note" className={styles.storeAuthEmpty}>
+                                {label(
+                                    'ice_remove_blocked',
+                                    'Replace saved usernames and credentials in later servers before removing this row'
+                                )}
+                            </div>
+                        ) : null}
+                        {row.usernameConfigured ? (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={disabled}
+                                onClick={() => update(row.id, { username: '', usernameEdited: !row.usernameEdited })}
+                            >
+                                {usernameAction}
+                            </Button>
+                        ) : null}
+                        {row.credentialConfigured ? (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={disabled}
+                                onClick={() =>
+                                    update(row.id, { credential: '', credentialEdited: !row.credentialEdited })
+                                }
+                            >
+                                {credentialAction}
+                            </Button>
+                        ) : null}
+                    </div>
+                )
+            })}
             {error ? (
                 <div id={errorId} className="error-box">
                     {error}
@@ -2341,13 +2292,25 @@ function PayloadStringEditor(props: {
     )
 }
 
+function payloadValueForType(value: string, type: string) {
+    if (type === 'boolean') {
+        return 'true'
+    }
+    return type === 'json' && !value.trim() ? '{}' : value
+}
+
 function renderParamValueEditor(
     param: PayloadParamEntry,
     t: ReturnType<typeof useTranslation>['t'],
     disabled: boolean | undefined,
     onChange: (patch: Partial<PayloadParamEntry>) => void,
-    rawJsonValues = false,
-    ariaLabel = t('config_management.visual.payload_rules.param_value')
+    {
+        rawJsonValues = false,
+        ariaLabel = t('config_management.visual.payload_rules.param_value'),
+    }: {
+        rawJsonValues?: boolean
+        ariaLabel?: string
+    } = {}
 ): ReactNode {
     if (param.valueType === 'boolean' && !rawJsonValues) {
         return (
@@ -2364,8 +2327,9 @@ function renderParamValueEditor(
             />
         )
     }
+    const json = rawJsonValues || param.valueType === 'json'
     const props = {
-        className: rawJsonValues || param.valueType === 'json' ? `input ${styles.payloadJsonInput}` : 'input',
+        className: json ? `input ${styles.payloadJsonInput}` : 'input',
         placeholder: t(`config_management.visual.payload_rules.value_${rawJsonValues ? 'raw_json' : param.valueType}`),
         'aria-label': ariaLabel,
         value: param.value,
@@ -2376,13 +2340,13 @@ function renderParamValueEditor(
                 ...(rawJsonValues ? { valueType: 'json' as const } : {}),
             }),
     }
-    return rawJsonValues || param.valueType === 'json' ? (
-        <textarea {...props} />
-    ) : param.valueType === 'string' ? (
-        <PayloadStringEditor {...props} />
-    ) : (
-        <input {...props} />
-    )
+    if (json) {
+        return <textarea {...props} />
+    }
+    if (param.valueType === 'string') {
+        return <PayloadStringEditor {...props} />
+    }
+    return <input {...props} />
 }
 
 const PayloadConditionsEditor = memo(function PayloadConditionsEditor({
@@ -2534,23 +2498,13 @@ const PayloadConditionsEditor = memo(function PayloadConditionsEditor({
                                             onChange={value =>
                                                 update(index, {
                                                     valueType: value as PayloadParamValueType,
-                                                    value:
-                                                        value === 'boolean'
-                                                            ? 'true'
-                                                            : value === 'json' && !entry.value.trim()
-                                                              ? '{}'
-                                                              : entry.value,
+                                                    value: payloadValueForType(entry.value, value),
                                                 })
                                             }
                                         />
-                                        {renderParamValueEditor(
-                                            entry,
-                                            t,
-                                            disabled,
-                                            patch => update(index, patch),
-                                            false,
-                                            t('config_management.visual.payload_rules.condition_value')
-                                        )}
+                                        {renderParamValueEditor(entry, t, disabled, patch => update(index, patch), {
+                                            ariaLabel: t('config_management.visual.payload_rules.condition_value'),
+                                        })}
                                         <div className={styles.payloadConditionActions}>
                                             <Button
                                                 variant="ghost"
@@ -2824,15 +2778,9 @@ export const PayloadRulesEditor = memo(function PayloadRulesEditor({
                                                 disabled={disabled}
                                                 ariaLabel={t('config_management.visual.payload_rules.param_type')}
                                                 onChange={nextValue => {
-                                                    let value = param.value
-                                                    if (nextValue === 'boolean') {
-                                                        value = 'true'
-                                                    } else if (nextValue === 'json' && !value.trim()) {
-                                                        value = '{}'
-                                                    }
                                                     updateParam(ruleIndex, paramIndex, {
                                                         valueType: nextValue as PayloadParamValueType,
-                                                        value,
+                                                        value: payloadValueForType(param.value, nextValue),
                                                     })
                                                 }}
                                             />
@@ -2842,7 +2790,7 @@ export const PayloadRulesEditor = memo(function PayloadRulesEditor({
                                             t,
                                             disabled,
                                             patch => updateParam(ruleIndex, paramIndex, patch),
-                                            rawJsonValues
+                                            { rawJsonValues }
                                         )}
                                         <Button
                                             variant="ghost"
@@ -3076,6 +3024,16 @@ export const PayloadReplaceRulesEditor = memo(function PayloadReplaceRulesEditor
             {value.map((rule, ruleIndex) => {
                 const { target } = rule
                 const error = payloadReplaceRuleError(rule)
+                const resetRule = () =>
+                    onChange(value.map(entry => (entry.id === rule.id ? newReplaceRule(rule.id) : entry)))
+                const updateTargetKind = (kind: string) => {
+                    if (kind === 'paths') {
+                        replaceRule(rule.id, { target: { kind, paths: [] } })
+                        return
+                    }
+                    replaceRule(rule.id, { target: { kind: 'role', role: 'user', all: true, positions: '' } })
+                }
+                const targetScope = target.kind === 'role' && target.all ? 'all' : 'positions'
                 const updateModel = (id: string, patch: Partial<PayloadModelEntry>) =>
                     replaceRule(rule.id, {
                         models: rule.models.map(model => (model.id === id ? { ...model, ...patch } : model)),
@@ -3118,13 +3076,7 @@ export const PayloadReplaceRulesEditor = memo(function PayloadReplaceRulesEditor
                                         size="sm"
                                         variant="secondary"
                                         disabled={disabled}
-                                        onClick={() =>
-                                            onChange(
-                                                value.map(entry =>
-                                                    entry.id === rule.id ? newReplaceRule(rule.id) : entry
-                                                )
-                                            )
-                                        }
+                                        onClick={resetRule}
                                     >
                                         {copy('reset_rule')}
                                     </Button>
@@ -3200,16 +3152,9 @@ export const PayloadReplaceRulesEditor = memo(function PayloadReplaceRulesEditor
                                     disabled={disabled}
                                     ariaLabel={copy('target')}
                                     options={['role', 'paths'].map(type => ({ value: type, label: copy(type) }))}
-                                    onChange={kind =>
-                                        replaceRule(rule.id, {
-                                            target:
-                                                kind === 'paths'
-                                                    ? { kind, paths: [] }
-                                                    : { kind: 'role', role: 'user', all: true, positions: '' },
-                                        })
-                                    }
+                                    onChange={updateTargetKind}
                                 />
-                                {target.kind === 'role' ? (
+                                {target.kind === 'role' && (
                                     <>
                                         <div className={styles.payloadFilterModelRow}>
                                             <Select
@@ -3230,7 +3175,7 @@ export const PayloadReplaceRulesEditor = memo(function PayloadReplaceRulesEditor
                                                 }}
                                             />
                                             <Select
-                                                value={target.all ? 'all' : 'positions'}
+                                                value={targetScope}
                                                 disabled={disabled}
                                                 ariaLabel={copy('scope')}
                                                 options={['all', 'positions'].map(scope => ({
@@ -3261,7 +3206,8 @@ export const PayloadReplaceRulesEditor = memo(function PayloadReplaceRulesEditor
                                             />
                                         )}
                                     </>
-                                ) : (
+                                )}
+                                {target.kind === 'paths' && (
                                     <StringListEditor
                                         disabled={disabled}
                                         value={target.paths}
@@ -3277,70 +3223,76 @@ export const PayloadReplaceRulesEditor = memo(function PayloadReplaceRulesEditor
                                     />
                                 )}
                                 <div className={styles.blockLabel}>{copy('replacements')}</div>
-                                {rule.replacements.map((item, index) => (
-                                    <div key={item.id} className={styles.blockStack}>
-                                        <Select
-                                            value={item.regex ? 'regex' : 'literal'}
-                                            disabled={disabled}
-                                            ariaLabel={copy('match_type')}
-                                            options={['literal', 'regex'].map(type => ({
-                                                value: type,
-                                                label: copy(type),
-                                            }))}
-                                            onChange={kind => updateReplacement(item.id, { regex: kind === 'regex' })}
-                                        />
-                                        <label className={styles.blockStack}>
-                                            <span className={styles.blockLabel}>
-                                                {copy(item.regex ? 'regex' : 'source')}
+                                {rule.replacements.map((item, index) => {
+                                    const matchKind = item.regex ? 'regex' : 'literal'
+                                    const sourceLabel = copy(item.regex ? 'regex' : 'source')
+                                    return (
+                                        <div key={item.id} className={styles.blockStack}>
+                                            <Select
+                                                value={matchKind}
+                                                disabled={disabled}
+                                                ariaLabel={copy('match_type')}
+                                                options={['literal', 'regex'].map(type => ({
+                                                    value: type,
+                                                    label: copy(type),
+                                                }))}
+                                                onChange={kind =>
+                                                    updateReplacement(item.id, { regex: kind === 'regex' })
+                                                }
+                                            />
+                                            <label className={styles.blockStack}>
+                                                <span className={styles.blockLabel}>{sourceLabel}</span>
+                                                <textarea
+                                                    className={`input ${styles.payloadJsonInput}`}
+                                                    rows={2}
+                                                    value={item.source}
+                                                    disabled={disabled}
+                                                    onChange={e =>
+                                                        updateReplacement(item.id, { source: e.target.value })
+                                                    }
+                                                />
+                                            </label>
+                                            <label className={styles.blockStack}>
+                                                <span className={styles.blockLabel}>{copy('replacement')}</span>
+                                                <textarea
+                                                    className={`input ${styles.payloadJsonInput}`}
+                                                    rows={2}
+                                                    value={item.replacement}
+                                                    disabled={disabled}
+                                                    aria-describedby={`${hintPrefix}-${item.id}`}
+                                                    onChange={e =>
+                                                        updateReplacement(item.id, { replacement: e.target.value })
+                                                    }
+                                                />
+                                            </label>
+                                            <span className="hint" id={`${hintPrefix}-${item.id}`}>
+                                                {copy('empty_hint')}
                                             </span>
-                                            <textarea
-                                                className={`input ${styles.payloadJsonInput}`}
-                                                rows={2}
-                                                value={item.source}
-                                                disabled={disabled}
-                                                onChange={e => updateReplacement(item.id, { source: e.target.value })}
-                                            />
-                                        </label>
-                                        <label className={styles.blockStack}>
-                                            <span className={styles.blockLabel}>{copy('replacement')}</span>
-                                            <textarea
-                                                className={`input ${styles.payloadJsonInput}`}
-                                                rows={2}
-                                                value={item.replacement}
-                                                disabled={disabled}
-                                                aria-describedby={`${hintPrefix}-${item.id}`}
-                                                onChange={e =>
-                                                    updateReplacement(item.id, { replacement: e.target.value })
-                                                }
-                                            />
-                                        </label>
-                                        <span className="hint" id={`${hintPrefix}-${item.id}`}>
-                                            {copy('empty_hint')}
-                                        </span>
-                                        <div className={styles.actionRow}>
-                                            {orderActions(index, rule.replacements.length, offset =>
-                                                replaceRule(rule.id, {
-                                                    replacements: moveEntry(rule.replacements, index, offset),
-                                                })
-                                            )}
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant="ghost"
-                                                disabled={disabled}
-                                                onClick={() =>
+                                            <div className={styles.actionRow}>
+                                                {orderActions(index, rule.replacements.length, offset =>
                                                     replaceRule(rule.id, {
-                                                        replacements: rule.replacements.filter(
-                                                            entry => entry.id !== item.id
-                                                        ),
+                                                        replacements: moveEntry(rule.replacements, index, offset),
                                                     })
-                                                }
-                                            >
-                                                {deletion}
-                                            </Button>
+                                                )}
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    disabled={disabled}
+                                                    onClick={() =>
+                                                        replaceRule(rule.id, {
+                                                            replacements: rule.replacements.filter(
+                                                                entry => entry.id !== item.id
+                                                            ),
+                                                        })
+                                                    }
+                                                >
+                                                    {deletion}
+                                                </Button>
+                                            </div>
                                         </div>
-                                    </div>
-                                ))}
+                                    )
+                                })}
                                 <div className={styles.actionRow}>
                                     <Button
                                         type="button"

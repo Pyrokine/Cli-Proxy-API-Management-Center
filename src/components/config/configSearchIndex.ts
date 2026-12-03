@@ -793,25 +793,20 @@ export function getYamlConfigFieldEntry(
     }
     const direct = SEARCH_BY_PATH.get(field.id)
     const target = (field.target && SEARCH_BY_ID.get(field.target)) || direct
-    const sourceOnly =
-        field.owner !== 'home' &&
-        field.owner !== 'catalog' &&
-        field.owner !== 'ignored' &&
-        (state?.source === 'inherited' ||
-            state?.shared ||
-            state?.source === 'unsupported' ||
-            (state?.source === 'redacted' && field.editable))
+    const { owner, destination } = field
+    const formOwned = owner === undefined || owner === 'managed' || owner === 'legacy'
+    const sharedSource = state?.source === 'inherited' || state?.shared || state?.source === 'unsupported'
+    const redactedEditable = state?.source === 'redacted' && field.editable
+    const sourceOnly = formOwned && (sharedSource || redactedEditable)
+    const pluginSource = destination === '/plugins' && (!pluginsAvailable || field.path.length > 2)
+    const credentialSource = destination === '/credentials' && field.path.length > 1
     const label = { ...yamlFieldLabel(field), yamlPath: field.id, yamlKeys: field.path.map(String) }
     const fallback = { ...label, fieldId: field.id, sectionId: target?.sectionId ?? ('advanced' as const) }
-    if (
-        sourceOnly ||
-        (field.destination === '/plugins' && (!pluginsAvailable || field.path.length > 2)) ||
-        (field.destination === '/credentials' && field.path.length > 1)
-    ) {
+    if (sourceOnly || pluginSource || credentialSource) {
         return { ...fallback, sourceField: field }
     }
-    if (field.destination) {
-        return direct?.destination === field.destination ? direct : { ...fallback, destination: field.destination }
+    if (destination) {
+        return direct?.destination === destination ? direct : { ...fallback, destination }
     }
     if (target) {
         return target === direct ? target : { ...target, ...label }
@@ -846,6 +841,36 @@ const buildYamlSearchText = (yamlKeys: string[] = []) => {
     )
 }
 
+const SEARCH_ONLY_ENTRIES = CONFIG_FIELD_SEARCH_INDEX.filter(entry => !yamlConfigField(entry.yamlKeys?.join('.') ?? ''))
+
+function searchScore(entry: ConfigFieldSearchEntry, q: string, t: Translate): number {
+    const label = (entry.label ?? t(entry.labelKey)).toLowerCase()
+    const qualifier = entry.qualifierKey ? t(entry.qualifierKey).toLowerCase() : ''
+    const hint = entry.hintKey ? t(entry.hintKey).toLowerCase() : ''
+    const path = (entry.yamlPath ?? entry.yamlKeys?.join('.') ?? '').toLowerCase()
+    const keywords = (entry.keywords ?? []).join(' ').toLowerCase()
+
+    if (path === q) {
+        return -2
+    }
+    if (withoutSelectors(path) === q || entry.yamlKeys?.some(key => key.toLowerCase() === q)) {
+        return -1
+    }
+    if (label.startsWith(q)) {
+        return 0
+    }
+    if (label.includes(q)) {
+        return 1
+    }
+    if (qualifier.includes(q) || keywords.includes(q)) {
+        return 2
+    }
+    if (path && (matchesYamlConfigField(path, q) || buildYamlSearchText(entry.yamlKeys).includes(q))) {
+        return 3
+    }
+    return hint.includes(q) ? 4 : Number.POSITIVE_INFINITY
+}
+
 export function searchConfigFields(
     query: string,
     t: Translate,
@@ -859,61 +884,26 @@ export function searchConfigFields(
         return []
     }
 
-    const candidates = new Map<string, ConfigFieldSearchEntry>()
-    for (const entry of CONFIG_FIELD_SEARCH_INDEX) {
-        if (entry.fieldId === 'payloadReplaceRules' && !payloadReplaceAvailable) {
-            continue
-        }
-        const field = yamlConfigField(entry.yamlKeys?.join('.') ?? '')
-        if (!field) {
-            candidates.set(entry.fieldId, entry)
-        }
-    }
+    const available = (entry: ConfigFieldSearchEntry) =>
+        payloadReplaceAvailable || entry.fieldId !== 'payloadReplaceRules'
+    const candidates = new Map(SEARCH_ONLY_ENTRIES.filter(available).map(entry => [entry.fieldId, entry]))
     for (const field of listYamlConfigFields(states)) {
         if (!isYamlConfigFieldAvailable(field, serverFeatures)) {
             continue
         }
         const entry = getYamlConfigFieldEntry(field, states[field.id], pluginsAvailable)
-        if (!entry || (entry.fieldId === 'payloadReplaceRules' && !payloadReplaceAvailable)) {
-            continue
-        }
-        candidates.set(entry.yamlPath ?? entry.fieldId, entry)
-    }
-
-    const scored: Array<{ entry: ConfigFieldSearchEntry; score: number }> = []
-    for (const entry of candidates.values()) {
-        const label = (entry.label ?? t(entry.labelKey)).toLowerCase()
-        const qualifier = entry.qualifierKey ? t(entry.qualifierKey).toLowerCase() : ''
-        const hint = entry.hintKey ? t(entry.hintKey).toLowerCase() : ''
-        const path = (entry.yamlPath ?? entry.yamlKeys?.join('.') ?? '').toLowerCase()
-        const keywords = (entry.keywords ?? []).join(' ').toLowerCase()
-
-        let score = Number.POSITIVE_INFINITY
-        if (path === q) {
-            score = -2
-        } else if (withoutSelectors(path) === q || entry.yamlKeys?.some(key => key.toLowerCase() === q)) {
-            score = -1
-        } else if (label.startsWith(q)) {
-            score = 0
-        } else if (label.includes(q)) {
-            score = 1
-        } else if (qualifier.includes(q) || keywords.includes(q)) {
-            score = 2
-        } else if (path && (matchesYamlConfigField(path, q) || buildYamlSearchText(entry.yamlKeys).includes(q))) {
-            score = 3
-        } else if (hint.includes(q)) {
-            score = 4
-        }
-
-        if (Number.isFinite(score)) {
-            scored.push({ entry, score })
+        if (entry && available(entry)) {
+            candidates.set(entry.yamlPath ?? entry.fieldId, entry)
         }
     }
 
-    scored.sort(
-        (a, b) => a.score - b.score || Number(Boolean(a.entry.sourceField)) - Number(Boolean(b.entry.sourceField))
-    )
-    return scored.slice(0, MAX_RESULTS).map(item => item.entry)
+    return Array.from(candidates.values(), entry => ({ entry, score: searchScore(entry, q, t) }))
+        .filter(({ score }) => Number.isFinite(score))
+        .sort(
+            (a, b) => a.score - b.score || Number(Boolean(a.entry.sourceField)) - Number(Boolean(b.entry.sourceField))
+        )
+        .slice(0, MAX_RESULTS)
+        .map(({ entry }) => entry)
 }
 
 export function getVisualConfigSectionId(field: string): VisualSectionId | undefined {

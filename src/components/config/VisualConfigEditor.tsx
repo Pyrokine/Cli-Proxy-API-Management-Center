@@ -80,6 +80,10 @@ const CODEX_HEADER_FIELDS = VISUAL_YAML_FIELDS.filter(field => field.path[0] ===
 const DEPLOYMENT_FIELDS = VISUAL_YAML_FIELDS.filter(field => field.deploymentSetting)
 
 const EDITOR_MODE_STORAGE_KEY = 'config-management:editor-mode'
+const SCOPED_OWNER_PATHS = { oauth: '/credentials/oauth-config', 'model-aliases': '/models/oauth-aliases' }
+const SECTION_JUMP_LOCK_MS = 900
+const SCROLL_SETTLE_MS = 950
+const FIELD_HIGHLIGHT_MS = 1800
 
 type VisualSection = {
     id: VisualSectionId
@@ -115,6 +119,13 @@ function getValidationMessage(
         return undefined
     }
     return t(`config_management.visual.validation.${errorCode}`)
+}
+
+function fieldFeedback(hintId: string, errorId: string, error?: string) {
+    if (error) {
+        return { 'aria-describedby': `${hintId} ${errorId}`, 'aria-invalid': true }
+    }
+    return { 'aria-describedby': hintId }
 }
 
 type ToggleRowProps = {
@@ -377,12 +388,7 @@ export function VisualConfigEditor({
         localStorage.setItem(EDITOR_MODE_STORAGE_KEY, next)
     }, [])
 
-    const ownerPath =
-        scope === 'oauth'
-            ? '/credentials/oauth-config'
-            : scope === 'model-aliases'
-              ? '/models/oauth-aliases'
-              : '/config'
+    const ownerPath = scope ? SCOPED_OWNER_PATHS[scope] : '/config'
     const searchResults = useMemo(
         () =>
             searchConfigFields(
@@ -460,27 +466,35 @@ export function VisualConfigEditor({
     const portError = getValidationMessage(t, validationErrors?.port)
     const tlsHttpRedirectPortError = getValidationMessage(t, validationErrors?.tlsHttpRedirectPort)
     const logsMaxSizeError = getValidationMessage(t, validationErrors?.logsMaxTotalSizeMb)
-    const imageArtifactCacheRetentionDaysError = getValidationMessage(
-        t,
-        validationErrors?.imageArtifactCacheRetentionDays
-    )
+    const imageCacheDaysError = getValidationMessage(t, validationErrors?.imageArtifactCacheRetentionDays)
     const imageArtifactCacheMaxSizeError = getValidationMessage(t, validationErrors?.imageArtifactCacheMaxTotalSizeMb)
     const errorLogsMaxFilesError = getValidationMessage(t, validationErrors?.errorLogsMaxFiles)
     const redisUsageQueueRetentionError = getValidationMessage(t, validationErrors?.redisUsageQueueRetentionSeconds)
-    const redisUsageQueueRetention = Number(values.redisUsageQueueRetentionSeconds)
-    const redisUsageQueueRetentionHintValue =
-        redisUsageQueueRetention < REDIS_USAGE_QUEUE_RETENTION_SECONDS.minimum
-            ? REDIS_USAGE_QUEUE_RETENTION_SECONDS.defaultValue
-            : redisUsageQueueRetention > REDIS_USAGE_QUEUE_RETENTION_SECONDS.maximum
-              ? REDIS_USAGE_QUEUE_RETENTION_SECONDS.maximum
-              : undefined
+    const effectiveValueHint = (value: number) =>
+        t('config_management.yaml_fields.effective_value_hint', {
+            value,
+            defaultValue: 'CPA uses {{value}} in this case.',
+        })
+    const errorLogsHint =
+        !errorLogsMaxFilesError && Number(values.errorLogsMaxFiles) < 0 ? effectiveValueHint(10) : undefined
+    const redisRetentionHint = (() => {
+        const raw = values.redisUsageQueueRetentionSeconds
+        if (raw && !redisUsageQueueRetentionError) {
+            const duration = Number(raw)
+            const { minimum, maximum, defaultValue } = REDIS_USAGE_QUEUE_RETENTION_SECONDS
+            if (duration < minimum) {
+                return effectiveValueHint(defaultValue)
+            }
+            if (duration > maximum) {
+                return effectiveValueHint(maximum)
+            }
+        }
+        return sectionT('system.redis_usage_retention_hint')
+    })()
     const authAutoRefreshWorkersError = getValidationMessage(t, validationErrors?.authAutoRefreshWorkers)
     const usageRetentionDaysError = getValidationMessage(t, validationErrors?.usageRetentionDays)
     const usageRetentionMaxDbSizeMbError = getValidationMessage(t, validationErrors?.usageRetentionMaxDbSizeMb)
-    const usageRetentionWarningThresholdError = getValidationMessage(
-        t,
-        validationErrors?.usageRetentionWarningThresholdPct
-    )
+    const usageWarningPctError = getValidationMessage(t, validationErrors?.usageRetentionWarningThresholdPct)
     const autoRefreshIntervalError = getValidationMessage(t, validationErrors?.autoRefreshInterval)
     const modelRefreshIntervalError = getValidationMessage(t, validationErrors?.modelRefreshInterval)
     const logSizeMeta = (() => {
@@ -535,19 +549,16 @@ export function VisualConfigEditor({
                 : sectionT('runtime.db_size_ready', {
                       size: formatFileSize(usageDbSize.sizeBytes),
                   })
-        const statusText = usageDbSize.capped
-            ? sectionT('runtime.db_size_capped')
-            : usageDbSize.warning
-              ? sectionT('runtime.db_size_warning', {
-                    threshold: usageDbSize.warningThresholdPct ?? 80,
-                })
-              : ''
-
-        return (
-            <FieldMeta tone={usageDbSize.capped ? 'danger' : usageDbSize.warning ? 'warning' : 'default'}>
-                {statusText ? `${text} · ${statusText}` : text}
-            </FieldMeta>
-        )
+        let tone: 'default' | 'warning' | 'danger' = 'default'
+        let status = ''
+        if (usageDbSize.capped) {
+            tone = 'danger'
+            status = sectionT('runtime.db_size_capped')
+        } else if (usageDbSize.warning) {
+            tone = 'warning'
+            status = sectionT('runtime.db_size_warning', { threshold: usageDbSize.warningThresholdPct ?? 80 })
+        }
+        return <FieldMeta tone={tone}>{status ? `${text} · ${status}` : text}</FieldMeta>
     })()
     const requestRetryError = getValidationMessage(t, validationErrors?.requestRetry)
     const maxRetryCredentialsError = getValidationMessage(t, validationErrors?.maxRetryCredentials)
@@ -573,7 +584,7 @@ export function VisualConfigEditor({
         (pluginStoreSources: string[]) => onChange({ pluginStoreSources }),
         [onChange]
     )
-    const handleAntigravitySensitiveWordsChange = useCallback(
+    const handleAntigravityWordsChange = useCallback(
         (antigravitySensitiveWords: string[]) => onChange({ antigravitySensitiveWords }),
         [onChange]
     )
@@ -589,7 +600,7 @@ export function VisualConfigEditor({
         (payloadDefaultRules: PayloadRule[]) => onChange({ payloadDefaultRules }),
         [onChange]
     )
-    const handlePayloadDefaultRawRulesChange = useCallback(
+    const handleRawDefaultsChange = useCallback(
         (payloadDefaultRawRules: PayloadRule[]) => onChange({ payloadDefaultRawRules }),
         [onChange]
     )
@@ -597,7 +608,7 @@ export function VisualConfigEditor({
         (payloadOverrideRules: PayloadRule[]) => onChange({ payloadOverrideRules }),
         [onChange]
     )
-    const handlePayloadOverrideRawRulesChange = useCallback(
+    const handleRawOverridesChange = useCallback(
         (payloadOverrideRawRules: PayloadRule[]) => onChange({ payloadOverrideRawRules }),
         [onChange]
     )
@@ -801,6 +812,16 @@ export function VisualConfigEditor({
         }
     }, [mode, updateActiveSection])
 
+    const releaseSectionJump = useCallback(
+        (lockUntil: number) => {
+            if (sectionJumpLockUntilRef.current === lockUntil) {
+                sectionJumpLockUntilRef.current = 0
+                updateActiveSection()
+            }
+        },
+        [updateActiveSection]
+    )
+
     const handleSectionJump = useCallback(
         (sectionId: VisualSectionId) => {
             const element = sectionRefs.current[sectionId]
@@ -808,18 +829,13 @@ export function VisualConfigEditor({
                 return
             }
 
-            const lockUntil = Date.now() + 900
+            const lockUntil = Date.now() + SECTION_JUMP_LOCK_MS
             sectionJumpLockUntilRef.current = lockUntil
             setActiveSectionId(sectionId)
             element.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            window.setTimeout(() => {
-                if (sectionJumpLockUntilRef.current === lockUntil) {
-                    sectionJumpLockUntilRef.current = 0
-                    updateActiveSection()
-                }
-            }, 950)
+            window.setTimeout(() => releaseSectionJump(lockUntil), SCROLL_SETTLE_MS)
         },
-        [updateActiveSection]
+        [releaseSectionJump]
     )
 
     useEffect(() => {
@@ -830,18 +846,13 @@ export function VisualConfigEditor({
         handledJumpRef.current = jumpRequest
         const { fieldId, sectionId } = jumpRequest
         const element = document.getElementById(configFieldDomId(fieldId))
-        const lockUntil = Date.now() + 900
+        const lockUntil = Date.now() + SECTION_JUMP_LOCK_MS
         sectionJumpLockUntilRef.current = lockUntil
         setActiveSectionId(sectionId)
 
         if (!element) {
             sectionRefs.current[sectionId]?.scrollIntoView({ block: 'start' })
-            window.setTimeout(() => {
-                if (sectionJumpLockUntilRef.current === lockUntil) {
-                    sectionJumpLockUntilRef.current = 0
-                    updateActiveSection()
-                }
-            }, 950)
+            window.setTimeout(() => releaseSectionJump(lockUntil), SCROLL_SETTLE_MS)
             return
         }
 
@@ -876,12 +887,9 @@ export function VisualConfigEditor({
             element.classList.remove(styles.fieldHighlightActive)
             highlightTimerRef.current = null
             highlightedElRef.current = null
-            if (sectionJumpLockUntilRef.current === lockUntil) {
-                sectionJumpLockUntilRef.current = 0
-                updateActiveSection()
-            }
-        }, 1800)
-    }, [jumpRequest, mode, updateActiveSection])
+            releaseSectionJump(lockUntil)
+        }, FIELD_HIGHLIGHT_MS)
+    }, [jumpRequest, mode, releaseSectionJump])
 
     useEffect(
         () => () => {
@@ -1120,6 +1128,9 @@ export function VisualConfigEditor({
         values.yamlFields[pluginConfigsField.id],
         pluginsAvailable
     )
+    const pluginConfigsAction = pluginConfigsEntry?.sourceField
+        ? 'config_management.yaml_fields.open_source'
+        : 'config_management.yaml_fields.open_owner'
     const ownerLink = (fieldId: string, path: string) => {
         const entry = findConfigFieldById(fieldId)
         return (
@@ -1290,30 +1301,16 @@ export function VisualConfigEditor({
                         setSearchOpen(false)
                         return
                     }
-                    if (event.key === 'ArrowDown') {
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                         event.preventDefault()
                         if (!isResultsOpen) {
                             setSearchOpen(true)
-                            return
+                        } else if (searchResults.length > 0) {
+                            const step = event.key === 'ArrowDown' ? 1 : -1
+                            setActiveResultIndex(
+                                (effectiveActiveIndex + step + searchResults.length) % searchResults.length
+                            )
                         }
-                        if (searchResults.length === 0) {
-                            return
-                        }
-                        setActiveResultIndex((effectiveActiveIndex + 1) % searchResults.length)
-                        return
-                    }
-                    if (event.key === 'ArrowUp') {
-                        event.preventDefault()
-                        if (!isResultsOpen) {
-                            setSearchOpen(true)
-                            return
-                        }
-                        if (searchResults.length === 0) {
-                            return
-                        }
-                        setActiveResultIndex(
-                            effectiveActiveIndex <= 0 ? searchResults.length - 1 : effectiveActiveIndex - 1
-                        )
                         return
                     }
                     if (event.key === 'Enter' && isResultsOpen && searchResults.length > 0) {
@@ -1327,7 +1324,7 @@ export function VisualConfigEditor({
                     </span>
                 }
             />
-            {isResultsOpen ? (
+            {isResultsOpen && (
                 <div
                     className={styles.searchResults}
                     role="listbox"
@@ -1335,52 +1332,58 @@ export function VisualConfigEditor({
                     aria-label={t('config_management.visual.search.placeholder')}
                     ref={searchResultsRef}
                 >
-                    {searchResults.length > 0 ? (
-                        searchResults.map((entry, index) => {
-                            const path = entry.yamlPath ?? entry.yamlKeys?.join('.') ?? ''
-                            const state = values.yamlFields[path]
-                            const spec = entry.sourceField ?? yamlConfigField(state?.instance?.schemaId ?? path)
-                            const field = state?.instance && spec ? { ...spec, template: undefined } : spec
-                            const action = entry.sourceField
-                                ? t('config_management.yaml_fields.open_source')
-                                : entry.destination || (entry.path && entry.path !== ownerPath)
-                                  ? t('config_management.yaml_fields.open_owner')
-                                  : t(`config_management.visual.sections.${entry.sectionId}.title`)
-                            return (
-                                <button
-                                    key={entry.yamlPath ?? entry.fieldId}
-                                    type="button"
-                                    role="option"
-                                    id={`${searchListboxId}-opt-${index}`}
-                                    data-result-index={index}
-                                    tabIndex={-1}
-                                    aria-selected={index === effectiveActiveIndex}
-                                    className={`${styles.searchResultItem} ${
-                                        index === effectiveActiveIndex ? styles.searchResultItemActive : ''
-                                    }`}
-                                    onMouseEnter={() => setActiveResultIndex(index)}
-                                    onClick={() => handleResultJump(entry)}
-                                >
-                                    <span className={styles.searchResultCopy}>
-                                        <span className={styles.searchResultLabel}>
-                                            {entry.label ?? t(entry.labelKey)}
-                                            {entry.qualifierKey && (
-                                                <span className={styles.searchResultQualifier}>
-                                                    {t(entry.qualifierKey)}
-                                                </span>
-                                            )}
-                                        </span>
-                                        {field && <YamlConfigFieldMeta field={field} state={state} compact />}
-                                    </span>
-                                    <span className={styles.searchResultSection}>{action}</span>
-                                </button>
-                            )
-                        })
-                    ) : (
+                    {searchResults.length === 0 && (
                         <div className={styles.searchEmpty}>{t('config_management.visual.search.no_results')}</div>
                     )}
+                    {searchResults.map((entry, index) => {
+                        const path = entry.yamlPath ?? entry.yamlKeys?.join('.') ?? ''
+                        const state = values.yamlFields[path]
+                        let field = entry.sourceField ?? yamlConfigField(state?.instance?.schemaId ?? path)
+                        if (state?.instance && field) {
+                            field = { ...field, template: undefined }
+                        }
+                        let action: string
+                        if (entry.sourceField) {
+                            action = t('config_management.yaml_fields.open_source')
+                        } else if (entry.destination || (entry.path && entry.path !== ownerPath)) {
+                            action = t('config_management.yaml_fields.open_owner')
+                        } else {
+                            action = t(`config_management.visual.sections.${entry.sectionId}.title`)
+                        }
+                        const active = index === effectiveActiveIndex
+                        const itemClass = active
+                            ? `${styles.searchResultItem} ${styles.searchResultItemActive}`
+                            : styles.searchResultItem
+                        return (
+                            <button
+                                key={entry.yamlPath ?? entry.fieldId}
+                                type="button"
+                                role="option"
+                                id={`${searchListboxId}-opt-${index}`}
+                                data-result-index={index}
+                                tabIndex={-1}
+                                aria-selected={active}
+                                className={itemClass}
+                                onMouseEnter={() => setActiveResultIndex(index)}
+                                onClick={() => handleResultJump(entry)}
+                            >
+                                <span className={styles.searchResultCopy}>
+                                    <span className={styles.searchResultLabel}>
+                                        {entry.label ?? t(entry.labelKey)}
+                                        {entry.qualifierKey && (
+                                            <span className={styles.searchResultQualifier}>
+                                                {t(entry.qualifierKey)}
+                                            </span>
+                                        )}
+                                    </span>
+                                    {field && <YamlConfigFieldMeta field={field} state={state} compact />}
+                                </span>
+                                <span className={styles.searchResultSection}>{action}</span>
+                            </button>
+                        )
+                    })}
                 </div>
-            ) : null}
+            )}
         </div>
     )
     if (scope) {
@@ -1449,7 +1452,7 @@ export function VisualConfigEditor({
 
             {mode === 'simple' ? (
                 <div className={styles.simpleView}>
-                    {hasHiddenValidationIssues ? (
+                    {hasHiddenValidationIssues && (
                         <div className={styles.simpleBanner} role="alert">
                             <span>{t('config_management.visual.mode.validation_banner')}</span>
                             <button
@@ -1460,7 +1463,7 @@ export function VisualConfigEditor({
                                 {t('config_management.visual.mode.switch_to_full')}
                             </button>
                         </div>
-                    ) : null}
+                    )}
 
                     <div className={styles.simpleForm}>
                         <div className={styles.simpleField}>{hostField}</div>
@@ -2058,12 +2061,11 @@ export function VisualConfigEditor({
                                         >
                                             <input
                                                 id={logsMaxSizeInputId}
-                                                aria-describedby={
+                                                {...fieldFeedback(
+                                                    logsMaxSizeHintId,
+                                                    logsMaxSizeErrorId,
                                                     logsMaxSizeError
-                                                        ? `${logsMaxSizeHintId} ${logsMaxSizeErrorId}`
-                                                        : logsMaxSizeHintId
-                                                }
-                                                aria-invalid={logsMaxSizeError ? true : undefined}
+                                                )}
                                                 className="input"
                                                 type="number"
                                                 placeholder="0"
@@ -2085,14 +2087,11 @@ export function VisualConfigEditor({
                                         >
                                             <input
                                                 id={imageArtifactCacheMaxSizeInputId}
-                                                aria-describedby={
+                                                {...fieldFeedback(
+                                                    imageArtifactCacheMaxSizeHintId,
+                                                    imageArtifactCacheMaxSizeErrorId,
                                                     imageArtifactCacheMaxSizeError
-                                                        ? `${imageArtifactCacheMaxSizeHintId} ${
-                                                              imageArtifactCacheMaxSizeErrorId
-                                                          }`
-                                                        : imageArtifactCacheMaxSizeHintId
-                                                }
-                                                aria-invalid={imageArtifactCacheMaxSizeError ? true : undefined}
+                                                )}
                                                 className="input"
                                                 type="number"
                                                 placeholder="10240"
@@ -2130,12 +2129,11 @@ export function VisualConfigEditor({
                                         >
                                             <input
                                                 id={usageDbSizeInputId}
-                                                aria-describedby={
+                                                {...fieldFeedback(
+                                                    usageDbSizeHintId,
+                                                    usageDbSizeErrorId,
                                                     usageRetentionMaxDbSizeMbError
-                                                        ? `${usageDbSizeHintId} ${usageDbSizeErrorId}`
-                                                        : usageDbSizeHintId
-                                                }
-                                                aria-invalid={usageRetentionMaxDbSizeMbError ? true : undefined}
+                                                )}
                                                 className="input"
                                                 type="number"
                                                 placeholder="0"
@@ -2158,7 +2156,7 @@ export function VisualConfigEditor({
                                             }
                                             disabled={disabled}
                                             hint={sectionT('system.image_artifact_cache_retention_hint')}
-                                            error={imageArtifactCacheRetentionDaysError}
+                                            error={imageCacheDaysError}
                                         />
                                     </FieldAnchor>
                                     <FieldAnchor fieldId="errorLogsMaxFiles">
@@ -2169,14 +2167,7 @@ export function VisualConfigEditor({
                                             value={values.errorLogsMaxFiles}
                                             onChange={e => onChange({ errorLogsMaxFiles: e.target.value })}
                                             disabled={disabled}
-                                            hint={
-                                                !errorLogsMaxFilesError && Number(values.errorLogsMaxFiles) < 0
-                                                    ? t('config_management.yaml_fields.effective_value_hint', {
-                                                          value: 10,
-                                                          defaultValue: 'CPA uses {{value}} in this case.',
-                                                      })
-                                                    : undefined
-                                            }
+                                            hint={errorLogsHint}
                                             error={errorLogsMaxFilesError}
                                         />
                                     </FieldAnchor>
@@ -2194,16 +2185,7 @@ export function VisualConfigEditor({
                                                 })
                                             }
                                             disabled={disabled}
-                                            hint={
-                                                values.redisUsageQueueRetentionSeconds &&
-                                                !redisUsageQueueRetentionError &&
-                                                redisUsageQueueRetentionHintValue !== undefined
-                                                    ? t('config_management.yaml_fields.effective_value_hint', {
-                                                          value: redisUsageQueueRetentionHintValue,
-                                                          defaultValue: 'CPA uses {{value}} in this case.',
-                                                      })
-                                                    : sectionT('system.redis_usage_retention_hint')
-                                            }
+                                            hint={redisRetentionHint}
                                             error={redisUsageQueueRetentionError}
                                         />
                                     </FieldAnchor>
@@ -2272,7 +2254,7 @@ export function VisualConfigEditor({
                                                     )}
                                                 </>
                                             }
-                                            error={usageRetentionWarningThresholdError}
+                                            error={usageWarningPctError}
                                         />
                                     </FieldAnchor>
                                     <FieldAnchor fieldId="autoRefreshInterval">
@@ -2393,12 +2375,11 @@ export function VisualConfigEditor({
                                             <div className={styles.fieldControl}>
                                                 <input
                                                     id={keepaliveInputId}
-                                                    aria-describedby={
+                                                    {...fieldFeedback(
+                                                        keepaliveHintId,
+                                                        keepaliveErrorId,
                                                         keepaliveError
-                                                            ? `${keepaliveHintId} ${keepaliveErrorId}`
-                                                            : keepaliveHintId
-                                                    }
-                                                    aria-invalid={keepaliveError ? true : undefined}
+                                                    )}
                                                     className="input"
                                                     type="number"
                                                     placeholder="0"
@@ -2413,11 +2394,11 @@ export function VisualConfigEditor({
                                                     }
                                                     disabled={disabled}
                                                 />
-                                                {isKeepaliveDisabled ? (
+                                                {isKeepaliveDisabled && (
                                                     <span className={styles.inlinePill}>
                                                         {sectionT('streaming.disabled')}
                                                     </span>
-                                                ) : null}
+                                                )}
                                             </div>
                                         </FieldShell>
                                     </FieldAnchor>
@@ -2456,12 +2437,11 @@ export function VisualConfigEditor({
                                             <div className={styles.fieldControl}>
                                                 <input
                                                     id={nonstreamKeepaliveInputId}
-                                                    aria-describedby={
+                                                    {...fieldFeedback(
+                                                        nonstreamKeepaliveHintId,
+                                                        nonstreamKeepaliveErrorId,
                                                         nonstreamKeepaliveError
-                                                            ? `${nonstreamKeepaliveHintId} ${nonstreamKeepaliveErrorId}`
-                                                            : nonstreamKeepaliveHintId
-                                                    }
-                                                    aria-invalid={nonstreamKeepaliveError ? true : undefined}
+                                                    )}
                                                     className="input"
                                                     type="number"
                                                     placeholder="0"
@@ -2476,11 +2456,11 @@ export function VisualConfigEditor({
                                                     }
                                                     disabled={disabled}
                                                 />
-                                                {isNonstreamKeepaliveDisabled ? (
+                                                {isNonstreamKeepaliveDisabled && (
                                                     <span className={styles.inlinePill}>
                                                         {sectionT('streaming.disabled')}
                                                     </span>
-                                                ) : null}
+                                                )}
                                             </div>
                                         </FieldShell>
                                     </FieldAnchor>
@@ -2594,11 +2574,7 @@ export function VisualConfigEditor({
                                                                 disabled={disabled}
                                                                 onClick={() => onNavigateField(pluginConfigsEntry)}
                                                             >
-                                                                {t(
-                                                                    pluginConfigsEntry.sourceField
-                                                                        ? 'config_management.yaml_fields.open_source'
-                                                                        : 'config_management.yaml_fields.open_owner'
-                                                                )}
+                                                                {t(pluginConfigsAction)}
                                                             </Button>
                                                         </div>
                                                     )}
@@ -2660,7 +2636,7 @@ export function VisualConfigEditor({
                                                     inputAriaLabel={sectionT(
                                                         'system.antigravity_sensitive_words_label'
                                                     )}
-                                                    onChange={handleAntigravitySensitiveWordsChange}
+                                                    onChange={handleAntigravityWordsChange}
                                                 />
                                             </FieldShell>
                                         </SectionSubsection>
@@ -3005,7 +2981,7 @@ export function VisualConfigEditor({
                                             value={values.payloadDefaultRawRules}
                                             disabled={disabled}
                                             rawJsonValues
-                                            onChange={handlePayloadDefaultRawRulesChange}
+                                            onChange={handleRawDefaultsChange}
                                         />
                                     </Collapsible>
                                 </FieldAnchor>
@@ -3040,7 +3016,7 @@ export function VisualConfigEditor({
                                             disabled={disabled}
                                             protocolFirst
                                             rawJsonValues
-                                            onChange={handlePayloadOverrideRawRulesChange}
+                                            onChange={handleRawOverridesChange}
                                         />
                                     </Collapsible>
                                 </FieldAnchor>

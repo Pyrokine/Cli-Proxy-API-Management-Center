@@ -43,7 +43,9 @@ test('shared modal constrains wide content and uses dynamic mobile viewport boun
     expect(rules(componentCss, '.modal-footer .btn').some(body => /width:\s*100%/.test(body))).toBe(true)
 })
 
+const configPage = 'pages/ConfigPage.tsx'
 const defaultState = {
+    activeTab: 'source',
     disableControls: false,
     loading: false,
     saveNeedsReload: false,
@@ -64,6 +66,18 @@ const states = [
     [{ isDirty: true }, 'status_dirty_short'],
 ] as const
 
+function floatingActionState(scope: typeof defaultState) {
+    const searchUnavailable = sourceInitializer<boolean>(configPage, 'searchUnavailable', scope)
+    const editingUnavailable = sourceInitializer<boolean>(configPage, 'editingUnavailable', {
+        ...scope,
+        searchUnavailable,
+    })
+    return {
+        canChangeDraft: sourceInitializer<boolean>(configPage, 'canChangeDraft', { ...scope, editingUnavailable }),
+        hasSaveErrors: sourceInitializer<boolean>(configPage, 'hasSaveErrors', scope),
+    }
+}
+
 for (const language of ['en', 'zh-CN', 'zh-TW', 'ru']) {
     test(`floating configuration actions retain concise current status in ${language}`, () => {
         const t = i18n.getFixedT(language)
@@ -81,8 +95,9 @@ for (const language of ['en', 'zh-CN', 'zh-TW', 'ru']) {
             )
             expect(shouldShowFloatingActions).toBe(true)
             const getStatusClass = sourceInitializer<() => string>('pages/ConfigPage.tsx', 'getStatusClass', scope)
-            const actions = sourceInitializer<ReactElement | null>('pages/ConfigPage.tsx', 'floatingActions', {
+            const actions = sourceInitializer<ReactElement | null>(configPage, 'floatingActions', {
                 ...scope,
+                ...floatingActionState(scope),
                 React,
                 // noinspection JSUnusedGlobalSymbols
                 IconCheck: IconCheck,
@@ -115,14 +130,13 @@ for (const language of ['en', 'zh-CN', 'zh-TW', 'ru']) {
 test('stale visual parse errors do not disable an edited source draft', () => {
     const t = i18n.getFixedT('en')
     for (const activeTab of ['source', 'visual']) {
-        const actions = sourceInitializer<ReactElement>('pages/ConfigPage.tsx', 'floatingActions', {
-            ...defaultState,
+        const scope = { ...defaultState, activeTab, isDirty: true, hasVisualModeError: true }
+        const actions = sourceInitializer<ReactElement>(configPage, 'floatingActions', {
+            ...scope,
+            ...floatingActionState(scope),
             React,
             t,
             styles,
-            activeTab,
-            isDirty: true,
-            hasVisualModeError: true,
             IconCheck,
             IconRefreshCw,
             IconX,

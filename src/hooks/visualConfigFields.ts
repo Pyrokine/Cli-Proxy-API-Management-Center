@@ -608,7 +608,8 @@ export function yamlConfigPathId(path: YamlConfigPath, template = false): string
             if (template && (part === '[]' || part === '{*}')) {
                 return part
             }
-            return /^[a-zA-Z0-9_-]+$/.test(part) ? `${index ? '.' : ''}${part}` : `[${JSON.stringify(part)}]`
+            const separator = index === 0 ? '' : '.'
+            return /^[a-zA-Z0-9_-]+$/.test(part) ? `${separator}${part}` : `[${JSON.stringify(part)}]`
         })
         .join('')
 }
@@ -657,7 +658,10 @@ export const isYamlConfigFieldAvailable = (field?: YamlConfigField, features?: S
         ? features?.[field.requiredFeature] === true
         : !field?.deploymentSetting || features?.deployment_config_settings === true
 
-export const canEditYamlConfigField = (field: YamlConfigField, state?: YamlConfigFieldState): boolean =>
-    field.editable === true &&
-    !state?.shared &&
-    (!state || state.source === 'yaml' || state.source === 'default' || state.source === 'unset')
+export const canEditYamlConfigField = (field: YamlConfigField, state?: YamlConfigFieldState): boolean => {
+    if (field.editable !== true || state?.shared) {
+        return false
+    }
+    const source = state ? state.source : 'unset'
+    return source === 'yaml' || source === 'default' || source === 'unset'
+}

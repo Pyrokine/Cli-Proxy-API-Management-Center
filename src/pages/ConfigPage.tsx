@@ -12,6 +12,7 @@ import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { useVisualConfig } from '@/hooks/useVisualConfig'
 import { getConfigRestartFields } from '@/hooks/visualConfigCodec'
 import { isYamlConfigFieldAvailable, type YamlConfigField, yamlConfigField } from '@/hooks/visualConfigFields'
+import i18n from '@/i18n'
 import { artifactsApi } from '@/services/api/artifacts'
 import { oauthModelAliasEditorApi } from '@/services/api/authFiles'
 import { apiClient, mutationReceiptError } from '@/services/api/client'
@@ -234,7 +235,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             if (!isCurrentConnection() || configFileApi.scopedToAliases) {
                 return
             }
-            const sequence = ++runtimeRequestSequenceRef.current
+            ++runtimeRequestSequenceRef.current
+            const sequence = runtimeRequestSequenceRef.current
             const generation = apiClient.getAuthGeneration()
             setRuntimeInfo({
                 logSize: { status: 'loading' },
@@ -323,7 +325,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 return
             }
             clearPreparedSave()
-            setFieldJumpRequest({ key: `validation:${++validationJumpSequenceRef.current}`, entry })
+            ++validationJumpSequenceRef.current
+            setFieldJumpRequest({ key: `validation:${validationJumpSequenceRef.current}`, entry })
         }
     }
 
@@ -392,10 +395,10 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 }
                 const message =
                     configFileApi.scopedToAliases && apiErrorStatus(err) === 404
-                        ? t('oauth_model_alias.upgrade_required_desc')
+                        ? i18n.t('oauth_model_alias.upgrade_required_desc')
                         : err instanceof Error
                           ? err.message
-                          : t('notification.refresh_failed')
+                          : i18n.t('notification.refresh_failed')
                 setError(message)
                 if (configFileApi.scopedToAliases || (scope === 'oauth' && request.draftBaseRevision === 0)) {
                     setSaveNeedsReload(true)
@@ -409,7 +412,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 }
             }
         },
-        [configFileApi, isCurrentConnection, loadVisualValuesFromYaml, scope, t]
+        [configFileApi, isCurrentConnection, loadVisualValuesFromYaml, scope]
     )
 
     const handleHeaderRefresh = useCallback(async () => {
@@ -737,7 +740,12 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     }
                     setDiffOriginalYaml(latestSnapshot.content)
                     const data = (err as { data?: { error?: unknown } } | null)?.data
-                    if (status === 503 && data?.error === 'runtime_sync_failed') {
+                    const directorySyncFailed =
+                        status === 503 &&
+                        data?.error === 'config_directory_sync_failed' &&
+                        mutation?.result?.outcome === 'partial' &&
+                        mutation.result.effects.some(effect => effect.kind === 'configuration.replaced')
+                    if (directorySyncFailed || (status === 503 && data?.error === 'runtime_sync_failed')) {
                         revisionStateRef.current.acceptServerRevision()
                         revisionStateRef.current.resetSource(latestSnapshot.content)
                         isDirtyRef.current = false
@@ -750,7 +758,11 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                         setSaveNeedsReload(false)
                         loadVisualValuesFromYaml(latestSnapshot.content, latestSnapshot.content)
                         clearConfigCache()
-                        showNotification(t('config_management.save_committed_runtime_failed'), 'error')
+                        if (directorySyncFailed) {
+                            showNotification(t('config_management.save_committed_directory_sync_failed'), 'warning')
+                        } else {
+                            showNotification(t('config_management.save_committed_runtime_failed'), 'error')
+                        }
                         try {
                             await fetchConfig(undefined, true)
                         } catch (refreshError: unknown) {
@@ -1326,6 +1338,11 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         hasVisualModeError ||
         hasVisualValidationErrors
 
+    const searchUnavailable = disableControls || loading || saving
+    const editingUnavailable = searchUnavailable || saveNeedsReload
+    const canChangeDraft = !editingUnavailable && isDirty
+    const hasSaveErrors = (hasVisualModeError && activeTab === 'visual') || hasVisualValidationErrors
+
     const floatingActions = shouldShowFloatingActions ? (
         <div className={styles.floatingActionContainer} ref={floatingActionsRef}>
             <div className={styles.floatingActionList}>
@@ -1336,7 +1353,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     type="button"
                     className={styles.floatingActionButton}
                     onClick={handleDiscard}
-                    disabled={disableControls || loading || saving || saveNeedsReload || !isDirty}
+                    disabled={!canChangeDraft}
                     title={t('config_management.discard')}
                     aria-label={t('config_management.discard')}
                 >
@@ -1356,16 +1373,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     type="button"
                     className={styles.floatingActionButton}
                     onClick={handleSave}
-                    disabled={
-                        disableControls ||
-                        loading ||
-                        saving ||
-                        saveNeedsReload ||
-                        !isDirty ||
-                        diffModalOpen ||
-                        (hasVisualModeError && activeTab === 'visual') ||
-                        hasVisualValidationErrors
-                    }
+                    disabled={!canChangeDraft || diffModalOpen || hasSaveErrors}
                     title={t('config_management.save')}
                     aria-label={t('config_management.save')}
                 >
@@ -1380,27 +1388,28 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         activeTab === 'visual'
             ? t('config_management.tabs.visual', { defaultValue: '可视化编辑' })
             : t('config_management.tabs.source', { defaultValue: '源文件编辑' })
-    const pageDescription =
-        scope === 'model-aliases'
-            ? t('config_management.oauth_aliases_description')
-            : activeTab === 'source'
-              ? t('config_management.description')
-              : t(scope === 'oauth' ? 'config_management.oauth_config_description' : 'config_management.visual.notice')
+    let pageTitleKey = 'config_management.title'
+    let pageDescriptionKey = 'config_management.visual.notice'
+    if (scope === 'model-aliases') {
+        pageTitleKey = 'config_management.oauth_aliases_title'
+        pageDescriptionKey = 'config_management.oauth_aliases_description'
+    } else {
+        if (scope === 'oauth') {
+            pageTitleKey = 'config_management.oauth_config_title'
+            pageDescriptionKey = 'config_management.oauth_config_description'
+        }
+        if (activeTab === 'source') {
+            pageDescriptionKey = 'config_management.description'
+        }
+    }
+    const pageDescription = t(pageDescriptionKey)
 
     return (
         <div className={styles.container}>
             <div className={styles.pageHeader}>
                 <div className={styles.pageHeaderCopy}>
                     <span className={styles.pageEyebrow}>{pageEyebrow}</span>
-                    <h1 className={styles.pageTitle}>
-                        {t(
-                            scope === 'oauth'
-                                ? 'config_management.oauth_config_title'
-                                : scope === 'model-aliases'
-                                  ? 'config_management.oauth_aliases_title'
-                                  : 'config_management.title'
-                        )}
-                    </h1>
+                    <h1 className={styles.pageTitle}>{t(pageTitleKey)}</h1>
                     <p className={styles.description}>{pageDescription}</p>
                 </div>
 
@@ -1470,7 +1479,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                             hasPayloadValidationErrors={visualHasPayloadValidationErrors}
                             payloadReplaceAvailable={payloadReplaceAvailable}
                             serverFeatures={serverFeatures}
-                            disabled={disableControls || loading || saving || saveNeedsReload}
+                            disabled={editingUnavailable}
                             runtimeInfo={runtimeInfo}
                             requestedField={fieldJumpRequest?.entry}
                             requestedFieldRequestKey={fieldJumpRequest?.key}
@@ -1487,7 +1496,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                                         placeholder={t('config_management.search_placeholder', {
                                             defaultValue: '搜索配置内容...',
                                         })}
-                                        disabled={disableControls || loading || saving}
+                                        disabled={searchUnavailable}
                                         className={styles.searchInput}
                                         rightElement={
                                             <div className={styles.searchRight}>
@@ -1504,7 +1513,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                                                     type="button"
                                                     className={styles.searchButton}
                                                     onClick={() => executeSearch('next')}
-                                                    disabled={!searchQuery || disableControls || loading || saving}
+                                                    disabled={!searchQuery || searchUnavailable}
                                                     title={t('config_management.search_button', {
                                                         defaultValue: '搜索',
                                                     })}
@@ -1521,7 +1530,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                                         variant="secondary"
                                         size="sm"
                                         onClick={() => executeSearch('prev')}
-                                        disabled={!searchResults?.total || disableControls || loading || saving}
+                                        disabled={!searchResults?.total || searchUnavailable}
                                         title={t('config_management.search_prev', { defaultValue: '上一个' })}
                                     >
                                         <IconChevronUp size={16} />
@@ -1530,7 +1539,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                                         variant="secondary"
                                         size="sm"
                                         onClick={() => executeSearch('next')}
-                                        disabled={!searchResults?.total || disableControls || loading || saving}
+                                        disabled={!searchResults?.total || searchUnavailable}
                                         title={t('config_management.search_next', { defaultValue: '下一个' })}
                                     >
                                         <IconChevronDown size={16} />
@@ -1542,7 +1551,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                                 <ConfigYamlFieldCatalog
                                     yaml={content}
                                     onSelect={handleFieldNavigation}
-                                    disabled={disableControls || loading || saving || saveNeedsReload}
+                                    disabled={editingUnavailable}
                                     pluginsAvailable={pluginsAvailable}
                                     serverFeatures={serverFeatures}
                                 />
@@ -1555,7 +1564,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                                     onCreateEditor={focusYamlSourceField}
                                     extensions={extensions}
                                     theme={resolvedTheme}
-                                    editable={!disableControls && !loading && !saving && !saveNeedsReload}
+                                    editable={!editingUnavailable}
                                     readOnly={saveNeedsReload}
                                     placeholder={t('config_management.editor_placeholder')}
                                     height="100%"

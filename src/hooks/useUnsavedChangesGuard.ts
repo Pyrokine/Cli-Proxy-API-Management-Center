@@ -2,7 +2,7 @@ import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer'
 import { useNotificationStore } from '@/stores'
 import { createElement, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { BlockerFunction } from 'react-router'
-import { useBlocker, useLocation } from 'react-router'
+import { NavigationType, useBlocker, useLocation } from 'react-router'
 
 type ConfirmationVariant = 'danger' | 'primary' | 'secondary'
 
@@ -171,14 +171,26 @@ export function useUnsavedChangesGuard(options: UseUnsavedChangesGuardOptions) {
         if (!guardEnabled) {
             return
         }
+        const dirty =
+            typeof shouldBlock === 'function'
+                ? shouldBlock({
+                      currentLocation: location,
+                      nextLocation: { pathname: '', search: '', hash: '', state: null, key: '' },
+                      historyAction: NavigationType.Pop,
+                  })
+                : shouldBlock
+        if (!dirty) {
+            return
+        }
 
-        const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-            e.preventDefault()
+        const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+            event.preventDefault()
+            event.returnValue = '1'
         }
 
         window.addEventListener('beforeunload', handleBeforeUnload)
         return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-    }, [guardEnabled])
+    }, [guardEnabled, location, shouldBlock])
 
     useEffect(() => {
         if (allowNextNavigationUntilRef.current === 0) {

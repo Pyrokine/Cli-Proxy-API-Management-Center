@@ -90,6 +90,7 @@ function editorScope(serverYaml = 'debug: false\n', draft = 'debug: true\n') {
         loadRuntimeInfo: mock(async () => {}),
         parseDocument,
         t: (key: string) => key,
+        i18n: { t: (key: string) => key },
         setContent: setter('content'),
         setDirty: setter('dirty'),
         setLoading: setter('loading'),
@@ -135,6 +136,20 @@ function editorScope(serverYaml = 'debug: false\n', draft = 'debug: true\n') {
         },
     }
 }
+
+test('switching language does not invalidate the YAML load callback or prepared draft', () => {
+    const { scope, state } = editorScope()
+    const prepared = scope.preparedSaveRef.current
+    const captured: unknown[][] = []
+    const useCallback = (_load: unknown, dependencies: unknown[]) => captured.push(dependencies)
+    for (const locale of ['en', 'zh-CN']) {
+        sourceInitializer(PAGE, 'loadConfig', { ...scope, t: () => locale, useCallback })
+    }
+    expect(captured).toHaveLength(2)
+    expect(captured[0]).toEqual(captured[1])
+    expect(scope.preparedSaveRef.current).toBe(prepared)
+    expect(state.dirty).toBe(true)
+})
 
 const confirm = (scope: Record<string, unknown>) =>
     sourceInitializer<() => Promise<void>>(PAGE, 'handleConfirmSave', scope)
@@ -1366,8 +1381,15 @@ describe('config committed-write recovery', () => {
             page.indexOf('/>', page.indexOf('<VisualConfigEditor'))
         )
         const source = page.slice(page.indexOf('<CodeMirror'), page.indexOf('/>', page.indexOf('<CodeMirror')))
-        expect(visual).toMatch(/disabled=\{[^}]*saveNeedsReload[^}]*}/)
-        expect(source).toMatch(/editable=\{[^}]*!saveNeedsReload[^}]*}/)
+        for (const saveNeedsReload of [false, true]) {
+            const editingUnavailable = sourceInitializer<boolean>(PAGE, 'editingUnavailable', {
+                searchUnavailable: false,
+                saveNeedsReload,
+            })
+            expect(editingUnavailable).toBe(saveNeedsReload)
+        }
+        expect(visual).toContain('disabled={editingUnavailable}')
+        expect(source).toContain('editable={!editingUnavailable}')
         expect(source).toContain('readOnly={saveNeedsReload}')
     })
 

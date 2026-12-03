@@ -63,48 +63,60 @@ export function YamlConfigFieldMeta({
 }) {
     const { t } = useTranslation()
     const source = state?.source ?? (field?.defaultValue === undefined ? 'unset' : 'default')
-    const value = state?.value ?? (source === 'default' ? field?.defaultValue : undefined)
-    const status =
-        source === 'legacy'
-            ? field?.id === 'remote-management.auto-update-panel'
+    const owner = field?.owner
+    const template = field?.template
+    const isDefaultOrUnset = source === 'default' || source === 'unset'
+    const catalogWithoutValue = owner === 'catalog' && !template && isDefaultOrUnset
+    if (owner === 'runtime' || catalogWithoutValue) {
+        return <span className={styles.fieldHint}>{t(prefix + owner, { defaultValue: ownerLabels[owner] })}</span>
+    }
+
+    let status: string
+    if (pending) {
+        status = t(prefix + 'draft', { defaultValue: 'Unsaved change' })
+    } else if (template) {
+        status = t(prefix + 'per_entry')
+    } else if (source === 'legacy') {
+        status =
+            field?.id === 'remote-management.auto-update-panel'
                 ? t(prefix + 'legacy_panel', { defaultValue: 'From disable-auto-update-panel' })
                 : t(prefix + 'compatibility_source')
-            : field?.owner === 'catalog'
-              ? t(prefix + 'legacy_file')
-              : t(prefix + source, { defaultValue: sourceLabels[source] })
-    const display =
-        value !== undefined
-            ? displayValue(value)
-            : state?.size !== undefined
-              ? t(prefix + 'item_count', { total: state.size })
-              : source === 'yaml' || source === 'inherited'
-                ? t(prefix + 'configured', { defaultValue: 'Configured (value hidden)' })
-                : undefined
-    const defaultNote = field?.defaultNote && t(prefix + field.defaultNote)
-    const defaultValue = field?.defaultValue === undefined ? undefined : displayValue(field.defaultValue)
-    if (
-        field?.owner === 'runtime' ||
-        (field?.owner === 'catalog' && !field.template && (source === 'unset' || source === 'default'))
-    ) {
-        return (
-            <span className={styles.fieldHint}>
-                {t(prefix + field.owner, { defaultValue: ownerLabels[field.owner] })}
-            </span>
-        )
+    } else if (owner === 'catalog') {
+        status = t(prefix + 'legacy_file')
+    } else {
+        status = t(prefix + source, { defaultValue: sourceLabels[source] })
     }
+
+    let ownerText: string | undefined
+    if (owner && owner !== 'managed') {
+        ownerText = t(prefix + owner, { defaultValue: ownerLabels[owner] })
+    } else if (field?.editable && !canEditYamlConfigField(field, state)) {
+        ownerText = t(prefix + 'read_only', { defaultValue: 'Read-only in the form' })
+    }
+
+    const showCurrentValue = !pending && !template
+    let display: string | undefined
+    if (showCurrentValue) {
+        const value = state?.value ?? (source === 'default' ? field?.defaultValue : undefined)
+        if (value !== undefined) {
+            display = displayValue(value)
+        } else if (state?.size !== undefined) {
+            display = t(prefix + 'item_count', { total: state.size })
+        } else if (source === 'yaml' || source === 'inherited') {
+            display = t(prefix + 'configured', { defaultValue: 'Configured (value hidden)' })
+        }
+    }
+    const showAlternateDefault = pending || template || source !== 'default'
+    const showDefault = !compact && showAlternateDefault
+    const defaultValue = field?.defaultValue
+    const defaultNote = field?.defaultNote && t(prefix + field.defaultNote)
+    const inheritedFrom = template ? field?.inherits : undefined
+    const showFallback = !compact && (defaultNote || inheritedFrom)
     return (
         <span className={styles.fieldHint}>
-            {field?.owner && field.owner !== 'managed' ? (
-                <>{t(prefix + field.owner, { defaultValue: ownerLabels[field.owner] })} · </>
-            ) : field?.editable && !canEditYamlConfigField(field, state) ? (
-                <>{t(prefix + 'read_only', { defaultValue: 'Read-only in the form' })} · </>
-            ) : null}
-            {pending
-                ? t(prefix + 'draft', { defaultValue: 'Unsaved change' })
-                : field?.template
-                  ? t(prefix + 'per_entry')
-                  : status}
-            {!pending && !field?.template && display !== undefined && (
+            {ownerText !== undefined && <>{ownerText} · </>}
+            {status}
+            {display !== undefined && (
                 <>
                     : <code>{display}</code>
                 </>
@@ -118,17 +130,16 @@ export function YamlConfigFieldMeta({
             {!pending && state?.effective !== undefined && (
                 <> · {t(prefix + 'effective_value_hint', { value: displayValue(state.effective) })}</>
             )}
-            {!compact && (pending || field?.template || source !== 'default') && defaultValue !== undefined && (
+            {showDefault && defaultValue !== undefined && (
                 <>
                     {' '}
-                    · {t(prefix + 'default')}: <code>{defaultValue}</code>
+                    · {t(prefix + 'default')}: <code>{displayValue(defaultValue)}</code>
                 </>
             )}
-            {!compact && (defaultNote || (field?.template && field.inherits)) && (
+            {showFallback && (
                 <>
                     {' '}
-                    · {defaultNote ?? t(prefix + 'fallback')}{' '}
-                    {field?.template && field.inherits && <code>{field.inherits}</code>}
+                    · {defaultNote ?? t(prefix + 'fallback')} {inheritedFrom && <code>{inheritedFrom}</code>}
                 </>
             )}
         </span>
@@ -148,18 +159,28 @@ function YamlConfigFieldAction({
 }) {
     const { t } = useTranslation()
     const destination = entry.destination ?? (entry.path && `${entry.path}?field=${encodeURIComponent(entry.fieldId)}`)
-    const label = entry.sourceField
-        ? t(prefix + 'open_source')
-        : destination
-          ? t(prefix + 'open_owner')
-          : t(prefix + 'open_field')
+    let action = 'open_field'
+    if (entry.sourceField) {
+        action = 'open_source'
+    } else if (destination) {
+        action = 'open_owner'
+    }
+    const label = t(prefix + action)
     const ariaLabel = `${label}: ${field.id}`
-    const action =
-        destination && !disabled ? (
-            <Link to={destination} aria-label={ariaLabel}>
-                {label}
-            </Link>
-        ) : onSelect ? (
+    if (destination && !disabled) {
+        return (
+            <div>
+                <Link to={destination} aria-label={ariaLabel}>
+                    {label}
+                </Link>
+            </div>
+        )
+    }
+    if (!onSelect) {
+        return null
+    }
+    return (
+        <div>
             <Button
                 type="button"
                 variant="secondary"
@@ -170,8 +191,8 @@ function YamlConfigFieldAction({
             >
                 {label}
             </Button>
-        ) : null
-    return action && <div>{action}</div>
+        </div>
+    )
 }
 
 type YamlConfigFieldInputProps = {
@@ -324,16 +345,17 @@ export function YamlConfigFieldRows({
                     ) : (
                         meta
                     )
+                const stored = state?.source === 'yaml' ? state.value : undefined
                 const apply = (value: boolean | string | null) => {
+                    let initial: YamlConfigFieldValue | null | undefined = null
+                    if (state?.source === 'yaml') {
+                        initial = stored
+                    } else if (field.choices) {
+                        initial = field.defaultValue
+                    } else if (field.kind === 'string' && !field.deploymentSetting) {
+                        initial = ''
+                    }
                     const next = { ...edits }
-                    const initial =
-                        state?.source === 'yaml'
-                            ? state.value
-                            : field.choices
-                              ? field.defaultValue
-                              : field.kind === 'string' && !field.deploymentSetting
-                                ? ''
-                                : null
                     if (value === initial) {
                         delete next[field.id]
                     } else {
@@ -342,60 +364,53 @@ export function YamlConfigFieldRows({
                     onChange?.(next)
                 }
                 const editable = onChange && canEditYamlConfigField(field, state)
-                const entry =
-                    !anchored || (onSelect && field.editable && !editable)
-                        ? getYamlConfigFieldEntry(field, state, pluginsAvailable)
-                        : undefined
-                const content =
-                    editable && field.kind === 'boolean' ? (
+                const inputProps = { label, disabled, hint, onChange: apply }
+                let content: ReactNode
+                if (editable && field.kind === 'boolean') {
+                    let value: boolean | null = null
+                    if (draft === null || typeof draft === 'boolean') {
+                        value = draft
+                    } else if (typeof stored === 'boolean') {
+                        value = stored
+                    }
+                    content = <YamlConfigFieldInput {...inputProps} kind="boolean" value={value} />
+                } else if (editable && field.choices) {
+                    content = (
                         <YamlConfigFieldInput
-                            kind="boolean"
-                            label={label}
-                            disabled={disabled}
-                            hint={hint}
-                            value={
-                                draft === null || typeof draft === 'boolean'
-                                    ? draft
-                                    : state?.source === 'yaml' && typeof state.value === 'boolean'
-                                      ? state.value
-                                      : null
-                            }
-                            onChange={apply}
-                        />
-                    ) : editable && field.choices ? (
-                        <YamlConfigFieldInput
+                            {...inputProps}
                             kind="choice"
-                            label={label}
-                            disabled={disabled}
-                            hint={hint}
                             value={String(draft ?? state?.value ?? field.defaultValue ?? '')}
                             options={field.choices.map(value => ({
                                 value,
                                 label: translate?.(`${prefix}${field.deploymentSetting}_${value}`) ?? value,
                             }))}
-                            onChange={apply}
                         />
-                    ) : editable && (field.kind === 'string' || field.kind === 'integer') ? (
+                    )
+                } else if (editable && (field.kind === 'string' || field.kind === 'integer')) {
+                    let value = ''
+                    if (typeof draft === 'string') {
+                        value = draft
+                    } else if (draft !== null && typeof stored === 'string') {
+                        value = stored
+                    }
+                    const placeholder = typeof field.defaultValue === 'string' ? field.defaultValue : undefined
+                    const applyText = (text: string) => apply(field.deploymentSetting && !text.trim() ? null : text)
+                    content = (
                         <YamlConfigFieldInput
+                            {...inputProps}
                             kind={field.kind}
-                            label={label}
-                            disabled={disabled}
-                            hint={hint}
                             range={field.integerRange}
                             inputMode={field.integerInputMode}
-                            placeholder={typeof field.defaultValue === 'string' ? field.defaultValue : undefined}
-                            value={
-                                draft === null
-                                    ? ''
-                                    : typeof draft === 'string'
-                                      ? draft
-                                      : state?.source === 'yaml' && typeof state.value === 'string'
-                                        ? state.value
-                                        : ''
-                            }
-                            onChange={value => apply(field.deploymentSetting && !value.trim() ? null : value)}
+                            placeholder={placeholder}
+                            value={value}
+                            onChange={applyText}
                         />
-                    ) : (
+                    )
+                } else {
+                    const showAction = onSelect && field.editable && !editable
+                    const entry =
+                        !anchored || showAction ? getYamlConfigFieldEntry(field, state, pluginsAvailable) : undefined
+                    content = (
                         <div className={styles.fieldShell}>
                             <code className={styles.fieldLabel}>{field.id}</code>
                             {hint}
@@ -409,6 +424,7 @@ export function YamlConfigFieldRows({
                             )}
                         </div>
                     )
+                }
                 return (
                     <div
                         key={field.id}
@@ -462,15 +478,42 @@ export function ConfigYamlFieldCatalog({
     }, [open, snapshot, yaml])
     const q = query.trim().toLowerCase()
     const fields = open
-        ? listYamlConfigFields(states ?? {}).filter(
-              field =>
-                  isYamlConfigFieldAvailable(field, serverFeatures) &&
-                  (q ? matchesYamlConfigField(field.id, q) : field.path.length === 1)
-          )
+        ? listYamlConfigFields(states ?? {}).filter(field => {
+              if (!isYamlConfigFieldAvailable(field, serverFeatures)) {
+                  return false
+              }
+              if (!q) {
+                  return field.path.length === 1
+              }
+              return matchesYamlConfigField(field.id, q)
+          })
         : []
-    const rank = (field: YamlConfigField) => (field.id.toLowerCase() === q ? 0 : field.template ? 2 : 1)
+    const rank = (field: YamlConfigField) => {
+        if (field.id.toLowerCase() === q) {
+            return 0
+        }
+        return field.template ? 2 : 1
+    }
     if (q) {
         fields.sort((left, right) => rank(left) - rank(right))
+    }
+    const renderRows = () => {
+        if (states === null) {
+            return <p role="status">{t(prefix + 'invalid', { defaultValue: 'This YAML cannot be read yet.' })}</p>
+        }
+        if (fields.length === 0) {
+            return <p role="status">{t(prefix + 'empty', { defaultValue: 'No matching fields.' })}</p>
+        }
+        return (
+            <YamlConfigFieldRows
+                fields={fields.slice(0, limit)}
+                states={states ?? {}}
+                onSelect={onSelect}
+                disabled={disabled}
+                pluginsAvailable={pluginsAvailable}
+                translate={t}
+            />
+        )
     }
     return (
         <Collapsible
@@ -491,24 +534,7 @@ export function ConfigYamlFieldCatalog({
                         label={t(prefix + 'search', { defaultValue: 'Find a YAML path' })}
                         hint={t(prefix + 'search_hint')}
                     />
-                    {states === null ? (
-                        <p role="status">
-                            {t(prefix + 'invalid', {
-                                defaultValue: 'This YAML cannot be read yet.',
-                            })}
-                        </p>
-                    ) : fields.length ? (
-                        <YamlConfigFieldRows
-                            fields={fields.slice(0, limit)}
-                            states={states ?? {}}
-                            onSelect={onSelect}
-                            disabled={disabled}
-                            pluginsAvailable={pluginsAvailable}
-                            translate={t}
-                        />
-                    ) : (
-                        <p role="status">{t(prefix + 'empty', { defaultValue: 'No matching fields.' })}</p>
-                    )}
+                    {renderRows()}
                     {states !== null && fields.length > limit && (
                         <div>
                             <Button

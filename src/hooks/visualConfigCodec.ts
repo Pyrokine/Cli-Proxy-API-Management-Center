@@ -1653,20 +1653,22 @@ function isSafePayloadNumber(text: string, value: number): boolean {
 function serializePayloadParamValue(param: PayloadParamEntry, rawJson = false): unknown {
     const text = param.value.trim()
     if (rawJson || param.valueType === 'json') {
+        const errorMessage = 'Invalid payload JSON: ' + param.path
+        let parsed: unknown
         try {
-            const parsed: unknown = JSON.parse(text)
-            if (rawJson) {
-                return param.value
-            }
-            for (const [token] of text.matchAll(JSON_STRING_OR_NUMBER)) {
-                if (!token.startsWith('"') && !isSafePayloadNumber(token, Number(token))) {
-                    throw new Error('Unsafe JSON number')
-                }
-            }
-            return parsed
+            parsed = JSON.parse(text)
         } catch {
-            throw new Error('Invalid payload JSON: ' + param.path)
+            throw new Error(errorMessage)
         }
+        if (rawJson) {
+            return param.value
+        }
+        for (const [token] of text.matchAll(JSON_STRING_OR_NUMBER)) {
+            if (!token.startsWith('"') && !isSafePayloadNumber(token, Number(token))) {
+                throw new Error(errorMessage)
+            }
+        }
+        return parsed
     }
     if (param.valueType === 'number') {
         const value = Number(text)
@@ -1824,11 +1826,10 @@ function parsePayloadModel(raw: unknown, id: string, source?: Node, document?: Y
     const scalarText = (value: unknown, node?: unknown): string => {
         const scalar = resolve(node)
         if (isScalar(scalar)) {
-            return scalar.value === null
-                ? ''
-                : typeof scalar.value === 'string'
-                  ? scalar.value
-                  : (scalar.source ?? String(scalar.value))
+            if (scalar.value === null) {
+                return ''
+            }
+            return typeof scalar.value === 'string' ? scalar.value : (scalar.source ?? String(scalar.value))
         }
         if (value == null || ['string', 'number', 'boolean', 'bigint'].includes(typeof value)) {
             return String(value ?? '')
@@ -2138,23 +2139,21 @@ function resolveApiKeysStorage(parsed: Record<string, unknown>): { text: string;
     const configApiKeyProvider = asRecord(providers?.['config-api-key'])
 
     if (configApiKeyProvider) {
-        const providerEntries = Array.isArray(configApiKeyProvider['api-key-entries'])
-            ? configApiKeyProvider['api-key-entries']
-            : Array.isArray(configApiKeyProvider['api-keys'])
-              ? configApiKeyProvider['api-keys']
-              : []
         const providerListKey = Array.isArray(configApiKeyProvider['api-key-entries']) ? 'api-key-entries' : 'api-keys'
+        const rawEntries = configApiKeyProvider[providerListKey]
+        const providerEntries = Array.isArray(rawEntries) ? rawEntries : []
+        const originalEntries = [
+            ...providerEntries,
+            ...legacyEntries.filter(
+                entry =>
+                    !providerEntries.some(
+                        providerEntry => extractApiKeyValue(providerEntry) === extractApiKeyValue(entry)
+                    )
+            ),
+        ]
 
         return {
-            text: parseApiKeysText([
-                ...providerEntries,
-                ...legacyEntries.filter(
-                    entry =>
-                        !providerEntries.some(
-                            providerEntry => extractApiKeyValue(providerEntry) === extractApiKeyValue(entry)
-                        )
-                ),
-            ]),
+            text: parseApiKeysText(originalEntries),
             metadata: {
                 source: 'auth-provider',
                 providerListKey,
@@ -2162,15 +2161,7 @@ function resolveApiKeysStorage(parsed: Record<string, unknown>): { text: string;
                     providerListKey === 'api-key-entries' || providerEntries.some(entry => Boolean(asRecord(entry)))
                         ? 'object'
                         : 'string',
-                originalEntries: [
-                    ...providerEntries,
-                    ...legacyEntries.filter(
-                        entry =>
-                            !providerEntries.some(
-                                providerEntry => extractApiKeyValue(providerEntry) === extractApiKeyValue(entry)
-                            )
-                    ),
-                ],
+                originalEntries,
                 providerEntries,
                 legacyEntries,
                 syncLegacy: legacyEntries.length > 0,
@@ -2233,15 +2224,17 @@ function parseRawPayloadRules(rules: unknown): PayloadRule[] {
 
 function serializePayloadRule(rule: EditablePayloadRule, section: string, mode: 'write' | 'compare') {
     const models = rule.models.filter(model => model.name.trim()).map(model => serializePayloadModel(model, mode))
+    if (section === 'filter') {
+        return { models, params: (rule as PayloadFilterRule).params.map(path => path.trim()).filter(Boolean) }
+    }
     const serializeValue = mode === 'compare' ? comparablePayloadParamValue : serializePayloadParamValue
-    const params =
-        section === 'filter'
-            ? (rule as PayloadFilterRule).params.map(path => path.trim()).filter(Boolean)
-            : Object.fromEntries(
-                  (rule as PayloadRule).params.flatMap(param =>
-                      param.path.trim() ? [[param.path.trim(), serializeValue(param, section.endsWith('-raw'))]] : []
-                  )
-              )
+    const rawJson = section.endsWith('-raw')
+    const params = Object.fromEntries(
+        (rule as PayloadRule).params.flatMap(param => {
+            const path = param.path.trim()
+            return path ? [[path, serializeValue(param, rawJson)]] : []
+        })
+    )
     return { models, params }
 }
 

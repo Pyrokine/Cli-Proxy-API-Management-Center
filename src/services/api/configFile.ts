@@ -64,6 +64,9 @@ export const configFileApi = {
     },
 
     async saveConfigYaml(content: string, etag: string): Promise<ConfigYamlSaveResult> {
+        if (!/^"[^"\s]+"$/.test(etag)) {
+            throw Object.assign(new Error('Missing or invalid configuration ETag'), { status: 428 })
+        }
         let receipt: ManagementMutationReceipt | undefined
         let result: unknown
         try {
@@ -71,7 +74,7 @@ export const configFileApi = {
                 headers: {
                     'Content-Type': 'application/yaml',
                     Accept: 'application/json, text/plain, */*',
-                    ...(etag ? { 'If-Match': etag } : {}),
+                    'If-Match': etag,
                 },
                 onMutationReceipt: value => {
                     receipt = value

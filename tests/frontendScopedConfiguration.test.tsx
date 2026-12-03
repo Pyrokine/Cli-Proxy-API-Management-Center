@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { parse } from 'yaml'
-import { sourceCallback, sourceExpression } from './sourceCallbacks'
+import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 import { expectSourceToContain } from './sourceContractAssertions'
 
 function renderScope(scope?: 'oauth' | 'model-aliases') {
@@ -100,13 +100,19 @@ test('routes, page buttons and ConfigPage send migrated controls through conditi
     expect(models).toContain("navigate('/models/oauth-aliases')")
     const navigations: unknown[] = []
     const changes: unknown[] = []
+    const file = 'pages/ConfigPage.tsx'
+    const editingUnavailable = sourceInitializer<boolean>(file, 'editingUnavailable', {
+        searchUnavailable: false,
+        saveNeedsReload: false,
+    })
     const editor = sourceExpression<
         React.ReactElement<{
             scope: string
+            disabled: boolean
             onChange: (value: unknown) => void
             onNavigateField: (entry: unknown) => void
         }>
-    >('pages/ConfigPage.tsx', (node, tree) => node.getText(tree).startsWith('<VisualConfigEditor'), {
+    >(file, (node, tree) => node.getText(tree).startsWith('<VisualConfigEditor'), {
         React,
         VisualConfigEditor,
         scope: 'oauth',
@@ -117,19 +123,17 @@ test('routes, page buttons and ConfigPage send migrated controls through conditi
         baselineValues: DEFAULT_VISUAL_VALUES,
         visualValidationErrors: {},
         visualHasPayloadValidationErrors: false,
-        disableControls: false,
-        loading: false,
-        saving: false,
-        saveNeedsReload: false,
+        editingUnavailable,
         runtimeInfo: {},
         fieldJumpRequest: undefined,
         handleVisualChange: (value: unknown) => changes.push(value),
-        handleFieldNavigation: sourceCallback('pages/ConfigPage.tsx', 'handleFieldNavigation', {
+        handleFieldNavigation: sourceCallback(file, 'handleFieldNavigation', {
             scope: 'oauth',
             navigate: (value: unknown) => navigations.push(value),
         }),
     })
     expect(editor.props.scope).toBe('oauth')
+    expect(editor.props.disabled).toBe(false)
     editor.props.onChange({ oauthSettingsText: 'codex: []' })
     editor.props.onNavigateField(findConfigFieldById('oauthModelAlias'))
     expect(changes).toEqual([{ oauthSettingsText: 'codex: []' }])
@@ -241,5 +245,5 @@ test('actual retention payload enforces the dedicated endpoint’s threshold and
                 String.raw`role=(?<roleQuote>['"])alert\k<roleQuote>`
         )
     )
-    expect(html).toContain('disabled={!validPayload || !hasChanged(draft, retention) || trimming}')
+    expect(html).toContain('disabled={!validPayload || !hasChanged(validPayload, retention) || trimming}')
 })

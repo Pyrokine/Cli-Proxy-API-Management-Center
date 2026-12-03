@@ -17,6 +17,7 @@ const readSource = (relativePath: string) => readFileSync(fileURLToPath(new URL(
 const configPageSource = readSource('../src/pages/ConfigPage.tsx')
 const visualEditorSource = readSource('../src/components/config/VisualConfigEditor.tsx')
 const authEditorSource = readSource('../src/features/authFiles/components/AuthFilesPrefixProxyEditorModal.tsx')
+const credentialsPageSource = readSource('../src/pages/CredentialsPage.tsx')
 const inputSource = readSource('../src/components/ui/Input.tsx')
 
 describe('config field deep link', () => {
@@ -208,11 +209,10 @@ describe('credential weight routing link', () => {
     })
 
     test('confirms before discarding a dirty editor and blocks navigation while saving', () => {
-        expect(authEditorSource).toContain('if (editor?.saving)')
-        expect(authEditorSource).toContain('onConfirm: close')
-        expectSourceToContain(authEditorSource, 'onClose()\nafterClose?.()')
-        expect(authEditorSource).toContain("requestClose(() => navigate('/config?field=routingStrategy'))")
-        expect(authEditorSource).toContain('event.preventDefault()')
+        expectSourceToContain(credentialsPageSource, 'useUnsavedChangesGuard({ shouldBlock: prefixProxyDirty,')
+        expect(authEditorSource).toContain('onClose={onClose}')
+        expect(authEditorSource).toContain('to="/config?field=routingStrategy"')
+        expectSourceToContain(authEditorSource, 'if (editor.saving) { event.preventDefault() }')
         expect(authEditorSource).toContain('aria-disabled={editor.saving}')
         expect(authEditorSource).toContain('tabIndex={editor.saving ? -1 : undefined}')
     })
