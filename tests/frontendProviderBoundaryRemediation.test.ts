@@ -5,8 +5,8 @@ import { normalizeConfigResponse } from '@/services/api/transformers'
 import { buildHeaderObject, hasHeader } from '@/utils/headers'
 import { getErrorMessage } from '@/utils/helpers'
 import { expect, spyOn, test } from 'bun:test'
-import { sourceInitializer } from './sourceCallbacks'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
+import { sourceInitializer } from './sourceCallbacks'
 
 const buildCodexResponsesEndpoint = sourceInitializer<(baseUrl: string) => string>(
     'pages/AiProvidersCodexEditPage.tsx',

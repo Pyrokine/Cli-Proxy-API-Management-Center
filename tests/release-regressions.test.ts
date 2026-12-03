@@ -57,7 +57,19 @@ describe('system runtime models', () => {
         expect(systemPageSource).toContain('state.runtimeError')
         expect(systemPageSource).not.toContain('@/hooks/useApiKeysResolver')
         expect(systemPageSource).not.toContain('state.fetchModels)')
-        expect(authStoreSource.match(/useModelsStore\.getState\(\)\.clearCache\(\)/g)).toHaveLength(3)
+        const clearViews = authStoreSource.indexOf('function clearAuthViewState()')
+        const connect = authStoreSource.indexOf('async function connect(')
+        const logout = authStoreSource.indexOf('logout: async () => {')
+        expect(authStoreSource.slice(clearViews, connect)).toContain('useModelsStore.getState().clearCache()')
+        expect(authStoreSource.slice(connect, authStoreSource.indexOf('export const useAuthStore'))).toContain(
+            'clearAuthViewState()'
+        )
+        expect(authStoreSource.slice(logout, authStoreSource.indexOf('refreshServerVersion:', logout))).toContain(
+            'clearAuthViewState()'
+        )
+        expect(authStoreSource).toMatch(
+            /if \(state\.isAuthenticated\) \{\s*useModelsStore\.getState\(\)\.clearCache\(\)/
+        )
     })
 
     test('aborts an active runtime request when the cache clears', async () => {
@@ -165,9 +177,15 @@ describe('management authentication lifecycle', () => {
         expect(authStoreSource).toContain('invalidateStoredAuthentication()')
         expect(loginPageSource).toContain('disabled={insecureStorage}')
         expect(loginPageSource).toContain("t('login.storage_clear_failed')")
-        expect(loginPageSource).toContain('(error as Partial<ApiError>).status === 401')
-        expect(loginPageSource.indexOf('rateLimitsApi.getStatus')).toBeLessThan(
-            loginPageSource.lastIndexOf("showNotification(t('common.connected_status'), 'success')")
+        const noticeRequest = loginPageSource.search(
+            /rateLimitsApi\s*\.getStatus\(\{ consumeFailedLoginNotices: true \}\)/
+        )
+        const successNotice = loginPageSource.lastIndexOf("showNotification(t('common.connected_status'), 'success')")
+        expect(noticeRequest).toBeGreaterThanOrEqual(0)
+        expect(successNotice).toBeGreaterThan(noticeRequest)
+        expectSourceToContain(
+            loginPageSource.slice(noticeRequest, successNotice),
+            'if ((error as Partial<ApiError> | null | undefined)?.status === 401) { throw error }'
         )
     })
 
@@ -190,7 +208,9 @@ describe('management authentication lifecycle', () => {
         expect(credentialsPageSource).toContain('completeMutation')
         expect(credentialsPageSource).toContain('downloadAuthFilesBatch')
         expect(credentialsPageSource).toContain('onAuthFileMutation={completeMutation}')
-        expect(vendorSectionSource).toContain('useAuthFilesPrefixProxyEditor')
+        expect(credentialsPageSource).toContain('useAuthFilesPrefixProxyEditor({')
+        expect(credentialsPageSource).toContain('onAuthFileEdit={openAuthFileEditor}')
+        expect(vendorSectionSource).toContain('onEdit={onAuthFileEdit}')
         expect(vendorSectionSource).toContain('deriveAuthFileIdentity')
         expect(vendorSectionSource).toContain('uploadInFlight')
         expect(vendorSectionSource).toContain('AuthFileModelsModal')

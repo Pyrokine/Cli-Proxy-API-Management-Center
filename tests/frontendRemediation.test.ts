@@ -173,33 +173,28 @@ describe('frontend remediation shared contracts', () => {
 
     test('renders selected date preset titles from the committed query range', () => {
         setSystemTime(new Date('2026-10-23T09:30:00Z'))
-        const build = sourceCallback('components/ui/DateRangePicker.tsx', 'buildDefaultPresets', { DAY_MS })
-        const Picker = sourceCallback<(props: object) => ReturnType<typeof createElement>>(
-            'components/ui/DateRangePicker.tsx',
-            'DateRangePicker',
-            {
-                React,
-                useTranslation: () => ({ t: (key: string) => key }),
-                useMemo: (fn: () => unknown) => fn(),
-                useCallback: (fn: unknown) => fn,
-                buildDefaultPresets: build,
-                toLocalDateTimeSecondsString,
-                asDateTimeInputValue: sourceCallback('components/ui/DateRangePicker.tsx', 'asDateTimeInputValue', {
-                    toLocalDateTimeSecondsString,
-                }),
-                styles: {
-                    container: 'range',
-                    dateInputs: 'inputs',
-                    dateInput: 'input',
-                    separator: 'separator',
-                    presets: 'presets',
-                    presetActive: 'active',
-                    preset: 'preset',
-                },
-            }
-        )
+        const file = 'components/ui/DateRangePicker.tsx'
+        const asDateTimeInputValue = sourceCallback<(value: string) => string>(file, 'asDateTimeInputValue', {
+            toLocalDateTimeSecondsString,
+        })
+        const scope = {
+            React,
+            useTranslation: () => ({ t: (key: string) => key }),
+            useId: () => 'range-time-help',
+            useState: () => [null, () => {}],
+            asDateTimeInputValue,
+            styles: { presetActive: 'active' },
+        }
+        const Picker = sourceCallback<(props: object) => ReturnType<typeof createElement>>(file, 'DateRangePicker', {
+            ...scope,
+            useMemo: (fn: () => unknown) => fn(),
+            useCallback: (fn: unknown) => fn,
+            buildDefaultPresets: sourceCallback(file, 'buildDefaultPresets', { DAY_MS }),
+            toLocalDateTimeSecondsString,
+            DateTimeField: sourceCallback(file, 'DateTimeField', scope),
+        })
         const to = '2026-10-23T09:23:42.125Z'
-        const displayTo = toLocalDateTimeSecondsString(new Date(to))
+        const displayTo = `${toLocalDateTimeSecondsString(new Date(to))}.125`
         for (const [activePreset, from] of [
             ['24h', '2026-10-22T09:23:42.125Z'],
             ['7d', '2026-10-16T09:23:42.125Z'],
@@ -214,10 +209,14 @@ describe('frontend remediation shared contracts', () => {
                     onChange() {},
                 })
             )
-            const displayFrom = toLocalDateTimeSecondsString(new Date(from))
+            const displayFrom = asDateTimeInputValue(from)
             expect(html).toContain(`class="active" title="${displayFrom} ~ ${displayTo}"`)
-            expect(html).toContain(`value="${displayFrom}"`)
-            expect(html).toContain(`value="${displayTo}"`)
+            for (const part of [displayFrom, displayTo].flatMap(value => value.split('T'))) {
+                expect(html).toContain(`value="${part}"`)
+            }
+            expect(html).toContain('type="date"')
+            expect(html).toContain('aria-describedby="range-time-help"')
+            expect(html).not.toContain('type="datetime-local"')
         }
         const pending = renderToStaticMarkup(
             Picker({
@@ -229,6 +228,21 @@ describe('frontend remediation shared contracts', () => {
         )
         expect(pending).toContain('class="active" title="usage_stats.range_all"')
         expect(pending).toContain('value=""')
+    })
+
+    test('validates wall dates and 24-hour input with optional seconds and millisecond precision', () => {
+        const file = 'components/ui/DateRangePicker.tsx'
+        const parse = sourceCallback<(date: string, time: string) => string | null>(file, 'parseDateTimeInputValue', {
+            asDateTimeInputValue: sourceCallback(file, 'asDateTimeInputValue', { toLocalDateTimeSecondsString }),
+        })
+        for (const time of ['00:00', '17:45:30.125', '23:59:59.999', '08:10:00.0']) {
+            expect(parse('2024-02-29', time)).toBe(`2024-02-29T${time}`)
+        }
+        for (const time of ['', '17:', '5:45 PM', '24:00', '17:60', '17:45:60', '17:45:30.1234']) {
+            expect(parse('2024-02-29', time)).toBeNull()
+        }
+        expect(parse('2026-02-29', '17:45')).toBeNull()
+        expect(parse('2026-04-31', '17:45')).toBeNull()
     })
 
     test('interprets timezone-less backend log timestamps as UTC and retains explicit offsets', () => {

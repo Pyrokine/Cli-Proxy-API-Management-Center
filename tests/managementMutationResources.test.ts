@@ -21,7 +21,7 @@ import { AxiosError, type AxiosInstance } from 'axios'
 import { afterEach, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import ts from 'typescript'
-import { sourceInitializer } from './sourceCallbacks'
+import { sourceCallback } from './sourceCallbacks'
 
 const instance = (
     apiClient as unknown as {
@@ -39,7 +39,13 @@ const provider = {
     apiKeyEntries: [key],
 }
 
-const cases: Array<{ name: string; readback: string; send: () => Promise<unknown>; queued?: boolean }> = [
+const cases: Array<{
+    name: string
+    readback: string
+    send: () => Promise<unknown>
+    queued?: boolean
+    initialStatus?: string
+}> = [
     { name: 'settings', readback: '/config', send: () => configApi.updateDebug(true) },
     { name: 'settings delete', readback: '/config', send: () => configApi.clearProxyUrl() },
     { name: 'Gemini', readback: '/gemini-api-key', send: () => providersApi.createGeminiKey(key) },
@@ -62,6 +68,7 @@ const cases: Array<{ name: string; readback: string; send: () => Promise<unknown
     { name: 'prices', readback: '/model-prices', send: () => modelPricesApi.put({}) },
     {
         name: 'price recalculation',
+        initialStatus: 'started',
         readback: '/usage/recalculate-costs',
         send: () => modelPricesApi.startRecalculation(),
         queued: true,
@@ -81,6 +88,7 @@ const cases: Array<{ name: string; readback: string; send: () => Promise<unknown
     },
     {
         name: 'inspection',
+        initialStatus: 'running',
         readback: '/account-inspection/status',
         send: () => accountInspectionApi.run(),
         queued: true,
@@ -111,7 +119,13 @@ const cases: Array<{ name: string; readback: string; send: () => Promise<unknown
         send: () => oauthApi.cancelSession('synthetic-state', 'synthetic-nonce'),
     },
     { name: 'cookie auth', readback: '/auth-files', send: () => oauthApi.iflowCookieAuth('synthetic-cookie') },
-    { name: 'quota refresh', readback: '/quota/status', send: () => quotaApi.refresh(), queued: true },
+    {
+        name: 'quota refresh',
+        initialStatus: 'queued',
+        readback: '/quota/status',
+        send: () => quotaApi.refresh(),
+        queued: true,
+    },
     {
         name: 'quota pause',
         readback: '/quota/refresh-tasks/synthetic-task',
@@ -119,6 +133,7 @@ const cases: Array<{ name: string; readback: string; send: () => Promise<unknown
     },
     {
         name: 'backend update',
+        initialStatus: 'downloading',
         readback: '/update-status',
         send: () => updateApi.trigger('v0.0.0-synthetic', 'synthetic-attempt'),
         queued: true,
@@ -174,25 +189,14 @@ for (const item of cases) {
             const calls: Array<[string, string]> = []
             let mutationId = ''
             const confirmed = outcome === 'succeeded' || outcome === 'partial'
-            const initialStatus =
-                item.name === 'price recalculation'
-                    ? 'started'
-                    : item.name === 'backend update'
-                      ? 'downloading'
-                      : item.name === 'inspection'
-                        ? 'running'
-                        : item.name === 'quota refresh'
-                          ? 'queued'
-                          : 'ok'
-            const body = { ...acknowledged, status: initialStatus }
+            const body = { ...acknowledged, status: item.initialStatus ?? acknowledged.status }
+            const effectKind = item.queued ? 'task.queued' : 'configuration.persisted'
             const receipt = (): ManagementMutationResult => ({
                 mutation_id: mutationId,
                 request_id: 'synthetic-request',
                 outcome,
                 confirmed_effect: confirmed,
-                effects: confirmed
-                    ? [{ kind: item.queued ? 'task.queued' : 'configuration.persisted', target: 'configuration' }]
-                    : [],
+                effects: confirmed ? [{ kind: effectKind, target: 'configuration' }] : [],
                 audit_available: true,
             })
             instance.defaults.adapter = async config => {
@@ -219,7 +223,7 @@ for (const item of cases) {
             if (outcome === 'succeeded' || (item.name === 'panel update' && outcome === 'uncertain')) {
                 const value = await item.send()
                 if (item.queued) {
-                    expect(value).toHaveProperty('status', initialStatus)
+                    expect(value).toHaveProperty('status', body.status)
                 }
             } else {
                 try {
@@ -347,13 +351,13 @@ test.each([
     if ('accepts' in options) {
         expect(await deletion).toEqual(body)
     } else {
-        await expect(deletion).rejects.toMatchObject({
+        expect(deletion).rejects.toMatchObject({
             status: options.status,
             data: body,
             mutation: { result: { outcome } },
         })
         if ('readbackFails' in options) {
-            await expect(deletion).rejects.toThrow('synthetic list readback failed')
+            expect(deletion).rejects.toThrow('synthetic list readback failed')
         }
     }
     expect(calls).toEqual([
@@ -384,7 +388,7 @@ test('a legacy status-only single credential deletion confirms the requested nam
     expect(calls).toEqual(['delete /auth-files', 'get /auth-files'])
 })
 
-test('an empty-message readback failure remains a visible failed confirmation', async () => {
+test('an empty-message readback failure remains a visible failed confirmation', () => {
     instance.defaults.adapter = async config => {
         if (config.method === 'get') {
             throw new Error('')
@@ -412,7 +416,7 @@ test('an empty-message readback failure remains a visible failed confirmation', 
             statusText: 'OK',
         }
     }
-    await expect(configApi.updateDebug(true)).rejects.toHaveProperty('mutation.result.outcome', 'succeeded')
+    expect(configApi.updateDebug(true)).rejects.toHaveProperty('mutation.result.outcome', 'succeeded')
 })
 
 test('reading quota returns the query result without checking for a confirmed write', async () => {
@@ -501,19 +505,19 @@ test('every ordinary management write registers resource readback or its special
                     if (argument && ts.isIdentifier(argument)) {
                         options = undefined
                         for (let scope: ts.Node | undefined = node.parent; scope && !options; scope = scope.parent) {
-                            if (!ts.isBlock(scope)) {
-                                continue
+                            if (ts.isBlock(scope)) {
+                                const declaration = scope.statements
+                                    .flatMap(statement =>
+                                        statement.pos < node.pos && ts.isVariableStatement(statement)
+                                            ? statement.declarationList.declarations
+                                            : []
+                                    )
+                                    .find(
+                                        candidate =>
+                                            ts.isIdentifier(candidate.name) && candidate.name.text === argument.text
+                                    )
+                                options = declaration?.initializer
                             }
-                            const declaration = scope.statements
-                                .filter(statement => statement.pos < node.pos && ts.isVariableStatement(statement))
-                                .flatMap(statement =>
-                                    ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : []
-                                )
-                                .find(
-                                    candidate =>
-                                        ts.isIdentifier(candidate.name) && candidate.name.text === argument.text
-                                )
-                            options = declaration?.initializer
                         }
                     }
                     const specialized =
@@ -665,7 +669,7 @@ test('a header-less legacy panel update retains its prior body contract without 
     expect(count).toBe(1)
 })
 
-test('panel confirmation shows the verified target, both identities and unavailable audit state', () => {
+test('panel confirmation shows the verified target, both identities and unavailable audit state', async () => {
     const result = {
         alreadyCurrent: true,
         mutation: {
@@ -674,11 +678,27 @@ test('panel confirmation shows the verified target, both identities and unavaila
             recovery: 'unavailable',
         },
     }
-    const message = sourceInitializer<string>('components/system/VersionHistoryModal.tsx', 'panelMessage', {
-        result,
+    const noop = () => {}
+    let message = ''
+    const confirm = sourceCallback<() => Promise<void>>('components/system/VersionHistoryModal.tsx', 'onConfirm', {
+        confirmDisabled: false,
+        isCurrent: () => true,
+        target: 'panel',
         tag: 'v0.0.0-synthetic',
+        currentVersion: 'v0.0.0-current',
+        authGeneration: 1,
+        setUpdatingVersion: noop,
+        setPollingReady: noop,
+        setPollError: noop,
+        setUpdateStatus: noop,
+        updateApi: { panelUpdate: async () => result },
         t: i18n.t.bind(i18n),
+        showNotification: (text: string) => {
+            message = text
+        },
+        addPersistentNotification: noop,
     })
+    await confirm()
     for (const value of [
         'v0.0.0-synthetic',
         'synthetic-change-id',

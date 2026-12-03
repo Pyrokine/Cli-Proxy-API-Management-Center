@@ -14,6 +14,7 @@ import { ModelCheckboxList } from '@/pages/ModelCheckboxList'
 import { collectPluginResourceEntries, resolvePluginAssetURL } from '@/pages/pluginResources'
 import { prepareApiCallAuth } from '@/services/api/apiCall'
 import { MANAGEMENT_SESSION_HEADER } from '@/services/api/client'
+import { REQUEST_SPEEDS } from '@/services/api/usage'
 import { DEFAULT_VISUAL_VALUES } from '@/types/visualConfig'
 import { normalizeApiBase } from '@/utils/connection'
 import { buildHeaderObject, hasHeader } from '@/utils/headers'
@@ -393,7 +394,7 @@ describe('remaining frontend remediation contracts', () => {
                 treeEmptyHint: '',
                 modelTree: [],
                 modelRows: rows,
-                requestableRows: rows,
+                runtimeReadyCount: rows.length,
                 enabledCount: rows.length,
                 styles: {},
                 t: translate,
@@ -539,7 +540,10 @@ describe('remaining frontend remediation contracts', () => {
                     buildExportParams: () => ({ page: 1 }),
                     normalizeUsageThinking: () => null,
                     sanitizeUpstreamUrl: sourceCallback(eventFile, 'sanitizeUpstreamUrl', {}),
-                    observedRequestSpeed: sourceCallback(eventFile, 'observedRequestSpeed', {}),
+                    observedRequestSpeed: sourceCallback(eventFile, 'observedRequestSpeed', {
+                        normalizeSpeedValue: sourceCallback(eventFile, 'normalizeSpeedValue', {}),
+                        requestSpeedFromValue: sourceCallback(eventFile, 'requestSpeedFromValue', { REQUEST_SPEEDS }),
+                    }),
                     encodeCsv: sourceInitializer(eventFile, 'encodeCsv', {}),
                     downloadBlob: (value: { blob: Blob }) => {
                         blob = value.blob

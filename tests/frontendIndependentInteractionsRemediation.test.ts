@@ -15,7 +15,6 @@ import { encodePluginConfigPatch, pluginConfigFieldMatches } from '@/services/ap
 import type { PluginEntry } from '@/services/api/plugins'
 import { EMPTY_API_KEY_MODEL_RULE, isApiKeyModelRuleEmpty } from '@/types/visualConfig'
 import { getErrorMessage } from '@/utils/helpers'
-import { isModelGloballyExcluded } from '@/utils/modelTree'
 import { calculateStatusBarDataFromSummaryPoints, rateToColor } from '@/utils/usage'
 import { isValidApiKey } from '@/utils/validation'
 import { expect, spyOn, test } from 'bun:test'
@@ -29,8 +28,7 @@ import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCal
 
 interface CatalogEntry {
     model: string
-    enabled: boolean
-    requestable: boolean
+    runtimeReady: boolean
 }
 
 const modelKey = sourceCallback<(model: string) => string>(
@@ -56,19 +54,14 @@ const row = (name: string, patch: Partial<ModelCatalogRow> = {}): ModelCatalogRo
     ...patch,
 })
 
-test('API Key model access excludes explicitly disabled and non-requestable catalog models', () => {
+test('API Key deny-list editor uses runtime readiness even with a legacy aggregate denial', () => {
     const entries = catalogEntries([
         row('available'),
         row('disabled', { enabled: false, requestable: false }),
         row('offline', { requestable: false, runtime_available: false }),
-        row('legacy'),
+        row('legacy', { requestable: false, not_requestable_reason: 'access_restricted' }),
     ])
-    const scope = {
-        catalogEntries: entries,
-        globallyExcludedModelKeys: new Set(['legacy']),
-        // noinspection JSUnusedGlobalSymbols
-        isModelGloballyExcluded: isModelGloballyExcluded,
-    }
+    const scope = { catalogEntries: entries }
     const available = sourceCallback<() => CatalogEntry[]>(
         'components/config/VisualConfigEditorBlocks.tsx',
         'availableModelEntries',
@@ -79,8 +72,8 @@ test('API Key model access excludes explicitly disabled and non-requestable cata
         'unavailableModelNames',
         scope
     )()
-    expect(available.map(entry => entry.model)).toEqual(['available'])
-    expect(unavailable).toEqual(['disabled', 'legacy', 'offline'])
+    expect(available.map(entry => entry.model)).toEqual(['available', 'legacy'])
+    expect(unavailable).toEqual(['disabled', 'offline'])
     const notices: unknown[][] = []
     sourceCallback<(t: unknown, models: string[]) => string>(
         'components/config/VisualConfigEditorBlocks.tsx',
@@ -92,21 +85,19 @@ test('API Key model access excludes explicitly disabled and non-requestable cata
     }, unavailable)
     expect(notices[0]).toMatchObject([
         'config_management.visual.api_keys.model_limit_unavailable_summary',
-        { count: 3, models: 'disabled、legacy、offline' },
+        { count: 2, models: 'disabled、offline' },
     ])
 })
 
-test('a canonical model is usable if any catalog row is enabled and requestable', () => {
+test('a model is ready when one catalog row is both enabled and runtime-available', () => {
     const entries = catalogEntries([
-        row('shared', { provider: 'one', enabled: false, requestable: false }),
+        row('shared', { provider: 'one', enabled: false }),
         row('shared', { provider: 'two' }),
-        row('all-disabled', { enabled: false, requestable: false }),
+        row('no-ready-pair', { enabled: false }),
+        row('no-ready-pair', { runtime_available: false }),
     ])
-    expect(entries.find(entry => entry.model === 'shared')).toMatchObject({ enabled: true, requestable: true })
-    expect(entries.find(entry => entry.model === 'all-disabled')).toMatchObject({
-        enabled: false,
-        requestable: false,
-    })
+    expect(entries.find(entry => entry.model === 'shared')?.runtimeReady).toBe(true)
+    expect(entries.find(entry => entry.model === 'no-ready-pair')?.runtimeReady).toBe(false)
 })
 
 test('saving Key rules preserves restrictions for catalog models that are currently unavailable or absent', () => {

@@ -116,12 +116,20 @@ describe('upgraded data router', () => {
 
     test('protects document exit only while the current draft guard is active', () => {
         const browser = new EventTarget()
-        for (const guardEnabled of [true, false]) {
+        for (const [guardEnabled, dirty] of [
+            [true, true],
+            [true, false],
+            [false, true],
+        ]) {
             const register = sourceCallback<() => (() => void) | undefined>(
                 guardFile,
                 'useEffect',
                 {
                     guardEnabled,
+                    shouldBlock: ({ nextLocation }: { nextLocation: { pathname: string } }) =>
+                        dirty && nextLocation.pathname === '',
+                    location: { pathname: '/config' },
+                    NavigationType: { Pop: 'POP' },
                     window: browser,
                 },
                 'handleBeforeUnload'
@@ -129,7 +137,7 @@ describe('upgraded data router', () => {
             const cleanup = register()
             const exit = new Event('beforeunload', { cancelable: true })
             browser.dispatchEvent(exit)
-            expect(exit.defaultPrevented).toBe(guardEnabled)
+            expect(exit.defaultPrevented).toBe(guardEnabled && dirty)
             cleanup?.()
             const after = new Event('beforeunload', { cancelable: true })
             browser.dispatchEvent(after)
@@ -160,6 +168,9 @@ test('shares CodeMirror state across the YAML, search and view extensions', () =
     expect(updated.doc.toString()).toBe('debug: true\n')
 })
 
+const transitionFile = 'components/common/PageTransition.tsx'
+const durations = { VERTICAL_TRANSITION_DURATION: 0.35, IOS_TRANSITION_DURATION: 0.42 }
+
 for (const variant of ['vertical', 'ios']) {
     test(`finishes and cancels ${variant} transitions through the Motion controls`, async () => {
         for (const completion of ['finished', 'visible', 'timeout', 'unmount'] as const) {
@@ -171,8 +182,31 @@ for (const variant of ['vertical', 'ios']) {
             let layers = [{ status: 'exiting' }, { status: 'current' }]
             const nextLayers = [{ status: 'current' }]
             const clearStyles = mock(() => undefined)
+            const animateTransitionLayers = sourceCallback(transitionFile, 'animateTransitionLayers', {
+                ...durations,
+                VERTICAL_TRAVEL_DISTANCE: 60,
+                IOS_EXIT_TO_X_PERCENT_FORWARD: -30,
+                IOS_EXIT_TO_X_PERCENT_BACKWARD: 100,
+                IOS_ENTER_FROM_X_PERCENT: 100,
+                IOS_ENTER_FROM_X_PERCENT_BACKWARD: -30,
+                IOS_EXIT_DIM_OPACITY: 0.72,
+                IOS_SHADOW_VALUE: 'shadow',
+                buildIosTransform: (x: number, y: number) => `${x},${y}`,
+                buildVerticalTransform: (y: number) => String(y),
+                easePower2Out: (value: number) => value,
+                easeCircOut: (value: number) => value,
+                animate: () => {
+                    let finish!: () => void
+                    const finished = new Promise<void>(resolve => {
+                        finish = resolve
+                    })
+                    const control = { finished, finish, stop: mock(() => finish()) }
+                    controls.push(control)
+                    return control
+                },
+            })
             const effect = sourceCallback<() => () => void>(
-                'components/common/PageTransition.tsx',
+                transitionFile,
                 'useLayoutEffect',
                 {
                     isAnimating: true,
@@ -184,19 +218,8 @@ for (const variant of ['vertical', 'ios']) {
                     exitScrollOffsetRef: { current: 0 },
                     enterScrollOffsetRef: { current: 0 },
                     transitionDirectionRef: { current: 'forward' },
-                    VERTICAL_TRAVEL_DISTANCE: 60,
-                    VERTICAL_TRANSITION_DURATION: 0.35,
-                    IOS_TRANSITION_DURATION: 0.42,
-                    IOS_EXIT_TO_X_PERCENT_FORWARD: -30,
-                    IOS_EXIT_TO_X_PERCENT_BACKWARD: 100,
-                    IOS_ENTER_FROM_X_PERCENT: 100,
-                    IOS_ENTER_FROM_X_PERCENT_BACKWARD: -30,
-                    IOS_EXIT_DIM_OPACITY: 0.72,
-                    IOS_SHADOW_VALUE: 'shadow',
-                    buildIosTransform: (x: number, y: number) => `${x},${y}`,
-                    buildVerticalTransform: (y: number) => String(y),
-                    easePower2Out: (value: number) => value,
-                    easeCircOut: (value: number) => value,
+                    ...durations,
+                    animateTransitionLayers,
                     nextLayersRef: { current: nextLayers },
                     setLayers: (update: (previous: typeof layers) => typeof layers) => {
                         layers = update(layers)
@@ -216,15 +239,6 @@ for (const variant of ['vertical', 'ios']) {
                         visibilityState: 'visible',
                         addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
                         removeEventListener: (name: string) => listeners.delete(name),
-                    },
-                    animate: () => {
-                        let finish!: () => void
-                        const finished = new Promise<void>(resolve => {
-                            finish = resolve
-                        })
-                        const control = { finished, finish, stop: mock(() => finish()) }
-                        controls.push(control)
-                        return control
                     },
                 },
                 'const activeAnimations'

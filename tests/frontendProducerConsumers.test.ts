@@ -10,8 +10,8 @@ import { buildHeaderObject, headersToEntries } from '@/utils/headers'
 import { AxiosHeaders } from 'axios'
 import { expect, spyOn, test } from 'bun:test'
 import { parse } from 'yaml'
-import { sourceInitializer } from './sourceCallbacks'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
+import { sourceInitializer } from './sourceCallbacks'
 
 const layout = 'pages/AiProvidersOpenAIEditLayout.tsx'
 

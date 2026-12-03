@@ -118,9 +118,20 @@ test('dashboard date and time and login failure timestamps honor the selected ti
     const instant = new Date('2026-10-23T23:45:00Z')
     const scope = { currentTime: instant, i18n: { language: 'en-GB' }, timezone: 'Asia/Tokyo' }
     const date = sourceInitializer<string>('pages/DashboardPage.tsx', 'formattedDate', scope)
-    const time = sourceInitializer<string>('pages/DashboardPage.tsx', 'formattedTime', scope)
     expect(date).toContain('24 October 2026')
-    expect(time).toBe('08:45')
+    for (const [instant, expected] of [
+        ['2026-10-23T08:45:06.125Z', '17:45'],
+        ['2026-10-23T15:00:00Z', '00:00'],
+    ]) {
+        for (const language of ['en-US', 'zh-CN', 'zh-TW', 'ru']) {
+            const time = sourceInitializer<string>('pages/DashboardPage.tsx', 'formattedTime', {
+                currentTime: new Date(instant),
+                i18n: { language },
+                timezone: scope.timezone,
+            })
+            expect(time).toBe(expected)
+        }
+    }
     const previous = useTimezoneStore.getState().timezone
     try {
         useTimezoneStore.setState({ timezone: 'Asia/Tokyo' })
@@ -465,7 +476,7 @@ test('both activity trend builders consume the selected timezone through the ren
         },
         {
             time: '2026-10-24T00:00:00Z',
-            labels: { UTC: '2026-10-24', 'Asia/Tokyo': '2026-10-24', 'America/Los_Angeles': '2026-10-23' },
+            labels: { UTC: '10-24 00:00', 'Asia/Tokyo': '10-24 09:00', 'America/Los_Angeles': '10-23 17:00' },
         },
     ]) {
         const summary = {
@@ -478,8 +489,9 @@ test('both activity trend builders consume the selected timezone through the ren
                 },
             ],
         } as unknown as UsageSummary
+        const expected = { requests: [2], tokens: [19], cost: [0.003], token_breakdown: [10, 5, 3, 1] }
         for (const [timezone, label] of Object.entries(labels)) {
-            for (const metric of ['requests', 'tokens', 'cost', 'token_breakdown']) {
+            for (const [metric, values] of Object.entries(expected)) {
                 const data = sourceCallback<() => ReturnType<typeof buildChartDataFromSummary>>(
                     'components/usage/UnifiedTrendChart.tsx',
                     'chartData',
@@ -487,6 +499,7 @@ test('both activity trend builders consume the selected timezone through the ren
                         summary,
                         metric,
                         timezone,
+                        granularity: 'hourly',
                         chartDimension: 'total',
                         aliases: undefined,
                         t: (key: string) => key,
@@ -497,14 +510,6 @@ test('both activity trend builders consume the selected timezone through the ren
                     }
                 )()
                 expect(data.labels).toEqual([label])
-                const values =
-                    metric === 'requests'
-                        ? [2]
-                        : metric === 'tokens'
-                          ? [19]
-                          : metric === 'cost'
-                            ? [0.003]
-                            : [10, 5, 3, 1]
                 expect(data.datasets.map(dataset => dataset.data)).toEqual(values.map(value => [value]))
             }
         }

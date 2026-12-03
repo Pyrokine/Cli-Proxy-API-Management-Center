@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button'
-import type { UsageEvent } from '@/services/api/usage'
+import { usageSummaryRequestKey, type useUsageSummary } from '@/components/usage/hooks/useUsageSummary'
+import { REQUEST_SPEEDS, type UsageEvent, type UsageSummary } from '@/services/api/usage'
 import { formatDateTime, formatNumber } from '@/utils/format'
 import {
     extractLatencyMs,
@@ -130,42 +131,37 @@ test('all-range summary failures expose an error, release loading and recover on
     recovered?.()
 })
 
-test('live-summary failure exposes retry and preserves range totals until an authoritative recovery', async () => {
+test('a failed new live filter hides previous and late totals until retry recovers', async () => {
     const mainSummary = { totals: { requests: 100 }, time_series: [] }
-    let liveSummary: unknown = null
-    let liveSummaryError = ''
-    let loading = false
-    let fail = true
+    const previousSummary = { totals: { requests: 20 } } as UsageSummary
+    const recoveredSummary = { totals: { requests: 0 } } as UsageSummary
+    const hookFile = 'components/usage/hooks/useUsageSummary.ts'
+    type Result = { key: string; summary: UsageSummary | null; loading: boolean; error: string } | null
+    let result: Result = null
+    let model = 'previous-model'
     let requests = 0
     let token = 0
-    const reload = sourceCallback<() => Promise<unknown>>('components/usage/hooks/useUsageSummary.ts', 'reload', {
-        enabled: true,
-        params: {
-            from: '2026-10-23T10:08',
-            to: '2026-10-23T11:08',
-            granularity: 'hourly',
-        },
-        inflightRef: { current: null },
-        setLoading: (value: boolean) => {
-            loading = value
-        },
-        setError: (value: string) => {
-            liveSummaryError = value
-        },
-        // noinspection JSUnusedGlobalSymbols
-        setSummary: (value: unknown) => {
-            liveSummary = value
-        },
-        usageApi: {
-            getSummary: async () => {
-                requests++
-                if (fail) {
-                    throw new Error('Synthetic live-summary failure')
-                }
-                return { totals: { requests: 0 } }
+    let response = () => Promise.resolve(previousSummary)
+    const inflightRef = { current: null }
+    const readHook = () =>
+        sourceCallback<typeof useUsageSummary>(hookFile, 'useUsageSummary', {
+            usageSummaryRequestKey,
+            useState: () => [
+                result,
+                (update: Result | ((value: Result) => Result)) => {
+                    result = typeof update === 'function' ? update(result) : update
+                },
+            ],
+            useRef: () => inflightRef,
+            useCallback: <T>(callback: T) => callback,
+            useEffect: noop,
+            usageApi: {
+                getSummary: () => {
+                    requests++
+                    return response()
+                },
             },
-        },
-    })
+        })({ from: '2026-10-23T10:08Z', to: '2026-10-23T11:08Z', granularity: 'hourly', model })
     const loadLive = async (refreshToken: number) => {
         const options = sourceExpression<{ enabled: boolean; refreshToken: number }>(
             usagePage,
@@ -185,7 +181,7 @@ test('live-summary failure exposes retry and preserves range totals until an aut
         expect(options).toEqual({ enabled: true, refreshToken })
         let pending: Promise<unknown> | undefined
         sourceExpression(
-            'components/usage/hooks/useUsageSummary.ts',
+            hookFile,
             (node, tree) =>
                 ts.isCallExpression(node) &&
                 node.expression.getText(tree) === 'useEffect' &&
@@ -197,7 +193,7 @@ test('live-summary failure exposes retry and preserves range totals until an aut
                     effect()
                 },
                 reload: () => {
-                    pending = reload()
+                    pending = readHook().reload()
                 },
             }
         )
@@ -206,9 +202,23 @@ test('live-summary failure exposes retry and preserves range totals until an aut
         await pending
     }
     await loadLive(0)
-    expect(loading).toBe(false)
-    expect(liveSummary).toBeNull()
-    expect(liveSummaryError).toBe('Synthetic live-summary failure')
+    expect(readHook().summary).toBe(previousSummary)
+    let resolveLate!: (value: UsageSummary) => void
+    response = () =>
+        new Promise(resolve => {
+            resolveLate = resolve
+        })
+    const late = readHook().reload()
+    model = 'current-model'
+    expect(readHook()).toMatchObject({ summary: null, loading: true, error: '' })
+    response = async () => {
+        throw new Error('Synthetic live-summary failure')
+    }
+    await loadLive(0)
+    resolveLate(previousSummary)
+    expect(await late).toBeNull()
+    const liveSummaryError = 'Synthetic live-summary failure'
+    expect(readHook()).toMatchObject({ summary: null, loading: false, error: liveSummaryError })
     const refresh = sourceCallback<() => void>(usagePage, 'handleRefresh', {
         activeTab: 'overview',
         setLiveWindowAnchorMs: noop,
@@ -245,20 +255,19 @@ test('live-summary failure exposes retry and preserves range totals until an aut
             'summaryValues',
             {
                 summary: mainSummary,
-                liveSummary,
+                liveSummary: readHook().summary,
                 metric: 'requests',
                 formatCompactNumber: String,
                 formatUsd: String,
             }
         )()
     expect(values()).toEqual({ total: '100', live: '--' })
-    fail = false
+    response = () => Promise.resolve(recoveredSummary)
     refresh()
     expect(token).toBe(1)
     await loadLive(token)
-    expect(requests).toBe(2)
-    expect(liveSummaryError).toBe('')
-    expect(loading).toBe(false)
+    expect(requests).toBe(4)
+    expect(readHook()).toMatchObject({ summary: recoveredSummary, error: '', loading: false })
     expect(values()).toEqual({ total: '100', live: '0' })
 })
 
@@ -292,6 +301,8 @@ test('all-range selection and sequential filter clearing replace the resolved ea
             setDateRange: (value: typeof range) => {
                 range = value
             },
+            setHeatmapPageOffset: noop,
+            setLiveWindowAnchorMs: noop,
         }
     )
     select('', to, 'all')
@@ -376,7 +387,10 @@ test('event rows and expanded pricing details retain amounts and cost explanatio
         formatTokenValue: String,
         formatRequestThinkingLabel: () => '-',
         sanitizeUpstreamUrl: sourceCallback(file, 'sanitizeUpstreamUrl', {}),
-        observedRequestSpeed: sourceCallback(file, 'observedRequestSpeed', {}),
+        observedRequestSpeed: sourceCallback(file, 'observedRequestSpeed', {
+            normalizeSpeedValue: sourceCallback(file, 'normalizeSpeedValue', {}),
+            requestSpeedFromValue: sourceCallback(file, 'requestSpeedFromValue', { REQUEST_SPEEDS }),
+        }),
     }
     scope.readRequestEventFields = sourceCallback(file, 'readRequestEventFields', scope)
     const convert = sourceCallback<

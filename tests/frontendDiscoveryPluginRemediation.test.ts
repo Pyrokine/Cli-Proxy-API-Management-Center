@@ -286,6 +286,7 @@ describe('frontend discovery and plugin remediation', () => {
                 'components/system/VersionHistoryModal.tsx',
                 'onConfirm',
                 {
+                    confirmDisabled: false,
                     isCurrent: () => true,
                     target,
                     submittedUpdate,

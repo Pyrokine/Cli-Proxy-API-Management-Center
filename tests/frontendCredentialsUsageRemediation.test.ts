@@ -6,10 +6,10 @@ import { downloadAuthFilesBatch } from '@/features/authFiles/batchDownload'
 import type { UsageSummary } from '@/services/api/usage'
 import { useTimezoneStore } from '@/stores/useTimezoneStore'
 import type { AuthFileItem } from '@/types/authFile'
-import { DAY_MS } from '@/utils/time/durations'
+import { DAY_MS, HOUR_MS } from '@/utils/time/durations'
 import { buildChartDataFromSummary, formatCompactNumber, formatUsd, type ServiceHealthData } from '@/utils/usage'
 import { summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
 import ts from 'typescript'
 import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
@@ -193,19 +193,18 @@ describe('frontend credential and usage remediation', () => {
     test('retains thirty-day hourly health history and moves whole cells across hour and day boundaries', () => {
         const hour = 3600000
         const anchor = Date.parse('2026-10-23T11:59:30.125Z')
-        const initRange = sourceCallback<() => { from: string; to: string; preset: string }>(
-            'pages/UsagePage.tsx',
-            'initDateRange',
-            {
-                Date: class extends Date {
-                    constructor(value?: number) {
-                        super(value ?? anchor)
-                    }
-                },
-                DAY_MS,
-                DEFAULT_PRESET: sourceInitializer<string>('pages/UsagePage.tsx', 'DEFAULT_PRESET', {}),
-            }
-        )
+        const file = 'pages/UsagePage.tsx'
+        const presetDays = sourceInitializer<number>(file, 'DEFAULT_PRESET_DAYS', {})
+        const initRange = sourceCallback<() => { from: string; to: string; preset: string }>(file, 'initDateRange', {
+            Date: class extends Date {
+                constructor(value?: number) {
+                    super(value ?? anchor)
+                }
+            },
+            DAY_MS,
+            DEFAULT_PRESET_DAYS: presetDays,
+            DEFAULT_PRESET: sourceInitializer<string>(file, 'DEFAULT_PRESET', { DEFAULT_PRESET_DAYS: presetDays }),
+        })
         const range = initRange()
         const from = Date.parse(range.from)
         const to = Date.parse(range.to)
@@ -248,8 +247,8 @@ describe('frontend credential and usage remediation', () => {
         const daily = sourceCallback<() => ServiceHealthData>(healthCard, 'healthData', {
             bucketGranularity,
             summary,
-            fromMs: 0,
-            toMs: 0,
+            fromMs: Date.parse(summary.period.from),
+            toMs: Date.parse(summary.period.to),
             calculateServiceHealthFromSummary: calculate,
         })()
         expect(daily.blockDetails).toHaveLength(5)
@@ -285,6 +284,8 @@ describe('frontend credential and usage remediation', () => {
                     ...selection,
                     effectiveDateFrom,
                     effectiveDateTo,
+                    heatmapFrom: effectiveDateFrom,
+                    heatmapTo: effectiveDateTo,
                     summaryGranularity: 'daily',
                     chartDimension: 'total',
                     liveSummaryRange: { from: '2026-10-23T10:59', to: effectiveDateTo },
@@ -328,10 +329,56 @@ describe('frontend credential and usage remediation', () => {
         }
     })
 
-    test('anchors the latest-hour query to now even when the selected range ends tomorrow', async () => {
+    test('reanchors the latest hour on dimension changes even if the range ends tomorrow', async () => {
         const now = Date.parse('2026-10-23T12:08:35.123Z')
-        const range = sourceCallback<() => { from: string; to: string }>('pages/UsagePage.tsx', 'liveSummaryRange', {
-            liveWindowAnchorMs: now,
+        const page = 'pages/UsagePage.tsx'
+        let liveWindowAnchorMs = now - HOUR_MS
+        let heatmapPageOffset: number
+        const changeSummarySelection = sourceInitializer<
+            (setSelection: (value: string[]) => void, values: string[]) => void
+        >(page, 'changeSummarySelection', {
+            setHeatmapPageOffset: (value: number) => {
+                heatmapPageOffset = value
+            },
+            setLiveWindowAnchorMs: (value: number) => {
+                liveWindowAnchorMs = value
+            },
+        })
+        const clock = spyOn(Date, 'now').mockReturnValue(now)
+        try {
+            for (const [attribute, setter] of [
+                ['onSelectedModelsChange', 'setSelectedModels'],
+                ['onSelectedCredentialsChange', 'setSelectedCredentials'],
+                ['onSelectedApiKeysChange', 'setSelectedApiKeys'],
+            ]) {
+                liveWindowAnchorMs = now - HOUR_MS
+                heatmapPageOffset = 1
+                let selected: string[] = []
+                const change = sourceExpression<(value: string[]) => void>(
+                    page,
+                    (node, tree) =>
+                        ts.isArrowFunction(node) &&
+                        ts.isJsxExpression(node.parent) &&
+                        ts.isJsxAttribute(node.parent.parent) &&
+                        node.parent.parent.name.getText(tree) === attribute,
+                    {
+                        changeSummarySelection,
+                        [setter]: (value: string[]) => {
+                            selected = value
+                        },
+                    }
+                )
+                change(['fixture-selection'])
+                expect(selected).toEqual(['fixture-selection'])
+                expect(liveWindowAnchorMs).toBe(now)
+                expect(heatmapPageOffset).toBe(0)
+            }
+        } finally {
+            clock.mockRestore()
+        }
+        const range = sourceCallback<() => { from: string; to: string }>(page, 'liveSummaryRange', {
+            liveWindowAnchorMs,
+            HOUR_MS,
             effectiveDateFrom: '2026-10-22T00:00',
             effectiveDateTo: '2026-10-24T23:59',
         })()
@@ -460,6 +507,8 @@ describe('frontend credential and usage remediation', () => {
                     chartDimension: 'total',
                     aliases: undefined,
                     timezone: 'UTC',
+                    granularity: 'hourly',
+                    t: (key: string) => key,
                     buildChartDataFromSummary,
                     summaryToApiKeyStats,
                 }
@@ -501,6 +550,7 @@ describe('frontend credential and usage remediation', () => {
             isMobile: false,
             metric: 'cost',
             i18n: { language: 'en' },
+            t: (key: string) => key,
         })()
         const ticks = Array.from({ length: 11 }, (_, index) => ({ value: index * 0.002 }))
         const labels = ticks.map((tick, index) => options.scales.y.ticks.callback(tick.value, index, ticks))

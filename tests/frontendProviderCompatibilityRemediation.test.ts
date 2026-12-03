@@ -140,8 +140,13 @@ test('credential list refresh schedules quota and refreshes the authoritative re
             },
         }
     )
-    const button = sourceExpression<ReactElement<{ onClick: () => void; title: string }>>(
-        'components/credentials/CredentialCard.tsx',
+    const credentialCard = 'components/credentials/CredentialCard.tsx'
+    const quotaActionBusy = sourceInitializer<boolean | undefined>(credentialCard, 'quotaActionBusy', {
+        refreshState,
+        quotaResetState: undefined,
+    })
+    const button = sourceExpression<ReactElement<{ onClick: () => void; title: string; disabled?: boolean }>>(
+        credentialCard,
         (node, tree) =>
             ts.isJsxElement(node) &&
             node.openingElement.tagName.getText(tree) === 'Button' &&
@@ -155,15 +160,17 @@ test('credential list refresh schedules quota and refreshes the authoritative re
             React,
             Button: () => null,
             IconRefreshCw: () => null,
+            CREDENTIAL_ACTION_ICON_SIZE: sourceInitializer<number>(credentialCard, 'CREDENTIAL_ACTION_ICON_SIZE', {}),
             refreshState,
             disableControls: false,
-            quotaResetState: undefined,
+            quotaActionBusy,
             styles: {},
             t: (key: string) => key,
         }
     )
     expect(calls).toEqual([])
     expect(button.props.title).toBe('auth_files.quota_refresh_hint')
+    expect(button.props.disabled).toBeFalsy()
     button.props.onClick()
     await Promise.all(pending)
     expect(calls).toEqual(['synthetic-quota', 'authoritative-refresh'])
