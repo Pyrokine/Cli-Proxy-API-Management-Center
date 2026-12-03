@@ -15,16 +15,16 @@ jobs:
                 uses: actions/checkout@v7.0.1
             -   name: Setup Node.js
                 # noinspection UndefinedAction
-                uses: actions/setup-node@v7.1.0
+                uses: actions/setup-node@v7.2.0
                 with:
                     # noinspection UndefinedParamsPresent
-                    node-version: '26.13.1'
+                    node-version: '26.14.0'
             -   name: Setup Bun
                 # noinspection UndefinedAction
                 uses: oven-sh/setup-bun@v2.2.0
                 with:
                     # noinspection UndefinedParamsPresent
-                    bun-version: '1.4.4'
+                    bun-version: '1.4.5'
             -   name: Install dependencies
                 run: bun install --frozen-lockfile
             -   name: Type check

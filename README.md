@@ -158,9 +158,9 @@ endpoint. Revoke a static management key by rotating it in the backend configura
 - React 19.3.1
 - TypeScript native 7.0.2 for type checking application code, tests, and Vite configuration
 - TypeScript 6 wrapper for AST-based tests and the `typescript-eslint` JavaScript backend
-- Vite 8.3 with `vite-plugin-singlefile`
-- Bun 1.4.4 as the package manager and test runtime
-- ESLint 10, `typescript-eslint` 8.73, and Stylelint 18
+- Vite 8.4 with `vite-plugin-singlefile`
+- Bun 1.4.5 as the package manager and test runtime
+- ESLint 10, `typescript-eslint` 8.74, and Stylelint 18
 - Zustand, Axios, React Router 8.5, Chart.js, CodeMirror 6, SCSS Modules, and i18next
 
 The root TypeScript project includes `src` and `tests`. `vite.config.ts` is checked separately through

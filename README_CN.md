@@ -138,9 +138,9 @@ cookie 会话，其他浏览器的会话保持有效；同一主机的新登录�
 - React 19.3.1
 - TypeScript native 7.0.2 检查应用代码、测试和 Vite 配置的类型
 - TypeScript 6 wrapper 供基于 AST 的测试和 `typescript-eslint` JavaScript 后端使用
-- Vite 8.3 与 `vite-plugin-singlefile`
-- Bun 1.4.4，作为包管理器和测试运行时
-- ESLint 10、`typescript-eslint` 8.73 和 Stylelint 18
+- Vite 8.4 与 `vite-plugin-singlefile`
+- Bun 1.4.5，作为包管理器和测试运行时
+- ESLint 10、`typescript-eslint` 8.74 和 Stylelint 18
 - Zustand、Axios、React Router 8.5、Chart.js、CodeMirror 6、SCSS Modules 和 i18next
 
 根 TypeScript project 包含 `src` 与 `tests`，`vite.config.ts` 由 `tsconfig.node.json` 单独检查
