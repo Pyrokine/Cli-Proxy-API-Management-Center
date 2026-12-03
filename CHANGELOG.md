@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.29.3-aug.1
+
+- Required server: CLIProxyAPI v8.0.23-aug.7
+
+### Release basis
+
+- Previous fork release: v1.29.2-aug.3 (`1cc86477dd7ee5cc9da8f08f8e9dab3e4883b98e`)
+- Upstream comparison: [v1.29.2 through v1.29.3](https://github.com/router-for-me/Cli-Proxy-API-Management-Center/compare/v1.29.2...v1.29.3), ending at `7e7f17f4953224cbd54953e0b6d1899f8a96bc0a`
+- Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
+- Commit attribution: selected upstream configuration and session changes were adapted in this fork. The processing-mode filter, tier presentation, dependency refresh, and release preparation are fork changes.
+
+### English
+
+- Choose more than one processing mode in Request Details. Expanded rows distinguish the client request, the tier sent by CPA, and the tier returned by the upstream provider. Multi-mode filtering requires matching server support.
+- The YAML editor keeps the draft when the language changes and shows the new diff when the server's configuration changed before a save.
+- Credential screens refresh from the server's save result. When a management session expires, the panel clears that session's dialogs and notifications.
+- Install the panel from Version History or use `management.html`. GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+
+### 简体中文
+
+- 请求明细可同时筛选多种实际处理模式；展开后分别显示客户端申请档位、CPA 出站档位和上游返回档位，多选筛选需服务端支持
+- 更改面板语言时保留 YAML 草稿；保存前发现服务器配置变化时，显示新的差异供确认
+- 凭证页面根据服务端保存结果更新；管理会话失效时，面板清理该会话的弹窗和提示
+- 从版本历史安装面板，或使用 `management.html`；GitHub Latest 保留 v1.26.0-aug.6，供旧版更新器使用
+
 ## v1.29.2-aug.3
 
 - Required server: CLIProxyAPI v8.0.23-aug.7
