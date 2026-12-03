@@ -9,6 +9,7 @@ import type { UpdateCompatibility, UpdateStatus } from '@/services/api/update'
 import { updateApi } from '@/services/api/update'
 import { useAuthStore, useNotificationStore } from '@/stores'
 import { formatDateTime } from '@/utils/format'
+import { compareLooseSemver, parseLooseSemver } from '@/utils/looseSemver'
 import { safeExternalUrl } from '@/utils/validation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -59,36 +60,6 @@ interface VersionHistoryModalProps {
 
 /* ---------- helpers ---------- */
 
-/** Parse "v1.3.2-augmented.1" or "v1.3.2-aug.1" → { major, minor, patch, aug, groupKey } */
-function parseVersion(tag: string) {
-    const match = tag
-        .replace(/^v/i, '')
-        .replace(/\+[0-9a-z-]+(?:\.[0-9a-z-]+)*$/i, '')
-        .match(/^(?<major>\d+)\.(?<minor>\d+)(?:\.(?<patch>\d+))?(?:-(?:aug|augmented)\.(?<aug>\d+)|-sync\.\d{8})?$/i)
-    if (!match?.groups) {
-        return null
-    }
-    const major = Number(match.groups.major)
-    const minor = Number(match.groups.minor)
-    const patch = match.groups.patch !== undefined ? Number(match.groups.patch) : 0
-    const aug = match.groups.aug !== undefined ? Number(match.groups.aug) : 0
-    return { major, minor, patch, aug, groupKey: `${major}.${minor}` }
-}
-
-/** Compare two semver tuples: returns negative if a < b, positive if a > b. */
-function compareSemver(a: { major: number; minor: number; patch: number; aug: number }, b: typeof a) {
-    if (a.major !== b.major) {
-        return a.major - b.major
-    }
-    if (a.minor !== b.minor) {
-        return a.minor - b.minor
-    }
-    if (a.patch !== b.patch) {
-        return a.patch - b.patch
-    }
-    return a.aug - b.aug
-}
-
 /** Check if a release body mentions breaking changes. */
 function extractBreakingHints(body: string): string[] {
     if (!body) {
@@ -98,7 +69,7 @@ function extractBreakingHints(body: string): string[] {
     let breakingLevel: number | null = null
     for (const raw of body.split('\n')) {
         const line = raw.trim()
-        if (!line) {
+        if (line.length === 0) {
             continue
         }
         const statement = line.replace(NON_BREAKING_PATTERN, '')
@@ -115,9 +86,7 @@ function extractBreakingHints(body: string): string[] {
             if (breaking && /[:：]\s*\S/.test(heading[2])) {
                 hints.push(line)
             }
-            continue
-        }
-        if (breaking || (breakingLevel !== null && statement === line)) {
+        } else if (breaking || (breakingLevel !== null && statement === line)) {
             hints.push(line)
         }
     }
@@ -147,9 +116,6 @@ function classifyReleaseBody(body: string): ReleaseSections {
     let bucket: keyof ReleaseSections = 'other'
     for (const raw of body.split('\n')) {
         const line = raw.trimEnd()
-        if (!line.trim()) {
-            continue
-        }
         if (/^#{1,6}\s+/.test(line)) {
             const heading = line.replace(/^#+\s+/, '')
             if (FEATURE_SECTION_PATTERN.test(heading)) {
@@ -159,38 +125,37 @@ function classifyReleaseBody(body: string): ReleaseSections {
             } else {
                 bucket = 'other'
             }
-            continue
+        } else {
+            const content = line.replace(/^\s*[-*•]\s*/, '').trim()
+            if (content) {
+                sections[bucket].push(content)
+            }
         }
-        const content = line.replace(/^\s*[-*•]\s*/, '').trim()
-        if (!content) {
-            continue
-        }
-        sections[bucket].push(content)
     }
     return sections
 }
 
 /** Collect breaking changes between current version and target version from all releases. */
 function collectBreakingBetween(releases: Release[], currentTag: string, targetTag: string): string[] {
-    const current = parseVersion(currentTag)
-    const target = parseVersion(targetTag)
+    const current = parseLooseSemver(currentTag, 'release')
+    const target = parseLooseSemver(targetTag, 'tag')
     if (!current || !target) {
         return []
     }
 
     // Only relevant when downgrading — warn about features lost
-    if (compareSemver(current, target) <= 0) {
+    if (compareLooseSemver(current, target) <= 0) {
         return []
     }
 
     const hints: string[] = []
     for (const release of releases) {
-        const parsed = parseVersion(release.tag_name)
-        if (!parsed) {
+        const parsed = parseLooseSemver(release.tag_name, 'tag')
+        if (release.draft || !parsed) {
             continue
         }
         // Releases between target (exclusive) and current (inclusive)
-        if (compareSemver(parsed, target) > 0 && compareSemver(parsed, current) <= 0) {
+        if (compareLooseSemver(parsed, target) > 0 && compareLooseSemver(parsed, current) <= 0) {
             hints.push(...extractBreakingHints(release.body))
         }
     }
@@ -205,17 +170,7 @@ function cleanReleaseLine(line: string): string {
 }
 
 function uniqueNonEmpty(lines: string[]): string[] {
-    const seen = new Set<string>()
-    return lines
-        .filter(line => {
-            const cleaned = cleanReleaseLine(line)
-            if (!cleaned || seen.has(cleaned)) {
-                return false
-            }
-            seen.add(cleaned)
-            return true
-        })
-        .map(cleanReleaseLine)
+    return [...new Set(lines.map(cleanReleaseLine).filter(Boolean))]
 }
 
 function extractCompatibilityHints(body: string): string[] {
@@ -262,12 +217,12 @@ function extractRequiredServerVersion(body: string): string | null {
 }
 
 function compareVersionStrings(current: string | null | undefined, required: string | null | undefined): number | null {
-    const currentParsed = parseVersion(current || '')
-    const requiredParsed = parseVersion(required || '')
+    const currentParsed = parseLooseSemver(current || '', 'stable')
+    const requiredParsed = parseLooseSemver(required || '', 'stable')
     if (!currentParsed || !requiredParsed) {
         return null
     }
-    return compareSemver(currentParsed, requiredParsed)
+    return compareLooseSemver(currentParsed, requiredParsed)
 }
 
 /** Format ISO date to locale date-time. */
@@ -279,7 +234,10 @@ function formatDate(iso: string, locale: string): string {
 /* ---------- component ---------- */
 
 export function VersionHistoryModal({ open, onClose, currentVersion, target, repository }: VersionHistoryModalProps) {
-    const { t, i18n } = useTranslation()
+    const {
+        t,
+        i18n: { language },
+    } = useTranslation()
 
     const { showConfirmation, showNotification, addPersistentNotification } = useNotificationStore()
 
@@ -319,10 +277,10 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
         pollingReady: boolean
     } | null>(null)
     if (submittedUpdate.current) {
-        if (submittedUpdate.current.authGeneration !== authGeneration) {
-            submittedUpdate.current = null
-        } else {
+        if (submittedUpdate.current.authGeneration === authGeneration) {
             submittedUpdate.current.visible = open && target === 'cpa'
+        } else {
+            submittedUpdate.current = null
         }
     }
     useEffect(
@@ -334,12 +292,9 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
     )
     const [previousView, setPreviousView] = useState({ open: false, target, repository, authGeneration })
     const [releaseRetry, setReleaseRetry] = useState(0)
-    if (
-        open !== previousView.open ||
-        target !== previousView.target ||
-        repository !== previousView.repository ||
-        authGeneration !== previousView.authGeneration
-    ) {
+    const viewChanged = open !== previousView.open || target !== previousView.target
+    const connectionChanged = repository !== previousView.repository || authGeneration !== previousView.authGeneration
+    if (viewChanged || connectionChanged) {
         viewGeneration.current += 1
         setPreviousView({ open, target, repository, authGeneration })
         setReleases([])
@@ -360,7 +315,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
 
     useEffect(() => {
         if (!open) {
-            return
+            return undefined
         }
         const generation = viewGeneration.current
         let cancelled = false
@@ -370,25 +325,26 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
         const loadReleases = async () => {
             const releases: Release[] = []
             const seen = new Set<string>()
+            const pageSize = 100
             let page = 1
             while (true) {
-                const response = await releasesApi.list(page, 100, target)
+                const response = await releasesApi.list(page, pageSize, target)
                 if (!isCurrent()) {
                     return null
                 }
-                if (
-                    !Array.isArray(response.releases) ||
-                    (response.target && response.target !== target) ||
-                    response.page !== page ||
-                    response.per_page !== 100 ||
-                    !Number.isSafeInteger(response.total) ||
-                    response.total < 0 ||
-                    response.releases.some(release => !release.tag_name || seen.has(release.tag_name))
-                ) {
+                const matchesTarget = !response.target || response.target === target
+                const matchesPage = response.page === page && response.per_page === pageSize
+                const validTotal = Number.isSafeInteger(response.total) && response.total >= 0
+                const validResponse = matchesTarget && matchesPage && validTotal
+                if (!validResponse || !Array.isArray(response.releases)) {
                     throw new Error(t('version_history.pagination_incomplete'))
                 }
                 for (const release of response.releases) {
-                    seen.add(release.tag_name)
+                    const tag = release?.tag_name
+                    if (typeof tag !== 'string' || tag === '' || seen.has(tag)) {
+                        throw new Error(t('version_history.pagination_incomplete'))
+                    }
+                    seen.add(tag)
                     releases.push(release)
                 }
                 if (releases.length >= response.total) {
@@ -429,12 +385,12 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
     const sortedReleases = useMemo(() => {
         const nonDraft = releases.filter(r => !r.draft)
         nonDraft.sort((a, b) => {
-            const pa = parseVersion(a.tag_name)
-            const pb = parseVersion(b.tag_name)
-            if (!pa || !pb) {
-                return 0
+            const pa = parseLooseSemver(a.tag_name, 'tag')
+            const pb = parseLooseSemver(b.tag_name, 'tag')
+            if (pa && pb) {
+                return compareLooseSemver(pb, pa)
             }
-            return -compareSemver(pa, pb)
+            return Number(Boolean(pb)) - Number(Boolean(pa))
         })
         return nonDraft
     }, [releases])
@@ -444,18 +400,18 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
     const pageReleases = sortedReleases.slice(safePageIndex * PAGE_SIZE, (safePageIndex + 1) * PAGE_SIZE)
     const totalReleases = sortedReleases.length
 
-    const currentParsed = useMemo(() => parseVersion(currentVersion), [currentVersion])
+    const currentParsed = useMemo(() => parseLooseSemver(currentVersion, 'release'), [currentVersion])
 
     const isCurrentVersion = useCallback(
         (tag: string) => {
             if (!currentParsed) {
                 return false
             }
-            const parsed = parseVersion(tag)
+            const parsed = parseLooseSemver(tag, 'tag')
             if (!parsed) {
                 return false
             }
-            return compareSemver(parsed, currentParsed) === 0
+            return compareLooseSemver(parsed, currentParsed) === 0
         },
         [currentParsed]
     )
@@ -463,14 +419,14 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
     /** 开发构建可安装正式版本，不据此判断版本高低 */
     const getUpdateDirection = useCallback(
         (tag: string): 'upgrade' | 'downgrade' | 'install' | null => {
-            const parsed = parseVersion(tag)
+            const parsed = parseLooseSemver(tag, 'tag')
             if (!parsed) {
                 return null
             }
             if (!currentParsed) {
                 return currentVersion.trim().toLowerCase() === 'dev' ? 'install' : null
             }
-            const cmp = compareSemver(currentParsed, parsed)
+            const cmp = compareLooseSemver(currentParsed, parsed)
             if (cmp < 0) {
                 return 'upgrade'
             }
@@ -494,15 +450,14 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
         defaultValue: target === 'panel' ? 'Panel' : 'CPA backend',
     })
 
-    const isUpdating =
-        updateStatus?.status === 'downloading' ||
-        updateStatus?.status === 'verifying' ||
-        updateStatus?.status === 'draining' ||
-        updateStatus?.status === 'replacing'
+    const updatePhase = updateStatus?.status ?? 'idle'
+    const isUpdating = ['downloading', 'verifying', 'draining', 'replacing'].includes(updatePhase)
+    const updateBlocked = isUpdating || pollingReady || Boolean(pollError || checkingVersion)
+    const canDisplayReleases = !loading && !error
 
     useEffect(() => {
         if (!open || target !== 'cpa' || !pollingReady) {
-            return
+            return undefined
         }
 
         const controller = new AbortController()
@@ -514,12 +469,27 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
         }
         let timer: ReturnType<typeof setTimeout> | null = null
         let reconnectTimer: ReturnType<typeof setTimeout> | null = null
-        let active = true
         const isCurrent = () =>
-            active &&
             !controller.signal.aborted &&
             authGeneration === apiClient.getAuthGeneration() &&
             submittedUpdate.current === attempt
+
+        const schedulePoll = () => {
+            timer = setTimeout(() => {
+                poll().catch(error => {
+                    if (!isCurrent()) {
+                        return
+                    }
+                    const message = error instanceof Error ? error.message : String(error)
+                    if (attempt) {
+                        attempt.pollError = message
+                        attempt.pollingReady = false
+                    }
+                    setPollError(message)
+                    setPollingReady(false)
+                })
+            }, UPDATE_POLL_INTERVAL)
+        }
 
         const poll = async () => {
             if (!isCurrent()) {
@@ -530,13 +500,10 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                 if (!isCurrent()) {
                     return
                 }
-                if (
-                    expectedAttemptID &&
-                    (status.attempt_id !== expectedAttemptID ||
-                        status.target_version !== expectedVersion ||
-                        status.status === 'idle' ||
-                        status.state_available === false)
-                ) {
+                const matchesAttempt =
+                    status.attempt_id === expectedAttemptID && status.target_version === expectedVersion
+                const readableAttempt = status.status !== 'idle' && status.state_available !== false
+                if (expectedAttemptID && !(matchesAttempt && readableAttempt)) {
                     // noinspection ExceptionCaughtLocallyJS
                     throw new Error(t('version_history.status_attempt_unconfirmed'))
                 }
@@ -544,10 +511,11 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                     clearTimeout(reconnectTimer)
                     reconnectTimer = null
                 }
+                const isTerminal = ['done', 'error', 'idle'].includes(status.status)
                 if (attempt) {
                     attempt.status = status
                     attempt.pollError = null
-                    attempt.pollingReady = !['done', 'error', 'idle'].includes(status.status)
+                    attempt.pollingReady = !isTerminal
                 }
                 setPollError(null)
                 setUpdateStatus(status)
@@ -568,7 +536,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                         return
                     }
                 }
-                if (status.status === 'done' || status.status === 'error' || status.status === 'idle') {
+                if (isTerminal) {
                     setPollingReady(false)
                     setUpdatingVersion(null)
                     if (updatingVersion && status.status === 'done') {
@@ -593,7 +561,8 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                     attempt.pollError = message
                 }
                 setPollError(message)
-                if (err instanceof Error && 'status' in err && (err.status === 401 || err.status === 403)) {
+                const responseStatus = err instanceof Error && 'status' in err ? err.status : undefined
+                if (responseStatus === 401 || responseStatus === 403) {
                     if (attempt) {
                         attempt.pollingReady = false
                     }
@@ -616,17 +585,12 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                     }, UPDATE_POLL_RECONNECT_TIMEOUT)
                 }
             }
-            timer = setTimeout(() => {
-                void poll()
-            }, UPDATE_POLL_INTERVAL)
+            schedulePoll()
         }
 
-        timer = setTimeout(() => {
-            void poll()
-        }, UPDATE_POLL_INTERVAL)
+        schedulePoll()
 
         return () => {
-            active = false
             controller.abort()
             if (timer !== null) {
                 clearTimeout(timer)
@@ -654,7 +618,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
         const isCurrent = () =>
             open && submittedView === viewGeneration.current && authGeneration === apiClient.getAuthGeneration()
         const direction = getUpdateDirection(tag)
-        if (!direction || checkingVersion || isUpdating || pollingReady || pollError || !isCurrent()) {
+        if (!direction || updateBlocked || !isCurrent()) {
             return
         }
 
@@ -664,7 +628,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
             const release = releases.find(item => item.tag_name === tag)
             const breakingHints = isDowngrade ? collectBreakingBetween(releases, currentVersion, tag) : []
             const compatibilityTips = release ? extractCompatibilityHints(release.body) : []
-            const currentPanel = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : currentVersion
+            const currentPanel = __APP_VERSION__
 
             let compatibility: UpdateCompatibility | null = null
             let requiredServerVersion: string | null = null
@@ -674,22 +638,38 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
 
             if (target === 'cpa') {
                 compatibility = await updateApi.compatibility(tag)
-                confirmDisabled = !compatibility.compatible
-                compatibilityMessages.push(
-                    compatibility.compatible
-                        ? t('version_history.confirm_compatibility_ok')
-                        : t('version_history.confirm_compatibility_blocked')
-                )
+                const matchesDirection = !('direction' in compatibility) || compatibility.direction === direction
+                confirmDisabled = !compatibility.compatible || compatibility.target_version !== tag || !matchesDirection
+                if (confirmDisabled) {
+                    compatibilityMessages.push(t('version_history.confirm_compatibility_blocked'))
+                } else if (isDowngrade) {
+                    compatibilityMessages.push(
+                        t('version_history.confirm_downgrade_validation_pending', {
+                            defaultValue:
+                                'After confirmation, the server checks the target release and database formats ' +
+                                'before replacing the current version.',
+                        })
+                    )
+                } else {
+                    compatibilityMessages.push(t('version_history.confirm_compatibility_ok'))
+                }
                 compatibilityMessages.push(...(compatibility.warnings ?? []))
             } else {
                 requiredServerVersion = release ? extractRequiredServerVersion(release.body) : null
                 if (requiredServerVersion) {
                     try {
                         await refreshServerVersion()
-                        serverVersionForCheck = useAuthStore.getState().serverVersion || serverVersionForCheck
-                    } catch {
-                        serverVersionForCheck = useAuthStore.getState().serverVersion || serverVersionForCheck
+                    } catch (error) {
+                        if (isCurrent()) {
+                            showNotification(
+                                t('version_history.status_version_refresh_failed', {
+                                    error: error instanceof Error ? error.message : String(error),
+                                }),
+                                'error'
+                            )
+                        }
                     }
+                    serverVersionForCheck = useAuthStore.getState().serverVersion || serverVersionForCheck
                     const serverCompare = compareVersionStrings(serverVersionForCheck, requiredServerVersion)
                     if (serverCompare !== null && serverCompare < 0) {
                         confirmDisabled = true
@@ -697,6 +677,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                     } else if (serverCompare !== null) {
                         compatibilityMessages.push(t('version_history.confirm_compatibility_ok'))
                     } else {
+                        confirmDisabled = true
                         compatibilityMessages.push(t('version_history.confirm_compatibility_unknown'))
                     }
                 } else {
@@ -712,7 +693,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                 { label: t('version_history.confirm_target_version'), value: tag },
                 {
                     label: t('version_history.confirm_published_at'),
-                    value: release?.published_at ? formatDate(release.published_at, i18n.language) : '-',
+                    value: release?.published_at ? formatDate(release.published_at, language) : '-',
                 },
                 {
                     label: t('version_history.confirm_impact'),
@@ -819,7 +800,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                 confirmDisabled,
                 confirmText: t(`version_history.confirm_${direction}_to`, { version: tag }),
                 onConfirm: async () => {
-                    if (!isCurrent()) {
+                    if (confirmDisabled || !isCurrent()) {
                         return
                     }
                     if (
@@ -862,19 +843,19 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                             if (!isCurrent()) {
                                 return
                             }
-                            const panelMessage = result?.alreadyCurrent
-                                ? `${t('common.mutation_target_reached', { version: tag })} ${t(
-                                      'common.mutation_identity',
-                                      {
-                                          mutationId: result.mutation?.mutation_id ?? '—',
-                                          requestId: result.mutation?.request_id ?? '—',
-                                      }
-                                  )}${
-                                      result.mutation?.recovery
-                                          ? ` ${t(`common.mutation_${result.mutation.recovery}`)}`
-                                          : ''
-                                  }`
-                                : t('version_switcher.panel_updated', { version: tag })
+                            let panelMessage: string
+                            if (result?.alreadyCurrent) {
+                                const receipt = result.mutation
+                                const reached = t('common.mutation_target_reached', { version: tag })
+                                const identity = t('common.mutation_identity', {
+                                    mutationId: receipt?.mutation_id ?? '—',
+                                    requestId: receipt?.request_id ?? '—',
+                                })
+                                const recovery = receipt?.recovery ? ` ${t(`common.mutation_${receipt.recovery}`)}` : ''
+                                panelMessage = `${reached} ${identity}${recovery}`
+                            } else {
+                                panelMessage = t('version_switcher.panel_updated', { version: tag })
+                            }
                             setUpdatingVersion(null)
                             setUpdateStatus({
                                 status: 'done',
@@ -891,10 +872,12 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                         if (!ownsAttempt()) {
                             return
                         }
+                        const canAssignServerAttempt = compatibility?.supports_client_attempt_id !== true
+                        const matchesAttempt = canAssignServerAttempt || result.attempt_id === attemptID
                         if (
                             result.target_version !== tag ||
                             !/^[a-f0-9]{32}$/.test(result.attempt_id) ||
-                            (compatibility?.supports_client_attempt_id === true && result.attempt_id !== attemptID)
+                            !matchesAttempt
                         ) {
                             // noinspection ExceptionCaughtLocallyJS
                             throw new Error(t('version_history.status_attempt_unconfirmed'))
@@ -907,11 +890,9 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                         }
                         const msg = err instanceof Error ? err.message : String(err)
                         const responseStatus = err instanceof Error && 'status' in err ? err.status : undefined
-                        const explicitlyRejected =
-                            typeof responseStatus === 'number' &&
-                            responseStatus >= 400 &&
-                            responseStatus < 500 &&
-                            ![408, 425, 429].includes(responseStatus)
+                        const isClientError =
+                            typeof responseStatus === 'number' && responseStatus >= 400 && responseStatus < 500
+                        const explicitlyRejected = isClientError && ![408, 425, 429].includes(responseStatus)
                         if (target === 'cpa' && !explicitlyRejected) {
                             attempt.pollError = msg
                             attempt.pollingReady = true
@@ -945,6 +926,18 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
         }
     }
 
+    const bannerClass = [
+        styles.updateBanner,
+        updatePhase === 'error' && styles.updateError,
+        updatePhase === 'done' && styles.updateDone,
+    ]
+        .filter(Boolean)
+        .join(' ')
+    const pollLabelKey = pollingReady ? 'version_history.status_reconnecting' : 'version_history.status_unconfirmed'
+    const pollMessageKey = pollingReady
+        ? 'version_history.status_poll_reconnecting'
+        : 'version_history.status_poll_failed'
+
     return (
         <Modal
             open={open}
@@ -963,35 +956,15 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
             )}
 
             {/* Update progress bar */}
-            {((updateStatus && updateStatus.status !== 'idle') || pollError) && (
-                <div
-                    role="status"
-                    className={`${styles.updateBanner} ${
-                        updateStatus?.status === 'error'
-                            ? styles.updateError
-                            : updateStatus?.status === 'done'
-                              ? styles.updateDone
-                              : ''
-                    }`}
-                >
+            {(updatePhase !== 'idle' || pollError) && (
+                <div role="status" className={bannerClass}>
                     <div className={styles.updateInfo}>
                         <span className={styles.updateLabel}>
-                            {pollError
-                                ? t(
-                                      pollingReady
-                                          ? 'version_history.status_reconnecting'
-                                          : 'version_history.status_unconfirmed'
-                                  )
-                                : t(`version_history.status_${updateStatus?.status}`)}
+                            {pollError ? t(pollLabelKey) : t(`version_history.status_${updatePhase}`)}
                         </span>
                         {pollError ? (
                             <span className={styles.updateMessage}>
-                                {t(
-                                    pollingReady
-                                        ? 'version_history.status_poll_reconnecting'
-                                        : 'version_history.status_poll_failed'
-                                )}
-                                : {pollError}
+                                {t(pollMessageKey)} : {pollError}
                             </span>
                         ) : (
                             updateStatus?.message && (
@@ -1034,11 +1007,11 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                 </div>
             )}
 
-            {!loading && !error && totalReleases === 0 && (
+            {canDisplayReleases && totalReleases === 0 && (
                 <div className={styles.status}>{t('version_history.empty')}</div>
             )}
 
-            {!loading && !error && totalReleases > 0 && (
+            {canDisplayReleases && totalReleases > 0 && (
                 <>
                     <div className={styles.listHeader}>
                         <span className={styles.listCount}>
@@ -1085,7 +1058,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                                             </span>
                                         )}
                                         <span className={styles.releaseDate}>
-                                            {formatDate(release.published_at, i18n.language)}
+                                            {formatDate(release.published_at, language)}
                                         </span>
                                     </div>
 
@@ -1179,12 +1152,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                                             <Button
                                                 variant={direction === 'downgrade' ? 'danger' : 'primary'}
                                                 size="sm"
-                                                disabled={
-                                                    isUpdating ||
-                                                    pollingReady ||
-                                                    Boolean(pollError) ||
-                                                    Boolean(checkingVersion)
-                                                }
+                                                disabled={updateBlocked}
                                                 loading={isThisUpdating || isChecking}
                                                 onClick={() => handleUpdate(release.tag_name)}
                                             >

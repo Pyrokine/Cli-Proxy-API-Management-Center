@@ -820,7 +820,7 @@ export function PluginStorePage() {
                 <Button
                     type="button"
                     variant="secondary"
-                    onClick={() => void refreshStore()}
+                    onClick={refreshStore}
                     disabled={operationBusy}
                     loading={loading}
                 >
@@ -927,7 +927,7 @@ export function PluginStorePage() {
                             type="button"
                             variant="secondary"
                             size="sm"
-                            onClick={() => void refreshStore()}
+                            onClick={refreshStore}
                             disabled={operationBusy}
                         >
                             {t('common.retry')}
@@ -943,7 +943,7 @@ export function PluginStorePage() {
                             type="button"
                             variant="secondary"
                             size="sm"
-                            onClick={() => void refreshStore()}
+                            onClick={refreshStore}
                             disabled={operationBusy}
                         >
                             {t('common.refresh')}
@@ -980,7 +980,7 @@ export function PluginStorePage() {
                         </Button>
                         <Button
                             type="button"
-                            onClick={() => void confirmInstallOptions()}
+                            onClick={confirmInstallOptions}
                             loading={Boolean(installingKey)}
                             disabled={operationBusy || loading || Boolean(error || installVersionError)}
                         >
@@ -1088,7 +1088,7 @@ export function PluginStorePage() {
                             <Button
                                 type="button"
                                 variant="danger"
-                                onClick={() => void confirmGate()}
+                                onClick={confirmGate}
                                 disabled={operationBusy || loading || Boolean(error) || gateTyped.trim() !== gateToken}
                                 loading={Boolean(installingKey)}
                             >

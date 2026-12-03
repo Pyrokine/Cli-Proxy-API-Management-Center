@@ -234,12 +234,13 @@ export function PluginManagementPage() {
             if (!isCurrentConnection()) {
                 return
             }
-            const sequence = ++requestSequence.current
+            ++requestSequence.current
+            const sequence = requestSequence.current
             const isCurrent = () => sequence === requestSequence.current && isCurrentConnection()
-            if (!silent) {
-                setStatus('loading')
-            } else {
+            if (silent) {
                 setRefreshing(true)
+            } else {
+                setStatus('loading')
             }
             setError(null)
             try {
@@ -334,7 +335,8 @@ export function PluginManagementPage() {
             if (!isCurrentConnection()) {
                 return
             }
-            const request = ++configRequestSequence.current
+            ++configRequestSequence.current
+            const request = configRequestSequence.current
             setEditingPlugin({ ...plugin, config: {} })
             setConfigDraft({})
             setConfigError(null)
@@ -564,24 +566,43 @@ export function PluginManagementPage() {
             }
             const text = configDraft[name]
             const previous = Object.prototype.hasOwnProperty.call(baseline, name) ? baseline[name] : undefined
-            let raw = text.trim() ? JSON.stringify(text) : 'null'
-            if (type === 'boolean') {
-                raw = text
-            } else if (type === 'enum') {
-                raw = JSON.stringify(text)
-            } else if (text.trim() && (type === 'number' || type === 'integer')) {
-                const number = normalizeNumberInput(text.trim(), type === 'integer')
-                if (number === undefined) {
-                    setConfigError(t('plugin_management.invalid_number', { field: name }))
-                    return
+            const input = text.trim()
+            let raw = input ? JSON.stringify(text) : 'null'
+            switch (type) {
+                case 'boolean':
+                    raw = text
+                    break
+                case 'enum':
+                    raw = JSON.stringify(text)
+                    break
+                case 'number':
+                case 'integer': {
+                    if (!input) {
+                        break
+                    }
+                    const number = normalizeNumberInput(input, type === 'integer')
+                    if (number === undefined) {
+                        setConfigError(t('plugin_management.invalid_number', { field: name }))
+                        return
+                    }
+                    raw = number
+                    break
                 }
-                raw = number
-            } else if (text.trim() && (type === 'array' || type === 'object')) {
-                if (text === configInput(previous, type)) {
-                    continue
-                }
-                try {
-                    const value: unknown = JSON.parse(text)
+                case 'array':
+                case 'object': {
+                    if (!input) {
+                        break
+                    }
+                    if (text === configInput(previous, type)) {
+                        continue
+                    }
+                    let value: unknown
+                    try {
+                        value = JSON.parse(text)
+                    } catch {
+                        setConfigError(t('plugin_management.invalid_json', { field: name }))
+                        return
+                    }
                     if (type === 'array' && !Array.isArray(value)) {
                         setConfigError(t('plugin_management.expected_array'))
                         return
@@ -590,10 +611,7 @@ export function PluginManagementPage() {
                         setConfigError(t('plugin_management.expected_object'))
                         return
                     }
-                    raw = text.trim()
-                } catch {
-                    setConfigError(t('plugin_management.invalid_json', { field: name }))
-                    return
+                    raw = input
                 }
             }
             if (raw === 'null' ? previous !== undefined : !pluginConfigFieldMatches(raw, previous)) {
@@ -1029,7 +1047,7 @@ export function PluginManagementPage() {
                 <Button
                     type="button"
                     variant="secondary"
-                    onClick={() => void refreshPlugins()}
+                    onClick={refreshPlugins}
                     disabled={operationBusy}
                     loading={refreshing}
                 >
@@ -1141,7 +1159,7 @@ export function PluginManagementPage() {
                         </Button>
                         <Button
                             type="button"
-                            onClick={() => void handleSaveConfig()}
+                            onClick={handleSaveConfig}
                             loading={savingConfig}
                             disabled={operationBusy || configReadState !== 'ready'}
                         >
@@ -1210,7 +1228,7 @@ export function PluginManagementPage() {
                         <Button
                             type="button"
                             variant="danger"
-                            onClick={() => void handleDeletePlugin()}
+                            onClick={handleDeletePlugin}
                             disabled={operationBusy}
                             loading={Boolean(deletingPluginID)}
                         >

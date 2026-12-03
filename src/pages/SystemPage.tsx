@@ -278,8 +278,7 @@ export function SystemPage() {
 
     const requiredPanelVersion = auth.serverMinPanelVersion || '-'
 
-    const panelBuildTime =
-        typeof __BUILD_TIME__ === 'string' && __BUILD_TIME__ ? formatDateTime(__BUILD_TIME__, i18n.language) : '-'
+    const panelBuildTime = __BUILD_TIME__ ? formatDateTime(__BUILD_TIME__, i18n.language) : '-'
 
     const serverBuildTime = auth.serverBuildDate ? formatDateTime(auth.serverBuildDate, i18n.language) : '-'
 
@@ -305,18 +304,18 @@ export function SystemPage() {
 
     const cpaRepository = remoteManagement?.cpaGithubRepository || 'https://github.com/Pyrokine/CLIProxyAPI'
 
-    const autoCheckUpdateEnabled = !remoteManagementLoaded ? null : (remoteManagement?.autoCheckUpdate ?? false)
+    const autoCheckUpdateEnabled = remoteManagementLoaded ? (remoteManagement?.autoCheckUpdate ?? false) : null
 
-    const autoUpdatePanelEnabled = !remoteManagementLoaded ? null : (remoteManagement?.autoUpdatePanel ?? true)
+    const autoUpdatePanelEnabled = remoteManagementLoaded ? (remoteManagement?.autoUpdatePanel ?? true) : null
 
-    const autoUpdateCPAEnabled = !remoteManagementLoaded ? null : (remoteManagement?.autoUpdateCPA ?? false)
+    const autoUpdateCPAEnabled = remoteManagementLoaded ? (remoteManagement?.autoUpdateCPA ?? false) : null
 
-    const autoCheckIntervalMinutes = !remoteManagementLoaded
-        ? null
-        : typeof remoteManagement?.checkInterval === 'number' &&
-            remoteManagement.checkInterval >= MIN_UPDATE_CHECK_INTERVAL_MINUTES
-          ? remoteManagement.checkInterval
-          : DEFAULT_UPDATE_CHECK_INTERVAL_MINUTES
+    const configuredCheckInterval = remoteManagement?.checkInterval
+    const checkIntervalMinutes =
+        typeof configuredCheckInterval === 'number' && configuredCheckInterval >= MIN_UPDATE_CHECK_INTERVAL_MINUTES
+            ? configuredCheckInterval
+            : DEFAULT_UPDATE_CHECK_INTERVAL_MINUTES
+    const autoCheckIntervalMinutes = remoteManagementLoaded ? checkIntervalMinutes : null
 
     const autoCheckIntervalLabel =
         autoCheckIntervalMinutes === null
@@ -343,14 +342,15 @@ export function SystemPage() {
             forceRefresh?: boolean
             notify?: boolean
             signal?: AbortSignal
-        } = {}) => {
-            const requestGeneration = ++modelsRequestGeneration.current
+        } = {}): Promise<string | undefined> => {
+            ++modelsRequestGeneration.current
+            const requestGeneration = modelsRequestGeneration.current
             const isCurrent = () =>
                 !signal?.aborted &&
                 requestGeneration === modelsRequestGeneration.current &&
                 authGeneration === apiClient.getAuthGeneration()
             if (pageLayerStatus !== 'current' || !isCurrent()) {
-                return
+                return undefined
             }
             if (auth.connectionStatus !== 'connected') {
                 setModelRequestLoading(false)
@@ -358,13 +358,13 @@ export function SystemPage() {
                     type: 'warning',
                     message: t('notification.connection_required'),
                 })
-                return
+                return undefined
             }
 
             if (!auth.apiBase) {
                 setModelRequestLoading(false)
                 showNotification(t('notification.connection_required'), 'warning')
-                return
+                return undefined
             }
 
             setModelRequestLoading(true)
@@ -372,7 +372,7 @@ export function SystemPage() {
             try {
                 const list = await fetchRuntimeModelsFromStore(auth.apiBase, forceRefresh)
                 if (!isCurrent()) {
-                    return
+                    return undefined
                 }
                 const hasModels = list.length > 0
                 setModelStatus({
@@ -390,7 +390,7 @@ export function SystemPage() {
                 }
             } catch (err: unknown) {
                 if (!isCurrent()) {
-                    return
+                    return undefined
                 }
                 const message = redactSensitiveText(getErrorMessage(err))
                 const suffix = message ? `: ${message}` : ''
@@ -405,6 +405,7 @@ export function SystemPage() {
                     setModelRequestLoading(false)
                 }
             }
+            return undefined
         },
         [
             addPersistentNotification,
@@ -419,14 +420,15 @@ export function SystemPage() {
     )
 
     const fetchRateLimitStatus = useCallback(
-        async (readback?: RateLimitStatusResponse, signal?: AbortSignal) => {
-            const request = ++rateLimitRequest.current
+        async (readback?: RateLimitStatusResponse, signal?: AbortSignal): Promise<string | undefined> => {
+            ++rateLimitRequest.current
+            const request = rateLimitRequest.current
             const isCurrent = () =>
                 !signal?.aborted &&
                 request === rateLimitRequest.current &&
                 authGeneration === apiClient.getAuthGeneration()
             if (!isCurrent()) {
-                return
+                return undefined
             }
             setRateLimitLoading(true)
             if (!rateLimitLoaded.current) {
@@ -435,7 +437,7 @@ export function SystemPage() {
             try {
                 const data = readback ?? (await rateLimitsApi.getStatus())
                 if (!isCurrent()) {
-                    return
+                    return undefined
                 }
                 const nextBanned = data.banned_ips ?? []
                 const nextEvents =
@@ -509,6 +511,7 @@ export function SystemPage() {
                     setRateLimitLoading(false)
                 }
             }
+            return undefined
         },
         [addPersistentNotification, authGeneration, showNotification, t]
     )
@@ -777,7 +780,7 @@ export function SystemPage() {
         [addPersistentNotification, appVersion, authGeneration, showNotification, t]
     )
 
-    const fetchCatalogMeta = useCallback(async (isCurrent: () => boolean) => {
+    const fetchCatalogMeta = useCallback(async (isCurrent: () => boolean): Promise<string | undefined> => {
         try {
             const meta = await modelCatalogApi.getMeta()
             if (isCurrent()) {
@@ -791,6 +794,7 @@ export function SystemPage() {
                 return message
             }
         }
+        return undefined
     }, [])
 
     const handleCatalogRefresh = useCallback(async () => {
@@ -802,7 +806,8 @@ export function SystemPage() {
         ) {
             return
         }
-        const request = ++catalogRequest.current
+        ++catalogRequest.current
+        const request = catalogRequest.current
         const isCurrent = () => request === catalogRequest.current && authGeneration === apiClient.getAuthGeneration()
         catalogInFlight.current = request
         setCatalogRefreshing(true)
@@ -913,7 +918,8 @@ export function SystemPage() {
     }, [pageLayerStatus, authGeneration, auth.apiBase, auth.connectionStatus, invalidateModelsRequest])
 
     useEffect(() => {
-        const request = ++catalogRequest.current
+        ++catalogRequest.current
+        const request = catalogRequest.current
         const isCurrent = () => request === catalogRequest.current && authGeneration === apiClient.getAuthGeneration()
         queueMicrotask(() => {
             if (isCurrent()) {
@@ -935,8 +941,9 @@ export function SystemPage() {
     }, [auth.connectionStatus, authGeneration, fetchCatalogMeta, pageLayerStatus])
 
     const fetchServerIdentity = useCallback(
-        async (signal: AbortSignal) => {
-            const request = ++serverIdentityRequest.current
+        async (signal: AbortSignal): Promise<string | undefined> => {
+            ++serverIdentityRequest.current
+            const request = serverIdentityRequest.current
             const isCurrent = () =>
                 !signal.aborted &&
                 request === serverIdentityRequest.current &&
@@ -946,11 +953,12 @@ export function SystemPage() {
                     signal,
                 })
                 if (!isCurrent()) {
-                    return
+                    return undefined
                 }
                 const id = result?.['server-id']
                 if (typeof id !== 'string' || !id.trim() || typeof result.persistent !== 'boolean') {
-                    throw new Error('Invalid server identity response')
+                    setServerIdentityError(authGeneration)
+                    return 'Invalid server identity response'
                 }
                 setServerIdentity({ generation: authGeneration, id, persistent: result.persistent })
                 setServerIdentityError(null)
@@ -960,6 +968,7 @@ export function SystemPage() {
                     return getErrorMessage(error)
                 }
             }
+            return undefined
         },
         [authGeneration]
     )
@@ -983,7 +992,10 @@ export function SystemPage() {
         if (!signal || !isCurrent()) {
             return
         }
-        const catalogRead = catalogInFlight.current === null ? ++catalogRequest.current : null
+        const catalogRead = catalogInFlight.current === null ? catalogRequest.current + 1 : null
+        if (catalogRead !== null) {
+            catalogRequest.current = catalogRead
+        }
         const results = await Promise.allSettled([
             refreshServerVersion(),
             fetchServerIdentity(signal),
@@ -1312,7 +1324,7 @@ export function SystemPage() {
                                 <Button
                                     variant="secondary"
                                     size="sm"
-                                    onClick={() => void handleCatalogRefresh()}
+                                    onClick={handleCatalogRefresh}
                                     loading={catalogRefreshing}
                                     disabled={auth.connectionStatus !== 'connected'}
                                 >

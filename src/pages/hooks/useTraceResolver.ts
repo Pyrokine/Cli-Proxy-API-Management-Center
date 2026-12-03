@@ -7,7 +7,7 @@ import {
     usageApi,
     type UsageEvent,
 } from '@/services/api'
-import type { ApiError, AuthFileItem, Config } from '@/types'
+import type { AuthFileItem, Config } from '@/types'
 import type { CredentialInfo, SourceInfo } from '@/types/sourceInfo'
 import { parseLogTimestamp } from '@/utils/format'
 import { getErrorMessage } from '@/utils/helpers'
@@ -139,15 +139,12 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
     value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
 
 const requestLogFailureState = (err: unknown): RouteDecisionTraceState => {
-    const apiError = err as ApiError
-    const data = asRecord(apiError.data ?? apiError.details)
+    const apiError = asRecord(err)
+    const data = asRecord(apiError?.data ?? apiError?.details)
     const requestLogState = parseRequestLogState(data?.request_log_state)
     const message = getErrorMessage(err)
-    const status = requestLogState
-        ? requestLogStateToRouteDecisionStatus(requestLogState)
-        : apiError.status === 404
-          ? 'not_found'
-          : 'unavailable'
+    const fallbackStatus = apiError?.status === 404 ? 'not_found' : 'unavailable'
+    const status = requestLogState ? requestLogStateToRouteDecisionStatus(requestLogState) : fallbackStatus
     return createRouteDecisionTraceState(status, { requestLogState, message })
 }
 
@@ -326,7 +323,8 @@ export function useTraceResolver(options: UseTraceResolverOptions): UseTraceReso
     }, [loadTraceUsageDetailsInternal, traceLogLine])
 
     useEffect(() => {
-        const resetRequestId = ++traceRequestIdRef.current
+        ++traceRequestIdRef.current
+        const resetRequestId = traceRequestIdRef.current
         traceScopeKeyRef.current = traceScopeKey
         traceAuthLoadedAtRef.current = 0
         traceRequestHomeIpRef.current = ''

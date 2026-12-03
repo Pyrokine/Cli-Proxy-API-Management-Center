@@ -2,7 +2,7 @@ import { createLogRequestGuard, createLogRequestQueue } from '@/pages/hooks/logR
 import { apiClient } from '@/services/api/client'
 import { logsApi } from '@/services/api/logs'
 import { AxiosHeaders } from 'axios'
-import { describe, expect, spyOn, test } from 'bun:test'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 import { expectSourceToContain } from './sourceContractAssertions'
@@ -116,7 +116,7 @@ describe('log API cancellation', () => {
             if (url === '/request-error-logs') {
                 return { files: [] }
             }
-            return { content: '', truncated: false, total_lines: 0 }
+            return Response.json({ content: '', truncated: false, total_lines: 0 }).body
         }) as typeof apiClient.get
         apiClient.delete = (async (url: string, config?: { signal?: AbortSignal }) => {
             seenSignals.set(`delete:${url}`, config?.signal)
@@ -148,6 +148,39 @@ describe('log API cancellation', () => {
 })
 
 describe('log API response handling', () => {
+    test('decodes a split UTF-8 preview and cancels once its response exceeds the byte limit', () => {
+        const bytes = new TextEncoder().encode(JSON.stringify({ content: '日', truncated: true, total_lines: 3 }))
+        const split = bytes.indexOf(0xe6) + 1
+        const first = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(bytes.slice(0, split))
+                controller.enqueue(bytes.slice(split))
+                controller.close()
+            },
+        })
+        const cancel = mock(() => {})
+        const oversized = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(new Uint8Array(2 * 1024 * 1024))
+                controller.enqueue(new Uint8Array(1))
+            },
+            cancel,
+        })
+        const get = spyOn(apiClient, 'get').mockResolvedValueOnce(first).mockResolvedValueOnce(oversized)
+        try {
+            expect(logsApi.previewErrorLog('error.log')).resolves.toEqual({
+                content: '日',
+                truncated: true,
+                total_lines: 3,
+            })
+            expect(logsApi.previewRequestLogById('synthetic-id')).rejects.toThrow('Log preview exceeds 2 MiB')
+            expect(get.mock.calls[0]?.[1]).toMatchObject({ adapter: 'fetch', responseType: 'stream' })
+            expect(cancel).toHaveBeenCalledTimes(1)
+        } finally {
+            get.mockRestore()
+        }
+    })
+
     test('accepts an empty list and validates file metadata from the management server', async () => {
         const get = spyOn(apiClient, 'get')
             .mockResolvedValueOnce({ files: [] })

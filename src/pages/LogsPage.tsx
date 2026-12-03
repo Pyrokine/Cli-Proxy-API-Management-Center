@@ -32,6 +32,7 @@ import { apiClient } from '@/services/api/client'
 import { configApi } from '@/services/api/config'
 import { type ErrorLogFile, logsApi, type LogsQuery, PendingRequestLogError } from '@/services/api/logs'
 import { useAuthStore, useConfigStore, useNotificationStore } from '@/stores'
+import { useTimezoneStore } from '@/stores/useTimezoneStore'
 import { AUTO_REFRESH_INTERVALS, resolveAutoRefreshMs } from '@/utils/autoRefresh'
 import { copyToClipboard } from '@/utils/clipboard'
 import { MANAGEMENT_API_PREFIX } from '@/utils/constants'
@@ -242,6 +243,7 @@ type LogPosition = {
 
 export function LogsPage() {
     const { t, i18n } = useTranslation()
+    const timeZone = useTimezoneStore(state => state.timezone) || undefined
     const rawLogsDescription = t('logs.show_raw_logs_hint')
     const rawLogsDescriptionId = useId()
     const transitionLayer = usePageTransitionLayer()
@@ -379,14 +381,19 @@ export function LogsPage() {
                 return ''
         }
     }, [routeDecisionTrace.status, routeRequestLogStateLabel, t])
-    const routeCandidateScopeLabel =
-        routeDecision?.candidateScope === 'complete'
-            ? t('logs.trace_route_scope_complete')
-            : routeDecision?.candidateScope === 'selected_only'
-              ? t('logs.trace_route_scope_selected_only')
-              : routeDecision
-                ? t('logs.trace_route_scope_unknown')
-                : ''
+    let routeCandidateScopeLabel = ''
+    if (routeDecision) {
+        switch (routeDecision.candidateScope) {
+            case 'complete':
+                routeCandidateScopeLabel = t('logs.trace_route_scope_complete')
+                break
+            case 'selected_only':
+                routeCandidateScopeLabel = t('logs.trace_route_scope_selected_only')
+                break
+            default:
+                routeCandidateScopeLabel = t('logs.trace_route_scope_unknown')
+        }
+    }
     const formatRouteBoolean = (value: boolean | null): string => {
         if (value === null) {
             return routeBackendNotProvidedLabel
@@ -623,9 +630,8 @@ export function LogsPage() {
         }
     }
 
-    useHeaderRefresh(
-        pageLayerStatus === 'current' ? () => (activeTab === 'errors' ? loadErrorLogs() : loadLogs(false)) : null
-    )
+    const refreshActiveTab = () => (activeTab === 'errors' ? loadErrorLogs() : loadLogs(false))
+    useHeaderRefresh(pageLayerStatus === 'current' ? refreshActiveTab : null)
 
     const clearLogs = async () => {
         if (!isCurrentConnection()) {
@@ -1944,7 +1950,13 @@ export function LogsPage() {
                                     {lastUpdated !== null && (
                                         <span className={styles.logReadStatus}>
                                             {t('logs.last_read', {
-                                                time: new Date(lastUpdated).toLocaleTimeString(i18n.language),
+                                                time: new Date(lastUpdated).toLocaleTimeString(i18n.language, {
+                                                    timeZone,
+                                                    hour: '2-digit',
+                                                    minute: '2-digit',
+                                                    second: '2-digit',
+                                                    hourCycle: 'h23',
+                                                }),
                                             })}
                                         </span>
                                     )}

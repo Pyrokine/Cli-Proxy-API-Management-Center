@@ -371,14 +371,15 @@ function normalizeStoreLocales(raw: unknown): PluginStoreEntry['locales'] {
 export const pluginStoreApi = {
     list: async (config?: AxiosRequestConfig) => {
         const response = await apiClient.get<PluginStoreResponse>('/plugin-store', config)
-        return Array.isArray(response?.plugins)
-            ? {
-                  ...response,
-                  plugins: response.plugins.map(entry =>
-                      entry?.locales ? { ...entry, locales: normalizeStoreLocales(entry.locales) } : entry
-                  ),
-              }
-            : response
+        if (!Array.isArray(response?.plugins)) {
+            return response
+        }
+        return {
+            ...response,
+            plugins: response.plugins.map(entry =>
+                entry?.locales ? { ...entry, locales: normalizeStoreLocales(entry.locales) } : entry
+            ),
+        }
     },
     listReleases: (id: string, sourceId?: string, config?: AxiosRequestConfig) =>
         apiClient.get<PluginStoreRelease[]>(buildPluginStoreReleasesPath(id, sourceId), config),

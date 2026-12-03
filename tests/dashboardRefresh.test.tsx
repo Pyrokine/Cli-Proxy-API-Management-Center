@@ -1,4 +1,3 @@
-import { buildManualKeyCardItems } from '@/components/credentials/apiKeyStatus'
 import { expect, mock, test } from 'bun:test'
 import React from 'react'
 import ts from 'typescript'
@@ -33,6 +32,8 @@ function statistics({ connectionStatus = 'connected', pageLayerStatus = 'current
                 baseUrl: 'https://fixture.invalid',
                 apiKeyEntries: [{ apiKey: 'a' }, { apiKey: 'b' }],
             },
+            { name: 'anonymous', baseUrl: 'https://anonymous.invalid', apiKeyEntries: [] },
+            { name: 'proxy-only', baseUrl: 'https://proxy-only.invalid', apiKeyEntries: [{ apiKey: '' }] },
         ],
     }
     const scope = {
@@ -42,7 +43,6 @@ function statistics({ connectionStatus = 'connected', pageLayerStatus = 'current
         apiBase: 'https://fixture.invalid',
         apiClient: { getAuthGeneration: () => generation },
         statsRequestGeneration: { current: 0 },
-        buildManualKeyCardItems,
         apiKeysApi: { list: request },
         authFilesApi: { list: async () => ({ files: [{}] }) },
         providersApi,
@@ -110,6 +110,12 @@ for (const state of [{ connectionStatus: 'disconnected' }, { pageLayerStatus: 'o
         expect(flow.scope.setStats).not.toHaveBeenCalled()
     })
 }
+
+test('counts actual OpenAI-compatible keys without counting anonymous providers', async () => {
+    const flow = statistics()
+    await flow.fetch()
+    expect(flow.scope.setProviderStats.mock.calls[0]?.[0]).toMatchObject({ openai: 2 })
+})
 
 test('a failed provider keeps the visible credential total unknown and makes explicit refresh fail', async () => {
     const flow = statistics({ failing: true })

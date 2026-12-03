@@ -56,11 +56,10 @@ export function createLogRequestQueue() {
     let active: { request: LogRequest; clearing: boolean } | null = null
     let pendingFullReload = false
 
-    const createRequest = (authGeneration: number): LogRequest => ({
-        generation: ++generation,
-        authGeneration,
-        controller: new AbortController(),
-    })
+    const createRequest = (authGeneration: number): LogRequest => {
+        ++generation
+        return { generation, authGeneration, controller: new AbortController() }
+    }
 
     const invalidate = (): void => {
         generation += 1

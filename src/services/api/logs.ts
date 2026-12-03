@@ -4,6 +4,7 @@
 
 import type { ApiError } from '@/types/api'
 import { LOGS_TIMEOUT_MS } from '@/utils/constants'
+import { HttpStatusCode } from 'axios'
 import { apiClient } from './client'
 import type { RequestLogState } from './usage'
 
@@ -11,6 +12,7 @@ type LogCursor = number | string
 
 const maxCompleteHomeLogRows = 10000
 const maxCompleteHomeLogPageRequests = 32
+const maxPreviewBytes = 2 * 1024 * 1024
 
 export interface LogsQuery {
     after?: LogCursor
@@ -263,6 +265,74 @@ function logErrorMessage(record: RawLogRecord | null): string | undefined {
     return stringValue(record?.error) ?? stringValue(asRecord(record?.error)?.message) ?? stringValue(record?.message)
 }
 
+async function readPreviewJson(body: ReadableStream<Uint8Array>): Promise<unknown> {
+    const reader = body.getReader()
+    const decoder = new TextDecoder()
+    let size = 0
+    let json = ''
+    try {
+        while (true) {
+            const { done, value } = await reader.read()
+            if (done) {
+                return JSON.parse(json + decoder.decode()) as unknown
+            }
+            size += value.byteLength
+            if (size > maxPreviewBytes) {
+                throw new Error('Log preview exceeds 2 MiB')
+            }
+            json += decoder.decode(value, { stream: true })
+        }
+    } catch (error: unknown) {
+        void reader.cancel().catch(() => undefined)
+        throw error
+    } finally {
+        reader.releaseLock()
+    }
+}
+
+async function fetchLogPreview(
+    path: string,
+    params: { lines: number; home_ip?: string },
+    signal?: AbortSignal
+): Promise<ErrorLogPreview & Record<string, unknown>> {
+    const generation = apiClient.getAuthGeneration()
+    const body = await apiClient
+        .get<ReadableStream<Uint8Array>>(path, {
+            adapter: 'fetch',
+            responseType: 'stream',
+            params,
+            timeout: LOGS_TIMEOUT_MS,
+            signal,
+        })
+        .catch(async (error: unknown) => {
+            const failure = error as ApiError
+            if (failure?.data instanceof ReadableStream) {
+                const record = await readPreviewJson(failure.data).then(asRecord, () => null)
+                if (record) {
+                    failure.data = record
+                    failure.details = record
+                    failure.message = logErrorMessage(record) ?? failure.message
+                    failure.backendCode = stringValue(record.code) ?? stringValue(asRecord(record.error)?.code)
+                }
+            }
+            throw error
+        })
+    const record = asRecord(await readPreviewJson(body))
+    signal?.throwIfAborted()
+    if (generation !== apiClient.getAuthGeneration()) {
+        throw new DOMException('Log preview is no longer active', 'AbortError')
+    }
+    if (!record) {
+        throw new TypeError('Invalid log preview response')
+    }
+    return {
+        ...record,
+        content: typeof record.content === 'string' ? record.content : '',
+        truncated: booleanValue(record.truncated),
+        total_lines: numberValue(record.total_lines) ?? 0,
+    }
+}
+
 async function downloadLog(path: string, options?: { signal?: AbortSignal }, params?: { home_ip: string }) {
     const response = await apiClient
         .getRaw(path, {
@@ -294,12 +364,13 @@ async function downloadLog(path: string, options?: { signal?: AbortSignal }, par
         .split(';')[0]
         .trim()
     const attachment = /^attachment(?:\s*;|$)/i.test(String(response.headers?.['content-disposition'] ?? ''))
-    if (response.status === 200 && fileBody && (attachment || !/[/+]json$|^text\/html$/i.test(contentType))) {
+    const downloadable = attachment || !/[/+]json$|^text\/html$/i.test(contentType)
+    if (response.status === HttpStatusCode.Ok && fileBody && downloadable) {
         return response
     }
 
     const record = await parseLogErrorBody(response.data)
-    if (response.status === 202) {
+    if (response.status === HttpStatusCode.Accepted) {
         throw new PendingRequestLogError({ ...normalizeRequestLogPreview(record), requestLogState: 'pending' })
     }
     throw new Error(logErrorMessage(record) ?? 'Invalid log download response')
@@ -401,11 +472,7 @@ export const logsApi = {
         downloadLog(`/request-error-logs/${encodeURIComponent(filename)}`, options),
 
     previewErrorLog: (filename: string, lines = 200, options?: { signal?: AbortSignal }): Promise<ErrorLogPreview> =>
-        apiClient.get(`/request-error-logs/${encodeURIComponent(filename)}`, {
-            params: { lines },
-            timeout: LOGS_TIMEOUT_MS,
-            signal: options?.signal,
-        }),
+        fetchLogPreview(`/request-error-logs/${encodeURIComponent(filename)}`, { lines }, options?.signal),
 
     downloadRequestLogById: (id: string, homeIp?: string, options?: { signal?: AbortSignal }) =>
         downloadLog(`/request-log-by-id/${encodeURIComponent(id)}`, options, homeIp ? { home_ip: homeIp } : undefined),
@@ -416,11 +483,11 @@ export const logsApi = {
         homeIp?: string,
         options?: { signal?: AbortSignal }
     ): Promise<RequestLogPreview> => {
-        const raw = await apiClient.get(`/request-log-by-id/${encodeURIComponent(id)}`, {
-            params: homeIp ? { lines, home_ip: homeIp } : { lines },
-            timeout: LOGS_TIMEOUT_MS,
-            signal: options?.signal,
-        })
+        const raw = await fetchLogPreview(
+            `/request-log-by-id/${encodeURIComponent(id)}`,
+            homeIp ? { lines, home_ip: homeIp } : { lines },
+            options?.signal
+        )
         return normalizeRequestLogPreview(raw)
     },
 }

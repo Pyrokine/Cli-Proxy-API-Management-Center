@@ -145,12 +145,13 @@ const inferLogLevel = (line: string): LogLevel | undefined => {
 }
 
 const findClosingDoubleQuote = (text: string, start: number): number => {
-    for (let index = start + 1; index < text.length; ++index) {
-        if (text[index] === '\\') {
-            ++index
-        } else if (text[index] === '"') {
+    let index = start + 1
+    while (index < text.length) {
+        const char = text[index]
+        if (char === '"') {
             return index
         }
+        index += char === '\\' ? 2 : 1
     }
     return -1
 }
@@ -185,16 +186,21 @@ const extractHttpMethodAndPath = (text: string) => {
 const splitLogSegments = (text: string): string[] => {
     const segments: string[] = []
     let start = 0
-    for (let index = 0; index < text.length; ++index) {
-        if (text[index] === '"') {
+    let index = 0
+    while (index < text.length) {
+        const char = text[index]
+        if (char === '"') {
             const closingQuote = findClosingDoubleQuote(text, index)
             if (closingQuote < 0) {
                 break
             }
-            index = closingQuote
-        } else if (text[index] === '|') {
-            segments.push(text.slice(start, index).trim())
-            start = index + 1
+            index = closingQuote + 1
+        } else {
+            if (char === '|') {
+                segments.push(text.slice(start, index).trim())
+                start = index + 1
+            }
+            ++index
         }
     }
     segments.push(text.slice(start).trim())

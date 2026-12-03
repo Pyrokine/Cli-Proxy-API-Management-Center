@@ -19,6 +19,49 @@ const file = 'pages/LogsPage.tsx'
 const styles = new Proxy<Record<string, string>>({}, { get: (_target, key) => String(key) })
 const t = (key: string) => key
 const noop = () => {}
+
+test('last read uses the configured timezone and 00–23 hours even for en-US', () => {
+    const lastUpdated = Date.parse('2026-11-20T15:05:06.000Z')
+    for (const [timezone, expected] of [
+        ['UTC', '15:05:06'],
+        ['Asia/Tokyo', '00:05:06'],
+    ]) {
+        const timeZone = sourceInitializer(file, 'timeZone', {
+            useTimezoneStore: (selector: (state: { timezone: string }) => unknown) => selector({ timezone }),
+        })
+        const label = sourceExpression<ReactElement>(
+            file,
+            (node, tree) =>
+                ts.isJsxElement(node) &&
+                node.openingElement.tagName.getText(tree) === 'span' &&
+                node.children.some(child => {
+                    if (!ts.isJsxExpression(child) || !child.expression || !ts.isCallExpression(child.expression)) {
+                        return false
+                    }
+                    const {
+                        expression: translate,
+                        arguments: [key],
+                    } = child.expression
+                    return (
+                        ts.isIdentifier(translate) &&
+                        translate.text === 't' &&
+                        key !== undefined &&
+                        ts.isStringLiteral(key) &&
+                        key.text === 'logs.last_read'
+                    )
+                }),
+            {
+                React,
+                styles,
+                lastUpdated,
+                timeZone,
+                i18n: { language: 'en-US' },
+                t: (_key: string, options: { time: string }) => options.time,
+            }
+        )
+        expect(renderToStaticMarkup(label)).toBe(`<span class="logReadStatus">${expected}</span>`)
+    }
+})
 type LogEntry = ParsedLogLine & { id: number }
 type Element = ReactElement<Record<string, unknown>>
 

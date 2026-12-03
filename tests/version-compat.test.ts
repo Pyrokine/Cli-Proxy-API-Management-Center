@@ -119,9 +119,9 @@ describe('version compatibility', () => {
     test('compares augmented versions after their semantic base version', () => {
         expect(parseLooseSemver('v7.2.67-aug.1')).toEqual([7, 2, 67, 1])
         expect(parseLooseSemver('v7.2.67-augmented.2')).toEqual([7, 2, 67, 2])
-        expect(compareLooseSemver([7, 2, 67, 0], [7, 2, 67, 1])).toBeLessThan(0)
+        expect(compareLooseSemver([7, 2, 67, null], [7, 2, 67, 0])).toBeLessThan(0)
         expect(compareLooseSemver([7, 2, 67, 2], [7, 2, 67, 1])).toBeGreaterThan(0)
-        expect(compareLooseSemver([7, 2, 68, 0], [7, 2, 67, 9])).toBeGreaterThan(0)
+        expect(compareLooseSemver([7, 2, 68, null], [7, 2, 67, 9])).toBeGreaterThan(0)
     })
 
     test('treats development and unknown versions as unavailable', () => {

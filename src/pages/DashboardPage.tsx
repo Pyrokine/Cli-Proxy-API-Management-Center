@@ -1,5 +1,4 @@
 import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer'
-import { buildManualKeyCardItems } from '@/components/credentials/apiKeyStatus'
 import { IconBot, IconKey, IconSatellite } from '@/components/ui/icons'
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
 import { apiClient, apiKeysApi, authFilesApi, providersApi } from '@/services/api'
@@ -103,7 +102,8 @@ export function DashboardPage() {
 
     const fetchModels = useCallback(
         async (forceRefresh = false) => {
-            const requestGeneration = ++modelsRequestGeneration.current
+            ++modelsRequestGeneration.current
+            const requestGeneration = modelsRequestGeneration.current
             const authGeneration = apiClient.getAuthGeneration()
             if (pageLayerStatus !== 'current') {
                 return
@@ -139,7 +139,8 @@ export function DashboardPage() {
 
     const fetchStats = useCallback(
         async (forceRefresh = false) => {
-            const requestGeneration = ++statsRequestGeneration.current
+            ++statsRequestGeneration.current
+            const requestGeneration = statsRequestGeneration.current
             const authGeneration = apiClient.getAuthGeneration()
             if (pageLayerStatus !== 'current' || connectionStatus !== 'connected' || !apiBase) {
                 return
@@ -187,7 +188,11 @@ export function DashboardPage() {
                     claude: claudeRes.status === 'fulfilled' ? claudeRes.value.length : null,
                     openai:
                         openaiRes.status === 'fulfilled'
-                            ? buildManualKeyCardItems('openai', openaiRes.value).length
+                            ? openaiRes.value.reduce(
+                                  (total, provider) =>
+                                      total + provider.apiKeyEntries.filter(entry => entry.apiKey).length,
+                                  0
+                              )
                             : null,
                     interactions: interactionsRes.status === 'fulfilled' ? interactionsRes.value.length : null,
                     vertex: vertexRes.status === 'fulfilled' ? vertexRes.value.length : null,
@@ -274,28 +279,26 @@ export function DashboardPage() {
     ]
 
     const routingStrategyRaw = config?.routingStrategy?.trim() || ''
-    const routingStrategyDisplay = !routingStrategyRaw
-        ? '-'
-        : routingStrategyRaw === 'round-robin'
-          ? t('basic_settings.routing_strategy_round_robin')
-          : routingStrategyRaw === 'weighted-round-robin'
-            ? t('basic_settings.routing_strategy_weighted_round_robin')
-            : routingStrategyRaw === 'quota-aware'
-              ? t('basic_settings.routing_strategy_quota_aware')
-              : routingStrategyRaw === 'fill-first'
-                ? t('basic_settings.routing_strategy_fill_first')
-                : routingStrategyRaw
-    const routingStrategyBadgeClass = !routingStrategyRaw
-        ? styles.configBadgeUnknown
-        : routingStrategyRaw === 'round-robin'
-          ? styles.configBadgeRoundRobin
-          : routingStrategyRaw === 'weighted-round-robin'
-            ? styles.configBadgeWeightedRoundRobin
-            : routingStrategyRaw === 'quota-aware'
-              ? styles.configBadgeQuotaAware
-              : routingStrategyRaw === 'fill-first'
-                ? styles.configBadgeFillFirst
-                : styles.configBadgeUnknown
+    const routingStrategyBadges = [
+        ['round-robin', 'basic_settings.routing_strategy_round_robin', styles.configBadgeRoundRobin],
+        [
+            'weighted-round-robin',
+            'basic_settings.routing_strategy_weighted_round_robin',
+            styles.configBadgeWeightedRoundRobin,
+        ],
+        ['quota-aware', 'basic_settings.routing_strategy_quota_aware', styles.configBadgeQuotaAware],
+        ['fill-first', 'basic_settings.routing_strategy_fill_first', styles.configBadgeFillFirst],
+    ] as const
+    const routingStrategyBadge = routingStrategyBadges.find(([name]) => name === routingStrategyRaw)
+    const routingStrategyDisplay = routingStrategyBadge ? t(routingStrategyBadge[1]) : routingStrategyRaw || '-'
+    const routingStrategyBadgeClass = routingStrategyBadge?.[2] ?? styles.configBadgeUnknown
+    const connectionBadge = {
+        connected: [styles.connected, 'common.connected'],
+        connecting: [styles.connecting, 'common.connecting'],
+        disconnected: [styles.disconnected, 'common.disconnected'],
+        error: [styles.disconnected, 'common.disconnected'],
+    } as const
+    const [connectionClass, connectionLabel] = connectionBadge[connectionStatus]
     const greetingKey = `dashboard.greeting_${timeOfDay}`
     const caringKey = `dashboard.caring_${timeOfDay}`
     const formattedDate = currentTime.toLocaleDateString(i18n.language, {
@@ -309,6 +312,7 @@ export function DashboardPage() {
         timeZone: timezone,
         hour: '2-digit',
         minute: '2-digit',
+        hourCycle: 'h23',
     })
 
     return (
@@ -327,24 +331,8 @@ export function DashboardPage() {
 
             <div className={styles.connectionCard}>
                 <div className={styles.connectionStatus}>
-                    <span
-                        className={`${styles.statusDot} ${
-                            connectionStatus === 'connected'
-                                ? styles.connected
-                                : connectionStatus === 'connecting'
-                                  ? styles.connecting
-                                  : styles.disconnected
-                        }`}
-                    />
-                    <span className={styles.statusText}>
-                        {t(
-                            connectionStatus === 'connected'
-                                ? 'common.connected'
-                                : connectionStatus === 'connecting'
-                                  ? 'common.connecting'
-                                  : 'common.disconnected'
-                        )}
-                    </span>
+                    <span className={`${styles.statusDot} ${connectionClass}`} />
+                    <span className={styles.statusText}>{t(connectionLabel)}</span>
                 </div>
                 <div className={styles.connectionInfo}>
                     <span className={styles.serverUrl}>{apiBase || '-'}</span>

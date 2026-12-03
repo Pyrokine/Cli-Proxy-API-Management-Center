@@ -3,6 +3,7 @@ import { apiClient } from '@/services/api/client'
 import type { releasesApi } from '@/services/api/releases'
 import type { UpdateStatus } from '@/services/api/update'
 import { updateApi } from '@/services/api/update'
+import { compareLooseSemver, parseLooseSemver } from '@/utils/looseSemver'
 import type { AxiosInstance } from 'axios'
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
@@ -16,7 +17,7 @@ import { parse as parseYaml } from 'yaml'
 import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
 const file = 'components/system/VersionHistoryModal.tsx'
-const helpers: Record<string, unknown> = {}
+const helpers: Record<string, unknown> = { compareLooseSemver, parseLooseSemver }
 for (const name of [
     'OFFICIAL_REPOSITORIES',
     'BREAKING_PATTERN',
@@ -31,8 +32,6 @@ for (const name of [
     helpers[name] = sourceInitializer(file, name, helpers)
 }
 for (const name of [
-    'parseVersion',
-    'compareSemver',
     'extractBreakingHints',
     'classifyReleaseBody',
     'collectBreakingBetween',
@@ -281,7 +280,7 @@ function harness({
     const refs: { current: unknown }[] = []
     let unmountCleanup: (() => void) | undefined
     let loadHistory: (() => (() => void) | void) | undefined
-    const compatibility = mock(async () => {
+    const compatibility = mock(async (version: string) => {
         if (compatibilityError) {
             throw new Error('compatibility unavailable')
         }
@@ -289,6 +288,7 @@ function harness({
             compatible,
             requires_restart: true,
             current_version: currentVersion,
+            target_version: version,
             min_panel_version: '1.15.3-aug.1',
             warnings: [],
             ...(supportsClientAttemptID === null ? {} : { supports_client_attempt_id: supportsClientAttemptID }),
@@ -312,7 +312,8 @@ function harness({
             Fragment,
         },
         useState: () => {
-            const index = stateIndex++
+            const index = stateIndex
+            ++stateIndex
             return [
                 states[index],
                 (next: unknown) => {
@@ -320,7 +321,11 @@ function harness({
                 },
             ]
         },
-        useRef: (value: unknown) => refs[refIndex++] ?? (refs[refIndex - 1] = { current: value }),
+        useRef: (value: unknown) => {
+            const index = refIndex
+            ++refIndex
+            return (refs[index] ??= { current: value })
+        },
         useMemo: (callback: () => unknown) => callback(),
         useCallback: (callback: unknown) => callback,
         useEffect: (callback: () => (() => void) | void, dependencies: unknown[]) => {
@@ -391,16 +396,20 @@ function harness({
         const actions: ButtonProps[] = []
         const store = {
             confirmation: { isOpen: true, isLoading: false, options: confirmations[confirmations.length - 1] },
+            sessionRevision: generation,
             hideConfirmation: mock(() => undefined),
             setConfirmationLoading: mock((_value: boolean) => undefined),
         }
+        const useNotificationStore = Object.assign((select: (state: typeof store) => unknown) => select(store), {
+            getState: () => store,
+        })
         const confirmation = sourceCallback<() => ReactElement>(
             'components/common/ConfirmationModal.tsx',
             'ConfirmationModal',
             {
                 React: { createElement },
                 useTranslation: () => ({ t }),
-                useNotificationStore: (select: (state: typeof store) => unknown) => select(store),
+                useNotificationStore,
                 Modal: ({ children }: { children: ReactNode }) => createElement('div', { role: 'dialog' }, children),
                 Button: (props: ButtonProps) => {
                     actions.push(props)
@@ -839,7 +848,7 @@ describe('development build release installation', () => {
         }
     )
 
-    test.each(['dev', 'v8.0.23-rc.1', 'invalid-version'])(
+    test.each(['dev', 'v8.0.23-aug.1-candidate', 'invalid-version'])(
         'rejects the unsupported installation target %s',
         targetVersion => {
             expect(harness({ targetVersion }).action('安装')).toBeUndefined()
@@ -909,6 +918,52 @@ describe('development build release installation', () => {
         expect(view.states[5]).toBeNull()
         expect(view.states[7]).toBe(ready)
         expect(view.states[8]).toBeNull()
+        expect(view.trigger).not.toHaveBeenCalled()
+    })
+})
+
+describe('release history directions', () => {
+    test('sorts RC numbers and sync dates around one installed version', () => {
+        const tags = [
+            'v8.1.11',
+            'v8.1.11-sync.20261202',
+            'v8.1.11-sync.20261201',
+            'v8.1.11-rc10',
+            'v8.1.11-rc.2',
+            'v8.1.11-aug.1-candidate',
+        ]
+        const view = harness({
+            currentVersion: 'v8.1.11-sync.20261202+build.9',
+            releaseHistory: [...tags].reverse().map(tag_name => ({ tag_name, body: '' })),
+        })
+        const rows = view.markup.split('<div class="releaseItem').slice(1)
+        expect(rows.map(row => /class="releaseTag">(?<tag>[^<]+)</.exec(row)?.groups?.tag)).toEqual(tags)
+        expect(rows[0]).toContain('class="upgradeBadge"')
+        expect(rows[1]).toContain('class="currentBadge"')
+        expect(rows[1]).not.toContain('<button')
+        for (const row of rows.slice(2, 5)) {
+            expect(row).toContain('class="downgradeBadge"')
+        }
+        expect(rows[5]).not.toContain('<button')
+    })
+
+    test.each(['wrong target', 'wrong direction', 'blocked'])('keeps a downgrade disabled for %s', async fault => {
+        const currentVersion = 'v8.1.11-rc10'
+        const targetVersion = 'v8.1.11-rc.2'
+        const view = harness({ currentVersion, targetVersion, locale: 'en' })
+        const response = {
+            compatible: fault !== 'blocked',
+            current_version: currentVersion,
+            target_version: fault === 'wrong target' ? 'v8.1.11-rc.1' : targetVersion,
+            direction: fault === 'wrong direction' ? 'upgrade' : 'downgrade',
+            requires_restart: true,
+            min_panel_version: 'v1.23.1-aug.1',
+            warnings: [],
+        }
+        view.compatibility.mockResolvedValueOnce(response)
+        const confirmation = await openInstall(view, 'Downgrade')
+        expect(confirmation.confirmDisabled).toBe(true)
+        await confirmation.onConfirm()
         expect(view.trigger).not.toHaveBeenCalled()
     })
 })
@@ -993,6 +1048,7 @@ describe('release confirmation contracts', () => {
         ['v8.0.22-aug.1', true],
         ['v8.0.23-aug.1', false],
         ['v8.0.23-aug.5', false],
+        ['v8.0.24-rc.1', true],
     ] as const)(
         'uses the complete published chapter to gate panel installation on server %s',
         async (serverVersion, blocked) => {
@@ -1181,6 +1237,9 @@ describe('release confirmation contracts', () => {
                         config,
                         data: {
                             compatible: true,
+                            current_version: currentVersion,
+                            target_version: targetVersion,
+                            direction: 'downgrade',
                             requires_restart: true,
                             min_panel_version: 'v1.26.0-aug.1',
                             supports_client_attempt_id: true,

@@ -24,7 +24,7 @@ interface Mismatch {
 }
 
 function detectMismatch(panelVersion: string, serverVersion: string, minPanelVersion: string): Mismatch | null {
-    const compatMinServer = typeof __COMPAT_MIN_SERVER__ === 'string' ? __COMPAT_MIN_SERVER__ : ''
+    const compatMinServer = __COMPAT_MIN_SERVER__
     const panel = parseLooseSemver(panelVersion)
     const server = parseLooseSemver(serverVersion)
     const minServer = parseLooseSemver(compatMinServer)
@@ -32,25 +32,21 @@ function detectMismatch(panelVersion: string, serverVersion: string, minPanelVer
 
     // Missing data on either side: treat as compatible rather than risking a
     // false-positive banner during rollouts.
+    let reason: Mismatch['reason']
     if (server && minServer && compareLooseSemver(server, minServer) < 0) {
-        return {
-            reason: 'server_too_old',
-            panelVersion: panelVersion.trim().replace(/^[vV]+/, ''),
-            serverVersion: serverVersion.trim().replace(/^[vV]+/, ''),
-            minServerVersion: compatMinServer.trim().replace(/^[vV]+/, ''),
-            minPanelVersion: minPanelVersion.trim().replace(/^[vV]+/, ''),
-        }
+        reason = 'server_too_old'
+    } else if (panel && minPanel && compareLooseSemver(panel, minPanel) < 0) {
+        reason = 'panel_too_old'
+    } else {
+        return null
     }
-    if (panel && minPanel && compareLooseSemver(panel, minPanel) < 0) {
-        return {
-            reason: 'panel_too_old',
-            panelVersion: panelVersion.trim().replace(/^[vV]+/, ''),
-            serverVersion: serverVersion.trim().replace(/^[vV]+/, ''),
-            minServerVersion: compatMinServer.trim().replace(/^[vV]+/, ''),
-            minPanelVersion: minPanelVersion.trim().replace(/^[vV]+/, ''),
-        }
+    return {
+        reason,
+        panelVersion: panelVersion.trim().replace(/^[vV]+/, ''),
+        serverVersion: serverVersion.trim().replace(/^[vV]+/, ''),
+        minServerVersion: compatMinServer.trim().replace(/^[vV]+/, ''),
+        minPanelVersion: minPanelVersion.trim().replace(/^[vV]+/, ''),
     }
-    return null
 }
 
 export function VersionCompatBanner() {
@@ -58,7 +54,7 @@ export function VersionCompatBanner() {
     const auth = useAuthStore()
     const [dismissed, setDismissed] = useState(false)
 
-    const panelVersion = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''
+    const panelVersion = __APP_VERSION__
     const serverVersion = auth.serverVersion || ''
     const minPanelVersion = auth.serverMinPanelVersion || ''
 
