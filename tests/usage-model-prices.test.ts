@@ -78,8 +78,9 @@ describe('usage model price loading', () => {
         )
         expect(costRecalculationSource).toContain('processed_events')
         expect(costRecalculationSource).toContain('rollup_done_days')
-        expect(costRecalculationSource).toContain("status.status !== 'ok' && status.error")
-        expect(costRecalculationSource).toContain("status.status !== 'ok' && status.restart_reason")
+        expectSourceToContain(costRecalculationSource, "const isComplete = status?.status === 'ok'")
+        expect(costRecalculationSource).toContain('!isComplete && status.error')
+        expect(costRecalculationSource).toContain('!isComplete && status.restart_reason')
     })
 
     test('keeps price writes in the explicit save handler', () => {
@@ -97,21 +98,21 @@ describe('usage model price loading', () => {
 
     test('preserves untouched manifest metadata and defaults new price metadata', () => {
         const file = 'pages/ModelManagementPage.tsx'
-        const scope: Record<string, unknown> = {}
-        for (const name of ['priceInput', 'priceToInputs']) {
-            scope[name] = sourceCallback(file, name, scope)
-        }
+        const priceInput = sourceCallback(file, 'priceInput', {})
+        const priceToInputs = sourceCallback<(price: ModelCatalogPrice | null) => Record<string, string>>(
+            file,
+            'priceToInputs',
+            { priceInput }
+        )
         const parsePrice = sourceCallback<
             (
-                input: string,
-                output: string,
-                cacheRead: string,
-                cacheWrite: string,
-                cache5m: string,
-                cache1h: string,
+                input: ReturnType<typeof priceToInputs>,
                 original?: ModelCatalogPrice
-            ) => { ok: boolean; price?: ModelCatalogPrice | null }
-        >(file, 'parseOptionalPrice', scope)
+            ) => {
+                ok: boolean
+                price?: ModelCatalogPrice | null
+            }
+        >(file, 'parseOptionalPrice', { priceToInputs })
         const original: ModelCatalogPrice = {
             prompt: 1,
             completion: 2,
@@ -124,8 +125,9 @@ describe('usage model price loading', () => {
             checked_at: '2026-11-01',
             limitations: ['reference only'],
         }
-        expect(parsePrice('1', '2', '', '', '0', '3', original).price).toBe(original)
-        const edited = parsePrice('4', '2', '', '', '', '', original)
+        expect(parsePrice(priceToInputs(original), original).price).toBe(original)
+        const draft = { ...priceToInputs(null), prompt: '4' }
+        const edited = parsePrice({ ...draft, completion: '2' }, original)
         expect(edited.ok).toBe(true)
         expect(edited.price).toMatchObject({
             prompt: 4,
@@ -139,8 +141,8 @@ describe('usage model price loading', () => {
         })
         expect(edited.price).not.toHaveProperty('cache_write_5m')
         expect(edited.price).not.toHaveProperty('cache_write_1h')
-        expect(parsePrice('4', '', '', '', '', '', { prompt: 1 })).toEqual({ ok: true, price: { prompt: 4 } })
-        expect(parsePrice('4', '', '', '', '', '')).toEqual({
+        expect(parsePrice(draft, { prompt: 1 })).toEqual({ ok: true, price: { prompt: 4 } })
+        expect(parsePrice(draft)).toEqual({
             ok: true,
             price: {
                 prompt: 4,

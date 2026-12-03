@@ -73,15 +73,8 @@ type Draft = BaseInputs & {
 }
 const baseInputs = scope.priceToInputs as (price: ModelCatalogPrice | null) => BaseInputs
 const parseBase = scope.parseOptionalPrice as (
-    prompt: string,
-    completion: string,
-    cacheRead: string,
-    cacheWrite: string,
-    cacheWrite5m: string,
-    cacheWrite1h: string,
-    original?: ModelCatalogPrice | null,
-    cacheWrite30m?: string,
-    cacheWrite12h?: string
+    input: BaseInputs,
+    original?: ModelCatalogPrice | null
 ) => { ok: boolean; price?: ModelCatalogPrice | null }
 const original: ModelCatalogPrice & { future_metadata: { retained: boolean } } = {
     prompt: 1,
@@ -254,38 +247,34 @@ function control(nodes: ReturnType<typeof controls>, type: unknown, key: string,
     return matches[index].props
 }
 
-test('base-price parser keeps its legacy six/seven-argument calls and separates empty values from free rates', () => {
-    expect(parseBase('1', '', '', '', '', '').price).toEqual({
+test('base-price drafts distinguish blank, zero and invalid rates and preserve untouched prices', () => {
+    const empty = baseInputs(null)
+    expect(parseBase({ ...empty, prompt: '1' }).price).toEqual({
         prompt: 1,
         status: 'complete',
         auto_apply: true,
         currency: 'USD',
     })
-    expect(parseBase('0', '', '', '', '', '').price).toMatchObject({ prompt: 0 })
-    expect(parseBase('', '0', '0', '', '', '').price).toMatchObject({ completion: 0, cache: 0, cache_read: 0 })
-    expect(parseBase('', '', '', '', '', '')).toEqual({ ok: true, price: null })
+    expect(parseBase({ ...empty, prompt: '0' }).price).toMatchObject({ prompt: 0 })
+    expect(parseBase({ ...empty, completion: '0', cacheRead: '0' }).price).toMatchObject({
+        completion: 0,
+        cache: 0,
+        cache_read: 0,
+    })
+    expect(parseBase(empty)).toEqual({ ok: true, price: null })
     const values = baseInputs(original)
     expect(values.cacheRead).toBe('')
     expect(values.cacheWrite30m).toBe('0')
-    const unchanged = parseBase(
-        values.prompt,
-        values.completion,
-        values.cacheRead,
-        values.cacheWrite,
-        values.cacheWrite5m,
-        values.cacheWrite1h,
-        original
-    )
-    expect(unchanged.price).toBe(original)
-    const changed = parseBase('7', values.completion, '', '', '', '', original)
+    expect(parseBase(values, original).price).toBe(original)
+    const changed = parseBase({ ...values, prompt: '7' }, original)
     expect(changed.price).toMatchObject({ ...original, prompt: 7 })
     expect(changed.price).not.toHaveProperty('cache_read')
     expect(changed.price).not.toHaveProperty('cache')
     for (const field of ['-1', 'NaN', 'Infinity']) {
-        expect(parseBase('1', '', '', '', '', '', null, field, '').ok).toBe(false)
+        expect(parseBase({ ...empty, prompt: '1', cacheWrite30m: field }).ok).toBe(false)
     }
-    expect(parseBase('', '', '', '', '', '', null, '0', '').price).toMatchObject({ cache_write_30m: 0 })
-    expect(parseBase('', '', '', '', '', '', null, '', '0').price).toMatchObject({ cache_write_12h: 0 })
+    expect(parseBase({ ...empty, cacheWrite30m: '0' }).price).toMatchObject({ cache_write_30m: 0 })
+    expect(parseBase({ ...empty, cacheWrite12h: '0' }).price).toMatchObject({ cache_write_12h: 0 })
 })
 
 test('structured rules preserve metadata, nulls, empty values and zero without mutating prices', () => {
@@ -859,10 +848,14 @@ test('both actual dialogs initialize and consume the shared structured editor an
     })({ model: 'fixture-model', displayName: 'Fixture', aliases: [], price: original, enabled: true })
     expect(input.priceRules).toEqual(priceRulesToInputs(original))
     expect(input.cacheWrite30m).toBe('0')
-    for (const name of ['editDraft', 'addDraft']) {
+    for (const [name, setter, updater] of [
+        ['editDraft', 'setEditDraft', 'updateEditDraft'],
+        ['addDraft', 'setAddDraft', 'updateAddDraft'],
+    ]) {
         const change = (update: (value: Draft) => Draft) => {
             input = update(input)
         }
+        const updateDraft = sourceInitializer<(patch: Partial<Draft>) => void>(file, updater, { [setter]: change })
         const view = sourceExpression<ReactElement<Record<string, unknown>>>(
             file,
             (node, tree) =>
@@ -873,7 +866,7 @@ test('both actual dialogs initialize and consume the shared structured editor an
                 React,
                 ModelPriceRulesEditor,
                 [name]: input,
-                [name === 'editDraft' ? 'setEditDraft' : 'setAddDraft']: change,
+                [updater]: updateDraft,
                 savingModel: null,
                 t,
             }
@@ -893,7 +886,7 @@ test('both actual dialogs initialize and consume the shared structured editor an
                     React,
                     Input,
                     [name]: input,
-                    [name === 'editDraft' ? 'setEditDraft' : 'setAddDraft']: change,
+                    [updater]: updateDraft,
                     t,
                 }
             )

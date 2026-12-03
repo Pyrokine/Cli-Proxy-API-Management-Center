@@ -6,12 +6,11 @@ import { type SummaryApiKeyStats, usageApi, type UsageSummary } from '@/services
 import { buildChartDataFromSummary } from '@/utils/usage'
 import { summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
 import { expect, spyOn, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
 import React, { type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { compile } from 'sass'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { runSourceStatement, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const styles = new Proxy<Record<string, string>>({}, { get: (_target, key) => String(key) })
 const noop = () => {}
@@ -60,6 +59,8 @@ function chart(summary: UsageSummary) {
         chartDimension: 'api_key',
         aliases: {},
         timezone: 'UTC',
+        granularity: 'hourly',
+        t: (key: string) => key,
         buildChartDataFromSummary,
         summaryToApiKeyStats,
     })()
@@ -69,6 +70,8 @@ test('every usage summary path requests canonical identities and uses a distinct
     const scope = {
         effectiveDateFrom: '2026-11-01T00:00',
         effectiveDateTo: '2026-11-02T00:00',
+        heatmapFrom: '2026-11-01T00:00',
+        heatmapTo: '2026-11-02T00:00',
         summaryGranularity: 'hourly',
         chartDimension: 'total',
         selectedModels: ['model'],
@@ -128,7 +131,7 @@ test(
             topApiKeys: ['(none)', firstId],
             searchQuery: '',
             statusFilter: '',
-            speedFilter: '',
+            speedFilters: [],
             USAGE_EVENT_EXPORT_PAGE_SIZE: 500,
             applyFilters: sourceCallback(eventFile, 'applyFilters', {}),
             toBackendSortField: sourceCallback(eventFile, 'toBackendSortField', {}),
@@ -200,7 +203,7 @@ test(
                     selectedApiKeys: ['(none)', firstId],
                     selectedCredentials: [],
                     activeTab: 'events',
-                    selectedEventSpeed: '',
+                    selectedEventSpeeds: [],
                 }
             )
             backup()
@@ -384,20 +387,6 @@ test('statistics preserve all rows inside a bounded scroll area and cards cannot
 })
 
 test('changing page, filters, page size or explicit refresh closes the previous inline detail', () => {
-    const source = readFileSync(new URL(`../src/${eventFile}`, import.meta.url), 'utf8')
-    const tree = ts.createSourceFile(eventFile, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-    let reset = ''
-    const visit = (node: ts.Node) => {
-        if (
-            ts.isIfStatement(node) &&
-            node.expression.getText(tree) === 'previousDetailsSignature !== eventsRequestSignature'
-        ) {
-            reset = node.getText(tree)
-        }
-        ts.forEachChild(node, visit)
-    }
-    visit(tree)
-    expect(reset).not.toBe('')
     const base = { page: 1, page_size: 50, api_key: [firstId] }
     for (const [params, refreshToken] of [
         [{ ...base, page: 2 }, 0],
@@ -409,20 +398,20 @@ test('changing page, filters, page size or explicit refresh closes the previous 
         const after = JSON.stringify([params, refreshToken])
         let current = before
         let selected: unknown = { id: 'previous' }
-        new Function(
-            'previousDetailsSignature',
-            'eventsRequestSignature',
-            'setPreviousDetailsSignature',
-            'setRequestDetails',
-            reset
-        )(
-            before,
-            after,
-            (value: string) => {
-                current = value
-            },
-            (value: unknown) => {
-                selected = value
+        runSourceStatement(
+            eventFile,
+            (node, tree) =>
+                ts.isIfStatement(node) &&
+                node.expression.getText(tree) === 'previousDetailsSignature !== eventsRequestSignature',
+            {
+                previousDetailsSignature: before,
+                eventsRequestSignature: after,
+                setPreviousDetailsSignature: (value: string) => {
+                    current = value
+                },
+                setRequestDetails: (value: unknown) => {
+                    selected = value
+                },
             }
         )
         expect(current).toBe(after)

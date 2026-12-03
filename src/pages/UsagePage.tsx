@@ -39,7 +39,9 @@ import styles from './UsagePage.module.scss'
 // Register Chart.js components
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler)
 
-const DEFAULT_PRESET = '30d'
+const DEFAULT_PRESET_DAYS = 30
+const DEFAULT_PRESET = `${DEFAULT_PRESET_DAYS}d`
+const HEATMAP_HOURS_PER_PAGE = 1600
 const ACTIVE_TAB_STORAGE_KEY = 'cli-proxy-usage-active-tab-v1'
 // Earliest timestamp representable by the usage store's Unix nanoseconds.
 const ALL_PRESET_PLACEHOLDER_FROM = '1677-09-21T00:12:43.145224192Z'
@@ -64,7 +66,7 @@ function initActiveTab(): UsageTab {
 function initDateRange(): { from: string; to: string; preset: string } {
     const now = new Date()
     return {
-        from: new Date(now.getTime() - 30 * DAY_MS).toISOString(),
+        from: new Date(now.getTime() - DEFAULT_PRESET_DAYS * DAY_MS).toISOString(),
         to: now.toISOString(),
         preset: DEFAULT_PRESET,
     }
@@ -84,6 +86,34 @@ function calcHourWindow(from: string, to: string): number | undefined {
     return Math.ceil(hours)
 }
 
+function getHeatmapPage(from: string, to: string, offset: number) {
+    const fromMs = Date.parse(from)
+    const toMs = Date.parse(to)
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) {
+        return { from, to, page: 1, pageCount: 1 }
+    }
+    const ascending = fromMs <= toMs
+    const firstHour = Math.floor((ascending ? fromMs : toMs) / HOUR_MS)
+    const lastHour = Math.floor((ascending ? toMs : fromMs) / HOUR_MS)
+    const firstDate = ascending ? from : to
+    const lastDate = ascending ? to : from
+    const hours = lastHour - firstHour + 1
+    const pageCount = Math.ceil(hours / HEATMAP_HOURS_PER_PAGE)
+    const page = Math.max(1, pageCount - offset)
+    const startHour = firstHour + Math.floor(((page - 1) * hours) / pageCount)
+    const endHour = firstHour + Math.floor((page * hours) / pageCount) - 1
+    return {
+        from: startHour === firstHour ? firstDate : new Date(startHour * HOUR_MS).toISOString(),
+        // CPA includes both bounds at nanosecond precision; adjacent pages must not share a bucket.
+        to:
+            endHour === lastHour
+                ? lastDate
+                : new Date((endHour + 1) * HOUR_MS - 1).toISOString().replace('Z', '999999Z'),
+        page,
+        pageCount,
+    }
+}
+
 export function UsagePage() {
     const { t } = useTranslation()
     const isMobile = useMediaQuery('(max-width: 768px)')
@@ -91,16 +121,16 @@ export function UsagePage() {
 
     // Date range state
     const [dateRange, setDateRange] = useState(() => initDateRange())
+    const [heatmapPageOffset, setHeatmapPageOffset] = useState(0)
     const [selectedModels, setSelectedModels] = useState<string[]>([])
     const [selectedCredentials, setSelectedCredentials] = useState<string[]>([])
     const [selectedApiKeys, setSelectedApiKeys] = useState<string[]>([])
     const [selectedEventStatus, setSelectedEventStatus] = useState('')
-    const [selectedEventSpeed, setSelectedEventSpeed] = useState<RequestSpeed | ''>('')
+    const [selectedEventSpeeds, setSelectedEventSpeeds] = useState<RequestSpeed[]>([])
     const [aliases, setAliases] = useState<Record<string, string>>({})
     const [activeTab, setActiveTabState] = useState<UsageTab>(() => initActiveTab())
     const usageStatsTabActive = activeTab !== 'settings'
     const { authFileMap, authFileMapLoading } = useAuthFileMap(usageStatsTabActive)
-    const [fallbackNowMs] = useState(() => Date.now())
     const [liveWindowAnchorMs, setLiveWindowAnchorMs] = useState(() => Date.now())
     const [summaryRefreshToken, setSummaryRefreshToken] = useState(0)
     const [eventsRefreshToken, setEventsRefreshToken] = useState(0)
@@ -109,8 +139,6 @@ export function UsagePage() {
         range: UsageDateRange
     } | null>(null)
     const [openaiProvidersForUsage, setOpenaiProvidersForUsage] = useState<OpenAIProviderConfig[] | null>(null)
-
-    const needsRawUsage = false
 
     // Data hook
     const handleUsageViewsRefresh = useCallback(async () => {
@@ -125,7 +153,6 @@ export function UsagePage() {
         error,
         lastRefreshedAt,
         modelPrices,
-        loadUsage,
         handleExport,
         handleImport,
         handleImportChange,
@@ -134,7 +161,7 @@ export function UsagePage() {
         exporting,
         importing,
     } = useUsageData({
-        enabled: needsRawUsage,
+        enabled: false,
         loadModelPricesEnabled: true,
         onAfterImport: handleUsageViewsRefresh,
         onAfterPricesSaved: handleUsageViewsRefresh,
@@ -143,6 +170,9 @@ export function UsagePage() {
     const setActiveTab = useCallback((next: UsageTab) => {
         setActiveTabState(next)
         setEventsVisibleDateRange(null)
+        if (next === 'overview') {
+            setLiveWindowAnchorMs(Date.now())
+        }
         try {
             localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, next)
         } catch {
@@ -151,14 +181,14 @@ export function UsagePage() {
     }, [])
 
     // Auto-derive chart dimension from filter state (priority: model > api_key > credential)
-    const chartDimension: ChartDimension =
-        selectedModels.length > 0
-            ? 'model'
-            : selectedApiKeys.length > 0
-              ? 'api_key'
-              : selectedCredentials.length > 0
-                ? 'credential'
-                : 'total'
+    let chartDimension: ChartDimension = 'total'
+    if (selectedModels.length > 0) {
+        chartDimension = 'model'
+    } else if (selectedApiKeys.length > 0) {
+        chartDimension = 'api_key'
+    } else if (selectedCredentials.length > 0) {
+        chartDimension = 'credential'
+    }
 
     // noinspection DuplicatedCode
     useEffect(() => {
@@ -204,16 +234,26 @@ export function UsagePage() {
         }
     }, [usageStatsTabActive, config?.openaiCompatibility])
 
+    const changeSummarySelection = (setSelection: (values: string[]) => void, values: string[]) => {
+        setSelection(values)
+        setHeatmapPageOffset(0)
+        setLiveWindowAnchorMs(Date.now())
+    }
+
     const clearUsageFilters = useCallback(() => {
         setSelectedModels([])
         setSelectedCredentials([])
         setSelectedApiKeys([])
         setSelectedEventStatus('')
-        setSelectedEventSpeed('')
+        setSelectedEventSpeeds([])
+        setHeatmapPageOffset(0)
+        setLiveWindowAnchorMs(Date.now())
     }, [])
 
     const handleDateRangeChange = useCallback((from: string, to: string, preset?: string) => {
         setDateRange({ from, to, preset: preset ?? '' })
+        setHeatmapPageOffset(0)
+        setLiveWindowAnchorMs(Date.now())
     }, [])
 
     const handleRefresh = useCallback(() => {
@@ -232,14 +272,11 @@ export function UsagePage() {
             return prev.preset === 'all' ? { ...prev, to: new Date(refreshAnchorMs).toISOString() } : prev
         })
 
-        if (needsRawUsage) {
-            void loadUsage().catch(() => {})
-        }
         setSummaryRefreshToken(prev => prev + 1)
         if (activeTab === 'events') {
             setEventsRefreshToken(prev => prev + 1)
         }
-    }, [activeTab, loadUsage, needsRawUsage])
+    }, [activeTab])
 
     const isAllPreset = dateRange.preset === 'all'
     const effectiveDateTo = dateRange.to
@@ -357,7 +394,7 @@ export function UsagePage() {
 
     const liveSummaryRange = useMemo(
         () => ({
-            from: new Date(liveWindowAnchorMs - 60 * 60 * 1000).toISOString(),
+            from: new Date(liveWindowAnchorMs - HOUR_MS).toISOString(),
             to: new Date(liveWindowAnchorMs).toISOString(),
         }),
         [liveWindowAnchorMs]
@@ -423,22 +460,20 @@ export function UsagePage() {
         refreshToken: summaryRefreshToken,
     })
 
-    // Wide windows use daily buckets on servers that predate period.granularity, too.
+    const heatmapPage = getHeatmapPage(effectiveDateFrom, effectiveDateTo, heatmapPageOffset)
+    const { from: heatmapFrom, to: heatmapTo, pageCount: heatmapPageCount } = heatmapPage
     const heatmapSummaryParams = useMemo(
         () => ({
-            from: effectiveDateFrom,
-            to: effectiveDateTo,
-            granularity:
-                Date.parse(effectiveDateTo) - Date.parse(effectiveDateFrom) > 1999 * 3600_000
-                    ? ('daily' as const)
-                    : ('hourly' as const),
+            from: heatmapFrom,
+            to: heatmapTo,
+            granularity: 'hourly' as const,
             api_key_identity: 'canonical' as const,
             model: selectedModels.length > 0 ? selectedModels.join(',') : undefined,
             api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
             credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
             groups: 'none' as const,
         }),
-        [effectiveDateFrom, effectiveDateTo, selectedModels, selectedApiKeys, selectedCredentials]
+        [heatmapFrom, heatmapTo, selectedModels, selectedApiKeys, selectedCredentials]
     )
     const reuseSummaryForHeatmap =
         usageSummaryRequestKey(summaryParams) === usageSummaryRequestKey(heatmapSummaryParams)
@@ -447,7 +482,7 @@ export function UsagePage() {
         loading: requestedHeatmapSummaryLoading,
         error: requestedHeatmapSummaryError,
     } = useUsageSummary(heatmapSummaryParams, {
-        enabled: usageStatsTabActive && effectiveRangeReady && !reuseSummaryForHeatmap,
+        enabled: activeTab === 'overview' && effectiveRangeReady && !reuseSummaryForHeatmap,
         refreshToken: summaryRefreshToken,
     })
     const heatmapSummary = reuseSummaryForHeatmap ? summary : requestedHeatmapSummary
@@ -458,7 +493,7 @@ export function UsagePage() {
         () => ({ from: effectiveDateFrom, to: effectiveDateTo }),
         [effectiveDateFrom, effectiveDateTo]
     )
-    const handleEventsVisibleDateRangeChange = useCallback(
+    const handleVisibleRangeChange = useCallback(
         (range: UsageDateRange) => {
             setEventsVisibleDateRange({ base: eventsDateRange, range })
         },
@@ -474,15 +509,6 @@ export function UsagePage() {
     const combinedHeatmapLoading = (usageStatsTabActive && rangeResolutionLoading) || heatmapSummaryLoading
     const combinedHeatmapError = rangeResolutionError ?? heatmapSummaryError
     const resolvedOpenaiProviders = openaiProvidersForUsage ?? config?.openaiCompatibility ?? []
-
-    const dateFromMs = useMemo(() => {
-        const ms = new Date(effectiveDateFrom).getTime()
-        return Number.isFinite(ms) ? ms : fallbackNowMs - 24 * 60 * 60 * 1000
-    }, [effectiveDateFrom, fallbackNowMs])
-    const dateToMs = useMemo(() => {
-        const ms = new Date(effectiveDateTo).getTime()
-        return Number.isFinite(ms) ? ms : fallbackNowMs
-    }, [effectiveDateTo, fallbackNowMs])
 
     useHeaderRefresh(handleRefresh)
 
@@ -520,15 +546,15 @@ export function UsagePage() {
                     activePreset={dateRange.preset || undefined}
                     onDateRangeChange={handleDateRangeChange}
                     selectedModels={selectedModels}
-                    onSelectedModelsChange={setSelectedModels}
+                    onSelectedModelsChange={values => changeSummarySelection(setSelectedModels, values)}
                     selectedCredentials={selectedCredentials}
-                    onSelectedCredentialsChange={setSelectedCredentials}
+                    onSelectedCredentialsChange={values => changeSummarySelection(setSelectedCredentials, values)}
                     selectedApiKeys={selectedApiKeys}
-                    onSelectedApiKeysChange={setSelectedApiKeys}
+                    onSelectedApiKeysChange={values => changeSummarySelection(setSelectedApiKeys, values)}
                     selectedStatus={activeTab === 'events' ? selectedEventStatus : undefined}
                     onSelectedStatusChange={activeTab === 'events' ? setSelectedEventStatus : undefined}
-                    selectedSpeed={activeTab === 'events' ? selectedEventSpeed : undefined}
-                    onSelectedSpeedChange={activeTab === 'events' ? setSelectedEventSpeed : undefined}
+                    selectedSpeeds={activeTab === 'events' ? selectedEventSpeeds : undefined}
+                    onSelectedSpeedsChange={activeTab === 'events' ? setSelectedEventSpeeds : undefined}
                     summary={summary}
                     optionsSummary={hasSelectionFilters ? filterOptionsSummary : summary}
                     aliases={aliases}
@@ -541,7 +567,7 @@ export function UsagePage() {
                             api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
                             api_key_identity: 'canonical',
                             credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
-                            speed: activeTab === 'events' ? selectedEventSpeed : undefined,
+                            speed: activeTab === 'events' ? selectedEventSpeeds : undefined,
                         })
                     }
                     exportDisabled={!effectiveRangeReady || !visibleDateRange.from || !visibleDateRange.to}
@@ -611,12 +637,17 @@ export function UsagePage() {
                     heatmapError={combinedHeatmapError}
                     isMobile={isMobile}
                     chartDimension={chartDimension}
+                    granularity={summary?.period?.granularity ?? summaryGranularity}
                     summary={summary}
                     liveSummary={liveSummary}
                     heatmapSummary={heatmapSummary}
-                    heatmapGranularity={heatmapSummaryParams.granularity}
-                    fromMs={dateFromMs}
-                    toMs={dateToMs}
+                    heatmapPaging={{
+                        page: heatmapPage.page,
+                        pageCount: heatmapPageCount,
+                        onPageChange: page => setHeatmapPageOffset(heatmapPageCount - page),
+                    }}
+                    fromMs={Date.parse(heatmapFrom)}
+                    toMs={Date.parse(heatmapTo)}
                     modelPrices={modelPrices}
                     aliases={aliases}
                     onRefresh={handleRefresh}
@@ -650,14 +681,14 @@ export function UsagePage() {
                     aliases={aliases}
                     autoRefreshConfigSeconds={config?.autoRefreshInterval}
                     pauseAutoRefresh={Boolean(backupPasswordDialog)}
-                    onVisibleDateRangeChange={handleEventsVisibleDateRangeChange}
+                    onVisibleDateRangeChange={handleVisibleRangeChange}
                     selectedModels={selectedModels}
                     selectedCredentials={selectedCredentials}
                     selectedApiKeys={selectedApiKeys}
                     selectedStatus={selectedEventStatus}
                     onSelectedStatusChange={setSelectedEventStatus}
-                    selectedSpeed={selectedEventSpeed}
-                    onSelectedSpeedChange={setSelectedEventSpeed}
+                    selectedSpeeds={selectedEventSpeeds}
+                    onSelectedSpeedsChange={setSelectedEventSpeeds}
                 />
             )}
 

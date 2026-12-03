@@ -36,7 +36,7 @@ function pollingHarness<T extends CostRecalculationStatus | UsageStorageUpgradeS
     const replies: Array<T | Error | Promise<T>> = []
     const requests: AbortSignal[] = []
     const timers = new Map<number, { callback: () => void; delay: number }>()
-    const state = { status: null as T | null, error: '', loading: true }
+    const state = { status: null as T | null, error: '', startError: '', loading: true }
     let timerID = 0
     const load = async ({ signal }: { signal: AbortSignal }) => {
         requests.push(signal)
@@ -58,6 +58,9 @@ function pollingHarness<T extends CostRecalculationStatus | UsageStorageUpgradeS
         },
         setRequestError: (error: string) => {
             state.error = error
+        },
+        setStartError: (error: string) => {
+            state.startError = error
         },
         setLoading: (loading: boolean) => {
             state.loading = loading
@@ -85,12 +88,13 @@ function pollingHarness<T extends CostRecalculationStatus | UsageStorageUpgradeS
 function renderStatus(
     file: string,
     status: CostRecalculationStatus | UsageStorageUpgradeStatus | null,
-    error = '',
+    { requestError = '', startError = '' }: { requestError?: string; startError?: string } = {},
     loading = false,
     embedded = false
 ): string {
     let stateIndex = 0
-    const stateValues = file === costFile ? [status, loading, false, error, 0] : [status, loading, error]
+    const stateValues =
+        file === costFile ? [status, loading, false, requestError, 0, startError] : [status, loading, requestError]
     const View = sourceCallback<React.ComponentType<{ embedded?: boolean }>>(
         file,
         file === costFile ? 'CostRecalculationCard' : 'UsageStorageUpgradeCard',
@@ -160,7 +164,7 @@ describe('usage maintenance progress', () => {
     })
 
     test('embedded tasks retain their own result and times without nested cards', () => {
-        const cost = renderStatus(costFile, completed, '', false, true)
+        const cost = renderStatus(costFile, completed, {}, false, true)
         const upgrade = renderStatus(
             upgradeFile,
             {
@@ -172,7 +176,7 @@ describe('usage maintenance progress', () => {
                 started_at: startedAt,
                 completed_at: completedAt,
             },
-            '',
+            {},
             false,
             true
         )
@@ -198,7 +202,7 @@ describe('usage maintenance progress', () => {
                 } satisfies UsageStorageUpgradeStatus,
             ],
         ] as const) {
-            const embedded = renderStatus(file, status, '', false, true)
+            const embedded = renderStatus(file, status, {}, false, true)
             expect(embedded).toContain('<section')
             expect(embedded).not.toContain('class="card"')
             expect(embedded).toContain(i18n.t('usage_stats.maintenance_started_at'))
@@ -302,8 +306,48 @@ describe('usage maintenance progress', () => {
         }
     })
 
+    test('a successful poll clears its own error while a failed recalculation start stays visible', async () => {
+        const poll = pollingHarness<CostRecalculationStatus>(costFile)
+        poll.replies.push(new Error('synthetic status failure'), completed)
+        const cleanup = poll.effect()
+        try {
+            await poll.flush()
+            expect(poll.state.error).toContain('synthetic status failure')
+            const start = sourceInitializer<() => Promise<void>>(costFile, 'start', {
+                modelPricesApi: {
+                    startRecalculation: async () => {
+                        throw new Error('synthetic start failure')
+                    },
+                },
+                t: i18n.t.bind(i18n),
+                setStarting: () => {},
+                setRequestError: (error: string) => {
+                    poll.state.error = error
+                },
+                setStartError: (error: string) => {
+                    poll.state.startError = error
+                },
+            })
+            await start()
+            expect(poll.state.error).toContain('synthetic status failure')
+            expect(poll.state.startError).toContain('synthetic start failure')
+            await poll.advance()
+            expect(poll.state.error).toBe('')
+            expect(poll.state.status).toBe(completed)
+            const markup = renderStatus(costFile, poll.state.status, {
+                requestError: poll.state.error,
+                startError: poll.state.startError,
+            })
+            expect(markup).toContain('role="alert"')
+            expect(markup).toContain('synthetic start failure')
+            expect(markup).not.toContain('synthetic status failure')
+        } finally {
+            cleanup()
+        }
+    })
+
     test('current and historical cost results remain visible alongside progress errors', () => {
-        const history = renderStatus(costFile, completed, 'synthetic read failure')
+        const history = renderStatus(costFile, completed, { requestError: 'synthetic read failure' })
         expect(history).toContain('role="alert"')
         expect(history).toContain('synthetic read failure')
         expect(history).toContain(i18n.t('usage_stats.recalculate_latest_task'))
@@ -333,7 +377,7 @@ describe('usage maintenance progress', () => {
         expect(failed).toContain(i18n.t('usage_stats.storage_upgrade_error'))
         expect(failed).toContain(i18n.t('usage_stats.request_events_not_recorded'))
         expect(failed).not.toContain('role="progressbar"')
-        const unsupported = renderStatus(upgradeFile, null, 'synthetic unsupported')
+        const unsupported = renderStatus(upgradeFile, null, { requestError: 'synthetic unsupported' })
         expect(unsupported).toContain('role="alert"')
         expect(unsupported).toContain('synthetic unsupported')
     })

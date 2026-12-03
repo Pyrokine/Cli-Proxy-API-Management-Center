@@ -50,14 +50,18 @@ interface UseUsageSummaryOptions {
 
 export function useUsageSummary(params?: UsageSummaryParams, options?: UseUsageSummaryOptions): UseUsageSummaryReturn {
     const { enabled = true, refreshToken } = options ?? {}
-    const [summary, setSummary] = useState<UsageSummary | null>(null)
-    const [loading, setLoading] = useState(enabled)
-    const [error, setError] = useState('')
+    const [result, setResult] = useState<{
+        key: string
+        summary: UsageSummary | null
+        loading: boolean
+        error: string
+    } | null>(null)
     const inflightRef = useRef<AbortController | null>(null)
-    const visibleSummary = enabled ? summary : null
-    const visibleLoading = enabled ? loading : false
-    const visibleError = enabled ? error : ''
-    const resolved = enabled && !visibleLoading && !visibleError && visibleSummary !== null
+    const current = enabled && result?.key === usageSummaryRequestKey(params) ? result : null
+    const summary = current?.summary ?? null
+    const loading = enabled && (current?.loading ?? true)
+    const error = current?.error ?? ''
+    const resolved = !loading && !error && summary !== null
 
     const reload = useCallback(
         async (overrides?: UsageSummaryParams) => {
@@ -71,25 +75,34 @@ export function useUsageSummary(params?: UsageSummaryParams, options?: UseUsageS
             const controller = new AbortController()
             inflightRef.current = controller
 
-            setLoading(true)
-            setError('')
+            const merged = { ...params, ...overrides }
+            const key = usageSummaryRequestKey(merged)
+            setResult(previous => ({
+                key,
+                summary: previous?.key === key ? previous.summary : null,
+                loading: true,
+                error: '',
+            }))
             try {
-                const merged = { ...params, ...overrides }
                 const data = await usageApi.getSummary(merged, { signal: controller.signal })
-                if (!controller.signal.aborted) {
-                    setSummary(data)
-                }
-                return data
-            } catch (err: unknown) {
                 if (controller.signal.aborted) {
                     return null
                 }
-                setError(err instanceof Error ? err.message : 'Failed to load usage summary')
+                setResult({ key, summary: data, loading: false, error: '' })
+                return data
+            } catch (err: unknown) {
+                if (!controller.signal.aborted) {
+                    setResult(previous => ({
+                        key,
+                        summary: previous?.key === key ? previous.summary : null,
+                        loading: false,
+                        error: err instanceof Error ? err.message : 'Failed to load usage summary',
+                    }))
+                }
                 return null
             } finally {
                 if (inflightRef.current === controller) {
                     inflightRef.current = null
-                    setLoading(false)
                 }
             }
         },
@@ -98,21 +111,20 @@ export function useUsageSummary(params?: UsageSummaryParams, options?: UseUsageS
 
     useEffect(() => {
         if (!enabled) {
+            return undefined
+        }
+        let cancelled = false
+        queueMicrotask(() => {
+            if (!cancelled) {
+                void reload()
+            }
+        })
+        return () => {
+            cancelled = true
             inflightRef.current?.abort()
             inflightRef.current = null
-            return
         }
-        queueMicrotask(() => {
-            void reload()
-        })
     }, [enabled, refreshToken, reload])
 
-    useEffect(
-        () => () => {
-            inflightRef.current?.abort()
-        },
-        []
-    )
-
-    return { summary: visibleSummary, loading: visibleLoading, error: visibleError, resolved, reload }
+    return { summary, loading, error, resolved, reload }
 }

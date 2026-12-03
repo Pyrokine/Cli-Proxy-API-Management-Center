@@ -26,8 +26,8 @@ interface EventsTabProps {
     selectedApiKeys?: string[]
     selectedStatus?: string
     onSelectedStatusChange?: (status: string) => void
-    selectedSpeed?: RequestSpeed | ''
-    onSelectedSpeedChange?: (speed: RequestSpeed | '') => void
+    selectedSpeeds?: RequestSpeed[]
+    onSelectedSpeedsChange?: (speeds: RequestSpeed[]) => void
 }
 
 export function EventsTab({
@@ -53,8 +53,8 @@ export function EventsTab({
     selectedApiKeys,
     selectedStatus,
     onSelectedStatusChange,
-    selectedSpeed,
-    onSelectedSpeedChange,
+    selectedSpeeds,
+    onSelectedSpeedsChange,
 }: EventsTabProps) {
     return (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -81,8 +81,8 @@ export function EventsTab({
                 selectedApiKeys={selectedApiKeys}
                 selectedStatus={selectedStatus}
                 onSelectedStatusChange={onSelectedStatusChange}
-                selectedSpeed={selectedSpeed}
-                onSelectedSpeedChange={onSelectedSpeedChange}
+                selectedSpeeds={selectedSpeeds}
+                onSelectedSpeedsChange={onSelectedSpeedsChange}
             />
         </div>
     )

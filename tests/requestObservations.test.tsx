@@ -1,6 +1,6 @@
 import { Sheet, type SheetColumn } from '@/components/common/Sheet'
 import { Button } from '@/components/ui/Button'
-import { Select } from '@/components/ui/Select'
+import { MultiSelect } from '@/components/ui/MultiSelect'
 import {
     createUsageEventExport,
     USAGE_EVENT_EXPORT_PAGE_SIZE,
@@ -36,7 +36,7 @@ import React, { type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { compile } from 'sass'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { runSourceStatement, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const file = 'components/usage/RequestEventsDetailsCard.tsx'
 const styles = new Proxy<Record<string, string>>({}, { get: (_target, key) => String(key) })
@@ -64,6 +64,7 @@ type RequestEventRow = {
     pricingReceiptTitle: string
 }
 const helpers: Record<string, unknown> = {
+    REQUEST_SPEEDS,
     resolveSourceDisplay,
     formatDateTime,
     formatNumber,
@@ -91,6 +92,8 @@ for (const name of [
     'formatPricingReason',
     'formatPricingReceiptTitle',
     'sanitizeUpstreamUrl',
+    'normalizeSpeedValue',
+    'requestSpeedFromValue',
     'observedRequestSpeed',
     'readRequestEventFields',
 ]) {
@@ -204,6 +207,8 @@ function columns(
         React,
         styles,
         t: translate,
+        normalizeSpeedValue: helpers.normalizeSpeedValue,
+        requestSpeedFromValue: helpers.requestSpeedFromValue,
         Button,
         requestDetails: current,
         setRequestDetails: (
@@ -294,21 +299,11 @@ test('R-711 tier confirmation, downgrade, unknown and Claude speed remain indepe
 })
 
 test('R-711 / R-712 real API events reach the actual row and Sheet cells', async () => {
-    const getEvents = sourceCallback<(params: object) => Promise<EventsResponse>>(
-        'services/api/usage.ts',
-        'getEvents',
-        {
-            apiClient: {
-                get: async (path: string) => {
-                    expect(path).toContain('view=compact')
-                    return fixture
-                },
-            },
-            appendQueryValues: noop,
-            USAGE_TIMEOUT_MS: 30_000,
-        }
-    )
-    const received = await getEvents({ view: 'compact' })
+    const get = spyOn(apiClient, 'get').mockResolvedValue(fixture)
+    const received = await usageApi.getEvents({ view: 'compact' }).finally(() => {
+        expect(get.mock.calls[0][0]).toContain('view=compact')
+        get.mockRestore()
+    })
     const rows = received.events.map(event => rowFor(event))
     expect(rows).toHaveLength(4)
     expect(rows.map(row => row.speed)).toEqual(['standard', 'fast', 'unknown', 'unknown'])
@@ -385,7 +380,7 @@ test('request summary shows reasoning, service class, performance, token splits 
         '处理模式',
         '普通',
         '申请档位',
-        'priority',
+        '快速',
         '首字耗时',
         '响应吞吐',
         '25 tok/s',
@@ -421,30 +416,81 @@ test('request summary shows reasoning, service class, performance, token splits 
     )
 })
 
-test('request summary shows the CPA outbound tier when upstream returns a different tier', async () => {
+test('request summary uses matching localized badges and keeps recorded tiers in details', async () => {
     const instance = await locale('zh-CN')
     const translate = instance.t.bind(instance)
-    const { cell } = columns(translate).find(column => column.key === 'model')!
-    const summary = (event: UsageEvent) => renderToStaticMarkup(<>{cell(rowFor(event, translate))}</>)
+    const modes = (event: UsageEvent, t = translate) => {
+        const { cell } = columns(t).find(column => column.key === 'model')!
+        return elements(cell(rowFor(event, t)))
+            .filter(group => group.props.className === styles.requestEventsMode)
+            .map(group => {
+                const pair = elements(group.props.children as ReactNode)
+                expect(pair.map(element => element.props.className)).toEqual([
+                    styles.requestEventsSubline,
+                    styles.requestEventsThinkingBadge,
+                ])
+                return pair.map(element => element.props.children)
+            })
+    }
     const event = {
         ...baseEvent,
         requested_service_tier: 'default',
         sent_service_tier: 'priority',
         response_service_tier: 'default',
     }
-    const ordinary = summary(event)
-    expect(ordinary).toContain('普通')
-    expect(ordinary).toContain('申请档位: priority')
-    expect(summary({ ...event, response_service_tier: 'priority' })).not.toContain('申请档位')
-    expect(summary({ ...baseEvent, request_service_tier: 'ultrafast', response_service_tier: 'default' })).toContain(
-        '申请档位: ultrafast'
-    )
-    expect(summary({ ...event, provider: 'claude', request_speed: 'fast', response_speed: 'standard' })).toContain(
-        '申请速度: fast'
-    )
+    expect(modes(event)).toEqual([
+        ['处理模式（上游返回）', '普通'],
+        ['申请档位', '普通'],
+        ['出站档位', '快速'],
+    ])
+    for (const responseTier of ['priority', 'fast']) {
+        expect(modes({ ...event, response_service_tier: responseTier })).toEqual([
+            ['处理模式（上游返回）', '快速'],
+            ['申请档位', '普通'],
+            ['出站档位', '快速'],
+        ])
+    }
+    expect(modes({ ...baseEvent, request_service_tier: 'ultrafast', response_service_tier: 'default' })).toEqual([
+        ['处理模式（上游返回）', '普通'],
+        ['申请档位', '极速'],
+    ])
+    expect(modes({ ...baseEvent, sent_service_tier: 'priority' })).toEqual([
+        ['处理模式', '未知'],
+        ['出站档位', '快速'],
+    ])
+    expect(modes({ ...baseEvent, provider: 'claude', request_speed: 'fast', response_speed: 'standard' })).toEqual([
+        ['处理模式（上游返回）', '普通'],
+        ['申请速度', '快速'],
+    ])
+    expect(modes({ ...event, sent_service_tier: 'future-tier' })).toEqual([
+        ['处理模式（上游返回）', '普通'],
+        ['申请档位', '普通'],
+        ['出站档位', '未知'],
+    ])
+
+    for (const [language, returnLabel, requestLabel, sentLabel, standard, fast] of [
+        ['en', 'Processing mode (upstream response)', 'Requested tier', 'Forwarded tier', 'Standard', 'Fast'],
+        ['zh-TW', '處理模式（上游回傳）', '申請檔位', '送出檔位', '一般', '快速'],
+        [
+            'ru',
+            'Режим обработки (ответ провайдера)',
+            'Запрошенный уровень',
+            'Отправленный уровень',
+            'Стандартный',
+            'Быстрый',
+        ],
+    ] as const) {
+        const localized = await locale(language)
+        expect(modes(event, localized.t.bind(localized))).toEqual([
+            [returnLabel, standard],
+            [requestLabel, standard],
+            [sentLabel, fast],
+        ])
+    }
     const details = renderToStaticMarkup(renderDetails({ row: rowFor(event, translate), t: translate }))
     expect(details).toContain('申请档位</dt><dd>default')
     expect(details).toContain('出站档位</dt><dd>priority')
+    expect(details).toContain('返回档位</dt><dd>default')
 })
 
 test('summary keeps unrecorded performance explicit instead of displaying measured zero', () => {
@@ -891,6 +937,12 @@ test('R-712 existing responsive tokens compile for the added details', () => {
     expect(css).toContain('grid-template-columns: minmax(0, 1fr)')
     expect(css).toContain('overflow-wrap: anywhere')
     expect(css).toContain('.requestPricingReceipt')
+    expect(css).toMatch(
+        /\.requestLogPreviewModal :global\(\.modal-title\) \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/
+    )
+    expect(css).toMatch(/\.requestLogPreviewModal :global\(\.modal-header\) \{[^}]*padding-inline-end: 52px;/)
+    const preview = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+    expect(preview).toMatch(/width=\{860}\s+className=\{styles\.requestLogPreviewModal}/)
 })
 
 test('all actual speeds preserve server precedence, raw evidence and failure independence', () => {
@@ -975,10 +1027,12 @@ test('actual usage API serializes the speed, raw export flag and cancellation si
             expect(new URL(String(exportPath), 'https://fixture.invalid').searchParams.get('speed')).toBe(speed)
             expect(exportConfig?.signal).toBe(controller.signal)
         }
-        await usageApi.getEvents({ speed: '' })
-        expect(get.mock.calls[get.mock.calls.length - 1][0]).toBe('/usage/events')
-        await usageApi.exportUsage({ speed: '' })
-        expect(getRaw.mock.calls[getRaw.mock.calls.length - 1][0]).toBe('/usage/export')
+        for (const speed of ['', []] as const) {
+            await usageApi.getEvents({ speed })
+            expect(get.mock.calls.slice(-1)[0][0]).toBe('/usage/events')
+            await usageApi.exportUsage({ speed })
+            expect(getRaw.mock.calls.slice(-1)[0][0]).toBe('/usage/export')
+        }
     } finally {
         get.mockRestore()
         getRaw.mockRestore()
@@ -1091,50 +1145,115 @@ test('invalid speed-filter echoes reject listing and both exports even with empt
     }
 })
 
+test('multi-mode requests require the same distinct modes in the list and export responses', async () => {
+    const empty = { ...fixture, events: [], total: 0 }
+    const get = spyOn(apiClient, 'get').mockResolvedValue(empty)
+    const getRaw = spyOn(apiClient, 'getRaw')
+    const message = i18n.t('usage_stats.request_events_speed_filter_unsupported')
+    const modes = ['fast', 'ultrafast', 'fast'] as const
+    const backup = (echo: object) => {
+        const data = new Blob([JSON.stringify({ ...echo, usage: {} })])
+        getRaw.mockResolvedValue({ data, headers: {} } as Awaited<ReturnType<typeof apiClient.getRaw>>)
+        return data
+    }
+    try {
+        const echo = { speed_filters: ['ultrafast', 'fast'] }
+        get.mockResolvedValue({ ...empty, ...echo })
+        const asset = backup(echo)
+        for (const listing of [{ view: 'compact' }, { export: true }] as const) {
+            expect((await usageApi.getEvents({ speed: modes, page: 2, ...listing })).total).toBe(0)
+            const params = new URL(String(get.mock.calls.slice(-1)[0][0]), 'https://fixture.invalid').searchParams
+            expect(params.getAll('speed')).toEqual(['fast', 'ultrafast'])
+            expect(params.get('page')).toBe('2')
+        }
+        expect((await usageApi.exportUsage({ speed: modes })).data).toBe(asset)
+        const params = new URL(String(getRaw.mock.calls.slice(-1)[0][0]), 'https://fixture.invalid').searchParams
+        expect(params.getAll('speed')).toEqual(['fast', 'ultrafast'])
+
+        for (const invalidEcho of [
+            {},
+            { speed_filter: 'fast' },
+            { speed_filters: 'fast,ultrafast' },
+            { speed_filters: ['fast'] },
+            { speed_filters: ['fast', 'fast'] },
+            { speed_filters: ['fast', 'batch'] },
+            { speed_filters: ['fast', 'ultrafast', 'batch'] },
+        ]) {
+            get.mockResolvedValue({ ...empty, ...invalidEcho })
+            backup(invalidEcho)
+            await assert.rejects(usageApi.getEvents({ speed: modes, view: 'compact' }), { message })
+            await assert.rejects(usageApi.getEvents({ speed: modes, export: true }), { message })
+            await assert.rejects(usageApi.exportUsage({ speed: modes }), { message })
+        }
+        const oldServer = Object.assign(new Error('invalid speed parameter'), {
+            status: 400,
+            data: { error: 'invalid speed parameter' },
+        })
+        get.mockRejectedValue(oldServer)
+        getRaw.mockRejectedValue(oldServer)
+        await assert.rejects(usageApi.getEvents({ speed: modes }), { message })
+        await assert.rejects(usageApi.getEvents({ speed: modes, export: true }), { message })
+        await assert.rejects(usageApi.exportUsage({ speed: modes }), { message })
+        await assert.rejects(usageApi.getEvents({ speed: ['fast'] }), error => error === oldServer)
+
+        const single = { speed_filter: 'fast' }
+        get.mockResolvedValue({ ...empty, ...single })
+        const singleAsset = backup(single)
+        await usageApi.getEvents({ speed: ['fast', 'fast'] })
+        expect(get.mock.calls.slice(-1)[0][0]).toBe('/usage/events?speed=fast')
+        expect((await usageApi.exportUsage({ speed: ['fast'] })).data).toBe(singleAsset)
+        expect(getRaw.mock.calls.slice(-1)[0][0]).toBe('/usage/export?speed=fast')
+    } finally {
+        get.mockRestore()
+        getRaw.mockRestore()
+    }
+})
+
 test('the six-option filter and unchanged backup action carry speed only in the Events tab', async () => {
     for (const language of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
         const instance = await locale(language)
-        let selected = ''
+        let selected: string[] = []
         const view = sourceExpression<ReactElement>(
             'components/usage/FilterBar.tsx',
             (node, tree) =>
                 ts.isBinaryExpression(node) &&
                 ts.isParenthesizedExpression(node.right) &&
-                node.left.getText(tree) === 'selectedSpeed !== undefined && onSelectedSpeedChange',
+                node.left.getText(tree) === 'selectedSpeeds !== undefined && onSelectedSpeedsChange',
             {
                 React,
-                Select,
+                MultiSelect,
                 styles,
                 REQUEST_SPEEDS,
-                selectedSpeed: 'unknown',
-                onSelectedSpeedChange: (value: string) => {
+                selectedSpeeds: ['fast', 'unknown'],
+                onSelectedSpeedsChange: (value: string[]) => {
                     selected = value
                 },
                 t: instance.t.bind(instance),
             }
         )
-        const select = elements(view).find(element => element.type === Select)!
+        const select = elements(view).find(element => element.type === MultiSelect)!
         const options = select.props.options as { value: string; label: string }[]
-        expect(options.map(option => option.value)).toEqual(['', ...REQUEST_SPEEDS])
+        expect(options.map(option => option.value)).toEqual([...REQUEST_SPEEDS])
         expect(options.every(option => !option.label.startsWith('usage_stats.'))).toBe(true)
-        ;(select.props.onChange as (value: string) => void)('ultrafast')
-        expect(selected).toBe('ultrafast')
+        expect(select.props.values).toEqual(['fast', 'unknown'])
+        ;(select.props.onChange as (value: string[]) => void)(['ultrafast', 'fast'])
+        expect(selected).toEqual(['fast', 'ultrafast'])
         expect(renderToStaticMarkup(view)).toContain(instance.t('usage_stats.request_events_actual_speed'))
     }
     for (const activeTab of ['events', 'overview']) {
-        const selected = sourceExpression<string | undefined>(
+        const selected = sourceExpression<string[] | undefined>(
             'pages/UsagePage.tsx',
             (node, tree) =>
                 ts.isConditionalExpression(node) &&
                 ts.isJsxExpression(node.parent) &&
                 ts.isJsxAttribute(node.parent.parent) &&
-                node.parent.parent.name.getText(tree) === 'selectedSpeed',
+                node.parent.parent.name.getText(tree) === 'selectedSpeeds',
             {
                 activeTab,
-                selectedEventSpeed: 'fast',
+                selectedEventSpeeds: ['fast', 'batch'],
             }
         )
-        expect(selected).toBe(activeTab === 'events' ? 'fast' : undefined)
+        expect(selected).toEqual(activeTab === 'events' ? ['fast', 'batch'] : undefined)
         let exported: EventsParams | undefined
         const onExport = sourceExpression<() => void>(
             'pages/UsagePage.tsx',
@@ -1145,7 +1264,7 @@ test('the six-option filter and unchanged backup action carry speed only in the 
                 node.parent.parent.name.getText(tree) === 'onExport',
             {
                 activeTab,
-                selectedEventSpeed: 'fast',
+                selectedEventSpeeds: ['fast', 'batch'],
                 visibleDateRange: { from: 'from', to: 'to' },
                 selectedModels: ['model'],
                 selectedApiKeys: ['client'],
@@ -1156,7 +1275,7 @@ test('the six-option filter and unchanged backup action carry speed only in the 
             }
         )
         onExport()
-        expect(exported?.speed).toBe(activeTab === 'events' ? 'fast' : undefined)
+        expect(exported?.speed).toEqual(activeTab === 'events' ? ['fast', 'batch'] : undefined)
         expect(exported).toMatchObject({
             from: 'from',
             to: 'to',
@@ -1169,13 +1288,14 @@ test('the six-option filter and unchanged backup action carry speed only in the 
     const tab = sourceCallback<(props: object) => ReactElement>('components/usage/EventsTab.tsx', 'EventsTab', {
         React,
         RequestEventsDetailsCard: noop,
-    })({ selectedSpeed: 'batch', onSelectedSpeedChange: setSpeed })
-    const card = elements(tab).find(element => element.props.selectedSpeed === 'batch')!
-    expect(card.props.onSelectedSpeedChange).toBe(setSpeed)
+    })({ selectedSpeeds: ['batch', 'flex'], onSelectedSpeedsChange: setSpeed })
+    const card = elements(tab).find(element => Array.isArray(element.props.selectedSpeeds))!
+    expect(card.props.selectedSpeeds).toEqual(['batch', 'flex'])
+    expect(card.props.onSelectedSpeedsChange).toBe(setSpeed)
     const clear = sourceInitializer<() => void>(file, 'handleClearFilters', {
         onClearFilters: undefined,
         onSelectedStatusChange: noop,
-        onSelectedSpeedChange: (value: string) => expect(value).toBe(''),
+        onSelectedSpeedsChange: (values: string[]) => expect(values).toEqual([]),
         setSearchInput: noop,
         STATUS_ALL: '',
     })
@@ -1189,7 +1309,7 @@ test('actual filter, page reset and export builder share the same server-side sp
         topApiKeys: ['key,a'],
         searchQuery: 'returned',
         statusFilter: 'failure',
-        speedFilter: 'ultrafast',
+        speedFilters: ['ultrafast', 'fast'],
         sortField: 'timestampMs',
         sortDir: 'desc',
         page: 4,
@@ -1202,7 +1322,7 @@ test('actual filter, page reset and export builder share the same server-side sp
     }
     const params = sourceCallback<() => EventsParams>(file, 'eventsParams', scope)()
     expect(params).toMatchObject({
-        speed: 'ultrafast',
+        speed: ['ultrafast', 'fast'],
         status: 'failure',
         page: 4,
         view: 'compact',
@@ -1210,33 +1330,37 @@ test('actual filter, page reset and export builder share the same server-side sp
     })
     const exportParams = sourceCallback<(page: number) => EventsParams>(file, 'buildExportParams', scope)
     for (const page of [1, 2, 3]) {
-        expect(exportParams(page)).toMatchObject({ speed: 'ultrafast', status: 'failure', page, page_size: 500 })
+        expect(exportParams(page)).toMatchObject({
+            speed: ['ultrafast', 'fast'],
+            status: 'failure',
+            page,
+            page_size: 500,
+        })
         expect(exportParams(page).view).toBeUndefined()
     }
-    const previous = sourceInitializer<string>(file, 'pageResetSignature', { ...scope, speedFilter: 'fast' })
-    const current = sourceInitializer<string>(file, 'pageResetSignature', scope)
+    const resetSignature = (speedFilters: readonly string[]) =>
+        sourceInitializer<string>(file, 'pageResetSignature', {
+            ...scope,
+            speedFilterKey: sourceInitializer<string>(file, 'speedFilterKey', { speedFilters }),
+        })
+    const previous = resetSignature(['fast'])
+    const current = resetSignature(scope.speedFilters)
     expect(current).not.toBe(previous)
-    const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
-    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-    let reset = ''
-    const visit = (node: ts.Node) => {
-        if (ts.isIfStatement(node) && node.expression.getText(tree) === 'prevPageResetSig !== pageResetSignature') {
-            reset = node.getText(tree)
-        }
-        ts.forEachChild(node, visit)
-    }
-    visit(tree)
-    expect(reset).not.toBe('')
     let page = 4
     let signature = previous
-    new Function('prevPageResetSig', 'pageResetSignature', 'setPrevPageResetSig', 'setPage', reset)(
-        previous,
-        current,
-        (value: string) => {
-            signature = value
-        },
-        (value: number) => {
-            page = value
+    runSourceStatement(
+        file,
+        (node, tree) =>
+            ts.isIfStatement(node) && node.expression.getText(tree) === 'prevPageResetSig !== pageResetSignature',
+        {
+            prevPageResetSig: previous,
+            pageResetSignature: current,
+            setPrevPageResetSig: (value: string) => {
+                signature = value
+            },
+            setPage: (value: number) => {
+                page = value
+            },
         }
     )
     expect(page).toBe(1)
@@ -1261,7 +1385,7 @@ test('multi-page details keep the speed condition and original request values in
         topCredentials: [],
         topApiKeys: [],
         statusFilter: 'failure',
-        speedFilter: 'ultrafast',
+        speedFilters: ['ultrafast', 'fast'],
         searchQuery: '',
         sortField: 'timestampMs',
         sortDir: 'desc',
@@ -1330,7 +1454,7 @@ test('multi-page details keep the speed condition and original request values in
         await exportEvents(format, fixturePassword)
         expect(requests.map(params => params.page)).toEqual([1, 2])
         for (const request of requests) {
-            expect(request).toMatchObject({ speed: 'ultrafast', status: 'failure', export: true })
+            expect(request).toMatchObject({ speed: ['ultrafast', 'fast'], status: 'failure', export: true })
         }
         const text = await downloaded!.text()
         expect(text).toContain('priority')

@@ -37,13 +37,16 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
     const [starting, setStarting] = useState(false)
     const [requestError, setRequestError] = useState('')
     const [localRefreshKey, setLocalRefresh] = useState(0)
+    const [startError, setStartError] = useState('')
 
     useEffect(() => {
         const controller = new AbortController()
         let timer: ReturnType<typeof setTimeout> | null = null
+        const activeIntervalMs = 1500
+        const idleIntervalMs = 5000
 
         const poll = async () => {
-            let interval = 5000
+            let interval = idleIntervalMs
             try {
                 const next = await modelPricesApi.getRecalculationStatus({ signal: controller.signal })
                 if (controller.signal.aborted) {
@@ -51,7 +54,7 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
                 }
                 setStatus(next)
                 setRequestError('')
-                interval = next.running ? 1500 : 5000
+                interval = next.running ? activeIntervalMs : idleIntervalMs
             } catch (err: unknown) {
                 if (!controller.signal.aborted) {
                     setRequestError(
@@ -79,15 +82,13 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
 
     const start = async () => {
         setStarting(true)
+        setStartError('')
         try {
             const next = await modelPricesApi.startRecalculation()
             setStatus(next)
-            setRequestError('')
             setLocalRefresh(value => value + 1)
         } catch (err: unknown) {
-            setRequestError(
-                `${t('usage_stats.recalculate_failed')}: ${err instanceof Error ? err.message : String(err)}`
-            )
+            setStartError(`${t('usage_stats.recalculate_failed')}: ${err instanceof Error ? err.message : String(err)}`)
         } finally {
             setStarting(false)
         }
@@ -98,6 +99,9 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
     const totalEvents = status?.total_events ?? 0
     const processedEvents = status?.processed_events ?? 0
     const progress = progressValue(status ?? { status: 'idle', running: false })
+    const taskHeading = running ? 'usage_stats.recalculate_current_task' : 'usage_stats.recalculate_latest_task'
+    const isRollup = status?.phase === 'day_rollup' || status?.status === 'rolling_up'
+    const isComplete = status?.status === 'ok'
 
     const action = (
         <Button
@@ -118,19 +122,18 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
                     {requestError}
                 </span>
             )}
-            {loading && !status ? (
-                <span className={styles.hint}>{t('common.loading')}</span>
-            ) : status && status.status !== 'idle' ? (
+            {startError && (
+                <span className={styles.error} role="alert">
+                    {startError}
+                </span>
+            )}
+            {loading && !status && <span className={styles.hint}>{t('common.loading')}</span>}
+            {status && status.status !== 'idle' && (
                 <>
                     <div className={styles.progress} role="status">
                         <div className={styles.progressHeader}>
                             <span>
-                                {t(
-                                    running
-                                        ? 'usage_stats.recalculate_current_task'
-                                        : 'usage_stats.recalculate_latest_task'
-                                )}{' '}
-                                · {phaseLabel(status, t)}
+                                {t(taskHeading)} · {phaseLabel(status, t)}
                             </span>
                             <strong>{progress.toFixed(1)}%</strong>
                         </div>
@@ -144,7 +147,7 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
                         >
                             <div className={styles.progressFill} style={{ width: `${progress}%` }} />
                         </div>
-                        {status.phase === 'day_rollup' || status.status === 'rolling_up' ? (
+                        {isRollup ? (
                             <span className={styles.hint}>
                                 {t('usage_stats.recalculate_days_progress', {
                                     done: status.rollup_done_days ?? 0,
@@ -160,23 +163,19 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
                                 })}
                             </span>
                         )}
-                        {status.status === 'ok' ? (
+                        {isComplete && (
                             <span className={styles.complete}>
                                 {t('usage_stats.recalculate_success', {
                                     days: status.recalculated_days ?? 0,
                                     cost: formatUsd(status.total_cost ?? 0),
                                 })}
                             </span>
-                        ) : null}
-                        {status.status !== 'ok' && status.error ? (
-                            <span className={styles.error}>{status.error}</span>
-                        ) : null}
-                        {status.resumed ? (
-                            <span className={styles.hint}>{t('usage_stats.recalculate_resumed')}</span>
-                        ) : null}
-                        {status.status !== 'ok' && status.restart_reason ? (
+                        )}
+                        {!isComplete && status.error && <span className={styles.error}>{status.error}</span>}
+                        {status.resumed && <span className={styles.hint}>{t('usage_stats.recalculate_resumed')}</span>}
+                        {!isComplete && status.restart_reason && (
                             <span className={styles.hint}>{status.restart_reason}</span>
-                        ) : null}
+                        )}
                     </div>
                     <MaintenanceTaskTimes
                         running={running}
@@ -184,9 +183,8 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
                         completedAt={status.completed_at}
                     />
                 </>
-            ) : status?.status === 'idle' ? (
-                <span className={styles.hint}>{t('usage_stats.recalculate_idle')}</span>
-            ) : null}
+            )}
+            {status?.status === 'idle' && <span className={styles.hint}>{t('usage_stats.recalculate_idle')}</span>}
         </div>
     )
 

@@ -1,6 +1,6 @@
 import type { UsageSummary } from '@/services/api/usage'
 
-import { buildChartDataFromSummary, resolveUsageTokenMetrics } from '@/utils/usage'
+import { buildChartDataFromSummary, buildTokenBreakdownChartData, resolveUsageTokenMetrics } from '@/utils/usage'
 import { describe, expect, test } from 'bun:test'
 
 describe('canonical usage token metrics', () => {
@@ -91,5 +91,32 @@ describe('canonical usage token metrics', () => {
         }
 
         expect(buildChartDataFromSummary(summary, 'cost').datasets[0]?.data).toEqual([0.0047])
+    })
+
+    test('uses the query bucket at midnight and keeps local minute offsets', () => {
+        const summary = {
+            time_series: [{ time: '2026-09-01T00:00:00Z', requests: 2 }],
+        } as UsageSummary
+        const hourly = buildChartDataFromSummary(summary, 'requests', 'total', undefined, {
+            granularity: 'hourly',
+            timeZone: 'UTC',
+            totalLabel: '全部模型',
+        })
+        expect(hourly.labels).toEqual(['09-01 00:00'])
+        expect(hourly.datasets[0]).toMatchObject({ id: 'total', label: '全部模型', data: [2] })
+        expect(
+            buildChartDataFromSummary(summary, 'requests', 'total', undefined, { timeZone: 'Asia/Kolkata' }).labels
+        ).toEqual(['09-01 05:30'])
+        const daily = {
+            period: { from: '2026-09-01', to: '2026-09-02', granularity: 'daily' as const },
+            time_series: [{ time: '2026-09-01T05:30:00+05:30', requests: 2 }],
+        } as UsageSummary
+        expect(
+            buildTokenBreakdownChartData(
+                daily,
+                { input: 'In', output: 'Out', cached: 'Cache', reasoning: 'Reason' },
+                'UTC'
+            ).labels
+        ).toEqual(['2026-09-01'])
     })
 })

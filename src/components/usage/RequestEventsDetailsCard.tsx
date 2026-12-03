@@ -15,6 +15,7 @@ import {
     type EventsParams,
     type EventsResponse,
     type PricingReceipt,
+    REQUEST_SPEEDS,
     type RequestLogState,
     type RequestSpeed,
     type RequestSpeedSource,
@@ -190,8 +191,8 @@ interface RequestEventsDetailsCardProps {
     selectedApiKeys?: string[]
     selectedStatus?: string
     onSelectedStatusChange?: (status: string) => void
-    selectedSpeed?: RequestSpeed | ''
-    onSelectedSpeedChange?: (speed: RequestSpeed | '') => void
+    selectedSpeeds?: RequestSpeed[]
+    onSelectedSpeedsChange?: (speeds: RequestSpeed[]) => void
 }
 
 const encodeCsv = (value: string | number): string => {
@@ -276,7 +277,7 @@ function applyFilters(
     selectedApiKeys: readonly string[],
     searchQuery: string,
     statusFilter: string,
-    speedFilter: RequestSpeed | '' = ''
+    speedFilters?: readonly RequestSpeed[]
 ): void {
     params.api_key_identity = 'canonical'
     if (from) {
@@ -300,8 +301,8 @@ function applyFilters(
     if (statusFilter === 'success' || statusFilter === 'failure') {
         params.status = statusFilter
     }
-    if (speedFilter) {
-        params.speed = speedFilter
+    if (speedFilters?.length) {
+        params.speed = speedFilters
     }
 }
 
@@ -615,34 +616,34 @@ function sanitizeUpstreamUrl(value: string | null | undefined): string {
     }
 }
 
-function observedRequestSpeed(event: UsageEvent): { speed: RequestSpeed; speedSource: 'speed' | RequestSpeedSource } {
+function normalizeSpeedValue(value: string | null | undefined): string {
     // Match the server's strings.TrimSpace, including U+0085 and excluding U+FEFF.
-    const normalize = (value: string | null | undefined) =>
-        (value ?? '').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '').toLowerCase()
-    const speeds: Record<string, RequestSpeed> = Object.assign(Object.create(null), {
-        standard: 'standard',
-        fast: 'fast',
-        ultrafast: 'ultrafast',
-        flex: 'flex',
-        batch: 'batch',
-    })
+    return (value ?? '').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '').toLowerCase()
+}
+
+function requestSpeedFromValue(value: string, serviceTier = false): RequestSpeed {
+    if (serviceTier && value === 'priority') {
+        return 'fast'
+    }
+    if (serviceTier && value === 'default') {
+        return 'standard'
+    }
+    return REQUEST_SPEEDS.find(speed => speed === value) ?? 'unknown'
+}
+
+function observedRequestSpeed(event: UsageEvent): { speed: RequestSpeed; speedSource: 'speed' | RequestSpeedSource } {
     if (event.speed != null) {
-        return { speed: speeds[event.speed] ?? 'unknown', speedSource: 'speed' }
+        return { speed: requestSpeedFromValue(event.speed), speedSource: 'speed' }
     }
-    const responseSpeed = normalize(event.response_speed)
-    const usesSpeed =
-        normalize(event.provider) === 'claude' ||
-        normalize(event.executor_type) === 'claudeexecutor' ||
-        normalize(event.request_speed) !== '' ||
-        responseSpeed !== ''
-    const value = usesSpeed ? responseSpeed : normalize(event.response_service_tier)
-    if (!usesSpeed) {
-        speeds.priority = 'fast'
-        speeds.default = 'standard'
-    }
-    const speed = speeds[value]
-    if (!speed) {
-        return { speed: 'unknown', speedSource: 'unknown' }
+    const responseSpeed = normalizeSpeedValue(event.response_speed)
+    const fromClaude =
+        normalizeSpeedValue(event.provider) === 'claude' ||
+        normalizeSpeedValue(event.executor_type) === 'claudeexecutor'
+    const usesSpeed = fromClaude || normalizeSpeedValue(event.request_speed) !== '' || responseSpeed !== ''
+    const value = usesSpeed ? responseSpeed : normalizeSpeedValue(event.response_service_tier)
+    const speed = requestSpeedFromValue(value, !usesSpeed)
+    if (speed === 'unknown') {
+        return { speed, speedSource: 'unknown' }
     }
     return { speed, speedSource: usesSpeed ? 'response_speed' : 'response_service_tier' }
 }
@@ -686,10 +687,10 @@ function RequestObservationDetails({
     children?: ReactNode
 }) {
     const unknown = t('usage_stats.request_events_observation_unknown', { defaultValue: 'Unknown' })
-    const completion =
-        row.completed === null
-            ? t('usage_stats.request_events_not_recorded')
-            : t(row.completed ? 'usage_stats.request_events_completed' : 'usage_stats.request_events_incomplete')
+    const completionKey = row.completed
+        ? 'usage_stats.request_events_completed'
+        : 'usage_stats.request_events_incomplete'
+    const completion = t(row.completed === null ? 'usage_stats.request_events_not_recorded' : completionKey)
     const groups = [
         {
             title: t('usage_stats.request_events_identity'),
@@ -902,6 +903,16 @@ function eventToRow(
         ? responseUrlSourceKeys[responseSource]
         : undefined
 
+    let cachedTokensLabel: string
+    if (event.cache_read_reported === false) {
+        cachedTokensLabel = t('usage_stats.request_events_cache_not_reported')
+    } else if (event.cache_write_reported === false) {
+        cachedTokensLabel = t('usage_stats.request_events_cache_write_not_reported')
+    } else {
+        cachedTokensLabel = formatTokenValue(row.cachedTokens, lang, notRecordedLabel)
+    }
+    const pricedCost = event.cost_status === 'unpriced' ? null : cost
+
     return {
         ...row,
         id: `${row.requestId || event.timestamp}-${event.model}-${row.sourceRaw}-${row.authIndex}-${index}`,
@@ -936,12 +947,7 @@ function eventToRow(
         inputTokensLabel: formatTokenValue(row.inputTokens, lang, notRecordedLabel),
         outputTokensLabel: formatTokenValue(row.outputTokens, lang, notRecordedLabel),
         reasoningTokensLabel: formatTokenValue(row.reasoningTokens, lang, notRecordedLabel),
-        cachedTokensLabel:
-            event.cache_read_reported === false
-                ? t('usage_stats.request_events_cache_not_reported')
-                : event.cache_write_reported === false
-                  ? t('usage_stats.request_events_cache_write_not_reported')
-                  : formatTokenValue(row.cachedTokens, lang, notRecordedLabel),
+        cachedTokensLabel,
         cacheReadTokensLabel:
             event.cache_read_reported === false
                 ? t('usage_stats.request_events_cache_not_reported')
@@ -956,9 +962,7 @@ function eventToRow(
                 ? t('usage_stats.request_events_pricing_unpriced')
                 : formatEventCost(cost, lang),
         costReason: formatPricingReason(event.cost_reason, t),
-        pricingReceiptTitle: pricingReceipt
-            ? formatPricingReceiptTitle(pricingReceipt, event.cost_status === 'unpriced' ? null : cost, lang, t)
-            : '',
+        pricingReceiptTitle: pricingReceipt ? formatPricingReceiptTitle(pricingReceipt, pricedCost, lang, t) : '',
     }
 }
 
@@ -985,8 +989,8 @@ export function RequestEventsDetailsCard({
     selectedApiKeys,
     selectedStatus,
     onSelectedStatusChange,
-    selectedSpeed,
-    onSelectedSpeedChange,
+    selectedSpeeds,
+    onSelectedSpeedsChange,
 }: RequestEventsDetailsCardProps) {
     const { t, i18n } = useTranslation()
     const config = useConfigStore(state => state.config)
@@ -1000,7 +1004,8 @@ export function RequestEventsDetailsCard({
     const topApiKeys = useMemo(() => selectedApiKeys ?? [], [selectedApiKeys])
 
     const statusFilter = selectedStatus ?? STATUS_ALL
-    const speedFilter = selectedSpeed ?? ''
+    const speedFilters = selectedSpeeds
+    const speedFilterKey = speedFilters?.join(',') ?? ''
     const [searchInput, setSearchInput] = useState('')
     const debouncedSearch = useDebounce(searchInput, 300)
     const searchQuery = searchInput.trim() ? debouncedSearch : ''
@@ -1021,9 +1026,11 @@ export function RequestEventsDetailsCard({
     const [autoRefreshClockMs, setAutoRefreshClockMs] = useState(() => Date.now())
 
     // Server-side data
-    const [eventsData, setEventsData] = useState<EventsResponse | null>(null)
+    const [lastEvents, setLastEvents] = useState<{ data: EventsResponse; speedFilterKey: string } | null>(null)
     const [settledRequestSignature, setSettledRequestSignature] = useState('')
     const [fetchError, setFetchError] = useState<string>('')
+    const eventsData =
+        lastEvents && (!fetchError || lastEvents.speedFilterKey === speedFilterKey) ? lastEvents.data : null
     const [requestLogPreview, setRequestLogPreview] = useState<{
         id: string
         homeIp: string
@@ -1111,7 +1118,7 @@ export function RequestEventsDetailsCard({
         topCredentials.join(','),
         topApiKeys.join(','),
         statusFilter,
-        speedFilter,
+        speedFilterKey,
         searchQuery,
         sortField,
         sortDir,
@@ -1141,7 +1148,7 @@ export function RequestEventsDetailsCard({
             topApiKeys,
             searchQuery,
             statusFilter,
-            speedFilter
+            speedFilters
         )
         return params
     }, [
@@ -1155,7 +1162,7 @@ export function RequestEventsDetailsCard({
         topCredentials,
         topApiKeys,
         statusFilter,
-        speedFilter,
+        speedFilters,
         searchQuery,
     ])
     const eventsRequestSignature = useMemo(
@@ -1173,7 +1180,7 @@ export function RequestEventsDetailsCard({
         if (!enabled) {
             eventsRequestControllerRef.current?.abort()
             eventsRequestControllerRef.current = null
-            return
+            return undefined
         }
 
         const controller = new AbortController()
@@ -1187,7 +1194,7 @@ export function RequestEventsDetailsCard({
                     if (lastPage > 0 && data.page > lastPage) {
                         setPage(lastPage)
                     } else {
-                        setEventsData(data)
+                        setLastEvents({ data, speedFilterKey })
                         setFetchError('')
                     }
                 }
@@ -1212,7 +1219,7 @@ export function RequestEventsDetailsCard({
             }
             controller.abort()
         }
-    }, [enabled, eventsParams, eventsRequestSignature])
+    }, [enabled, eventsParams, eventsRequestSignature, speedFilterKey])
 
     useEffect(() => {
         const scheduleEligible = shouldRefreshUsageEvents({
@@ -1224,22 +1231,13 @@ export function RequestEventsDetailsCard({
             pageVisible: true,
             busy: false,
         })
-        if (
-            !scheduleEligible ||
-            pauseAutoRefresh ||
-            backupPasswordDialog ||
-            requestLogPreview !== null ||
-            requestDetails !== null ||
-            exportingFormat !== null
-        ) {
-            return
+        const hasOpenDetail = requestLogPreview !== null || requestDetails !== null
+        const isBusyWithDialog = backupPasswordDialog || hasOpenDetail || exportingFormat !== null
+        if (!scheduleEligible || pauseAutoRefresh || isBusyWithDialog) {
+            return undefined
         }
         const intervalId = window.setInterval(() => {
-            const busy =
-                Boolean(eventsRequestControllerRef.current) ||
-                requestLogPreview !== null ||
-                requestDetails !== null ||
-                exportingFormat !== null
+            const busy = Boolean(eventsRequestControllerRef.current)
             if (
                 shouldRefreshUsageEvents({
                     activePreset,
@@ -1326,17 +1324,14 @@ export function RequestEventsDetailsCard({
         eventsData &&
         (eventsData.accessible_pages ??
             Math.min(eventsData.total_pages, Math.floor(LEGACY_MAX_EVENT_OFFSET / eventsData.page_size) + 1))
-    const canExport =
-        enabled &&
-        !fetching &&
-        !fetchError &&
-        totalCount > 0 &&
-        exportingFormat === null &&
-        searchInput.trim() === searchQuery.trim()
+    const hasSettledResults = !fetching && !fetchError
+    const hasExportableRows = enabled && hasSettledResults && totalCount > 0
+    const exportFilterMatchesResults = searchInput.trim() === searchQuery.trim()
+    const canExport = hasExportableRows && exportFilterMatchesResults && exportingFormat === null
 
     const hasActiveFilters =
         statusFilter !== STATUS_ALL ||
-        speedFilter !== '' ||
+        Boolean(speedFilters?.length) ||
         searchInput.trim() !== '' ||
         topModels.length > 0 ||
         topCredentials.length > 0 ||
@@ -1347,7 +1342,7 @@ export function RequestEventsDetailsCard({
             onClearFilters()
         } else {
             onSelectedStatusChange?.(STATUS_ALL)
-            onSelectedSpeedChange?.('')
+            onSelectedSpeedsChange?.([])
         }
         setSearchInput('')
     }
@@ -1369,7 +1364,7 @@ export function RequestEventsDetailsCard({
                 topApiKeys,
                 searchQuery,
                 statusFilter,
-                speedFilter
+                speedFilters
             )
             return params
         },
@@ -1379,7 +1374,7 @@ export function RequestEventsDetailsCard({
             topCredentials,
             topApiKeys,
             statusFilter,
-            speedFilter,
+            speedFilters,
             searchQuery,
             sortField,
             sortDir,
@@ -1496,11 +1491,15 @@ export function RequestEventsDetailsCard({
                     }
                     throw err
                 })
-                if (!blob || controller.signal.aborted) {
+                if (controller.signal.aborted) {
                     return
                 }
                 if (generation !== apiClient.getAuthGeneration()) {
                     throw new Error(t('common.connection_changed'))
+                }
+                if (!blob) {
+                    showNotification(t('usage_stats.request_events_no_result_title'), 'warning')
+                    return
                 }
                 const fileTime = new Date().toISOString().replace(/[:.]/g, '-')
                 downloadBlob({
@@ -1546,7 +1545,8 @@ export function RequestEventsDetailsCard({
                 return
             }
             const key = requestLogKey(requestId, homeIp)
-            const seq = ++requestLogPreviewSeqRef.current
+            ++requestLogPreviewSeqRef.current
+            const seq = requestLogPreviewSeqRef.current
             const generation = apiClient.getAuthGeneration()
             const isCurrent = () =>
                 requestLogPreviewSeqRef.current === seq && generation === apiClient.getAuthGeneration()
@@ -1649,12 +1649,15 @@ export function RequestEventsDetailsCard({
     )
 
     const renderSortableHeader = useCallback(
-        (field: SortField, label: string) => (
-            <button type="button" className={styles.sortHeaderButton} onClick={() => handleSort(field)}>
-                {label}
-                {sortField === field ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''}
-            </button>
-        ),
+        (field: SortField, label: string) => {
+            const sortIndicator = sortDir === 'asc' ? ' ↑' : ' ↓'
+            return (
+                <button type="button" className={styles.sortHeaderButton} onClick={() => handleSort(field)}>
+                    {label}
+                    {sortField === field && sortIndicator}
+                </button>
+            )
+        },
         [handleSort, sortDir, sortField]
     )
 
@@ -1735,8 +1738,11 @@ export function RequestEventsDetailsCard({
                 headerClassName: `${styles.sortableHeader} ${styles.requestEventsModelCell}`,
                 className: styles.requestEventsModelCell,
                 cell: row => {
-                    const requestedMode = row.requestSpeed || row.sentServiceTier || row.requestServiceTier
-                    const returnedMode = row.requestSpeed ? row.responseSpeed : row.responseServiceTier
+                    const requestModes = [
+                        ['usage_stats.request_events_requested_tier', row.requestServiceTier, true],
+                        ['usage_stats.request_events_sent_tier', row.sentServiceTier, true],
+                        ['usage_stats.request_events_requested_speed', row.requestSpeed, false],
+                    ] as const
                     return (
                         <div className={styles.requestEventsSummaryStack}>
                             <div className={styles.requestEventsModelPrimary}>{row.model}</div>
@@ -1749,29 +1755,32 @@ export function RequestEventsDetailsCard({
                                 {t('usage_stats.request_events_thinking_column')}: {row.thinkingLabel}
                             </div>
                             <div className={styles.requestEventsResultLine}>
-                                <span className={styles.requestEventsSubline}>
-                                    {t('usage_stats.request_events_service_class')}
-                                </span>
-                                <span
-                                    title={row.speedSourceLabel}
-                                    className={
-                                        row.speed === 'unknown'
-                                            ? styles.requestEventsPlainMissing
-                                            : styles.requestEventsThinkingBadge
-                                    }
-                                >
-                                    {row.speedLabel}
-                                </span>
-                                {requestedMode && requestedMode !== returnedMode && (
+                                <span className={styles.requestEventsMode}>
                                     <span className={styles.requestEventsSubline}>
                                         {t(
-                                            row.requestSpeed
-                                                ? 'usage_stats.request_events_requested_speed'
-                                                : 'usage_stats.request_events_requested_tier'
+                                            row.speed === 'unknown'
+                                                ? 'usage_stats.request_events_service_class'
+                                                : 'usage_stats.request_events_upstream_mode'
                                         )}
-                                        : {requestedMode}
                                     </span>
-                                )}
+                                    <span className={styles.requestEventsThinkingBadge} title={row.speedSourceLabel}>
+                                        {row.speedLabel}
+                                    </span>
+                                </span>
+                                {requestModes.map(([label, value, serviceTier]) => {
+                                    if (!value) {
+                                        return null
+                                    }
+                                    const speed = requestSpeedFromValue(normalizeSpeedValue(value), serviceTier)
+                                    return (
+                                        <span className={styles.requestEventsMode} key={label}>
+                                            <span className={styles.requestEventsSubline}>{t(label)}</span>
+                                            <span className={styles.requestEventsThinkingBadge}>
+                                                {t(`usage_stats.request_events_speed_${speed}`)}
+                                            </span>
+                                        </span>
+                                    )
+                                })}
                             </div>
                             {row.upstreamUrl && (
                                 <div className={styles.requestEventsSubline}>
@@ -1822,41 +1831,41 @@ export function RequestEventsDetailsCard({
                 header: t('usage_stats.request_events_result_duration'),
                 headerClassName: styles.requestEventsResultCell,
                 className: styles.requestEventsResultCell,
-                cell: row => (
-                    <div className={styles.requestEventsSummaryStack}>
-                        <div className={styles.requestEventsResultLine}>
-                            <span
-                                className={
-                                    row.failed ? styles.requestEventsResultFailed : styles.requestEventsResultSuccess
-                                }
-                            >
-                                {row.failed ? t('stats.failure') : t('stats.success')}
-                            </span>
-                            <span className={styles.requestEventsSubline}>
-                                {row.completed === null
-                                    ? notRecordedLabel
-                                    : t(
-                                          row.completed
-                                              ? 'usage_stats.request_events_completed'
-                                              : 'usage_stats.request_events_incomplete'
-                                      )}
-                            </span>
+                cell: row => {
+                    const completionKey = row.completed
+                        ? 'usage_stats.request_events_completed'
+                        : 'usage_stats.request_events_incomplete'
+                    const completion = row.completed === null ? notRecordedLabel : t(completionKey)
+                    let duration = notRecordedLabel
+                    if (row.totalDurationMs !== null) {
+                        duration = `${t('usage_stats.request_events_total_duration')}: ${row.totalDurationLabel}`
+                    } else if (row.latencyMs !== null) {
+                        duration = `${t('usage_stats.request_events_recorded_latency')}: ${row.latencyLabel}`
+                    }
+                    return (
+                        <div className={styles.requestEventsSummaryStack}>
+                            <div className={styles.requestEventsResultLine}>
+                                <span
+                                    className={
+                                        row.failed
+                                            ? styles.requestEventsResultFailed
+                                            : styles.requestEventsResultSuccess
+                                    }
+                                >
+                                    {row.failed ? t('stats.failure') : t('stats.success')}
+                                </span>
+                                <span className={styles.requestEventsSubline}>{completion}</span>
+                            </div>
+                            <div className={styles.requestEventsSubline}>{duration}</div>
+                            <div className={styles.requestEventsSubline}>
+                                {t('usage_stats.request_events_ttfb')}: {row.timeToFirstByteLabel}
+                            </div>
+                            <div className={styles.requestEventsSubline}>
+                                {t('usage_stats.request_events_throughput')}: {row.throughputLabel}
+                            </div>
                         </div>
-                        <div className={styles.requestEventsSubline}>
-                            {row.totalDurationMs !== null
-                                ? `${t('usage_stats.request_events_total_duration')}: ${row.totalDurationLabel}`
-                                : row.latencyMs !== null
-                                  ? `${t('usage_stats.request_events_recorded_latency')}: ${row.latencyLabel}`
-                                  : notRecordedLabel}
-                        </div>
-                        <div className={styles.requestEventsSubline}>
-                            {t('usage_stats.request_events_ttfb')}: {row.timeToFirstByteLabel}
-                        </div>
-                        <div className={styles.requestEventsSubline}>
-                            {t('usage_stats.request_events_throughput')}: {row.throughputLabel}
-                        </div>
-                    </div>
-                ),
+                    )
+                },
             },
             {
                 key: 'tokens',
@@ -2134,6 +2143,7 @@ export function RequestEventsDetailsCard({
                         : ''
                 }
                 width={860}
+                className={styles.requestLogPreviewModal}
                 footer={
                     <>
                         <Button

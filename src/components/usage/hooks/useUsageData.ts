@@ -1,6 +1,6 @@
 import { apiClient } from '@/services/api/client'
 import { modelPricesApi } from '@/services/api/modelPrices'
-import { type RequestSpeed, usageApi } from '@/services/api/usage'
+import { type RequestSpeedFilter, usageApi } from '@/services/api/usage'
 import { USAGE_STATS_STALE_TIME_MS, useNotificationStore, useUsageStatsStore } from '@/stores'
 import type { NotificationType } from '@/types'
 import { downloadBlob } from '@/utils/download'
@@ -26,7 +26,7 @@ export interface ExportFilters {
     api_key?: string | readonly string[]
     api_key_identity?: 'canonical'
     credential?: string
-    speed?: RequestSpeed | ''
+    speed?: RequestSpeedFilter
 }
 
 export interface PriceSaveFeedback {
@@ -170,7 +170,7 @@ export function useUsageData(options: UseUsageDataOptions = {}): UseUsageDataRet
             void loadUsageStats({ staleTimeMs: USAGE_STATS_STALE_TIME_MS }).catch(() => {})
         }
         if (!loadModelPricesEnabled) {
-            return
+            return undefined
         }
 
         let active = true

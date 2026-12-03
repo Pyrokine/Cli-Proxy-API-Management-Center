@@ -1,3 +1,4 @@
+import { usageSummaryRequestKey } from '@/components/usage/hooks/useUsageSummary'
 import { errorLogViewerReducer, type ErrorLogViewerState } from '@/pages/hooks/errorLogViewer'
 import { createLogRequestGuard, createLogRequestQueue } from '@/pages/hooks/logRequests'
 import { apiClient } from '@/services/api/client'
@@ -90,8 +91,8 @@ test('F02: service-health data uses the server’s UTC bucket boundaries, includ
         }
     >(healthCard, 'healthData', {
         summary,
-        fromMs: 0,
-        toMs: 0,
+        fromMs: Date.parse(summary.period.from),
+        toMs: Date.parse(summary.period.to),
         bucketGranularity,
         calculateServiceHealthFromSummary: calculateSummaryHealth,
     })()
@@ -100,14 +101,66 @@ test('F02: service-health data uses the server’s UTC bucket boundaries, includ
     expect(health.blockDetails.map(({ startTime, endTime }) => endTime - startTime)).toEqual(Array(5).fill(day))
     expect(health.blockDetails[0].startTime).toBe(Date.parse(summary.time_series[0].time))
     expect(health.blockDetails[health.blockDetails.length - 1]?.success).toBe(1)
-    const params = sourceCallback<() => { granularity: string }>(usagePage, 'heatmapSummaryParams', {
-        effectiveDateFrom: '2026-06-01T00:00:00Z',
-        effectiveDateTo: '2026-10-19T00:00:00Z',
-        selectedModels: [],
-        selectedApiKeys: [],
-        selectedCredentials: [],
-    })()
-    expect(params.granularity).toBe('daily')
+})
+
+test('long heatmap ranges query only the selected hourly page without losing boundary events', async () => {
+    const hourMs = 3600_000
+    const pageSize = 1600
+    const from = '2026-06-01T00:07:46.123456789Z'
+    const to = '2026-11-29T23:59:00.587Z'
+    const getPage = sourceCallback<
+        (from: string, to: string, offset: number) => { from: string; to: string; page: number; pageCount: number }
+    >(usagePage, 'getHeatmapPage', { HOUR_MS: hourMs, HEATMAP_HOURS_PER_PAGE: pageSize })
+    const latest = getPage(from, to, 0)
+    expect(latest).toMatchObject({ to, page: 3, pageCount: 3 })
+    const get = spyOn(apiClient, 'get').mockResolvedValue({})
+    try {
+        let previousTo = ''
+        for (let page = 1; page <= latest.pageCount; ++page) {
+            const range = getPage(from, to, latest.pageCount - page)
+            const fromMs = Date.parse(range.from)
+            const toMs = Date.parse(range.to)
+            expect(range.page).toBe(page)
+            expect(Math.floor(toMs / hourMs) - Math.floor(fromMs / hourMs) + 1).toBeLessThanOrEqual(pageSize)
+            if (previousTo) {
+                expect(previousTo).toEndWith('.999999999Z')
+                expect(Date.parse(previousTo) + 1).toBe(fromMs)
+            } else {
+                expect(range.from).toBe(from)
+            }
+            previousTo = range.to
+            const params = sourceCallback<() => Parameters<typeof usageApi.getSummary>[0]>(
+                usagePage,
+                'heatmapSummaryParams',
+                {
+                    heatmapFrom: range.from,
+                    heatmapTo: range.to,
+                    selectedModels: ['hourly-model'],
+                    selectedApiKeys: ['fixture-key'],
+                    selectedCredentials: ['fixture-credential'],
+                }
+            )()
+            await usageApi.getSummary(params)
+            const [request] = get.mock.calls[page - 1]
+            expect(Object.fromEntries(new URL(String(request), 'https://fixture.invalid').searchParams)).toEqual({
+                from: range.from,
+                to: range.to,
+                granularity: 'hourly',
+                api_key_identity: 'canonical',
+                model: 'hourly-model',
+                api_key: 'fixture-key',
+                credential: 'fixture-credential',
+                groups: 'none',
+            })
+        }
+    } finally {
+        get.mockRestore()
+    }
+    const atLimit = new Date(Math.floor(Date.parse(from) / hourMs) * hourMs + (pageSize - 1) * hourMs).toISOString()
+    const beyondLimit = new Date(Date.parse(atLimit) + hourMs).toISOString()
+    expect(getPage(from, atLimit, 0)).toEqual({ from, to: atLimit, page: 1, pageCount: 1 })
+    expect(getPage(from, beyondLimit, 0).pageCount).toBe(2)
+    expect(getPage(beyondLimit, from, 0)).toEqual(getPage(from, beyondLimit, 0))
 })
 
 test('F03: empty history has no date range; a recorded event keeps its exact instant', async () => {
@@ -195,11 +248,9 @@ test('F06: event preview and both download consumers handle a pending artifact a
     const setRequestLogPreview = (next: Preview | ((prev: Preview | null) => Preview)) => {
         preview = typeof next === 'function' ? next(preview) : next
     }
-    const get = spyOn(apiClient, 'get').mockResolvedValueOnce(logPending).mockResolvedValueOnce({
-        content: 'published content',
-        truncated: false,
-        total_lines: 1,
-    })
+    const get = spyOn(apiClient, 'get')
+        .mockResolvedValueOnce(Response.json(logPending).body)
+        .mockResolvedValueOnce(Response.json({ content: 'published content', truncated: false, total_lines: 1 }).body)
     const raw = spyOn(apiClient, 'getRaw').mockResolvedValue(
         logResponse(202, JSON.stringify(logPending), 'application/json')
     )
@@ -210,6 +261,7 @@ test('F06: event preview and both download consumers handle a pending artifact a
         apiClient,
         PendingRequestLogError,
         redactSensitiveText,
+        errorMessage: sourceCallback(eventsCard, 'errorMessage', {}),
         downloadBlob,
         showNotification,
         t,
@@ -297,11 +349,9 @@ test.each([
         scope
     )
     const startDownload = sourceCallback<typeof startPreview>(eventsCard, 'downloadRequestLog', scope)
-    const get = spyOn(apiClient, 'get').mockResolvedValue({
-        content: 'current preview content',
-        request_log_home_ip: '192.0.2.8',
-        total_lines: 1,
-    })
+    const get = spyOn(apiClient, 'get').mockResolvedValue(
+        Response.json({ content: 'current preview content', request_log_home_ip: '192.0.2.8', total_lines: 1 }).body
+    )
     const response = Promise.withResolvers<ReturnType<typeof logResponse>>()
     const raw = spyOn(apiClient, 'getRaw').mockReturnValue(response.promise)
     try {
@@ -397,7 +447,9 @@ test('F08: clear filters resets model, credential, client key, result, speed and
         setSelectedCredentials: mock(),
         setSelectedApiKeys: mock(),
         setSelectedEventStatus: mock(),
-        setSelectedEventSpeed: mock(),
+        setSelectedEventSpeeds: mock(),
+        setHeatmapPageOffset: mock(),
+        setLiveWindowAnchorMs: mock(),
     }
     const onClearFilters = sourceCallback(usagePage, 'clearUsageFilters', setters)
     const setSearchInput = mock()
@@ -407,7 +459,9 @@ test('F08: clear filters resets model, credential, client key, result, speed and
     expect(setters.setSelectedCredentials).toHaveBeenCalledWith([])
     expect(setters.setSelectedApiKeys).toHaveBeenCalledWith([])
     expect(setters.setSelectedEventStatus).toHaveBeenCalledWith('')
-    expect(setters.setSelectedEventSpeed).toHaveBeenCalledWith('')
+    expect(setters.setSelectedEventSpeeds).toHaveBeenCalledWith([])
+    expect(setters.setHeatmapPageOffset).toHaveBeenCalledWith(0)
+    expect(setters.setLiveWindowAnchorMs).toHaveBeenCalledWith(expect.any(Number))
     expect(setSearchInput).toHaveBeenCalledWith('')
     expect(sourceInitializer(eventsCard, 'searchQuery', { searchInput: '', debouncedSearch: 'old' })).toBe('')
 })
@@ -453,7 +507,7 @@ test('F09 and F13: same-minute refresh advances milliseconds and the backup uses
             selectedApiKeys: ['(none)'],
             selectedCredentials: ['g'],
             activeTab: 'events',
-            selectedEventSpeed: 'fast',
+            selectedEventSpeeds: ['fast', 'ultrafast'],
         }
     )
     select()
@@ -463,13 +517,13 @@ test('F09 and F13: same-minute refresh advances milliseconds and the backup uses
         api_key: ['(none)'],
         credential: 'g',
         api_key_identity: 'canonical',
-        speed: 'fast',
+        speed: ['fast', 'ultrafast'],
     })
     expect(
         sourceCallback<(value: string) => string>('components/ui/DateRangePicker.tsx', 'asDateTimeInputValue', {
             toLocalDateTimeSecondsString,
         })(rolling.to)
-    ).toBe(toLocalDateTimeSecondsString(new Date(rolling.to)))
+    ).toBe(`${toLocalDateTimeSecondsString(new Date(rolling.to))}.179`)
 })
 
 test('F09: explicit refresh repeats the summary request with identical date parameters', async () => {
@@ -483,10 +537,9 @@ test('F09: explicit refresh repeats the summary request with identical date para
         enabled: true,
         params,
         usageApi,
+        usageSummaryRequestKey,
         inflightRef: { current: null },
-        setLoading: noop,
-        setError: noop,
-        setSummary: noop,
+        setResult: noop,
     })
     let dependencies: readonly unknown[] = []
     const runEffect = (refreshToken: number) =>
@@ -571,11 +624,9 @@ test('F10: confirmation names the application log and leaves clearing to the exi
 })
 
 test('F11: error preview keeps backend line count, tail marker and redacted preview text', async () => {
-    const get = spyOn(apiClient, 'get').mockResolvedValue({
-        content: 'tail contents',
-        truncated: true,
-        total_lines: 501,
-    })
+    const get = spyOn(apiClient, 'get').mockResolvedValue(
+        Response.json({ content: 'tail contents', truncated: true, total_lines: 501 }).body
+    )
     let state: ErrorLogViewerState = { status: 'closed' }
     const preview = sourceInitializer<(item: { name: string }) => Promise<void>>(logsPage, 'previewErrorLog', {
         logsApi,

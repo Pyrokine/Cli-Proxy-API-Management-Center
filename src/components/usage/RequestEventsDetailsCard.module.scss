@@ -420,6 +420,14 @@
     gap: 6px;
 }
 
+.requestEventsMode {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+}
+
 .requestEventsNoUsage {
     display: inline-flex;
     align-items: center;
@@ -459,6 +467,17 @@
         22px,
         7px
     );
+}
+
+.requestLogPreviewModal {
+    :global(.modal-header) {
+        padding-inline-end: 52px;
+    }
+
+    :global(.modal-title) {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
 }
 
 .requestLogPreviewMeta {

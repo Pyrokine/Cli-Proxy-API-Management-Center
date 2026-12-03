@@ -32,7 +32,9 @@ function toDraft(r: UsageRetention): RetentionDraft {
 }
 
 function toPayload(d: RetentionDraft): Partial<UsageRetention> | null {
-    if ((d.daysEnabled && !d.days.trim()) || !d.maxDbSizeMb.trim() || !d.warningThresholdPct.trim()) {
+    const missingDays = d.daysEnabled && !d.days.trim()
+    const missingCapacity = !d.maxDbSizeMb.trim() || !d.warningThresholdPct.trim()
+    if (missingDays || missingCapacity) {
         return null
     }
     try {
@@ -49,11 +51,7 @@ function toPayload(d: RetentionDraft): Partial<UsageRetention> | null {
     }
 }
 
-function hasChanged(draft: RetentionDraft, retention: UsageRetention): boolean {
-    const payload = toPayload(draft)
-    if (!payload) {
-        return false
-    }
+function hasChanged(payload: Partial<UsageRetention>, retention: UsageRetention): boolean {
     const retentionDays = retention.days > 0 ? retention.days : DISABLED_RETENTION_DAYS
     return (
         payload.days !== retentionDays ||
@@ -376,7 +374,7 @@ export function UsageRetentionCard() {
                             size="sm"
                             onClick={handleSave}
                             loading={saving}
-                            disabled={!validPayload || !hasChanged(draft, retention) || trimming}
+                            disabled={!validPayload || !hasChanged(validPayload, retention) || trimming}
                         >
                             {t('usage_stats.retention_save')}
                         </Button>

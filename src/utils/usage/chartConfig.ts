@@ -13,12 +13,20 @@ interface ChartConfigOptions {
     period: 'hour' | 'day'
     labels: string[]
     isMobile: boolean
+    totalLabel: string
+    locale: string
 }
 
 /**
  * Build chart options with theme and responsive awareness
  */
-export function buildChartOptions({ period, labels, isMobile }: ChartConfigOptions): ChartOptions<'line'> {
+export function buildChartOptions({
+    period,
+    labels,
+    isMobile,
+    totalLabel,
+    locale,
+}: ChartConfigOptions): ChartOptions<'line'> {
     const tickFontSize = isMobile ? 10 : 12
     const maxTickLabelCount = isMobile ? (period === 'hour' ? 8 : 6) : period === 'hour' ? 12 : 10
     const gridColor = getCssVar('--chart-grid-color', 'rgba(17, 24, 39, 0.04)')
@@ -51,18 +59,18 @@ export function buildChartOptions({ period, labels, isMobile }: ChartConfigOptio
                     label: context => {
                         const label = context.dataset.label || ''
                         const raw = context.parsed.y ?? 0
-                        const total = context.chart.data.datasets.reduce((sum, ds) => {
+                        const total = context.chart.data.datasets.reduce((sum, ds, index) => {
                             const v = ds.data[context.dataIndex]
-                            return sum + (typeof v === 'number' ? v : 0)
+                            return sum + (context.chart.isDatasetVisible(index) && typeof v === 'number' ? v : 0)
                         }, 0)
                         const pct = total > 0 ? ((raw / total) * 100).toFixed(1) : '0.0'
-                        const display = Number.isInteger(raw) ? raw.toLocaleString() : raw.toFixed(2)
+                        const display = Number.isInteger(raw) ? raw.toLocaleString(locale) : raw.toFixed(2)
                         return `${label}: ${display} (${pct}%)`
                     },
                     footer: items => {
                         const total = items.reduce((sum, item) => sum + (item.parsed.y ?? 0), 0)
-                        const display = Number.isInteger(total) ? total.toLocaleString() : total.toFixed(2)
-                        return `Total: ${display}`
+                        const display = Number.isInteger(total) ? total.toLocaleString(locale) : total.toFixed(2)
+                        return `${totalLabel}: ${display}`
                     },
                 },
             },

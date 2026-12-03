@@ -9,7 +9,7 @@ import { CredentialStatsCard } from './CredentialStatsCard'
 import type { UsagePayload } from './hooks/useUsageData'
 import { ModelStatsCard } from './ModelStatsCard'
 import styles from './OverviewTab.module.scss'
-import { ServiceHealthCard } from './ServiceHealthCard'
+import { type HeatmapPaging, ServiceHealthCard } from './ServiceHealthCard'
 import { TokenBreakdownChart } from './TokenBreakdownChart'
 import { UnifiedTrendChart } from './UnifiedTrendChart'
 
@@ -33,9 +33,10 @@ interface OverviewTabProps {
     isMobile: boolean
     chartDimension: ChartDimension
     summary?: UsageSummary | null
+    granularity?: 'hourly' | 'daily'
     liveSummary?: UsageSummary | null
     heatmapSummary?: UsageSummary | null
-    heatmapGranularity?: 'hourly' | 'daily'
+    heatmapPaging?: HeatmapPaging
     fromMs: number
     toMs: number
     modelPrices?: Record<string, ModelPrice>
@@ -57,9 +58,10 @@ export function OverviewTab({
     isMobile,
     chartDimension,
     summary,
+    granularity,
     liveSummary,
     heatmapSummary,
-    heatmapGranularity,
+    heatmapPaging,
     fromMs,
     toMs,
     modelPrices,
@@ -95,6 +97,7 @@ export function OverviewTab({
                     <UnifiedTrendChart
                         key={metric}
                         summary={summary ?? null}
+                        granularity={granularity}
                         liveSummary={liveSummary ?? null}
                         loading={loading}
                         error={summaryError}
@@ -109,7 +112,7 @@ export function OverviewTab({
             <ServiceHealthCard
                 loading={heatmapLoading ?? loading}
                 summary={heatmapSummary ?? null}
-                granularity={heatmapGranularity}
+                paging={heatmapPaging}
                 fromMs={fromMs}
                 toMs={toMs}
                 error={heatmapError}
@@ -148,6 +151,7 @@ export function OverviewTab({
 
             <TokenBreakdownChart
                 summary={summary ?? null}
+                granularity={granularity}
                 liveSummary={liveSummary}
                 error={summaryError}
                 loading={loading}

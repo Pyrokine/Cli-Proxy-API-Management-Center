@@ -3,6 +3,7 @@
  */
 
 import i18n from '@/i18n'
+import { HttpStatusCode } from 'axios'
 import { apiClient, MUTATION_TARGET_REACHED } from './client'
 
 const USAGE_TIMEOUT_MS = 60 * 1000
@@ -71,16 +72,41 @@ function appendQueryValues(
     }
 }
 
-function validateSpeedFilter(payload: unknown, speed: RequestSpeed | '' | undefined): void {
+function speedFilterValues(speed: RequestSpeedFilter | undefined): RequestSpeed[] {
+    if (typeof speed === 'string') {
+        return speed ? [speed] : []
+    }
+    return [...new Set(speed)]
+}
+
+function validateSpeedFilter(payload: unknown, speeds: readonly RequestSpeed[]): void {
+    if (speeds.length === 0) {
+        return
+    }
+    if (payload && typeof payload === 'object') {
+        if (speeds.length === 1 && 'speed_filter' in payload && payload.speed_filter === speeds[0]) {
+            return
+        }
+        if (speeds.length > 1 && 'speed_filters' in payload) {
+            const echo = payload.speed_filters
+            if (Array.isArray(echo) && echo.length === speeds.length && speeds.every(speed => echo.includes(speed))) {
+                return
+            }
+        }
+    }
+    throw new Error(i18n.t('usage_stats.request_events_speed_filter_unsupported'))
+}
+
+function rethrowSpeedFilterError(error: unknown, speeds: readonly RequestSpeed[]): never {
+    const failure = error as { status?: number; data?: { error?: string } } | null
     if (
-        speed &&
-        (payload === null ||
-            typeof payload !== 'object' ||
-            !('speed_filter' in payload) ||
-            payload.speed_filter !== speed)
+        speeds.length > 1 &&
+        failure?.status === HttpStatusCode.BadRequest &&
+        failure.data?.error === 'invalid speed parameter'
     ) {
         throw new Error(i18n.t('usage_stats.request_events_speed_filter_unsupported'))
     }
+    throw error
 }
 
 interface UsageImportResponse {
@@ -271,6 +297,7 @@ export type UsageCostStatus = 'complete' | 'partial' | 'unpriced'
 
 export const REQUEST_SPEEDS = ['standard', 'fast', 'ultrafast', 'flex', 'batch', 'unknown'] as const
 export type RequestSpeed = (typeof REQUEST_SPEEDS)[number]
+export type RequestSpeedFilter = RequestSpeed | '' | readonly RequestSpeed[]
 export type RequestSpeedSource = 'response_speed' | 'response_service_tier' | 'unknown'
 
 type PricingLineItemCategory =
@@ -433,7 +460,7 @@ export interface EventsParams {
     api_key?: string | readonly string[]
     api_key_identity?: 'canonical'
     status?: 'success' | 'failure' | ''
-    speed?: RequestSpeed | ''
+    speed?: RequestSpeedFilter
     search?: string
     request_id?: string
     sort?: string
@@ -443,6 +470,7 @@ export interface EventsParams {
 
 export interface EventsResponse {
     speed_filter?: RequestSpeed
+    speed_filters?: RequestSpeed[]
     events: UsageEvent[]
     total: number
     page: number
@@ -473,11 +501,12 @@ export const usageApi = {
             api_key?: string | readonly string[]
             api_key_identity?: 'canonical'
             credential?: string
-            speed?: RequestSpeed | ''
+            speed?: RequestSpeedFilter
         },
         options?: UsageBackupOptions
     ) => {
         const params = new URLSearchParams()
+        const speeds = speedFilterValues(filters?.speed)
         if (filters) {
             const { from, to, ...rest } = filters
             if (from && from.trim()) {
@@ -496,29 +525,29 @@ export const usageApi = {
             if (rest.credential?.trim()) {
                 params.set('credential', rest.credential)
             }
-            if (rest.speed) {
-                params.set('speed', rest.speed)
-            }
+            appendQueryValues(params, 'speed', speeds)
         }
         const qs = params.toString()
         const url = qs ? `/usage/export?${qs}` : '/usage/export'
-        const response = await apiClient.getRaw(url, {
-            timeout: USAGE_TIMEOUT_MS,
-            responseType: 'blob',
-            signal: options?.signal,
-            headers: backupPasswordHeaders(options?.backupPassword),
-        })
-        if (filters?.speed) {
-            let payload: unknown = response.data
-            const text = payload instanceof Blob ? await payload.text() : typeof payload === 'string' ? payload : null
-            if (text !== null) {
+        const response = await apiClient
+            .getRaw(url, {
+                timeout: USAGE_TIMEOUT_MS,
+                responseType: 'blob',
+                signal: options?.signal,
+                headers: backupPasswordHeaders(options?.backupPassword),
+            })
+            .catch(error => rethrowSpeedFilterError(error, speeds))
+        if (speeds.length > 0) {
+            const body: unknown = response.data
+            let payload = body instanceof Blob ? await body.text() : body
+            if (typeof payload === 'string') {
                 try {
-                    payload = JSON.parse(text)
+                    payload = JSON.parse(payload)
                 } catch {
                     throw new Error(i18n.t('usage_stats.request_events_speed_filter_unsupported'))
                 }
             }
-            validateSpeedFilter(payload, filters.speed)
+            validateSpeedFilter(payload, speeds)
         }
         return response
     },
@@ -685,9 +714,8 @@ export const usageApi = {
         if (params?.status) {
             searchParams.set('status', params.status)
         }
-        if (params?.speed) {
-            searchParams.set('speed', params.speed)
-        }
+        const speeds = speedFilterValues(params?.speed)
+        appendQueryValues(searchParams, 'speed', speeds)
         if (params?.export) {
             searchParams.set('export', 'true')
         }
@@ -707,17 +735,17 @@ export const usageApi = {
             searchParams.set('view', params.view)
         }
         const qs = searchParams.toString()
-        const data = await apiClient.get<EventsResponse>(`/usage/events${qs ? `?${qs}` : ''}`, {
-            timeout: USAGE_TIMEOUT_MS,
-            signal: options?.signal,
-            headers: params?.export ? backupPasswordHeaders(options?.backupPassword) : undefined,
-        })
+        const data = await apiClient
+            .get<EventsResponse>(`/usage/events${qs ? `?${qs}` : ''}`, {
+                timeout: USAGE_TIMEOUT_MS,
+                signal: options?.signal,
+                headers: params?.export ? backupPasswordHeaders(options?.backupPassword) : undefined,
+            })
+            .catch(error => rethrowSpeedFilterError(error, speeds))
         if (!Array.isArray(data?.events)) {
             throw new Error('Invalid usage events response')
         }
-        if (params?.speed) {
-            validateSpeedFilter(data, params.speed)
-        }
+        validateSpeedFilter(data, speeds)
         return data
     },
 }

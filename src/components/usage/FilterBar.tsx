@@ -30,7 +30,8 @@ function formatCredentialOptionLabel(
     aliasKey = source
 ): string {
     const aliasOrMasked = aliases?.[aliasKey]?.trim() || aliases?.[source]?.trim() || maskSensitiveKey(source)
-    const kindLabel = sourceKind === 'api_key' ? 'API key' : sourceKind === 'identity' ? 'Identity' : ''
+    const identityLabel = sourceKind === 'identity' ? 'Identity' : ''
+    const kindLabel = sourceKind === 'api_key' ? 'API key' : identityLabel
     const display = kindLabel ? `${aliasOrMasked} · ${kindLabel}` : aliasOrMasked
     if (provider) {
         return `[${capitalizeProvider(provider)}] ${display}`
@@ -123,8 +124,8 @@ interface FilterBarProps {
     onSelectedApiKeysChange?: (keys: string[]) => void
     selectedStatus?: string
     onSelectedStatusChange?: (status: string) => void
-    selectedSpeed?: RequestSpeed | ''
-    onSelectedSpeedChange?: (speed: RequestSpeed | '') => void
+    selectedSpeeds?: RequestSpeed[]
+    onSelectedSpeedsChange?: (speeds: RequestSpeed[]) => void
     summary?: UsageSummary | null
     // Separate summary without filter params, used to populate option lists.
     // Without this, selecting one option would collapse the dropdown to just that option.
@@ -156,8 +157,8 @@ export function FilterBar({
     onSelectedApiKeysChange,
     selectedStatus,
     onSelectedStatusChange,
-    selectedSpeed,
-    onSelectedSpeedChange,
+    selectedSpeeds,
+    onSelectedSpeedsChange,
     summary,
     optionsSummary,
     aliases,
@@ -305,22 +306,22 @@ export function FilterBar({
                             />
                         </div>
                     )}
-                    {selectedSpeed !== undefined && onSelectedSpeedChange && (
+                    {selectedSpeeds !== undefined && onSelectedSpeedsChange && (
                         <div className={styles.filterItem}>
                             <span className={styles.filterLabel}>{t('usage_stats.request_events_actual_speed')}</span>
-                            <Select
-                                value={selectedSpeed}
-                                options={[
-                                    { value: '', label: t('usage_stats.filter_all') },
-                                    ...REQUEST_SPEEDS.map(speed => ({
-                                        value: speed,
-                                        label: t(`usage_stats.request_events_speed_${speed}`),
-                                    })),
-                                ]}
-                                onChange={speed => onSelectedSpeedChange(speed as RequestSpeed | '')}
+                            <MultiSelect
+                                values={selectedSpeeds}
+                                options={REQUEST_SPEEDS.map(speed => ({
+                                    value: speed,
+                                    label: t(`usage_stats.request_events_speed_${speed}`),
+                                }))}
+                                onChange={values =>
+                                    onSelectedSpeedsChange(REQUEST_SPEEDS.filter(speed => values.includes(speed)))
+                                }
+                                allLabel={t('usage_stats.filter_all')}
                                 fullWidth={false}
                                 ariaLabel={t('usage_stats.request_events_actual_speed')}
-                                className={styles.statusSelect}
+                                className={styles.filterSelect}
                             />
                         </div>
                     )}

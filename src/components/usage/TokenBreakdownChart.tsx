@@ -5,19 +5,28 @@ import { UnifiedTrendChart } from './UnifiedTrendChart'
 
 interface TokenBreakdownChartProps {
     summary: UsageSummary | null
+    granularity?: 'hourly' | 'daily'
     liveSummary?: UsageSummary | null
     error?: string
     loading: boolean
     isMobile: boolean
 }
 
-export function TokenBreakdownChart({ summary, liveSummary, error, loading, isMobile }: TokenBreakdownChartProps) {
+export function TokenBreakdownChart({
+    summary,
+    granularity,
+    liveSummary,
+    error,
+    loading,
+    isMobile,
+}: TokenBreakdownChartProps) {
     const { t } = useTranslation()
 
     return (
         <Card title={t('usage_stats.token_breakdown')}>
             <UnifiedTrendChart
                 summary={summary}
+                granularity={granularity}
                 liveSummary={liveSummary}
                 error={error}
                 loading={loading}

@@ -6,6 +6,7 @@ import type {
     ModelCatalogPrice,
 } from '@/services/api/models'
 import { REQUEST_SPEEDS } from '@/services/api/usage'
+import { DAY_MS } from '@/utils/time/durations'
 
 export const TOKEN_RATE_FIELDS = [
     ['prompt', 'prompt_price', '输入'],
@@ -101,6 +102,8 @@ export function priceRulesToInputs(price: ModelCatalogPrice | null, newPrice = f
     }
 }
 
+const NANOSECONDS_PER_MILLISECOND = 1_000_000n
+
 const priceBoundaryPattern = new RegExp(
     String.raw`^(?<date>\d{4}-\d{2}-\d{2})` +
         String.raw`(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.(?<fraction>\d+))?` +
@@ -121,8 +124,8 @@ export function priceBoundary(value: string, until: boolean): bigint | null | un
     if (!Number.isFinite(calendarDate.getTime()) || calendarDate.toISOString().slice(0, 10) !== date) {
         return null
     }
-    const milliseconds = parsed + (until && value.length === 10 ? 24 * 60 * 60 * 1000 : 0)
-    return BigInt(milliseconds) * 1_000_000n + BigInt(fraction.slice(0, 9).padEnd(9, '0').slice(3))
+    const milliseconds = parsed + (until && value.length === 10 ? DAY_MS : 0)
+    return BigInt(milliseconds) * NANOSECONDS_PER_MILLISECOND + BigInt(fraction.slice(0, 9).padEnd(9, '0').slice(3))
 }
 
 function parseTokenRates(inputs: TokenInputs) {
@@ -306,13 +309,13 @@ export function withPriceRules(
         }
         delete metadata.cache
     }
+    const priorDefaultAutoApply = original?.status === 'partial' ? false : undefined
+    const autoApply = original ? (original.auto_apply ?? priorDefaultAutoApply) : (base?.auto_apply ?? true)
     return {
         ...(!original && { status: 'complete', currency: 'USD' }),
         ...(base ?? metadata),
         ...rules,
-        auto_apply: original
-            ? (original.auto_apply ?? (original.status === 'partial' ? false : undefined))
-            : (base?.auto_apply ?? true),
+        auto_apply: autoApply,
     }
 }
 

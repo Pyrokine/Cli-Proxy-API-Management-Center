@@ -8,7 +8,10 @@ import styles from './CostRecalculationCard.module.scss'
 import { MaintenanceTaskTimes } from './MaintenanceTaskTimes'
 
 export function UsageStorageUpgradeCard({ embedded = false }: { embedded?: boolean }) {
-    const { t, i18n } = useTranslation()
+    const {
+        t,
+        i18n: { language },
+    } = useTranslation()
     const [status, setStatus] = useState<UsageStorageUpgradeStatus | null>(null)
     const [loading, setLoading] = useState(true)
     const [requestError, setRequestError] = useState('')
@@ -16,8 +19,10 @@ export function UsageStorageUpgradeCard({ embedded = false }: { embedded?: boole
     useEffect(() => {
         const controller = new AbortController()
         let timer: ReturnType<typeof setTimeout> | null = null
+        const activeIntervalMs = 1500
+        const idleIntervalMs = 5000
         const poll = async () => {
-            let interval = 5000
+            let interval = idleIntervalMs
             try {
                 const next = await usageApi.getStorageUpgradeStatus({ signal: controller.signal })
                 if (controller.signal.aborted) {
@@ -25,17 +30,17 @@ export function UsageStorageUpgradeCard({ embedded = false }: { embedded?: boole
                 }
                 setStatus(next)
                 setRequestError('')
-                interval = next.running ? 1500 : 5000
+                interval = next.running ? activeIntervalMs : idleIntervalMs
             } catch (error: unknown) {
                 if (!controller.signal.aborted) {
                     const code = (error as ApiError)?.status
-                    setRequestError(
-                        code === 404 || code === 405 || code === 501
-                            ? t('usage_stats.storage_upgrade_unsupported', { status: code })
-                            : t('usage_stats.maintenance_status_failed', {
-                                  error: error instanceof Error ? error.message : String(error),
-                              })
-                    )
+                    const unsupported = code === 404 || code === 405 || code === 501
+                    if (unsupported) {
+                        setRequestError(t('usage_stats.storage_upgrade_unsupported', { status: code }))
+                    } else {
+                        const message = error instanceof Error ? error.message : String(error)
+                        setRequestError(t('usage_stats.maintenance_status_failed', { error: message }))
+                    }
                 }
             } finally {
                 if (!controller.signal.aborted) {
@@ -59,9 +64,15 @@ export function UsageStorageUpgradeCard({ embedded = false }: { embedded?: boole
             : null
     const count = (value?: number) =>
         typeof value === 'number' && Number.isFinite(value) && value >= 0
-            ? formatNumber(value, i18n.language)
+            ? formatNumber(value, language)
             : t('usage_stats.request_events_not_recorded')
 
+    let statusClass: string | undefined
+    if (status?.status === 'complete') {
+        statusClass = styles.complete
+    } else if (status?.status === 'error') {
+        statusClass = styles.error
+    }
     const content = (
         <div className={styles.content}>
             {requestError && (
@@ -74,17 +85,7 @@ export function UsageStorageUpgradeCard({ embedded = false }: { embedded?: boole
                 <>
                     <div className={styles.progress} role="status">
                         <div className={styles.progressHeader}>
-                            <span
-                                className={
-                                    status.status === 'complete'
-                                        ? styles.complete
-                                        : status.status === 'error'
-                                          ? styles.error
-                                          : undefined
-                                }
-                            >
-                                {t(`usage_stats.storage_upgrade_${status.status}`)}
-                            </span>
+                            <span className={statusClass}>{t(`usage_stats.storage_upgrade_${status.status}`)}</span>
                             {status.status !== 'idle' && (
                                 <strong>
                                     {progress === null

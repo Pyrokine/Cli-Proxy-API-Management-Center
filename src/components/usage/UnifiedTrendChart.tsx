@@ -26,6 +26,7 @@ type Metric = 'requests' | 'tokens' | 'cost' | 'token_breakdown'
 
 interface UnifiedTrendChartProps {
     summary: UsageSummary | null
+    granularity?: 'hourly' | 'daily'
     liveSummary?: UsageSummary | null
     aliases?: Record<string, string>
     loading: boolean
@@ -46,6 +47,7 @@ const METRIC_ACCENTS: Record<Metric, { border: string; soft: string; labelKey: s
 
 export function UnifiedTrendChart({
     summary,
+    granularity = summary?.period?.granularity ?? 'hourly',
     liveSummary,
     aliases,
     loading,
@@ -77,14 +79,7 @@ export function UnifiedTrendChart({
         })
     }, [])
 
-    const period = useMemo<'hour' | 'day'>(() => {
-        const [first, second] = summary?.time_series ?? []
-        if (!first || !second) {
-            return 'hour'
-        }
-        const intervalMs = new Date(second.time).getTime() - new Date(first.time).getTime()
-        return intervalMs >= 20 * 3600_000 ? 'day' : 'hour'
-    }, [summary])
+    const period = granularity === 'daily' ? 'day' : 'hour'
 
     const chartData = useMemo(() => {
         if (!summary) {
@@ -97,7 +92,7 @@ export function UnifiedTrendChart({
                 cached: t('usage_stats.cached_tokens'),
                 reasoning: t('usage_stats.reasoning_tokens'),
             }
-            return buildTokenBreakdownChartData(summary, categoryLabels, timezone || undefined)
+            return buildTokenBreakdownChartData(summary, categoryLabels, timezone || undefined, granularity)
         }
         const keyLabels = Object.fromEntries(
             summaryToApiKeyStats(summary.by_api_key ?? {}, aliases).map(row => [row.key!, row.model])
@@ -106,13 +101,10 @@ export function UnifiedTrendChart({
             summary,
             metric,
             chartDimension,
-            {
-                ...aliases,
-                ...keyLabels,
-            },
-            timezone || undefined
+            { ...aliases, ...keyLabels },
+            { timeZone: timezone || undefined, granularity, totalLabel: t('model_management.all_models') }
         )
-    }, [summary, metric, chartDimension, t, aliases, timezone])
+    }, [summary, metric, chartDimension, t, aliases, timezone, granularity])
 
     const summaryValues = useMemo(() => {
         const zero = metric === 'cost' ? formatUsd(0) : formatCompactNumber(0)
@@ -150,7 +142,13 @@ export function UnifiedTrendChart({
     }, [summary, i18n.language])
 
     const chartOptions = useMemo((): ChartOptions<'line'> => {
-        const base = buildChartOptions({ period, labels: chartData.labels, isMobile })
+        const base = buildChartOptions({
+            period,
+            labels: chartData.labels,
+            isMobile,
+            totalLabel: t('usage_stats.dimension_total'),
+            locale: i18n.language,
+        })
         if (metric === 'token_breakdown') {
             return {
                 ...base,
@@ -190,7 +188,7 @@ export function UnifiedTrendChart({
                 },
             },
         }
-    }, [period, chartData.labels, isMobile, metric, i18n.language])
+    }, [period, chartData.labels, isMobile, metric, i18n.language, t])
 
     // Empty series renders a flat zero line so the card keeps its visual rhythm
     // instead of collapsing. spanGaps:false draws real gaps for null points.

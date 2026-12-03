@@ -3,7 +3,7 @@ import {
     USAGE_EVENT_EXPORT_PAGE_SIZE,
     UsageEventExportLimitError,
 } from '@/components/usage/usageEventExport'
-import type { EventsResponse } from '@/services/api/usage'
+import { type EventsResponse, REQUEST_SPEEDS } from '@/services/api/usage'
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { sourceCallback, sourceInitializer } from './sourceCallbacks'
@@ -132,7 +132,10 @@ async function exportResponses(pages: EventsResponse[]) {
                 buildExportParams: (page: number) => ({ page }),
                 normalizeUsageThinking: (thinking: unknown) => thinking,
                 sanitizeUpstreamUrl: sourceCallback(eventFile, 'sanitizeUpstreamUrl', {}),
-                observedRequestSpeed: sourceCallback(eventFile, 'observedRequestSpeed', {}),
+                observedRequestSpeed: sourceCallback(eventFile, 'observedRequestSpeed', {
+                    normalizeSpeedValue: sourceCallback(eventFile, 'normalizeSpeedValue', {}),
+                    requestSpeedFromValue: sourceCallback(eventFile, 'requestSpeedFromValue', { REQUEST_SPEEDS }),
+                }),
                 encodeCsv: sourceInitializer(eventFile, 'encodeCsv', {}),
                 downloadBlob: async ({ blob }: { blob: Blob }) => {
                     exports[format] = await blob.text()

@@ -19,10 +19,7 @@ function calculateServiceHealthFromSummary(
     const bucketDuration = (granularity === 'daily' ? 24 : 1) * 3600_000
     const alignedStart = Math.floor(fromMs / bucketDuration) * bucketDuration
     const alignedEnd = (Math.floor(toMs / bucketDuration) + 1) * bucketDuration
-    const bucketCount = Math.max(0, (alignedEnd - alignedStart) / bucketDuration)
-    const maxBlocks = rows * 200
-    const blockDuration = bucketDuration * Math.max(1, Math.ceil(bucketCount / maxBlocks))
-    const blockCount = Math.ceil((bucketCount * bucketDuration) / blockDuration)
+    const blockCount = Math.max(0, (alignedEnd - alignedStart) / bucketDuration || 0)
     const cols = Math.ceil(blockCount / rows)
 
     const blockStats: Array<{ success: number; failure: number; tokens: number }> = Array.from(
@@ -35,7 +32,7 @@ function calculateServiceHealthFromSummary(
 
     for (const pt of timeSeries) {
         const timestamp = Date.parse(pt.time)
-        const blockIndex = Math.floor((timestamp - alignedStart) / blockDuration)
+        const blockIndex = Math.floor((timestamp - alignedStart) / bucketDuration)
         if (blockIndex >= 0 && blockIndex < blockCount) {
             const failure = pt.failure ?? 0
             // Compat: old data may only have requests without success/failure breakdown
@@ -51,8 +48,8 @@ function calculateServiceHealthFromSummary(
     }
 
     const blockDetails: StatusBlockDetail[] = blockStats.map((stats, idx) => {
-        const startTime = alignedStart + idx * blockDuration
-        const endTime = Math.min(startTime + blockDuration, alignedEnd)
+        const startTime = alignedStart + idx * bucketDuration
+        const endTime = startTime + bucketDuration
         const total = stats.success + stats.failure
 
         if (total === 0) {
@@ -85,12 +82,18 @@ function calculateServiceHealthFromSummary(
     return { blocks, blockDetails, totalSuccess, totalFailure, successRate, rows, cols }
 }
 
+export interface HeatmapPaging {
+    page: number
+    pageCount: number
+    onPageChange: (page: number) => void
+}
+
 interface ServiceHealthCardProps {
     loading: boolean
     summary?: UsageSummary | null
     fromMs: number
     toMs: number
-    granularity?: 'hourly' | 'daily'
+    paging?: HeatmapPaging
     error?: unknown
     /** Refresh handler wired into both empty and error states so users can
      *  retry without leaving the card. Hidden when not provided. */
@@ -105,7 +108,7 @@ export function ServiceHealthCard({
     summary,
     fromMs,
     toMs,
-    granularity = 'hourly',
+    paging,
     error,
     onRefresh,
     refreshing,
@@ -130,17 +133,11 @@ export function ServiceHealthCard({
         }
     }, [onRefresh])
 
-    const bucketGranularity = summary?.period?.granularity ?? granularity
-    const healthData: ServiceHealthData = useMemo(() => {
-        const periodFrom = Date.parse(summary?.period?.from ?? '')
-        const periodTo = Date.parse(summary?.period?.to ?? '')
-        return calculateServiceHealthFromSummary(
-            summary?.time_series ?? [],
-            Number.isFinite(periodFrom) ? periodFrom : fromMs,
-            Number.isFinite(periodTo) ? periodTo : toMs,
-            bucketGranularity
-        )
-    }, [summary, fromMs, toMs, bucketGranularity])
+    const bucketGranularity = summary?.period?.granularity ?? 'hourly'
+    const healthData: ServiceHealthData = useMemo(
+        () => calculateServiceHealthFromSummary(summary?.time_series ?? [], fromMs, toMs, bucketGranularity),
+        [summary, fromMs, toMs, bucketGranularity]
+    )
 
     const hasData = healthData.totalSuccess + healthData.totalFailure > 0
     const leadingSlots = healthData.cols * healthData.rows - healthData.blockDetails.length
@@ -214,14 +211,17 @@ export function ServiceHealthCard({
         return `${(n / 1_000_000).toFixed(1)}M`
     }
 
+    const formatRange = (start: number, end: number) => {
+        const from = formatDateTime(new Date(start), i18n.language)
+        const to = formatDateTime(new Date(end), i18n.language)
+        return `${from} – ${to}`
+    }
+
     const renderTooltip = (detail: StatusBlockDetail, idx: number) => {
         const total = detail.success + detail.failure
         const posClass = getTooltipPositionClass(idx)
         const vertClass = getTooltipVerticalClass(idx)
-        const timeRange = `${formatDateTime(new Date(detail.startTime), i18n.language)} – ${formatDateTime(
-            new Date(detail.endTime),
-            i18n.language
-        )}`
+        const timeRange = formatRange(detail.startTime, detail.endTime)
 
         return (
             <div className={`${styles.healthTooltip} ${posClass} ${vertClass}`}>
@@ -285,29 +285,10 @@ export function ServiceHealthCard({
     const status = hasData ? 'ready' : error ? 'error' : loading ? 'loading' : 'empty'
     const errorMessage = error instanceof Error ? error.message : typeof error === 'string' ? error : undefined
 
-    if (status !== 'ready') {
-        return (
-            <div className={styles.healthCard}>
-                <div className={styles.healthHeader}>
-                    <h3 className={styles.healthTitle}>{t('service_health.title')}</h3>
-                </div>
-                <DataStatusCard
-                    status={status}
-                    skeletonVariant="rows"
-                    skeletonRowCount={3}
-                    emptyText={t('service_health.no_requests', { defaultValue: t('status_bar.no_requests') })}
-                    errorMessage={errorMessage}
-                    onRetry={onRefresh}
-                    retrying={refreshing}
-                />
-            </div>
-        )
-    }
-
-    return (
-        <div className={styles.healthCard}>
-            <div className={styles.healthHeader}>
-                <h3 className={styles.healthTitle}>{t('service_health.title')}</h3>
+    const header = (
+        <div className={styles.healthHeader}>
+            <h3 className={styles.healthTitle}>{t('service_health.title')}</h3>
+            {hasData && (
                 <div className={styles.healthMeta}>
                     <span className={`${styles.healthRate} ${rateClass}`}>
                         {`${healthData.successRate.toFixed(1)}%`}
@@ -327,7 +308,65 @@ export function ServiceHealthCard({
                         </Button>
                     )}
                 </div>
+            )}
+        </div>
+    )
+    const paginated = paging && paging.pageCount > 1
+    const period = (hasData || paginated) && (
+        <div className={styles.healthPeriod}>
+            <span role="status">
+                {paginated && `${t('service_health.page', { page: paging.page, total: paging.pageCount })} · `}
+                {formatRange(fromMs, toMs)}
+                {' · '}
+                {t(bucketGranularity === 'daily' ? 'service_health.daily_buckets' : 'service_health.hourly_buckets')}
+            </span>
+            {paginated && (
+                <>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={paging.page === 1}
+                        onClick={() => paging.onPageChange(paging.page - 1)}
+                    >
+                        {t('pagination.prev')}
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={paging.page === paging.pageCount}
+                        onClick={() => paging.onPageChange(paging.page + 1)}
+                    >
+                        {t('pagination.next')}
+                    </Button>
+                </>
+            )}
+        </div>
+    )
+
+    if (status !== 'ready') {
+        return (
+            <div className={styles.healthCard}>
+                {header}
+                {period}
+                <DataStatusCard
+                    status={status}
+                    skeletonVariant="rows"
+                    skeletonRowCount={3}
+                    emptyText={t('service_health.no_requests', { defaultValue: t('status_bar.no_requests') })}
+                    errorMessage={errorMessage}
+                    onRetry={onRefresh}
+                    retrying={refreshing}
+                />
             </div>
+        )
+    }
+
+    return (
+        <div className={styles.healthCard}>
+            {header}
+            {period}
             <div className={styles.healthGridScroller}>
                 <div className={styles.healthDateLabels}>
                     {Array.from({ length: healthData.cols }, (_, col) => {
@@ -378,13 +417,6 @@ export function ServiceHealthCard({
                     {errorMessage} ·{' '}
                     {t('usage_stats.previous_results_shown', {
                         defaultValue: 'Showing the last loaded results',
-                    })}
-                </div>
-            )}
-            {bucketGranularity === 'daily' && (
-                <div className={styles.hint}>
-                    {t('service_health.daily_buckets', {
-                        defaultValue: 'Grouped by UTC day within the selected range',
                     })}
                 </div>
             )}

@@ -180,9 +180,17 @@ describe('usage visible consumers: R-457 R-643', () => {
                 resolve: (data: EventsResponse) => void
                 reject: (error: Error) => void
             }[] = []
-            const events = { data: null as EventsResponse | null }
+            type LoadedEvents = { data: EventsResponse; speedFilterKey: string }
+            let lastEvents: LoadedEvents | null = null
+            let speedFilterKey = ''
             let fetchError = ''
             let settledRequestSignature = ''
+            const events = () =>
+                sourceInitializer<EventsResponse | null>(eventFile, 'eventsData', {
+                    lastEvents,
+                    fetchError,
+                    speedFilterKey,
+                })
             let eventsRequestSignature = ''
             let dependencies: unknown[] | undefined
             let cleanup: (() => void) | undefined
@@ -204,6 +212,7 @@ describe('usage visible consumers: R-457 R-643', () => {
                         eventsParams: params,
                         eventsRequestSignature,
                         refreshToken,
+                        speedFilterKey,
                         eventsRequestControllerRef: controllerRef,
                         usageApi: {
                             getEvents: (_params: EventsParams, options: { signal: AbortSignal }) =>
@@ -215,8 +224,8 @@ describe('usage visible consumers: R-457 R-643', () => {
                                     })
                                 ),
                         },
-                        setEventsData: (data: EventsResponse) => {
-                            events.data = data
+                        setLastEvents: (response: LoadedEvents) => {
+                            lastEvents = response
                         },
                         setFetchError: (error: string) => {
                             fetchError = error
@@ -271,24 +280,25 @@ describe('usage visible consumers: R-457 R-643', () => {
             expect(calls[0].signal.aborted).toBe(true)
             calls[0].resolve(response('stale'))
             await settle()
-            expect(events.data).toBeNull()
+            expect(events()).toBeNull()
             calls[1].resolve(response('retained'))
             await settle()
-            expect(events.data).toEqual(response('retained'))
+            expect(events()).toEqual(response('retained'))
             expect(fetching()).toBe(false)
             refresh()
             register()
             expect(fetching()).toBe(true)
-            expect(events.data).toEqual(response('retained'))
+            expect(events()).toEqual(response('retained'))
             calls[2].reject(new Error('Synthetic refresh failure'))
             await settle()
             expect(fetchError).toBe('Synthetic refresh failure')
             expect(fetching()).toBe(false)
+            expect(events()).toEqual(response('retained'))
             refresh()
             register()
             calls[3].resolve(response('recovered'))
             await settle()
-            expect(events.data).toEqual(response('recovered'))
+            expect(events()).toEqual(response('recovered'))
             expect(fetchError).toBe('')
             expect(fetching()).toBe(false)
             refresh()
@@ -299,7 +309,16 @@ describe('usage visible consumers: R-457 R-643', () => {
             calls[4].reject(new Error('Cancelled read'))
             await settle()
             expect(fetchError).toBe('')
-            expect(events.data).toEqual(response('recovered'))
+            expect(events()).toEqual(response('recovered'))
+
+            params.speed = ['fast', 'ultrafast']
+            speedFilterKey = 'fast,ultrafast'
+            register()
+            calls[5].reject(new Error('Unconfirmed processing modes'))
+            await settle()
+            expect(fetchError).toBe('Unconfirmed processing modes')
+            expect(fetching()).toBe(false)
+            expect(events()).toBeNull()
         }
     )
 
@@ -330,7 +349,7 @@ describe('usage visible consumers: R-457 R-643', () => {
                 topCredentials: [],
                 topApiKeys: [],
                 statusFilter: '',
-                speedFilter: '',
+                speedFilterKey: '',
                 searchQuery: '',
                 sortField: 'timestampMs',
                 sortDir: 'desc',

@@ -237,7 +237,7 @@ describe('request log lifecycle contracts', () => {
         }> = []
         apiClient.get = (async (url: string, config?: { params?: unknown }) => {
             seenRequests.push({ raw: false, url, params: config?.params })
-            return { content: 'preview', truncated: false, total_lines: 1 }
+            return Response.json({ content: 'preview', truncated: false, total_lines: 1 }).body
         }) as typeof apiClient.get
         apiClient.getRaw = (async (url: string, config?: { params?: unknown }) => {
             seenRequests.push({ raw: true, url, params: config?.params })
@@ -292,10 +292,8 @@ describe('usage request and export contracts', () => {
         expect(eventsCardSource).toContain('resolveUsageTokenMetrics(event.tokens)')
         expect(eventsCardSource).toContain('tokenMetrics.cacheHitTokens')
         expectSourceToContain(eventsCardSource, 'const pricingReceipt = event.pricing_receipt')
-        expectSourceToContain(
-            eventsCardSource,
-            "formatPricingReceiptTitle(pricingReceipt, event.cost_status === 'unpriced' ? null : cost, lang, t)"
-        )
+        expectSourceToContain(eventsCardSource, "const pricedCost = event.cost_status === 'unpriced' ? null : cost")
+        expectSourceToContain(eventsCardSource, 'formatPricingReceiptTitle(pricingReceipt, pricedCost, lang, t)')
         expectSourceToContain(
             eventsCardSource,
             // language=TEXT format=false

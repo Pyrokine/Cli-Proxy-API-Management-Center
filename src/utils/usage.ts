@@ -798,7 +798,7 @@ function formatHourLabel(date: Date, timeZone = getEffectiveTimezone()): string 
         timeZone,
     }).formatToParts(date)
     const value = (type: string) => parts.find(part => part.type === type)?.value ?? ''
-    return `${value('month')}-${value('day')} ${value('hour')}:00`
+    return `${value('month')}-${value('day')} ${value('hour')}:${value('minute')}`
 }
 
 function formatDayLabel(date: Date, timeZone = getEffectiveTimezone()): string {
@@ -960,28 +960,28 @@ function buildMultiGroupChartData(
     return { labels, datasets }
 }
 
+function formatSummaryBucketLabel(iso: string, granularity: 'hourly' | 'daily', timeZone?: string): string {
+    const parsed = parseTimestamp(iso)
+    if (!Number.isFinite(parsed)) {
+        return iso
+    }
+    const date = new Date(parsed)
+    return granularity === 'daily' ? formatDayLabel(date, timeZone) : formatHourLabel(date, timeZone)
+}
+
 export function buildTokenBreakdownChartData(
     summary: ApiUsageSummary,
     categoryLabels: Record<TokenCategory, string>,
-    timeZone = getEffectiveTimezone()
+    timeZone = getEffectiveTimezone(),
+    granularity = summary.period?.granularity ?? 'hourly'
 ): ChartData {
     const points = summary.time_series
     if (!points || points.length === 0) {
         return { labels: [], datasets: [] }
     }
 
-    const formatLabel = (iso: string): string => {
-        const parsed = parseTimestamp(iso)
-        if (!Number.isFinite(parsed)) {
-            return iso
-        }
-        const d = new Date(parsed)
-        const hasHour = iso.includes('T') && !iso.endsWith('T00:00:00Z')
-        return hasHour ? formatHourLabel(d, timeZone) : formatDayLabel(d, timeZone)
-    }
-
     return {
-        labels: points.map(pt => formatLabel(pt.time)),
+        labels: points.map(pt => formatSummaryBucketLabel(pt.time, granularity, timeZone)),
         datasets: TOKEN_BREAKDOWN_CATEGORIES.map(category => {
             const style = TOKEN_BREAKDOWN_COLORS[category]
             return {
@@ -1032,7 +1032,11 @@ export function buildChartDataFromSummary(
     metric: 'requests' | 'tokens' | 'cost',
     dimension: ChartDimension = 'total',
     aliases?: Record<string, string>,
-    timeZone = getEffectiveTimezone()
+    {
+        timeZone = getEffectiveTimezone(),
+        granularity = summary.period?.granularity ?? 'hourly',
+        totalLabel = 'All Models',
+    }: { timeZone?: string; granularity?: 'hourly' | 'daily'; totalLabel?: string } = {}
 ): ChartData {
     const extractValue = (pt: SummaryTimePoint): number | null => {
         if (metric === 'requests') {
@@ -1044,16 +1048,7 @@ export function buildChartDataFromSummary(
         return pt.cost ?? 0
     }
 
-    const formatLabel = (iso: string): string => {
-        const parsed = parseTimestamp(iso)
-        if (!Number.isFinite(parsed)) {
-            return iso
-        }
-        const d = new Date(parsed)
-        // 根据时间点间隔自动选择标签格式
-        const hasHour = iso.includes('T') && !iso.endsWith('T00:00:00Z')
-        return hasHour ? formatHourLabel(d, timeZone) : formatDayLabel(d, timeZone)
-    }
+    const formatLabel = (iso: string): string => formatSummaryBucketLabel(iso, granularity, timeZone)
 
     if (dimension === 'model') {
         return buildMultiGroupChartData(summary.time_series_by_model ?? {}, extractValue, formatLabel)
@@ -1104,7 +1099,8 @@ export function buildChartDataFromSummary(
         labels,
         datasets: [
             {
-                label: 'All Models',
+                id: 'total',
+                label: totalLabel,
                 data,
                 borderColor: style.border,
                 backgroundColor: ctx => buildAreaGradient(ctx, style.border, style.soft),
@@ -1261,7 +1257,7 @@ export function calculateStatusBarDataFromSummaryPoints(
  * 每个时间块代表窗口内的一个等长区间，用于展示成功/失败趋势
  */
 /**
- * 服务健康监测数据（由 ServiceHealthCard 基于 summary.time_series 计算，8×96 网格，每格 1 小时，最近 32 天）
+ * 服务健康监测数据（8 行网格，每格对应一个时间桶）
  */
 export interface ServiceHealthData {
     blocks: StatusBlockState[]

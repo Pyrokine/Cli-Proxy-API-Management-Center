@@ -207,11 +207,12 @@ describe('route decision trace parser', () => {
 describe('route decision request-log integration', () => {
     test('normalizes a pending request-log lifecycle response', async () => {
         const originalGet = apiClient.get
-        apiClient.get = (async () => ({
-            error: 'request log is still being published',
-            request_log_state: 'pending',
-            request_log_home_ip: '192.0.2.1',
-        })) as typeof apiClient.get
+        apiClient.get = (async () =>
+            Response.json({
+                error: 'request log is still being published',
+                request_log_state: 'pending',
+                request_log_home_ip: '192.0.2.1',
+            }).body) as typeof apiClient.get
         try {
             // noinspection ES6RedundantAwait
             await expect(logsApi.previewRequestLogById('request-id', 300, '192.0.2.1')).resolves.toEqual({
@@ -230,7 +231,7 @@ describe('route decision request-log integration', () => {
     test('normalizes all request-log lifecycle values and rejects unknown values', async () => {
         const originalGet = apiClient.get
         let responseState = ''
-        apiClient.get = (async () => ({ request_log_state: responseState })) as typeof apiClient.get
+        apiClient.get = (async () => Response.json({ request_log_state: responseState }).body) as typeof apiClient.get
         try {
             for (const state of [
                 'pending',
@@ -270,7 +271,10 @@ describe('route decision request-log integration', () => {
         const usageBarrier = hookSource.indexOf('const [eventsResult, authResult] = await Promise.allSettled([')
         expect(requestLogStart).toBeGreaterThan(-1)
         expect(usageBarrier).toBeGreaterThan(requestLogStart)
-        expectSourceToContain(hookSource, 'const resetRequestId = ++traceRequestIdRef.current')
+        expectSourceToContain(
+            hookSource,
+            '++traceRequestIdRef.current\nconst resetRequestId = traceRequestIdRef.current'
+        )
         expect(hookSource).toContain("requestId ? 'loading' : 'missing_request_id'")
         expect(hookSource).toContain('setRequestLogHomeIp(resolvedHomeIp)')
         expect(hookSource).toContain("setRouteDecisionTrace(createRouteDecisionTraceState('idle'))")

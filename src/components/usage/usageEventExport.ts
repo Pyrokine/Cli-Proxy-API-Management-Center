@@ -30,7 +30,6 @@ export async function createUsageEventExport({
     const parts: BlobPart[] = format === 'csv' ? [`${csvHeader.join(',')}\n`] : ['[']
     let currentPage = 1
     let exportedCount = 0
-    let firstJsonEvent = true
 
     while (true) {
         if (signal.aborted) {
@@ -51,10 +50,7 @@ export async function createUsageEventExport({
             const pageEvents = data.events.map((event, index) =>
                 JSON.stringify(formatJsonEvent(event, exportedCount + index))
             )
-            if (pageEvents.length) {
-                parts.push(`${firstJsonEvent ? '' : ','}${pageEvents.join(',')}`)
-                firstJsonEvent = false
-            }
+            parts.push(`${exportedCount === 0 ? '' : ','}${pageEvents.join(',')}`)
         }
 
         exportedCount += data.events.length

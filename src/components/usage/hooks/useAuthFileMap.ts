@@ -15,7 +15,7 @@ export function useAuthFileMap(enabled = true) {
 
     useEffect(() => {
         if (!enabled) {
-            return
+            return undefined
         }
         let cancelled = false
         const raf = requestAnimationFrame(() => {
@@ -46,11 +46,11 @@ export function useAuthFileMap(enabled = true) {
                     if (!rawName && !authIndex) {
                         return
                     }
-                    const displayName =
-                        formatAuthFileDisplayName(rawName || authIndex || '') || rawName || authIndex || ''
+                    const name = rawName || authIndex || ''
+                    const displayName = formatAuthFileDisplayName(name) || name
                     const info: CredentialInfo = {
                         name: displayName,
-                        rawName: rawName || authIndex || '',
+                        rawName: name,
                         type: (file.type || file.provider || '').toString(),
                     }
                     register(rawName, info)

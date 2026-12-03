@@ -54,13 +54,11 @@ export function UsageBackupPasswordDialog({
             await action.onConfirm(password)
             onClose()
         } catch (cause: unknown) {
-            setError(
-                action.generation === apiClient.getAuthGeneration()
-                    ? cause instanceof Error
-                        ? cause.message
-                        : String(cause)
-                    : t('common.connection_changed')
-            )
+            if (action.generation === apiClient.getAuthGeneration()) {
+                setError(cause instanceof Error ? cause.message : String(cause))
+            } else {
+                setError(t('common.connection_changed'))
+            }
         } finally {
             setSubmitting(false)
         }
