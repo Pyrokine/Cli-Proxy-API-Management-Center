@@ -8,6 +8,7 @@
 
 - Previous fork release: v1.29.5-aug.1 (`429f57c6548314df261ceff52d45eaa808ea4cf3`)
 - Upstream base: v1.29.5; this patch contains fork fixes
+- Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
 
 ### English
 
