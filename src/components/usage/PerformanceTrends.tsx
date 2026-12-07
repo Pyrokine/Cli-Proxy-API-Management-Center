@@ -1,5 +1,6 @@
 import { CardSkeleton } from '@/components/common/CardSkeleton'
 import type { UsagePerformance } from '@/services/api/usage'
+import { useThemeStore } from '@/stores/useThemeStore'
 import { useTimezoneStore } from '@/stores/useTimezoneStore'
 import { formatCompactNumber, METRIC_COLORS } from '@/utils/usage'
 import { buildChartOptions } from '@/utils/usage/chartConfig'
@@ -55,6 +56,8 @@ export function PerformanceTrends({
     granularity,
     isMobile = false,
 }: PerformanceTrendsProps) {
+    // Canvas options read CSS theme colors during render.
+    useThemeStore(state => state.resolvedTheme)
     const { t, i18n } = useTranslation()
     const timezone = useTimezoneStore(state => state.timezone)
     const [stat, setStat] = useState<PerformanceStat>('mean')

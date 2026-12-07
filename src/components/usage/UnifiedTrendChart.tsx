@@ -2,6 +2,7 @@ import { BusyOverlay } from '@/components/common/BusyOverlay'
 import { CardSkeleton } from '@/components/common/CardSkeleton'
 import pageStyles from '@/pages/UsagePage.module.scss'
 import type { UsageSummary } from '@/services/api/usage'
+import { useThemeStore } from '@/stores/useThemeStore'
 import { useTimezoneStore } from '@/stores/useTimezoneStore'
 import { formatUnixTimestamp } from '@/utils/format'
 import {
@@ -56,6 +57,8 @@ export function UnifiedTrendChart({
     isMobile = false,
     metric: fixedMetric,
 }: UnifiedTrendChartProps) {
+    // Canvas options read CSS theme colors during render.
+    useThemeStore(state => state.resolvedTheme)
     const timezone = useTimezoneStore(state => state.timezone)
     const { t, i18n } = useTranslation()
     const [internalMetric, setInternalMetric] = useState<Metric>('requests')
@@ -141,7 +144,7 @@ export function UnifiedTrendChart({
         return full ? (full.split(' ')[0] ?? full) : ''
     }, [summary, i18n.language])
 
-    const chartOptions = useMemo((): ChartOptions<'line'> => {
+    const chartOptions = ((): ChartOptions<'line'> => {
         const base = buildChartOptions({
             period,
             labels: chartData.labels,
@@ -188,7 +191,7 @@ export function UnifiedTrendChart({
                 },
             },
         }
-    }, [period, chartData.labels, isMobile, metric, i18n.language, t])
+    })()
 
     // Empty series renders a flat zero line so the card keeps its visual rhythm
     // instead of collapsing. spanGaps:false draws real gaps for null points.

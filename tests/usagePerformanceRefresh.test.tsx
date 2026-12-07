@@ -74,6 +74,7 @@ function performanceReader() {
 const PerformanceTrends = sourceCallback<typeof PerformanceTrendsComponent>(trendFile, 'PerformanceTrends', {
     React,
     useTranslation: () => ({ t, i18n: { language: 'en' } }),
+    useThemeStore: () => 'light',
     useTimezoneStore: () => 'UTC',
     useMemo: immediately,
     useState: (value: unknown) => [value, noop],

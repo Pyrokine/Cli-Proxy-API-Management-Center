@@ -536,13 +536,11 @@ describe('frontend credential and usage remediation', () => {
     })
 
     test('formats eleven small cost-axis ticks with eleven distinct labels', () => {
-        const options = sourceCallback<
-            () => {
-                scales: {
-                    y: { ticks: { callback: (value: number, index: number, ticks: { value: number }[]) => string } }
-                }
+        const options = sourceInitializer<{
+            scales: {
+                y: { ticks: { callback: (value: number, index: number, ticks: { value: number }[]) => string } }
             }
-        >('components/usage/UnifiedTrendChart.tsx', 'chartOptions', {
+        }>('components/usage/UnifiedTrendChart.tsx', 'chartOptions', {
             // noinspection JSUnusedGlobalSymbols
             buildChartOptions: () => ({}),
             period: 'hour',
@@ -551,7 +549,7 @@ describe('frontend credential and usage remediation', () => {
             metric: 'cost',
             i18n: { language: 'en' },
             t: (key: string) => key,
-        })()
+        })
         const ticks = Array.from({ length: 11 }, (_, index) => ({ value: index * 0.002 }))
         const labels = ticks.map((tick, index) => options.scales.y.ticks.callback(tick.value, index, ticks))
         expect(new Set(labels).size).toBe(11)
