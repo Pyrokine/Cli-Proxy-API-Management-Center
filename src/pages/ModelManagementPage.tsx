@@ -1870,7 +1870,7 @@ export function ModelManagementPage() {
                     refreshingText={t('common.loading')}
                     colGroup={
                         <colgroup>
-                            <col className={styles.modelTreeCol} />
+                            <col />
                             <col className={styles.enabledCol} />
                             <col className={styles.requestableCol} />
                             <col className={styles.speedCol} />
