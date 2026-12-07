@@ -4,6 +4,13 @@
 
 import i18n from '@/i18n'
 import type { ManagementMutationReceipt } from '@/types/api'
+import {
+    activeConfigYaml,
+    decodeConfigYamlBytes,
+    encodeConfigYamlBytes,
+    validateConfigYamlStream,
+    type ConfigYamlEncoding,
+} from '@/utils/configYaml'
 import { getOAuthModelAliasIssues } from '@/utils/oauthModelAlias'
 import { parseDocument } from 'yaml'
 import { apiClient, mutationReceiptError, reconcileMutationFailure } from './client'
@@ -22,6 +29,7 @@ interface ConfigValidationResult {
 interface ConfigYamlSnapshot {
     content: string
     etag: string
+    encoding?: ConfigYamlEncoding
 }
 
 interface ConfigYamlSaveResult {
@@ -40,37 +48,42 @@ export function normalizeConfigYamlSaveResult(data: unknown): ConfigYamlSaveResu
     return { cleanupError: cleanupError.trim() }
 }
 
-function configYamlContent(data: unknown): string {
+function configYamlContent(data: unknown): Pick<ConfigYamlSnapshot, 'content' | 'encoding'> {
     if (typeof data === 'string') {
-        return data
+        return { content: data, encoding: 'utf-8' }
     }
-    if (data === undefined || data === null) {
-        return ''
+    if (data instanceof ArrayBuffer || data instanceof Uint8Array) {
+        return decodeConfigYamlBytes(data)
     }
-    return String(data)
+    throw new Error('Invalid configuration byte response')
 }
 
 export const configFileApi = {
     async fetchConfigYaml(): Promise<ConfigYamlSnapshot> {
         const response = await apiClient.getRaw('/config.yaml', {
-            responseType: 'text',
+            responseType: 'arraybuffer',
             headers: { Accept: 'application/yaml, text/yaml, text/plain' },
         })
         const etag = response.headers.etag
         return {
-            content: configYamlContent(response.data),
+            ...configYamlContent(response.data),
             etag: typeof etag === 'string' ? etag : '',
         }
     },
 
-    async saveConfigYaml(content: string, etag: string): Promise<ConfigYamlSaveResult> {
+    async saveConfigYaml(
+        content: string,
+        etag: string,
+        encoding: ConfigYamlEncoding = 'utf-8'
+    ): Promise<ConfigYamlSaveResult> {
         if (!/^"[^"\s]+"$/.test(etag)) {
             throw Object.assign(new Error('Missing or invalid configuration ETag'), { status: 428 })
         }
         let receipt: ManagementMutationReceipt | undefined
         let result: unknown
         try {
-            result = await apiClient.put<unknown>('/config.yaml', content, {
+            validateConfigYamlStream(content)
+            result = await apiClient.put<unknown>('/config.yaml', encodeConfigYamlBytes(content, encoding), {
                 headers: {
                     'Content-Type': 'application/yaml',
                     Accept: 'application/json, text/plain, */*',
@@ -93,17 +106,26 @@ export const configFileApi = {
         return { ...normalizeConfigYamlSaveResult(result), ...(receipt ? { mutation: receipt } : {}) }
     },
 
-    async validateConfigYaml(content: string, baseline?: string): Promise<ConfigValidationResult> {
-        const result = await apiClient.post<ConfigValidationResult>('/config.yaml/validate', content, {
-            headers: {
-                'Content-Type': 'application/yaml',
-                Accept: 'application/json',
-            },
-        })
+    async validateConfigYaml(
+        content: string,
+        baseline?: string,
+        encoding: ConfigYamlEncoding = 'utf-8'
+    ): Promise<ConfigValidationResult> {
+        validateConfigYamlStream(content)
+        const result = await apiClient.post<ConfigValidationResult>(
+            '/config.yaml/validate',
+            encodeConfigYamlBytes(content, encoding),
+            {
+                headers: {
+                    'Content-Type': 'application/yaml',
+                    Accept: 'application/json',
+                },
+            }
+        )
         if (!result.valid || baseline === undefined) {
             return result
         }
-        const current = parseDocument(content, { merge: true })
+        const current = parseDocument(activeConfigYaml(content), { merge: true })
         if (current.errors.length) {
             throw new Error(current.errors[0].message)
         }
@@ -111,7 +133,7 @@ export const configFileApi = {
         if (currentAliases === undefined) {
             return result
         }
-        const original = parseDocument(baseline, { merge: true })
+        const original = parseDocument(activeConfigYaml(baseline), { merge: true })
         const originalAliases = original.errors.length
             ? undefined
             : (original.toJS() as Record<string, unknown> | null)?.['oauth-model-alias']

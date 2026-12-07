@@ -326,6 +326,7 @@ export type VisualConfigValues = {
     routingStrategy: 'round-robin' | 'weighted-round-robin' | 'quota-aware' | 'fill-first'
     routingSessionAffinity: boolean
     routingSessionAffinitySubagents: boolean
+    routingSessionAffinityRebindOnModels: string[]
     routingSessionAffinityTTL: string
     wsAuth: boolean
     antigravitySensitiveWords: string[]
@@ -444,6 +445,7 @@ export const DEFAULT_VISUAL_VALUES: VisualConfigValues = {
     routingStrategy: 'round-robin',
     routingSessionAffinity: false,
     routingSessionAffinitySubagents: true,
+    routingSessionAffinityRebindOnModels: [],
     routingSessionAffinityTTL: '',
     wsAuth: true,
     antigravitySensitiveWords: [],

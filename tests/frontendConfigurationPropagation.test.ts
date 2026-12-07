@@ -1,3 +1,4 @@
+import { encodeConfigYamlBytes } from '@/utils/configYaml'
 import { getVisualConfigSectionId, searchConfigFields } from '@/components/config/configSearchIndex'
 import { OAuthConfigFields } from '@/components/config/OAuthConfigFields'
 import { RequestScopedErrorsField } from '@/components/providers/CredentialOverrideFields'
@@ -1238,7 +1239,11 @@ test('OAuth alias rename updates each provider once and preserves metadata and c
         expect((await configFileApi.validateConfigYaml(content, baseline)).valid).toBe(true)
         await configFileApi.saveConfigYaml(content, '"alias-etag"')
         expect(put.mock.calls).toHaveLength(1)
-        expect(put.mock.calls[0]).toMatchObject(['/config.yaml', content, { headers: { 'If-Match': '"alias-etag"' } }])
+        expect(put.mock.calls[0]).toMatchObject([
+            '/config.yaml',
+            encodeConfigYamlBytes(content),
+            { headers: { 'If-Match': '"alias-etag"' } },
+        ])
     } finally {
         post.mockRestore()
         put.mockRestore()
@@ -1626,3 +1631,106 @@ for (const action of ['cancel', 'unchanged', 'disabled', 'changed-source']) {
         }
     })
 }
+
+test('model rebind exceptions retain exact identifiers, duplicates, comments and concurrent-list protection', () => {
+    const source =
+        'routing:\n  session-affinity-rebind-on: quota\n  session-affinity-rebind-on-models:\n    - 001 # keep identifier\n    - +400\n    - TRUE\n    - model(8192)\n    - dup\n    - dup\nexact: 9223372036854775807\n'
+    const decoded = decodeVisualConfigYaml(source)
+    expect(decoded.values.routingSessionAffinityRebindOnModels).toEqual([
+        '001',
+        '+400',
+        'TRUE',
+        'model(8192)',
+        'dup',
+        'dup',
+    ])
+    const next = {
+        ...decoded.values,
+        routingSessionAffinityRebindOnModels: [...decoded.values.routingSessionAffinityRebindOnModels, 'new-model'],
+    }
+    const result = encodeVisualConfigYaml(source, next, decoded.values, decoded.apiKeysStorage, source)
+    expect(parse(result).routing['session-affinity-rebind-on-models']).toEqual(
+        next.routingSessionAffinityRebindOnModels
+    )
+    expect(result).toContain('# keep identifier')
+    expect(result).toContain('9223372036854775807')
+    expect(parse(result).routing['session-affinity-rebind-on']).toBe('quota')
+    expect(() =>
+        encodeVisualConfigYaml(
+            source.replace('- +400', '- remote-change'),
+            next,
+            decoded.values,
+            decoded.apiKeysStorage,
+            source
+        )
+    ).toThrow('changed on the server')
+    const cleared = encodeVisualConfigYaml(
+        source,
+        { ...decoded.values, routingSessionAffinityRebindOnModels: [] },
+        decoded.values,
+        decoded.apiKeysStorage,
+        source
+    )
+    expect(parse(cleared).routing).toEqual({ 'session-affinity-rebind-on': 'quota' })
+    const shared = 'shared: &models [model-a]\nrouting: {session-affinity-rebind-on-models: *models}\n'
+    const loaded = decodeVisualConfigYaml(shared)
+    expect(() =>
+        encodeVisualConfigYaml(
+            shared,
+            { ...loaded.values, routingSessionAffinityRebindOnModels: ['edited'] },
+            loaded.values,
+            loaded.apiKeysStorage,
+            shared
+        )
+    ).toThrow()
+})
+
+test('catalog sources and normalized Claude TTL stay separate from model-catalog.models and unknown heartbeat YAML', () => {
+    const source =
+        'models-catalog-source: https://old.example.invalid/catalog.json\ncodex-models-catalog-source: /srv/codex.json\ndevin-models-catalog-source: /srv/devin.json\nmodel-catalog: {models: [{name: kept, enabled: false}]}\nstreaming: {keepalive-seconds: 4, send-keepalive-before-ft: true}\nclaude: {cloak-cache-ttl: 5m}\n'
+    for (const value of [
+        'http://192.168.1.2/catalog.json',
+        'https://[fe80::1%25eth0]/models.json',
+        '/srv/custom.json',
+        'C:\\catalog\\models.json',
+        '\\\\server\\share\\models.json',
+    ]) {
+        const decoded = decodeVisualConfigYaml(source)
+        const next = {
+            ...decoded.values,
+            yamlFieldEdits: { 'models-catalog-source': value, 'claude.cloak-cache-ttl': ' 1H ' },
+        }
+        const result = parse(encodeVisualConfigYaml(source, next, decoded.values, decoded.apiKeysStorage, source))
+        expect(result['models-catalog-source']).toBe(value)
+        expect(result['codex-models-catalog-source']).toBe('/srv/codex.json')
+        expect(result['devin-models-catalog-source']).toBe('/srv/devin.json')
+        expect(result['model-catalog'].models).toEqual([{ name: 'kept', enabled: false }])
+        expect(result.streaming).toEqual({ 'keepalive-seconds': 4, 'send-keepalive-before-ft': true })
+        expect(result.claude['cloak-cache-ttl']).toBe('1h')
+    }
+    const decoded = decodeVisualConfigYaml(source)
+    for (const value of ['relative/models.json', 'ftp://example.invalid/models.json', 'javascript:invalid']) {
+        expect(() =>
+            encodeVisualConfigYaml(
+                source,
+                { ...decoded.values, yamlFieldEdits: { 'models-catalog-source': value } },
+                decoded.values,
+                decoded.apiKeysStorage,
+                source
+            )
+        ).toThrow('HTTP(S)')
+    }
+    for (const key of ['models-catalog-source', 'codex-models-catalog-source', 'devin-models-catalog-source']) {
+        expect(
+            parse(
+                encodeVisualConfigYaml(
+                    source,
+                    { ...decoded.values, yamlFieldEdits: { [key]: '' } },
+                    decoded.values,
+                    decoded.apiKeysStorage,
+                    source
+                )
+            )
+        ).not.toHaveProperty(key)
+    }
+})

@@ -160,6 +160,13 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         keywords: ['api key', 'apikey', 'token', 'quota', 'policy', 'provider', 'canonical model', 'mapping'],
     },
 
+    {
+        fieldId: 'routingSessionAffinityRebindOnModels',
+        sectionId: 'network',
+        labelKey: 'config_management.yaml_fields.session_affinity_rebind_on_models_label',
+        hintKey: 'config_management.yaml_fields.session_affinity_rebind_on_models_hint',
+        yamlKeys: ['routing', 'session-affinity-rebind-on-models'],
+    },
     { fieldId: 'proxyUrl', sectionId: 'network', labelKey: L('sections.network.proxy_url'), yamlKeys: ['proxy-url'] },
     {
         fieldId: 'requestRetry',

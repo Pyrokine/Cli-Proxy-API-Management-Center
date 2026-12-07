@@ -14,6 +14,7 @@ import type { ModelCatalogRow } from '@/services/api/models'
 import { encodePluginConfigPatch, pluginConfigFieldMatches } from '@/services/api/pluginConfigJSON'
 import type { PluginEntry } from '@/services/api/plugins'
 import { EMPTY_API_KEY_MODEL_RULE, isApiKeyModelRuleEmpty } from '@/types/visualConfig'
+import { encodeConfigYamlBytes } from '@/utils/configYaml'
 import { getErrorMessage } from '@/utils/helpers'
 import { calculateStatusBarDataFromSummaryPoints, rateToColor } from '@/utils/usage'
 import { isValidApiKey } from '@/utils/validation'
@@ -288,10 +289,10 @@ test(
         try {
             expect((await configFileApi.validateConfigYaml(yaml)).valid).toBe(true)
             await configFileApi.saveConfigYaml(yaml, '"synthetic-etag"')
-            expect(post.mock.calls[0]?.[1]).toBe(yaml)
+            expect(post.mock.calls[0]?.[1]).toEqual(encodeConfigYamlBytes(yaml))
             expect(put.mock.calls[0]).toMatchObject([
                 '/config.yaml',
-                yaml,
+                encodeConfigYamlBytes(yaml),
                 { headers: { 'If-Match': '"synthetic-etag"' } },
             ])
         } finally {
@@ -868,10 +869,10 @@ for (const schema of nestedSchemas) {
             try {
                 expect((await configFileApi.validateConfigYaml(yaml)).valid).toBe(true)
                 await configFileApi.saveConfigYaml(yaml, '"structured-etag"')
-                expect(post.mock.calls[0]?.[1]).toBe(yaml)
+                expect(post.mock.calls[0]?.[1]).toEqual(encodeConfigYamlBytes(yaml))
                 expect(put.mock.calls[0]).toMatchObject([
                     '/config.yaml',
-                    yaml,
+                    encodeConfigYamlBytes(yaml),
                     { headers: { 'If-Match': '"structured-etag"' } },
                 ])
             } finally {
@@ -1131,7 +1132,7 @@ test(
                 const result = await configFileApi.validateConfigYaml(candidate, baseline)
                 expect(result.valid).toBe(false)
                 expect(result.errors[0].field).toBe('oauth-model-alias')
-                expect(post.mock.calls[post.mock.calls.length - 1]?.[1]).toBe(candidate)
+                expect(post.mock.calls[post.mock.calls.length - 1]?.[1]).toEqual(encodeConfigYamlBytes(candidate))
             }
             expect((await configFileApi.validateConfigYaml('oauth-model-alias: {codex: []}\n', baseline)).valid).toBe(
                 true

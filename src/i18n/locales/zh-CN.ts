@@ -2098,6 +2098,19 @@ export default {
         oauth_alias_source_scope: '此处只编辑 oauth-model-alias 配置',
         oauth_aliases_changed: 'OAuth 模型别名已更新，草稿已保留，重新读取后再保存',
         yaml_fields: {
+            session_affinity_rebind_on_models_label: '始终保留凭证绑定的模型',
+            session_affinity_rebind_on_models_hint: '命中的模型始终沿用原绑定凭证，其他模型使用现有重绑策略',
+            models_catalog_source_label: '通用模型目录来源',
+            codex_models_catalog_source_label: 'Codex 模型目录来源',
+            devin_models_catalog_source_label: 'Devin 模型目录来源',
+            models_catalog_source_hint:
+                '填写 HTTP(S) 地址或服务端绝对文件路径，留空使用默认来源，URL 继续受服务端公网目标检查约束',
+            claude_cloak_cache_ttl_label: 'Claude 自动缓存时长',
+            claude_cloak_cache_ttl_hint: '只影响服务新增的缓存标记，留空使用默认时长',
+            codex_models_catalog_source_hint:
+                '填写 HTTP(S) 地址或服务端绝对文件路径，留空使用默认来源，URL 继续受服务端公网目标检查约束',
+            devin_models_catalog_source_hint:
+                '填写 HTTP(S) 地址或服务端绝对文件路径，留空使用默认来源，URL 继续受服务端公网目标检查约束',
             deployment_settings: '部署与兼容设置',
             request_body_limit_label: '请求正文上限（字节）',
             request_body_limit_hint:
@@ -2969,6 +2982,7 @@ export default {
         refresh_all_credentials: '刷新全部凭证',
     },
     system_info: {
+        catalog_sources_edit: '配置目录来源',
         rate_limit_column_count: '封禁次数',
         rate_limit_column_event: '事件',
         rate_limit_column_time: '发生时间',

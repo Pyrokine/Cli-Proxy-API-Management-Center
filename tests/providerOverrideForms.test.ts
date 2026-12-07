@@ -615,6 +615,61 @@ test('shared provider form disables saving an invalid model draft', () => {
     expect(canSave(invalid)).toBe(false)
 })
 
+test('Vertex rules reach create and sparse PATCH while its model serializer stays unchanged', async () => {
+    const options = pageBinding<EditOptions>('AiProvidersVertexEditPage', 'editOptions')
+    const rules = [{ status: 429, match: ['overloaded'], matchRegex: ['(?i)quota\\s+limit'], action: 'stop' }]
+    const previous: ProviderKeyConfig = {
+        ...original,
+        openAPI: false,
+        interactions: true,
+        models: [{ name: 'vertex-model', 'future-model': { keep: true } }],
+    }
+    const form = options.configToForm(previous as typeof original)
+    const updated = { ...form, requestScopedErrors: rules, disableCooling: false, requestRetry: 0 }
+    expect(options.buildSignature(updated)).not.toBe(options.buildSignature(form))
+    const payload = options.formToPayload(updated)
+    expect(payload.requestScopedErrors).toEqual(rules)
+    const read = spyOn(providersApi, 'getVertexConfigs').mockResolvedValue([previous])
+    const restoreTransport = mockProviderWriteTransport()
+    const post = spyOn(apiClient, 'post')
+    const patch = spyOn(apiClient, 'patch')
+    try {
+        await providersApi.createVertexConfig(payload)
+        expect(post.mock.calls[0]?.[1]).toMatchObject({
+            'request-scoped-errors': [
+                { status: 429, match: ['overloaded'], 'match-regexr': ['(?i)quota\\s+limit'], action: 'stop' },
+            ],
+            'disable-cooling': false,
+            'request-retry': 0,
+            openapi: false,
+            models: [{ name: 'vertex-model', 'future-model': { keep: true } }],
+        })
+        await options.updateConfig(0, payload, previous)
+        expect((patch.mock.calls[0]?.[1] as { value: object }).value).toEqual({
+            'request-scoped-errors': [
+                { status: 429, match: ['overloaded'], 'match-regexr': ['(?i)quota\\s+limit'], action: 'stop' },
+            ],
+            'disable-cooling': false,
+            'request-retry': 0,
+        })
+        const loaded = { ...previous, requestScopedErrors: rules }
+        read.mockResolvedValue([loaded])
+        for (const requestScopedErrors of [[], undefined]) {
+            await options.updateConfig(0, { ...loaded, requestScopedErrors }, loaded)
+            expect((patch.mock.calls[patch.mock.calls.length - 1]?.[1] as { value: object }).value).toEqual({
+                'request-scoped-errors': [],
+            })
+        }
+        await providersApi.createVertexConfig({ ...previous, requestScopedErrors: [] })
+        expect(post.mock.calls[post.mock.calls.length - 1]?.[1]).toHaveProperty('request-scoped-errors', [])
+    } finally {
+        restoreTransport()
+        read.mockRestore()
+        post.mockRestore()
+        patch.mockRestore()
+    }
+})
+
 describe('shared override controls', () => {
     const fields = sourceCallback<
         (

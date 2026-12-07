@@ -69,6 +69,7 @@ export function AiProvidersVertexEditPage() {
             weight: form.weight,
             disableCooling: form.disableCooling,
             requestRetry: form.requestRetry,
+            requestScopedErrors: form.requestScopedErrors,
             prefix: form.prefix?.trim() || undefined,
             baseUrl: (form.baseUrl ?? '').trim() || undefined,
             proxyUrl: form.proxyUrl?.trim() || undefined,
@@ -124,7 +125,6 @@ export function AiProvidersVertexEditPage() {
                 form={form}
                 setForm={setForm}
                 disabled={disabled}
-                supportsErrorRules={false}
                 apiKeyLabel={t('ai_providers.vertex_add_modal_key_label')}
                 apiKeyPlaceholder={t('ai_providers.vertex_add_modal_key_placeholder')}
                 baseUrlLabel={t('ai_providers.vertex_add_modal_url_label')}

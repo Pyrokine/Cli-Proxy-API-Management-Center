@@ -10,6 +10,7 @@ import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { parse, parseDocument } from 'yaml'
 import { sourceCallback, sourceInitializer } from './sourceCallbacks'
+import { expectSourceToContain } from './sourceContractAssertions'
 
 const editor = readFileSync(new URL('../src/components/config/VisualConfigEditorBlocks.tsx', import.meta.url), 'utf8')
 const card = editor.slice(editor.indexOf('export const ApiKeysCardEditor'))
@@ -344,8 +345,24 @@ describe('API key alias editor contracts', () => {
 
     test('retains config validation, ETag and visible save failures', () => {
         const page = readFileSync(new URL('../src/pages/ConfigPage.tsx', import.meta.url), 'utf8')
-        expect(page).toContain('configFileApi.validateConfigYaml(nextMergedYaml, latestServerYaml)')
-        expect(page).toContain('configFileApi.validateConfigYaml(nextMergedYaml, latestSnapshot.content)')
+        expectSourceToContain(
+            page,
+            `configFileApi.scopedToAliases
+                ? await configFileApi.validateConfigYaml(nextMergedYaml)
+                : await configFileApi.validateConfigYaml(
+                    nextMergedYaml,
+                    latestServerYaml,
+                    ...(latestSnapshot.encoding ? ([latestSnapshot.encoding] as const) : [])
+                )`
+        )
+        expectSourceToContain(
+            page,
+            `await configFileApi.validateConfigYaml(
+                nextMergedYaml,
+                latestSnapshot.content,
+                ...(latestSnapshot.encoding ? ([latestSnapshot.encoding] as const) : [])
+            )`
+        )
         expect(page).toContain('serverEtag: latestSnapshot.etag')
         expect(page).toContain("t('notification.save_failed')")
         expect(card).toContain('aliasConfigError')

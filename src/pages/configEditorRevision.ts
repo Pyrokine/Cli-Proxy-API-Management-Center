@@ -1,3 +1,6 @@
+import type { ChangeSet } from '@codemirror/state'
+import { applyConfigSourceChanges, mergeConfigYamlSuffix } from '@/utils/configYaml'
+
 export type ConfigRevisionSnapshot = Readonly<{
     authGeneration: number
     serverRevision: number
@@ -66,8 +69,14 @@ export class ConfigEditorRevisionState {
         return yaml
     }
 
-    editSource(source: string): boolean {
-        const yaml = restoreSourceLineEndings(source, this.sourceViewBaseline)
+    get sourceYaml(): string {
+        return this.sourceText
+    }
+
+    editSource(source: string, changes?: ChangeSet): boolean {
+        const yaml = changes
+            ? applyConfigSourceChanges(this.sourceText, changes)
+            : restoreSourceLineEndings(source, this.sourceViewBaseline)
         if (yaml === this.sourceText) {
             return false
         }
@@ -94,10 +103,10 @@ export class ConfigEditorRevisionState {
             if (mode !== 'source') {
                 throw new Error('Unsaved source edits must be saved or discarded before visual editing')
             }
-            return restoreSourceLineEndings(this.sourceText, latestServerYaml)
+            return mergeConfigYamlSuffix(this.sourceText, this.sourceBaseYaml, latestServerYaml)
         }
         if (mode === 'source' && this.sourceNeedsReload) {
-            return restoreSourceLineEndings(this.sourceText, latestServerYaml)
+            return mergeConfigYamlSuffix(this.sourceText, this.sourceBaseYaml, latestServerYaml)
         }
         return applyVisualChanges(latestServerYaml)
     }

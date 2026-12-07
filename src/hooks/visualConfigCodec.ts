@@ -22,6 +22,15 @@ import type {
     YamlConfigPath,
 } from '@/types/visualConfig'
 import { isApiKeyModelRuleEmpty, PAYLOAD_REPLACE_ROLES } from '@/types/visualConfig'
+import {
+    activeConfigYaml,
+    applyConfigSourceChanges,
+    configYamlParseText,
+    joinConfigYamlStream,
+    splitConfigYamlStream,
+} from '@/utils/configYaml'
+import { diff } from '@codemirror/merge'
+import { ChangeSet } from '@codemirror/state'
 import { rewriteModelMetadataForYaml } from '@/utils/modelMetadata'
 import {
     getOAuthErrorRuleIssues,
@@ -296,7 +305,7 @@ function parseYamlBlockText(value: string): unknown {
 const DECIMAL_PAYLOAD_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
 
 function parseConfigDocument(value: string): YamlDocument {
-    const doc = parseDocument(value, {
+    const doc = parseDocument(configYamlParseText(value), {
         intAsBigInt: true,
         merge: true,
         customTags: tags =>
@@ -351,7 +360,11 @@ const RESTART_CONFIG_FIELDS = [
 export function getConfigRestartFields(previousYaml: string, nextYaml: string): string[] {
     const read = (source: string) => {
         try {
-            const document = parseDocument(source, { intAsBigInt: true, merge: true, uniqueKeys: false })
+            const document = parseDocument(activeConfigYaml(source), {
+                intAsBigInt: true,
+                merge: true,
+                uniqueKeys: false,
+            })
             return document.errors.length ? undefined : ((document.toJS() ?? {}) as unknown)
         } catch {
             // An unreadable previous file must remain repairable from source mode.
@@ -401,7 +414,9 @@ function readYamlFieldValue(field: YamlConfigField, raw: unknown, literal?: stri
     }
     if (field.kind === 'string') {
         if (field.choices) {
-            return typeof raw === 'string' && field.choices.includes(raw) ? raw : undefined
+            const value =
+                field.id === 'claude.cloak-cache-ttl' && typeof raw === 'string' ? raw.trim().toLowerCase() : raw
+            return typeof value === 'string' && field.choices.includes(value) ? value : undefined
         }
         if (typeof raw === 'string') {
             return raw
@@ -419,6 +434,19 @@ function readYamlFieldValue(field: YamlConfigField, raw: unknown, literal?: stri
         }
     }
     return undefined
+}
+
+function isModelCatalogSource(value: string): boolean {
+    const source = value.trim()
+    if (!source || /^(?:\/|[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/i.test(source)) {
+        return true
+    }
+    try {
+        const url = new URL(source.replace(/\[([0-9a-f:.]+)%(?:25)?[^\]]+\]/i, '[$1]'))
+        return ['http:', 'https:'].includes(url.protocol) && Boolean(url.hostname) && !url.username && !url.password
+    } catch {
+        return false
+    }
 }
 
 const MAX_RESPONSE_COMPRESSION_BYTES = 65_536
@@ -500,7 +528,7 @@ function readYamlConfigFields(doc: YamlDocument, parsed: unknown): YamlConfigFie
         }
         const node = doc.getIn(path, true)
         const parentIsShared =
-            field.editable &&
+            (field.editable || field.target === 'routingSessionAffinityRebindOnModels') &&
             path.some((_, index) => {
                 const parentPath = path.slice(0, index)
                 const parent = index === 0 ? doc.contents : doc.getIn(parentPath, true)
@@ -560,7 +588,10 @@ function readYamlConfigFields(doc: YamlDocument, parsed: unknown): YamlConfigFie
         } else if (field.statusOnly) {
             state = { source }
         } else if (field.kind === 'list') {
-            state = Array.isArray(raw) ? { source, size: raw.length } : { source: 'unsupported' }
+            const modelExceptions = field.id === 'routing.session-affinity-rebind-on-models'
+            const validModelList =
+                !modelExceptions || (isSeq(node) && node.items.every(item => isScalar(item) && item.value !== null))
+            state = Array.isArray(raw) && validModelList ? { source, size: raw.length } : { source: 'unsupported' }
         } else if (field.kind === 'object') {
             const mapping = asRecord(raw)
             state = mapping ? { source, size: Object.keys(mapping).length } : { source: 'unsupported' }
@@ -622,7 +653,7 @@ function readYamlConfigFields(doc: YamlDocument, parsed: unknown): YamlConfigFie
 }
 
 export function readVisualYamlFieldCatalog(yaml: string): YamlConfigFieldStates {
-    const document = parseConfigDocument(yaml)
+    const document = parseConfigDocument(activeConfigYaml(yaml))
     if (document.contents !== null && !isMap(document.contents)) {
         throw new Error('Configuration must be a YAML map')
     }
@@ -682,6 +713,18 @@ function areLiveICEServersEqual(left: CodexLiveICEServerDraft[], right: CodexLiv
     )
 }
 
+function readStringListInDoc(doc: YamlDocument, path: string[]): string[] {
+    const node = doc.getIn(path, true)
+    const sequence = isAlias(node) ? node.resolve(doc) : node
+    return isSeq(sequence)
+        ? sequence.items.flatMap(item =>
+              isScalar(item) && item.value !== null
+                  ? [typeof item.value === 'string' ? item.value : (item.source ?? String(item.value))]
+                  : []
+          )
+        : []
+}
+
 function setStringListInDoc(doc: YamlDocument, path: YamlPath, value: string[]): void {
     const list = value.map(item => item.trim()).filter(Boolean)
     if (list.length > 0) {
@@ -711,7 +754,9 @@ function syncStringListInDoc(doc: YamlDocument, path: YamlPath, value: string[])
     const nodes = existing.items as Node[]
     const available = nodes.map((node, index) => ({
         index,
-        value: isScalar(node) ? String(node.value ?? '').trim() : '',
+        value: isScalar(node)
+            ? (typeof node.value === 'string' ? node.value : (node.source ?? String(node.value ?? ''))).trim()
+            : '',
     }))
     const used = new Set<number>()
     const comments = new Map<Node, string | null | undefined>()
@@ -1272,6 +1317,7 @@ export function areVisualConfigValuesEqual(left: VisualConfigValues, right: Visu
         'pluginStoreSources',
         'antigravitySensitiveWords',
         'devinSensitiveWords',
+        'routingSessionAffinityRebindOnModels',
     ] as const
     if (!stringListFields.every(field => areStringArraysEqual(left[field], right[field]))) {
         return false
@@ -2343,13 +2389,15 @@ export function decodeVisualConfigYaml(
     values: VisualConfigValues
     apiKeysStorage: ApiKeysStorageMetadata
 } {
-    const document = parseDocument(yamlContent, { merge: true })
+    const document = parseDocument(activeConfigYaml(yamlContent), { merge: true })
     if (document.errors.length > 0) {
         throw new Error(document.errors[0]?.message ?? 'Invalid YAML')
     }
 
     const apiKeysDocument =
-        apiKeysSourceYaml === yamlContent ? document : parseDocument(apiKeysSourceYaml, { merge: true })
+        apiKeysSourceYaml === yamlContent
+            ? document
+            : parseDocument(activeConfigYaml(apiKeysSourceYaml), { merge: true })
     if (apiKeysDocument.errors.length > 0) {
         throw new Error(apiKeysDocument.errors[0]?.message ?? 'Invalid YAML')
     }
@@ -2357,7 +2405,7 @@ export function decodeVisualConfigYaml(
     const parsedRaw: unknown = document.toJS() || {}
     const parsed = asRecord(parsedRaw) ?? {}
     const apiKeysParsed = asRecord(apiKeysDocument.toJS() || {}) ?? {}
-    const exactDocument = parseConfigDocument(yamlContent)
+    const exactDocument = parseConfigDocument(activeConfigYaml(yamlContent))
     const exact = asRecord(exactDocument.toJS()) ?? {}
     const { text: apiKeysText, metadata: nextApiKeysStorage } = resolveApiKeysStorage(apiKeysParsed)
     const tls = asRecord(parsed.tls)
@@ -2513,6 +2561,10 @@ export function decodeVisualConfigYaml(
                     : routing['session-affinity']
             ) ?? false,
         routingSessionAffinitySubagents: normalizeBoolean(routing?.['session-affinity-subagents']) ?? true,
+        routingSessionAffinityRebindOnModels: readStringListInDoc(exactDocument, [
+            'routing',
+            'session-affinity-rebind-on-models',
+        ]),
         routingSessionAffinityTTL:
             typeof routing?.['session-affinity-ttl'] === 'string' ? routing['session-affinity-ttl'] : '',
 
@@ -3722,16 +3774,17 @@ export function encodeVisualConfigYaml(
     if (areVisualConfigValuesEqual(nextValues, originalBaselineValues)) {
         return currentYaml
     }
-    const doc = parseConfigDocument(currentYaml)
+    const doc = parseConfigDocument(activeConfigYaml(currentYaml))
     if (!isMap(doc.contents)) {
         if (doc.contents !== null) {
             throw new Error('Configuration must be a YAML map')
         }
         doc.contents = doc.createNode({})
     }
+    const originalDocument = doc.clone()
     const sharedValuesBefore = readSharedYamlValues(doc)
     const { values: currentValues, apiKeysStorage: currentApiKeys } = decodeVisualConfigYaml(currentYaml)
-    const baselineDoc = baselineYaml === undefined ? undefined : parseConfigDocument(baselineYaml)
+    const baselineDoc = baselineYaml === undefined ? undefined : parseConfigDocument(activeConfigYaml(baselineYaml))
     const merged = mergeVisualChanges(currentValues, nextValues, originalBaselineValues)
     const values = merged.value as VisualConfigValues
     const dirty = (field: keyof VisualConfigValues) =>
@@ -3816,6 +3869,21 @@ export function encodeVisualConfigYaml(
     setField('antigravityConnectionPoolIdleTimeout', ['antigravity', 'connection-pool', 'idle-conn-timeout'], 'string')
     setField('codexLiveMediaRelayPublicIP', ['codex', 'live-media-relay', 'public-ip'], 'string')
     setField('routingStrategy', ['routing', 'strategy'], 'string')
+    if (
+        shouldWriteAtomicField('routingSessionAffinityRebindOnModels', ['routing', 'session-affinity-rebind-on-models'])
+    ) {
+        const state = currentValues.yamlFields['routing.session-affinity-rebind-on-models']
+        if (state?.shared || state?.source === 'inherited' || state?.source === 'unsupported') {
+            throw new SharedConfigYamlValueError()
+        }
+        preparePath(['routing', 'session-affinity-rebind-on-models'])
+        syncStringListInDoc(
+            doc,
+            ['routing', 'session-affinity-rebind-on-models'],
+            values.routingSessionAffinityRebindOnModels
+        )
+        deleteIfMapEmpty(doc, ['routing'])
+    }
     setField('routingSessionAffinityTTL', ['routing', 'session-affinity-ttl'], 'string')
     setField('tlsEnable', ['tls', 'enable'], 'boolean')
     setField('tlsRequireForAuth', ['tls', 'require-for-auth'], 'boolean')
@@ -3905,11 +3973,23 @@ export function encodeVisualConfigYaml(
         if (draft !== null && typeof draft !== valueType) {
             throw new Error(`${id} has an invalid value type`)
         }
-        if (field.choices && (typeof draft !== 'string' || !field.choices.includes(draft))) {
+        const catalogSource = [
+            'models-catalog-source',
+            'codex-models-catalog-source',
+            'devin-models-catalog-source',
+        ].includes(id)
+        const input =
+            id === 'claude.cloak-cache-ttl' && typeof draft === 'string'
+                ? draft.trim().toLowerCase()
+                : draft === null && field.integerRange && typeof field.defaultValue === 'string'
+                  ? field.defaultValue
+                  : draft
+        if (field.choices && input !== null && (typeof input !== 'string' || !field.choices.includes(input))) {
             throw new Error(`${id} must be one of ${field.choices.join(', ')}`)
         }
-        const input =
-            draft === null && field.integerRange && typeof field.defaultValue === 'string' ? field.defaultValue : draft
+        if (catalogSource && typeof input === 'string' && !isModelCatalogSource(input)) {
+            throw new Error(`${id} must be an HTTP(S) URL or an absolute server file path`)
+        }
         let value: typeof draft | bigint = input
         if (field.kind === 'integer' && typeof input === 'string') {
             if (!/^[+-]?\d+$/.test(input.trim())) {
@@ -3935,7 +4015,14 @@ export function encodeVisualConfigYaml(
             throw new Error(`${id} changed on the server; reload configuration before editing it`)
         }
         // Null restores optional defaults while preserving the existing key's comments.
-        doc.setIn(field.path, value)
+        if (
+            (catalogSource || id === 'claude.cloak-cache-ttl') &&
+            (value === null || (typeof value === 'string' && !value.trim()))
+        ) {
+            doc.deleteIn(field.path)
+        } else {
+            doc.setIn(field.path, value)
+        }
     }
     setField('rmTrustedProxies', ['remote-management', 'trusted-proxies'], 'list')
     if (shouldWriteAtomicField('pluginStoreSources', ['plugins', 'store-sources'])) {
@@ -4080,5 +4167,121 @@ export function encodeVisualConfigYaml(
     }
     keepOAuthErrorRuleScalars(doc, doc.get(OAUTH_ERROR_RULES_KEY, true))
     keepOAuthErrorRuleScalars(doc, doc.get('oauth-model-alias', true))
-    return preservePayloadConditionScalarText(doc, doc.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 }))
+    const { active, suffix } = splitConfigYamlStream(currentYaml)
+    const source = active.replace(/\r\n?|\n/g, '\n')
+    let rendered =
+        (active.startsWith('\uFEFF') ? '\uFEFF' : '') +
+        preservePayloadConditionScalarText(doc, doc.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 }))
+    const renderedDocument = parseConfigDocument(rendered)
+    const leafChanges: Array<{ from: number; to: number; insert: string }> = []
+    const collectScalarChanges = (original: unknown, current: unknown, output: unknown): boolean => {
+        if (original == null || current == null) {
+            return original === current
+        }
+        if (isAlias(original) || isAlias(current)) {
+            return isAlias(original) && isAlias(current) && original.source === current.source
+        }
+        if (
+            !isNode(original) ||
+            !original.range ||
+            !isNode(current) ||
+            !current.range ||
+            !isNode(output) ||
+            !output.range ||
+            original.range[0] !== current.range[0] ||
+            original.range[2] !== current.range[2] ||
+            original.comment !== current.comment ||
+            original.commentBefore !== current.commentBefore ||
+            original.spaceBefore !== current.spaceBefore ||
+            original.anchor !== current.anchor ||
+            original.tag !== current.tag
+        ) {
+            return false
+        }
+        if (isScalar(original) && isScalar(current) && isScalar(output)) {
+            if (original.type !== current.type || original.format !== current.format) {
+                return false
+            }
+            if (!areMergeValuesEqual(original.value, current.value)) {
+                const insert = rendered.slice(output.range[0], output.range[1])
+                if (/[\r\n]/.test(insert) || /[\r\n]/.test(active.slice(original.range[0], original.range[1]))) {
+                    return false
+                }
+                leafChanges.push({
+                    from: active.slice(0, original.range[0]).replace(/\r\n?|\n/g, '\n').length,
+                    to: active.slice(0, original.range[1]).replace(/\r\n?|\n/g, '\n').length,
+                    insert,
+                })
+            }
+            return true
+        }
+        if (isMap(original) && isMap(current) && isMap(output)) {
+            return (
+                original.flow === current.flow &&
+                original.items.length === current.items.length &&
+                current.items.length === output.items.length &&
+                original.items.every(
+                    (pair, index) =>
+                        yamlNodeSnapshot(originalDocument, pair.key) ===
+                            yamlNodeSnapshot(doc, current.items[index].key) &&
+                        collectScalarChanges(pair.value, current.items[index].value, output.items[index].value)
+                )
+            )
+        }
+        if (isSeq(original) && isSeq(current) && isSeq(output)) {
+            return (
+                original.flow === current.flow &&
+                original.items.length === current.items.length &&
+                current.items.length === output.items.length &&
+                original.items.every((item, index) =>
+                    collectScalarChanges(item, current.items[index], output.items[index])
+                )
+            )
+        }
+        return false
+    }
+    if (collectScalarChanges(originalDocument.contents, doc.contents, renderedDocument.contents)) {
+        return joinConfigYamlStream(applyConfigSourceChanges(active, ChangeSet.of(leafChanges, source.length)), suffix)
+    }
+    if (isMap(originalDocument.contents) && isMap(renderedDocument.contents)) {
+        const preserved = []
+        for (const { key, value } of originalDocument.contents.items) {
+            if (
+                !isScalar(key) ||
+                typeof key.value !== 'string' ||
+                !key.range ||
+                !isNode(value) ||
+                !value.range ||
+                yamlNodeSnapshot(originalDocument, value) !== yamlNodeSnapshot(doc, doc.get(key.value, true))
+            ) {
+                continue
+            }
+            const pair = renderedDocument.contents.items.find(
+                item => isScalar(item.key) && item.key.value === key.value
+            )
+            if (!isNode(pair?.key) || !pair.key.range || !isNode(pair.value) || !pair.value.range) {
+                continue
+            }
+            const from = pair.key.range[0]
+            const to = pair.value.range[2]
+            let insert = active.slice(key.range[0], value.range[2]).replace(/\r\n?|\n/g, '\n')
+            if (to < rendered.length && rendered[to - 1] === '\n' && !insert.endsWith('\n')) {
+                insert += '\n'
+            }
+            preserved.push({ from, to, insert })
+        }
+        rendered = applyConfigSourceChanges(rendered, ChangeSet.of(preserved, rendered.length))
+    }
+    if (active && !/[\r\n]$/.test(active)) {
+        rendered = rendered.replace(/\n$/, '')
+    }
+    const changes = ChangeSet.of(
+        diff(source, rendered).map(({ fromA, toA, fromB, toB }) => ({
+            from: fromA,
+            to: toA,
+            insert: rendered.slice(fromB, toB),
+        })),
+        source.length
+    )
+    return joinConfigYamlStream(applyConfigSourceChanges(active, changes), suffix)
 }

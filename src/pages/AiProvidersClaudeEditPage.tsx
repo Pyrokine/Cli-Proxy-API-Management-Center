@@ -493,6 +493,7 @@ export function AiProvidersClaudeEditPage() {
                                         return {
                                             ...prev,
                                             cloak: {
+                                                ...restored,
                                                 mode,
                                                 strictMode: restored.strictMode ?? false,
                                                 ...(restored.cacheUserId !== undefined

@@ -217,3 +217,26 @@ describe('credential weight routing link', () => {
         expect(authEditorSource).toContain('tabIndex={editor.saving ? -1 : undefined}')
     })
 })
+
+test('new source and model-exception controls follow strict advertised capabilities in every locale', () => {
+    const ids = [
+        'models-catalog-source',
+        'codex-models-catalog-source',
+        'devin-models-catalog-source',
+        'routing.session-affinity-rebind-on-models',
+    ]
+    for (const id of ids) {
+        const spec = yamlConfigField(id)!
+        expect(isYamlConfigFieldAvailable(spec, {})).toBe(false)
+        const features = { external_model_catalog_sources: true, session_affinity_rebind_on_models: true }
+        expect(isYamlConfigFieldAvailable(spec, features)).toBe(true)
+        expect(findConfigFieldById(id)).toBeDefined()
+        for (const locale of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
+            const translate = i18n.getFixedT(locale)
+            expect(searchConfigFields(id, translate, {}, false, false, features).length).toBeGreaterThan(0)
+            expect(searchConfigFields(id, translate, {}, false, false, {}).length).toBe(0)
+        }
+    }
+    expect(yamlConfigField('streaming.send-keepalive-before-ft')).toBeUndefined()
+    expect(configPageSource).not.toContain('streaming_keepalive_before_ft')
+})

@@ -2237,6 +2237,21 @@ export default {
         oauth_alias_source_scope: 'This editor accepts the oauth-model-alias section only.',
         oauth_aliases_changed: 'OAuth model aliases changed. Your draft is retained. Reload before saving again.',
         yaml_fields: {
+            session_affinity_rebind_on_models_label: 'Models that keep their credential binding',
+            session_affinity_rebind_on_models_hint:
+                'Matching models keep their existing credential binding; other models use the rebind policy.',
+            models_catalog_source_label: 'Main model catalog source',
+            codex_models_catalog_source_label: 'Codex model catalog source',
+            devin_models_catalog_source_label: 'Devin model catalog source',
+            models_catalog_source_hint:
+                'Use an HTTP(S) URL or an absolute server file path. Leave empty for the default source. URLs remain subject to the server public-target checks.',
+            claude_cloak_cache_ttl_label: 'Claude automatic cache duration',
+            claude_cloak_cache_ttl_hint:
+                'Applies to cache markers created by this service. Leave empty to use the default duration.',
+            codex_models_catalog_source_hint:
+                'Use an HTTP(S) URL or an absolute server file path. Leave empty for the default source. URLs remain subject to the server public-target checks.',
+            devin_models_catalog_source_hint:
+                'Use an HTTP(S) URL or an absolute server file path. Leave empty for the default source. URLs remain subject to the server public-target checks.',
             deployment_settings: 'Deployment and compatibility',
             request_body_limit_label: 'Request body limit (bytes)',
             request_body_limit_hint:
@@ -3239,6 +3254,7 @@ export default {
         refresh_all_credentials: 'Refresh all credentials',
     },
     system_info: {
+        catalog_sources_edit: 'Configure catalog sources',
         rate_limit_column_count: 'Ban count',
         rate_limit_column_event: 'Event',
         rate_limit_column_time: 'Event time',

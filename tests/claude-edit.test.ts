@@ -136,6 +136,28 @@ test('R-640 saves only the changed override and preserves a draft when the serve
     expect(notify).toHaveBeenCalledWith('ai_providers.provider_changed', 'error')
 })
 
+test('Claude hidden cloak settings survive visible field edits and explicit inheritance', () => {
+    const loaded = normalizeProviderKeyConfig({
+        'api-key': 'masked',
+        cloak: { 'cache-ttl': '1h', 'future-setting': { enabled: true }, 'cache-user-id': false },
+    })!
+    expect(loaded.cloak).toMatchObject({
+        cacheUserId: false,
+        additionalFields: { 'cache-ttl': '1h', 'future-setting': { enabled: true } },
+    })
+    expect(buildClaudeConfigPatchPayload({ ...loaded, prefix: 'edited' }, loaded)).not.toHaveProperty('cloak')
+    for (const cacheUserId of [true, false, null]) {
+        const original = { ...loaded, cloak: { ...loaded.cloak, mode: 'always', cacheUserId: !cacheUserId } }
+        const patch = buildClaudeConfigPatchPayload({ ...loaded, cloak: { ...loaded.cloak, cacheUserId } }, original)
+        expect(patch.cloak).toMatchObject({
+            'cache-ttl': '1h',
+            'future-setting': { enabled: true },
+            'cache-user-id': cacheUserId,
+        })
+    }
+    expect(buildClaudeConfigPatchPayload({ ...loaded, cloak: undefined }, loaded).cloak).toBeNull()
+})
+
 describe('buildClaudeConfigPatchPayload', () => {
     test('omits an unchanged or empty API key and sends explicit clears', () => {
         const payload = buildClaudeConfigPatchPayload(

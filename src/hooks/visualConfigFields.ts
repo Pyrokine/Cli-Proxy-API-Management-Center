@@ -273,6 +273,11 @@ const schema: YamlConfigSchema = {
                 requiredFeature: 'session_affinity_rebind',
                 choices: ['any', 'quota', 'never'],
             },
+            'session-affinity-rebind-on-models': {
+                ...strings,
+                target: 'routingSessionAffinityRebindOnModels',
+                requiredFeature: 'session_affinity_rebind_on_models',
+            },
             'session-affinity-subagents': { ...bool, defaultValue: true, defaultNote: 'when_affinity_enabled' },
             'session-affinity-ttl': { ...text, defaultValue: '1h', defaultNote: 'when_affinity_enabled' },
             'claude-code-session-affinity': { ...bool, owner: 'legacy', target: 'routingSessionAffinity' },
@@ -445,6 +450,7 @@ const schema: YamlConfigSchema = {
     'disable-claude-cloak-mode': { kind: 'boolean', defaultValue: false },
     claude: map({
         'model-level-cooling': bool,
+        'cloak-cache-ttl': { ...deploymentField('claude_cloak_cache_ttl', 'string', ''), choices: ['', '5m', '1h'] },
         'tool-search': deploymentField('claude_tool_search', 'boolean', false),
         'server-side-fallback': deploymentField('claude_server_side_fallback', 'boolean', false),
     }),
@@ -497,6 +503,7 @@ const schema: YamlConfigSchema = {
         cloak: map({
             mode: { ...text, defaultValue: 'auto' },
             'strict-mode': bool,
+            'cache-ttl': { ...text, choices: ['', '5m', '1h'] },
             'cache-user-id': {
                 kind: 'boolean',
                 defaultNote: 'credential_attribute',
@@ -572,6 +579,18 @@ const schema: YamlConfigSchema = {
         ),
         { owner: 'catalog', target: 'oauthModelAlias' }
     ),
+    'models-catalog-source': {
+        ...deploymentField('models_catalog_source', 'string', ''),
+        requiredFeature: 'external_model_catalog_sources',
+    },
+    'codex-models-catalog-source': {
+        ...deploymentField('codex_models_catalog_source', 'string', ''),
+        requiredFeature: 'external_model_catalog_sources',
+    },
+    'devin-models-catalog-source': {
+        ...deploymentField('devin_models_catalog_source', 'string', ''),
+        requiredFeature: 'external_model_catalog_sources',
+    },
     'model-catalog': map(
         {
             models: list(
@@ -623,19 +642,23 @@ function fieldsIn(
         const { fields, kind = 'object', ...options } = node
         const path = [...prefix, name]
         const template = path.includes('[]') || path.includes('{*}') ? true : undefined
-        const { owner, target, destination, privateKeys } = { ...inherited, ...options }
+        const { owner, target, destination, privateKeys, requiredFeature } = { ...inherited, ...options }
         const field: YamlConfigField = {
             ...options,
             owner,
             target,
             destination,
             privateKeys,
+            requiredFeature,
             kind,
             path,
             template,
             id: yamlConfigPathId(path, true),
         }
-        return [field, ...(fields ? fieldsIn(fields, path, { owner, target, destination, privateKeys }) : [])]
+        return [
+            field,
+            ...(fields ? fieldsIn(fields, path, { owner, target, destination, privateKeys, requiredFeature }) : []),
+        ]
     })
 }
 

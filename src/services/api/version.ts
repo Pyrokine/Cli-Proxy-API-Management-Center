@@ -13,6 +13,8 @@ export interface ServerFeatureFlags {
     deployment_config_settings?: boolean
     management_session_ttl?: boolean
     session_affinity_rebind?: boolean
+    session_affinity_rebind_on_models?: boolean
+    external_model_catalog_sources?: boolean
     tls_handshake_timeout?: boolean
     antigravity_tos_pause?: boolean
     claude_native_tool_search_override?: boolean

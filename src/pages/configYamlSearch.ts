@@ -1,10 +1,11 @@
 import type { YamlConfigField } from '@/hooks/visualConfigFields'
+import { activeConfigYaml } from '@/utils/configYaml'
 import { SearchCursor } from '@codemirror/search'
 import type { EditorState } from '@codemirror/state'
 import { isMap, isNode, isScalar, isSeq, type ParsedNode, parseDocument } from 'yaml'
 
 export function findYamlFieldRange(source: string, { path, template }: YamlConfigField) {
-    let node: ParsedNode | null = parseDocument(source).contents
+    let node: ParsedNode | null = parseDocument(activeConfigYaml(source)).contents
     let range = { from: 0, to: 0, exact: false }
     for (const [index, part] of path.entries()) {
         if (template && (part === '[]' || part === '{*}')) {
@@ -22,7 +23,8 @@ export function findYamlFieldRange(source: string, { path, template }: YamlConfi
         range = { from: target.range[0], to: target.range[1], exact: index === path.length - 1 }
         node = isNode(child) ? (child as ParsedNode) : null
     }
-    return range
+    const editorOffset = (position: number) => source.slice(0, position).replace(/\r\n?/g, '\n').length
+    return { ...range, from: editorOffset(range.from), to: editorOffset(range.to) }
 }
 
 export function findYamlSearchMatch(state: EditorState, query: string, direction: 'next' | 'prev', repeat: boolean) {

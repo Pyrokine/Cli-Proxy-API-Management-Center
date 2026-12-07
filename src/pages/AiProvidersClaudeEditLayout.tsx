@@ -67,6 +67,7 @@ const normalizeCloakConfig = (cloak: ProviderFormState['cloak']) => {
         mode,
         strictMode,
         cacheUserId: cloak.cacheUserId ?? null,
+        additionalFields: cloak.additionalFields,
         sensitiveWords: sensitiveWords.length ? sensitiveWords : null,
     }
 }

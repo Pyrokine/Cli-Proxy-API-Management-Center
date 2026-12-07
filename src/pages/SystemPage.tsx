@@ -1312,6 +1312,11 @@ export function SystemPage() {
                                 />
                             </div>
                             <div className={styles.modelsToolbarActions}>
+                                {auth.serverFeatures.external_model_catalog_sources === true && (
+                                    <Link className="btn btn-secondary btn-sm" to="/config?field=models-catalog-source">
+                                        {t('system_info.catalog_sources_edit')}
+                                    </Link>
+                                )}
                                 <Button
                                     variant="secondary"
                                     size="sm"

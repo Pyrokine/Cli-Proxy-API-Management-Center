@@ -255,6 +255,7 @@ const serializeCloakConfig = (config: ProviderKeyConfig['cloak']): Record<string
         return null
     }
     return {
+        ...config.additionalFields,
         mode: config.mode?.trim() || 'auto',
         'strict-mode': Boolean(config.strictMode),
         ...(config.cacheUserId !== undefined && { 'cache-user-id': config.cacheUserId }),
@@ -392,6 +393,9 @@ const serializeVertexModelAliases = (models?: ModelAlias[]) => {
 
 const serializeVertexKey = (config: ProviderKeyConfig) => {
     const payload = serializeBaseKeyPayload(config)
+    if (config.requestScopedErrors !== undefined) {
+        payload['request-scoped-errors'] = serializeRequestScopedErrors(config.requestScopedErrors)
+    }
     if (config.interactions !== undefined) {
         payload.interactions = config.interactions
     }
@@ -496,10 +500,8 @@ export const buildGeminiConfigPatchRequest = (index: number, config: GeminiKeyCo
     },
 })
 
-const providerKeyPatchFields = (config: ProviderKeyConfig, models: unknown[], supportsErrorRules: boolean) => ({
-    ...(supportsErrorRules && config.requestScopedErrors !== undefined
-        ? { 'request-scoped-errors': serializeRequestScopedErrors(config.requestScopedErrors) }
-        : {}),
+const providerKeyPatchFields = (config: ProviderKeyConfig, models: unknown[]) => ({
+    'request-scoped-errors': serializeRequestScopedErrors(config.requestScopedErrors) ?? [],
     priority: config.priority === undefined ? 0 : Math.trunc(config.priority),
     weight: config.weight ?? null,
     prefix: config.prefix?.trim() || '',
@@ -516,7 +518,7 @@ const buildProviderKeyPatchRequest = (
     config: ProviderKeyConfig,
     original: ProviderKeyConfig,
     models: unknown[],
-    supportsErrorRules = true
+    originalModels = serializeModelAliases(original.models) ?? []
 ) => ({
     index,
     ...(original.authIndex?.trim() ? { 'auth-index': original.authIndex.trim() } : {}),
@@ -525,14 +527,8 @@ const buildProviderKeyPatchRequest = (
         ...buildCredentialOverridePatch(config, original),
         ...buildConnectionPoolPatch(config.connectionPool, original.connectionPool),
         ...changedProviderFields(
-            providerKeyPatchFields(config, models, supportsErrorRules),
-            providerKeyPatchFields(
-                original,
-                supportsErrorRules
-                    ? (serializeModelAliases(original.models) ?? [])
-                    : (serializeVertexModelAliases(original.models) ?? []),
-                supportsErrorRules
-            )
+            providerKeyPatchFields(config, models),
+            providerKeyPatchFields(original, originalModels)
         ),
     },
 })
@@ -566,7 +562,7 @@ export const buildVertexConfigPatchRequest = (
         config,
         original,
         serializeVertexModelAliases(config.models) ?? [],
-        false
+        serializeVertexModelAliases(original.models) ?? []
     )
     const value: Record<string, unknown> = patch.value
     if (value['base-url'] === '') {

@@ -404,6 +404,9 @@ export function VisualConfigEditor({
     const availableSettings = DEPLOYMENT_FIELDS.filter(field => isYamlConfigFieldAvailable(field, serverFeatures))
     const remoteSettings = availableSettings.filter(field => field.path[0] === 'remote-management')
     const deploymentFields = availableSettings.filter(field => field.path[0] !== 'remote-management')
+    const rebindModelsState = values.yamlFields['routing.session-affinity-rebind-on-models']
+    const rebindModelsSourceOnly =
+        rebindModelsState?.shared || ['unsupported', 'inherited'].includes(rebindModelsState?.source ?? '')
     const isResultsOpen = searchOpen && Boolean(searchQuery.trim())
     const effectiveActiveIndex =
         searchResults.length > 0 ? Math.min(Math.max(activeResultIndex, 0), searchResults.length - 1) : -1
@@ -1939,6 +1942,33 @@ export function VisualConfigEditor({
                                             onChange={routingSessionAffinity => onChange({ routingSessionAffinity })}
                                         />
                                     </FieldAnchor>
+                                    {serverFeatures?.session_affinity_rebind_on_models === true && (
+                                        <FieldAnchor fieldId="routingSessionAffinityRebindOnModels">
+                                            <FieldShell
+                                                label={t(
+                                                    'config_management.yaml_fields.session_affinity_rebind_on_models_label'
+                                                )}
+                                                hint={t(
+                                                    'config_management.yaml_fields.session_affinity_rebind_on_models_hint'
+                                                )}
+                                            >
+                                                <StringListEditor
+                                                    value={values.routingSessionAffinityRebindOnModels}
+                                                    disabled={disabled || rebindModelsSourceOnly}
+                                                    inputAriaLabel={t(
+                                                        'config_management.yaml_fields.session_affinity_rebind_on_models_label'
+                                                    )}
+                                                    onChange={routingSessionAffinityRebindOnModels =>
+                                                        onChange({ routingSessionAffinityRebindOnModels })
+                                                    }
+                                                />
+                                                <YamlConfigFieldMeta
+                                                    field={yamlConfigField('routing.session-affinity-rebind-on-models')}
+                                                    state={rebindModelsState}
+                                                />
+                                            </FieldShell>
+                                        </FieldAnchor>
+                                    )}
                                     <FieldAnchor fieldId="routingSessionAffinitySubagents">
                                         <ToggleRow
                                             title={sectionT('network.session_affinity_subagents')}

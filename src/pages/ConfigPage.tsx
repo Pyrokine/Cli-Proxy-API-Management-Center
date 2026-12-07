@@ -22,9 +22,10 @@ import { usageApi } from '@/services/api/usage'
 import { useAuthStore, useConfigStore, useNotificationStore, useThemeStore } from '@/stores'
 import type { ApiError } from '@/types/api'
 import type { VisualConfigRuntimeInfo, VisualConfigValues } from '@/types/visualConfig'
+import { activeConfigYaml, mergeConfigYamlSuffix, type ConfigYamlEncoding } from '@/utils/configYaml'
 import { yaml } from '@codemirror/lang-yaml'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { type EditorView, keymap } from '@codemirror/view'
+import { type EditorView, keymap, type ViewUpdate } from '@codemirror/view'
 import CodeMirror, { ReactCodeMirrorRef } from '@uiw/react-codemirror'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -43,14 +44,7 @@ type ConfigFieldJumpRequest = Readonly<{
     entry: ConfigFieldSearchEntry
 }>
 
-type ConfigEditorApi = Omit<typeof fullConfigFileApi, 'saveConfigYaml'> & {
-    scopedToAliases?: true
-    saveConfigYaml: (
-        content: string,
-        etag: string,
-        baseline?: string
-    ) => ReturnType<typeof fullConfigFileApi.saveConfigYaml>
-}
+type ConfigEditorApi = (typeof fullConfigFileApi & { scopedToAliases?: false }) | typeof oauthModelAliasEditorApi
 
 type PreparedConfigSave = Readonly<{
     revision: ConfigRevisionSnapshot
@@ -59,6 +53,7 @@ type PreparedConfigSave = Readonly<{
     serverYaml: string
     diffOriginalYaml: string
     serverEtag: string
+    encoding?: ConfigYamlEncoding
     validationPassed?: boolean
 }>
 
@@ -523,8 +518,14 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         setSaving(true)
         try {
             const restartFields = getConfigRestartFields(prepared.serverYaml, prepared.content)
-            const baseline: [string?] = configFileApi.scopedToAliases ? [prepared.serverYaml] : []
-            const saveResult = await configFileApi.saveConfigYaml(prepared.content, prepared.serverEtag, ...baseline)
+            const saveResult: Awaited<ReturnType<typeof fullConfigFileApi.saveConfigYaml>> =
+                configFileApi.scopedToAliases
+                    ? await configFileApi.saveConfigYaml(prepared.content, prepared.serverEtag, prepared.serverYaml)
+                    : await configFileApi.saveConfigYaml(
+                          prepared.content,
+                          prepared.serverEtag,
+                          ...(prepared.encoding ? ([prepared.encoding] as const) : [])
+                      )
             if (!revisionStateRef.current.isCurrentRequest(request)) {
                 return
             }
@@ -603,7 +604,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     return
                 }
 
-                const latestSnapshot = readback ?? (await configFileApi.fetchConfigYaml())
+                const latestSnapshot: Awaited<ReturnType<typeof fullConfigFileApi.fetchConfigYaml>> =
+                    readback ?? (await configFileApi.fetchConfigYaml())
                 const latestMerged = latestSnapshot.content
                 if (!revisionStateRef.current.isCurrentRequest(refreshRequest)) {
                     return
@@ -634,16 +636,21 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     return
                 }
                 try {
-                    const latestSnapshot = await configFileApi.fetchConfigYaml()
+                    const latestSnapshot: Awaited<ReturnType<typeof fullConfigFileApi.fetchConfigYaml>> =
+                        await configFileApi.fetchConfigYaml()
                     if (!revisionStateRef.current.isCurrentRequest(request)) {
                         return
                     }
 
                     setDiffOriginalYaml(latestSnapshot.content)
-                    let nextMergedYaml = prepared.content
+                    let nextMergedYaml = mergeConfigYamlSuffix(
+                        prepared.content,
+                        prepared.serverYaml,
+                        latestSnapshot.content
+                    )
                     let diffOriginal = latestSnapshot.content
                     if (prepared.origin !== 'source') {
-                        const latestDocument = parseDocument(latestSnapshot.content)
+                        const latestDocument = parseDocument(activeConfigYaml(latestSnapshot.content))
                         if (latestDocument.errors.length > 0) {
                             const message = t('config_management.visual_mode_latest_yaml_invalid', {
                                 message:
@@ -660,12 +667,16 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                             return
                         }
                         nextMergedYaml = applyVisualChangesToYaml(latestSnapshot.content)
-                        diffOriginal = latestDocument.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 })
+                        diffOriginal = latestSnapshot.content
                     }
 
                     let validation
                     try {
-                        validation = await configFileApi.validateConfigYaml(nextMergedYaml, latestSnapshot.content)
+                        validation = await configFileApi.validateConfigYaml(
+                            nextMergedYaml,
+                            latestSnapshot.content,
+                            ...(latestSnapshot.encoding ? ([latestSnapshot.encoding] as const) : [])
+                        )
                     } catch (validationError: unknown) {
                         if (!revisionStateRef.current.isCurrentRequest(request)) {
                             return
@@ -694,6 +705,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                         serverYaml: latestSnapshot.content,
                         diffOriginalYaml: diffOriginal,
                         serverEtag: latestSnapshot.etag,
+                        encoding: latestSnapshot.encoding,
                         validationPassed: validation.valid,
                     }
                     preparedSaveRef.current = nextPrepared
@@ -734,7 +746,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 }
                 setSaveNeedsReload(true)
                 try {
-                    const latestSnapshot = await configFileApi.fetchConfigYaml()
+                    const latestSnapshot: Awaited<ReturnType<typeof fullConfigFileApi.fetchConfigYaml>> =
+                        await configFileApi.fetchConfigYaml()
                     if (!revisionStateRef.current.isCurrentRequest(request)) {
                         return
                     }
@@ -830,7 +843,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         setLoading(false)
         setSaving(true)
         try {
-            const latestSnapshot = await configFileApi.fetchConfigYaml()
+            const latestSnapshot: Awaited<ReturnType<typeof fullConfigFileApi.fetchConfigYaml>> =
+                await configFileApi.fetchConfigYaml()
             const latestServerYaml = latestSnapshot.content
             if (!revisionStateRef.current.isCurrentRequest(request)) {
                 return
@@ -842,7 +856,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
 
             let latestDocument: ReturnType<typeof parseDocument> | null = null
             if (origin !== 'source') {
-                latestDocument = parseDocument(latestServerYaml)
+                latestDocument = parseDocument(activeConfigYaml(latestServerYaml))
                 if (latestDocument.errors.length > 0) {
                     revisionStateRef.current.observeServerRevision()
                     setDiffOriginalYaml(latestServerYaml)
@@ -865,7 +879,13 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
 
             let validation
             try {
-                validation = await configFileApi.validateConfigYaml(nextMergedYaml, latestServerYaml)
+                validation = configFileApi.scopedToAliases
+                    ? await configFileApi.validateConfigYaml(nextMergedYaml)
+                    : await configFileApi.validateConfigYaml(
+                          nextMergedYaml,
+                          latestServerYaml,
+                          ...(latestSnapshot.encoding ? ([latestSnapshot.encoding] as const) : [])
+                      )
             } catch (validationError: unknown) {
                 if (!revisionStateRef.current.isCurrentRequest(request)) {
                     return
@@ -875,11 +895,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                         ? validationError.message
                         : t('config_management.validation_unavailable')
                 revisionStateRef.current.observeServerRevision()
-                setDiffOriginalYaml(
-                    latestDocument
-                        ? latestDocument.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 })
-                        : latestServerYaml
-                )
+                setDiffOriginalYaml(latestServerYaml)
                 setError(t('config_management.validation_unavailable_message', { message }))
                 return
             }
@@ -891,9 +907,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             setValidationWarnings(validation.warnings ?? [])
 
             // Normalize the visual diff without replacing the raw server snapshot.
-            const diffOriginal = latestDocument
-                ? latestDocument.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 })
-                : latestServerYaml
+            const diffOriginal = latestServerYaml
 
             if (diffOriginal === nextMergedYaml) {
                 revisionStateRef.current.acceptServerRevision()
@@ -916,6 +930,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 serverYaml: latestServerYaml,
                 diffOriginalYaml: diffOriginal,
                 serverEtag: latestSnapshot.etag,
+                encoding: latestSnapshot.encoding,
                 validationPassed: validation.valid,
             }
             preparedSaveRef.current = prepared
@@ -936,19 +951,20 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
     }
 
     const handleChange = useCallback(
-        (value: string) => {
+        (value: string, update?: ViewUpdate) => {
             if (!isCurrentConnection() || saveNeedsReload) {
                 return
             }
             const revisions = revisionStateRef.current
-            if (!revisions.editSource(value)) {
+            if (!revisions.editSource(value, update?.changes)) {
                 return
             }
             markDraftChanged()
-            setContent(value)
+            const source = revisions.sourceYaml
+            setContent(source)
             setDirty(revisions.sourceDirty)
             if (!revisions.sourceDirty && revisions.sourceNeedsReload) {
-                const result = loadVisualValuesFromYaml(value, value)
+                const result = loadVisualValuesFromYaml(source, source)
                 if (result.ok) {
                     revisions.acceptVisualSource()
                 }

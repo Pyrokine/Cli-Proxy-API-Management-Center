@@ -329,7 +329,12 @@ const normalizeProviderKeyConfig = (item: unknown): ProviderKeyConfig | null => 
 
     const cloakRaw = record?.cloak
     if (isRecord(cloakRaw)) {
-        const cloak: CloakConfig = {}
+        const additionalFields = Object.fromEntries(
+            Object.entries(cloakRaw).filter(
+                ([key]) => !['mode', 'strict-mode', 'cache-user-id', 'sensitive-words'].includes(key)
+            )
+        )
+        const cloak: CloakConfig = Object.keys(additionalFields).length ? { additionalFields } : {}
         const mode = cloakRaw.mode
         if (typeof mode === 'string' && mode.trim()) {
             cloak.mode = mode.trim()

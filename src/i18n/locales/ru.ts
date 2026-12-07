@@ -2285,6 +2285,21 @@ export default {
         oauth_aliases_changed:
             'Псевдонимы моделей OAuth изменились. Черновик сохранён. Обновите данные перед повторным ' + 'сохранением.',
         yaml_fields: {
+            session_affinity_rebind_on_models_label: 'Модели с неизменной привязкой',
+            session_affinity_rebind_on_models_hint:
+                'Совпавшие модели сохраняют текущую привязку к учётным данным; остальные используют политику перепривязки.',
+            models_catalog_source_label: 'Источник основного каталога моделей',
+            codex_models_catalog_source_label: 'Источник каталога моделей Codex',
+            devin_models_catalog_source_label: 'Источник каталога моделей Devin',
+            models_catalog_source_hint:
+                'URL HTTP(S) или абсолютный путь к файлу на сервере. Пустое поле включает источник по умолчанию. Для URL действуют проверки публичных адресов сервера.',
+            claude_cloak_cache_ttl_label: 'Срок автоматического кеша Claude',
+            claude_cloak_cache_ttl_hint:
+                'Применяется к меткам кеша, созданным этим сервисом. Пустое поле использует срок по умолчанию.',
+            codex_models_catalog_source_hint:
+                'URL HTTP(S) или абсолютный путь к файлу на сервере. Пустое поле включает источник по умолчанию. Для URL действуют проверки публичных адресов сервера.',
+            devin_models_catalog_source_hint:
+                'URL HTTP(S) или абсолютный путь к файлу на сервере. Пустое поле включает источник по умолчанию. Для URL действуют проверки публичных адресов сервера.',
             deployment_settings: 'Развёртывание и совместимость',
             request_body_limit_label: 'Предел размера тела запроса (байты)',
             request_body_limit_hint:
@@ -3317,6 +3332,7 @@ export default {
         refresh_all_credentials: 'Обновить все учетные данные',
     },
     system_info: {
+        catalog_sources_edit: 'Настроить источники каталогов',
         rate_limit_column_count: 'Число блокировок',
         rate_limit_column_event: 'Событие',
         rate_limit_column_time: 'Время события',

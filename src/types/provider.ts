@@ -45,6 +45,7 @@ export interface ApiKeyEntry {
 }
 
 export interface CloakConfig {
+    additionalFields?: Record<string, unknown>
     cacheUserId?: boolean | null
     mode?: string
     strictMode?: boolean

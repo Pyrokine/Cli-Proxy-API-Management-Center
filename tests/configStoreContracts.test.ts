@@ -43,7 +43,16 @@ describe('config section descriptors', () => {
         const saveEnd = configPageSource.indexOf('const handleSave = async', saveStart)
         const saveBody = configPageSource.slice(saveStart, saveEnd)
 
-        expect(saveBody.match(/saveConfigYaml\(/g)).toHaveLength(1)
+        expectSourceToContain(
+            saveBody,
+            `configFileApi.scopedToAliases
+                ? await configFileApi.saveConfigYaml(prepared.content, prepared.serverEtag, prepared.serverYaml)
+                : await configFileApi.saveConfigYaml(
+                    prepared.content,
+                    prepared.serverEtag,
+                    ...(prepared.encoding ? ([prepared.encoding] as const) : [])
+                )`
+        )
         expect(saveBody.indexOf("showNotification(t('config_management.save_success'), 'success')")).toBeLessThan(
             saveBody.indexOf("t('config_management.cleanup_warning'")
         )
@@ -179,7 +188,12 @@ describe('config section descriptors', () => {
         const saveEnd = configPageSource.indexOf('const handleChange', saveStart)
         const saveBody = configPageSource.slice(saveStart, saveEnd)
 
-        expect(confirmBody).toContain('let nextMergedYaml = prepared.content')
+        expectSourceToContain(
+            confirmBody,
+            'let nextMergedYaml = mergeConfigYamlSuffix(prepared.content, prepared.serverYaml, latestSnapshot.content)'
+        )
+        expect(confirmBody).toContain('setDiffOriginalYaml(latestSnapshot.content)')
+        expect(confirmBody).toContain('let diffOriginal = latestSnapshot.content')
         expect(confirmBody).toContain("if (prepared.origin !== 'source')")
         expectSourceToContain(
             saveBody,

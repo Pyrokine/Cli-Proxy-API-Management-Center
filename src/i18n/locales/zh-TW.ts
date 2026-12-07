@@ -1727,6 +1727,19 @@ export default {
         oauth_alias_source_scope: '此處只編輯 oauth-model-alias 設定',
         oauth_aliases_changed: 'OAuth 模型別名已更新，草稿已保留，重新讀取後再儲存',
         yaml_fields: {
+            session_affinity_rebind_on_models_label: '始終保留憑證繫結的模型',
+            session_affinity_rebind_on_models_hint: '符合的模型始終沿用原繫結憑證，其他模型使用現有重新繫結策略',
+            models_catalog_source_label: '通用模型目錄來源',
+            codex_models_catalog_source_label: 'Codex 模型目錄來源',
+            devin_models_catalog_source_label: 'Devin 模型目錄來源',
+            models_catalog_source_hint:
+                '填寫 HTTP(S) 位址或伺服器絕對檔案路徑，留空使用預設來源，URL 仍受伺服器公網目標檢查限制',
+            claude_cloak_cache_ttl_label: 'Claude 自動快取時長',
+            claude_cloak_cache_ttl_hint: '只影響服務新增的快取標記，留空使用預設時長',
+            codex_models_catalog_source_hint:
+                '填寫 HTTP(S) 位址或伺服器絕對檔案路徑，留空使用預設來源，URL 仍受伺服器公網目標檢查限制',
+            devin_models_catalog_source_hint:
+                '填寫 HTTP(S) 位址或伺服器絕對檔案路徑，留空使用預設來源，URL 仍受伺服器公網目標檢查限制',
             deployment_settings: '部署與相容設定',
             request_body_limit_label: '請求本文上限（位元組）',
             request_body_limit_hint:
@@ -2600,6 +2613,7 @@ export default {
         card_idle_hint: '請使用頂部「重新整理全部憑證」按鈕取得最新配額，',
     },
     system_info: {
+        catalog_sources_edit: '設定目錄來源',
         rate_limit_column_count: '封禁次數',
         rate_limit_column_event: '事件',
         rate_limit_column_time: '發生時間',

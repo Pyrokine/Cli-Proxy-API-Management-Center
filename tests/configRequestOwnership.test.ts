@@ -1,3 +1,9 @@
+import {
+    activeConfigYaml,
+    decodeConfigYamlBytes,
+    encodeConfigYamlBytes,
+    mergeConfigYamlSuffix,
+} from '@/utils/configYaml'
 import { type ConfigFieldSearchEntry, searchConfigFields } from '@/components/config/configSearchIndex'
 import { decodeVisualConfigYaml, encodeVisualConfigYaml, getConfigRestartFields } from '@/hooks/visualConfigCodec'
 import type { YamlConfigField } from '@/hooks/visualConfigFields'
@@ -73,7 +79,7 @@ function editorScope(serverYaml = 'debug: false\n', draft = 'debug: true\n') {
         disableControls: false,
         configFileApi: {
             fetchConfigYaml: mock(async () => ({ content: serverYaml, etag: 'latest-etag' })),
-            saveConfigYaml: mock(async () => ({})),
+            saveConfigYaml: mock<typeof configFileApi.saveConfigYaml>(async () => ({})),
             validateConfigYaml: mock<typeof configFileApi.validateConfigYaml>(),
         },
         logsApi: { fetchLogSize: mock(async () => ({ total_bytes: 10 })) },
@@ -89,6 +95,8 @@ function editorScope(serverYaml = 'debug: false\n', draft = 'debug: true\n') {
         getConfigRestartFields,
         loadRuntimeInfo: mock(async () => {}),
         parseDocument,
+        activeConfigYaml,
+        mergeConfigYamlSuffix,
         t: (key: string) => key,
         i18n: { t: (key: string) => key },
         setContent: setter('content'),
@@ -200,7 +208,7 @@ test('management session lifetime uses ConfigPage validation, conflict preview a
             etag = '"concurrent-ttl"'
             throw Object.assign(new Error('config changed'), { status: 412 })
         }
-        current = `${String(yaml)}# server readback\n`
+        current = `${yaml instanceof Uint8Array ? decodeConfigYamlBytes(yaml).content : String(yaml)}# server readback\n`
         etag = '"saved-ttl"'
         return { ok: true } as never
     })
@@ -386,12 +394,16 @@ openai-compatibility:
             config: { headers: new AxiosHeaders() },
         }))
         const validate = spyOn(apiClient, 'post').mockImplementation(async (_route, yaml) => {
-            const errors = String(yaml).includes('invalid-flag') ? [{ field: path, message: 'Expected a boolean' }] : []
+            const errors = (yaml instanceof Uint8Array ? decodeConfigYamlBytes(yaml).content : String(yaml)).includes(
+                'invalid-flag'
+            )
+                ? [{ field: path, message: 'Expected a boolean' }]
+                : []
             return { valid: errors.length === 0, errors, warnings: [] } as never
         })
         const put = spyOn(apiClient, 'put').mockImplementation(async (_route, yaml, options) => {
             expect(options?.headers).toMatchObject({ 'If-Match': '"fixture-config-v1"' })
-            current = `${String(yaml)}# server readback\n`
+            current = `${yaml instanceof Uint8Array ? decodeConfigYamlBytes(yaml).content : String(yaml)}# server readback\n`
             etag = '"fixture-config-v2"'
             return { ok: true } as never
         })
@@ -546,12 +558,15 @@ test('OAuth rule drafts block invalid preview and keep the local row after a con
         await prepare(editor)()
         const preview = state.mergedYaml
         expect(preview).toContain('001')
-        expect(validate.mock.calls[0]?.slice(0, 2)).toEqual(['/config.yaml/validate', preview])
+        expect(validate.mock.calls[0]?.slice(0, 2)).toEqual([
+            '/config.yaml/validate',
+            encodeConfigYamlBytes(String(preview)),
+        ])
         expect(put).not.toHaveBeenCalled()
         await confirm(editor)()
         expect(put.mock.calls[0]).toMatchObject([
             '/config.yaml',
-            preview,
+            encodeConfigYamlBytes(String(preview)),
             { headers: { 'If-Match': '"initial-oauth-rules"' } },
         ])
         expect(state.mergedYaml).toBe(preview)
@@ -845,7 +860,7 @@ test('OAuth exclusions wait for load and keep raw drafts on conditional save fai
         expect(put).toHaveBeenCalledTimes(1)
         expect(put.mock.calls[0]).toMatchObject([
             '/config.yaml',
-            preview,
+            encodeConfigYamlBytes(String(preview)),
             { headers: { 'If-Match': '"exclusions-v1"' } },
         ])
         expect(state.content).toBe(baseline)
@@ -1492,10 +1507,16 @@ test('CI-01 source repair validates and sends the corrected YAML despite the pri
     scope.revisionStateRef.current.resetSource(original)
     expect(() => decodeVisualConfigYaml(original)).toThrow()
     const source = { ...scope, activeTab: 'source', visualParseError: 'duplicate YAML key', configFileApi }
-    const get = spyOn(apiClient, 'getRaw').mockImplementation(async () => aliasResponse(original, '"fixture-revision"'))
+    const get = spyOn(apiClient, 'getRaw').mockImplementation(async () => ({
+        ...aliasResponse(undefined, '"fixture-revision"'),
+        data: encodeConfigYamlBytes(original).buffer,
+    }))
     const validate = spyOn(apiClient, 'post').mockResolvedValue({ valid: true, errors: [], warnings: [] })
     const put = spyOn(apiClient, 'put').mockImplementation(async () => {
-        get.mockResolvedValue(aliasResponse(repaired, '"saved-revision"'))
+        get.mockResolvedValue({
+            ...aliasResponse(undefined, '"saved-revision"'),
+            data: encodeConfigYamlBytes(repaired).buffer,
+        })
         return {} as never
     })
     try {
@@ -1505,13 +1526,14 @@ test('CI-01 source repair validates and sends the corrected YAML despite the pri
         })(repaired)
         expect(state.content).toBe(repaired)
         await prepare(source)()
-        expect(validate.mock.calls[0]?.slice(0, 2)).toEqual(['/config.yaml/validate', repaired])
+        expect(scope.showNotification).not.toHaveBeenCalled()
+        expect(validate.mock.calls[0]?.slice(0, 2)).toEqual(['/config.yaml/validate', encodeConfigYamlBytes(repaired)])
         expect(put).not.toHaveBeenCalled()
         expect(state.diffModalOpen).toBe(true)
         await confirm(source)()
         expect(put.mock.calls[0]).toMatchObject([
             '/config.yaml',
-            repaired,
+            encodeConfigYamlBytes(repaired),
             { headers: { 'If-Match': '"fixture-revision"' } },
         ])
         expect(state.dirty).toBe(false)
@@ -1748,4 +1770,24 @@ describe('config receipt resource reconciliation', () => {
         expect(scope.loadVisualValuesFromYaml).not.toHaveBeenCalled()
         expect(scope.showNotification).not.toHaveBeenCalled()
     })
+})
+
+test('a byte-only configuration conflict binds the next preview to its new ETag and encoding', async () => {
+    const { scope, state } = editorScope()
+    scope.configFileApi.validateConfigYaml.mockResolvedValue({ valid: true, errors: [], warnings: [] })
+    scope.configFileApi.fetchConfigYaml.mockResolvedValue(
+        Object.assign({ content: 'debug: false\n', etag: '"le"' }, { encoding: 'utf-16le' as const })
+    )
+    await prepare(scope)()
+    expect(scope.preparedSaveRef.current).toHaveProperty('encoding', 'utf-16le')
+    scope.configFileApi.saveConfigYaml.mockRejectedValueOnce(Object.assign(new Error('changed bytes'), { status: 412 }))
+    scope.configFileApi.fetchConfigYaml.mockResolvedValue(
+        Object.assign({ content: 'debug: false\n', etag: '"be"' }, { encoding: 'utf-16be' as const })
+    )
+    await confirm(scope)()
+    expect(scope.configFileApi.saveConfigYaml).toHaveBeenCalledTimes(1)
+    expect(scope.preparedSaveRef.current).toMatchObject({ encoding: 'utf-16be', serverEtag: '"be"' })
+    expect(state.diffModalOpen).toBe(true)
+    await confirm(scope)()
+    expect(scope.configFileApi.saveConfigYaml.mock.calls[1]).toEqual(['debug: true\n', '"be"', 'utf-16be'])
 })

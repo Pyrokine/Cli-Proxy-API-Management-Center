@@ -6,6 +6,7 @@ import { apiClient } from '@/services/api/client'
 import { configFileApi } from '@/services/api/configFile'
 import { providersApi } from '@/services/api/providers'
 import type { OpenAIProviderConfig } from '@/types'
+import { decodeConfigYamlBytes, encodeConfigYamlBytes } from '@/utils/configYaml'
 import { buildHeaderObject, headersToEntries } from '@/utils/headers'
 import { AxiosHeaders } from 'axios'
 import { expect, spyOn, test } from 'bun:test'
@@ -120,14 +121,15 @@ for (const [text, expected] of [
             async <T>(url: string, data?: unknown, config?: { headers?: unknown }) => {
                 expect(url).toBe('/config.yaml')
                 expect(config?.headers).toMatchObject({ 'If-Match': '"synthetic-etag"' })
-                saved = String(data)
+                expect(data).toBeInstanceOf(Uint8Array)
+                saved = decodeConfigYamlBytes(data as Uint8Array).content
                 return { status: 'ok' } as T
             }
         )
         const get = spyOn(apiClient, 'getRaw').mockImplementation(
             async () =>
                 ({
-                    data: saved,
+                    data: encodeConfigYamlBytes(saved).buffer,
                     headers: { etag: '"readback-etag"' },
                     status: 200,
                     statusText: 'OK',

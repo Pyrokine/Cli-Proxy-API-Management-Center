@@ -128,13 +128,8 @@ describe('provider request-scoped error rules', () => {
             const post = spyOn(apiClient, 'post')
             try {
                 await create(original)
-                if (name === 'vertex') {
-                    expect(value).not.toHaveProperty('request-scoped-errors')
-                    expect(post.mock.calls[0]?.[1]).not.toHaveProperty('request-scoped-errors')
-                } else {
-                    expect(value).toHaveProperty('request-scoped-errors', [])
-                    expect(post.mock.calls[0]?.[1]).toHaveProperty('request-scoped-errors', wire)
-                }
+                expect(value).toHaveProperty('request-scoped-errors', [])
+                expect(post.mock.calls[0]?.[1]).toHaveProperty('request-scoped-errors', wire)
             } finally {
                 restoreTransport()
                 post.mockRestore()
@@ -431,7 +426,7 @@ describe('provider request-scoped error rules', () => {
         expect(editor).not.toContain("join('\\n')")
     })
 
-    test('all supported edit forms consume the rule field, while Vertex hides it', () => {
+    test('all supported edit forms consume the rule field', () => {
         const shared = readFileSync(new URL('../src/pages/ProviderFormFields.tsx', import.meta.url), 'utf8')
         expect(shared).toContain('<RequestScopedErrorsField')
         for (const name of ['Gemini', 'Interactions', 'Codex', 'XAI', 'Meta']) {
@@ -456,7 +451,9 @@ describe('provider request-scoped error rules', () => {
             }
         }
         const vertex = readFileSync(new URL('../src/pages/AiProvidersVertexEditPage.tsx', import.meta.url), 'utf8')
-        expect(vertex).toContain('supportsErrorRules={false}')
+        expect(vertex).toContain('<ProviderConnectionFields')
+        expect(vertex).toContain('requestScopedErrors: form.requestScopedErrors')
+        expect(vertex).not.toContain('supportsErrorRules={false}')
         for (const locale of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
             const strings = translations[locale].ai_providers
             expect(strings.error_rules_title).toBeTruthy()
@@ -464,7 +461,7 @@ describe('provider request-scoped error rules', () => {
         }
     })
 
-    test('Meta accepts rules while Vertex never receives them', async () => {
+    test('Meta retains rules on POST and explicit clearing on PATCH', async () => {
         const original = { ...base, requestScopedErrors: rules }
         const get = spyOn(providersApi, 'getMetaConfigs').mockResolvedValue([original])
         const restoreTransport = mockProviderWriteTransport()
