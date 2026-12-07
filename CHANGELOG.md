@@ -13,31 +13,59 @@
 
 ### English
 
-- Preserve YAML encoding, BOM, mixed line endings, and archived documents when editing configuration. Validate the full stream and retain concurrent-save checks and the latest server diff.
-- When supported by the server, configure model-specific credential-binding exceptions, the three model catalog sources, and the duration of automatically created Claude cache markers. System links to catalog source settings. Provider edits retain hidden Claude settings and Vertex request-level error rules.
-- Credential cards identify credentials that require sign-in again. Reauthorization verifies the callback and target credential, then waits for the server's saved and adopted result before reporting completion.
-- Codex quota reset can select an eligible credit when the server supports credit selection. Confirmation uses the selected credit and operation ID; changed eligibility requires confirmation again. Read-only checks retain the existing quota display on failure.
-- Login recovery uses the server's retry interval for the countdown, allowing another sign-in attempt when the recovery wait ends.
-- Provider model discovery uses the selected credential, including providers with no API key. Switching credentials keeps their results and selections separate; late responses stay with the request that started them.
-- Returning from model discovery restores the editor's search, page, expanded rows, and scroll position. Provider dialogs and mobile page transitions restore the active scroll area and focus. Model table headings and actions wrap within their columns.
-- Usage adds response-throughput, time-to-first-token, and request-duration trends with mean and percentile summaries. The server must provide per-request performance data; unsupported responses remain visible. Failed refreshes retain the last loaded trends with an error notice; last-hour values show loading or failure until a successful read.
-- Request Details filters requested tiers separately from actual processing modes and retains reference-speed evidence in expanded details. Lists and exports require the server to confirm the selected filter. Relative time ranges advance on refresh while custom dates retain the selected bounds.
-- Danger, focus, and selected states follow the current theme. Refresh frontend dependencies while retaining the native TypeScript CLI and the TypeScript compiler API used by the tests.
-- Upgrade CPA to use the new server capabilities. Install this panel from Version History or download `management.html`; GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+#### Features
+
+1. When supported by the server, configure model-specific credential-binding exceptions, the three model catalog sources, and the duration of automatically created Claude cache markers. System links to catalog source settings.
+2. Codex quota reset can select an eligible credit when the server supports credit selection. Confirmation uses the selected credit and operation ID; changed eligibility requires confirmation again. Read-only checks retain the existing quota display on failure.
+3. Usage adds response-throughput, time-to-first-token, and request-duration trends with mean and percentile summaries. The server must provide per-request performance data; unsupported responses remain visible. Failed refreshes retain the last loaded trends with an error notice; last-hour values show loading or failure until a successful read.
+4. Request Details filters requested tiers separately from actual processing modes and retains reference-speed evidence in expanded details. Lists and exports require the server to confirm the selected filter.
+
+#### Bug Fixes
+
+1. Preserve YAML encoding, BOM, mixed line endings, and archived documents when editing configuration. Validate the full stream and retain concurrent-save checks and the latest server diff.
+2. Provider edits retain hidden Claude settings and Vertex request-level error rules.
+3. Credential cards identify credentials that require sign-in again. Reauthorization verifies the callback and target credential, then waits for the server's saved and adopted result before reporting completion.
+4. Login recovery uses the server's retry interval for the countdown, allowing another sign-in attempt when the recovery wait ends.
+5. Provider model discovery uses the selected credential, including providers with no API key. Switching credentials keeps their results and selections separate; late responses stay with the request that started them.
+6. Returning from model discovery restores the editor's search, page, expanded rows, and scroll position. Provider dialogs and mobile page transitions restore the active scroll area and focus.
+7. Relative time ranges advance on refresh while custom dates retain the selected bounds.
+8. Danger, focus, and selected states follow the current theme. Model table headings and actions wrap within their columns.
+
+#### Dependencies
+
+1. Refresh frontend dependencies while retaining the native TypeScript CLI and the TypeScript compiler API used by the tests.
+
+#### Compatibility and installation
+
+1. Upgrade CPA to use the new server capabilities. Install this panel from Version History or download `management.html`; GitHub Latest stays on v1.26.0-aug.6 for older updaters.
 
 ### 简体中文
 
-- 编辑配置时保留 YAML 编码、BOM、混合行尾和归档文档；校验完整文档流，保存时继续检查并发修改并展示最新服务器差异
-- 后端支持时，可配置指定模型的凭证绑定例外、三个模型目录来源和自动添加的 Claude 缓存标记有效期；系统页提供目录来源设置入口，供应商编辑保留 Claude 隐藏配置和 Vertex 请求级错误规则
-- 凭证卡标明需要重新登录的凭证；重新授权会校验回调与目标凭证，等待后端确认保存和采用后才显示完成
-- 后端支持重置券选择时，Codex 配额重置可选择有效券；确认时使用选中券和操作 ID，资格变化后需重新确认；只读查询失败时保留原额度显示
-- 登录恢复倒计时使用后端返回的重试间隔，恢复等待结束后可再次登录
-- 供应商模型发现使用选中的凭证，支持无 API key 的供应商；切换凭证时分别保留结果与选择，迟到响应保留原请求归属
-- 从模型发现返回时恢复编辑器的搜索、页码、展开项和滚动位置；供应商弹窗与移动端页面转场恢复实际滚动区域和焦点，模型表头与操作按钮在列内换行
-- 用量新增响应吞吐、首 Token 耗时和请求耗时趋势，可查看均值与分位数；需要后端提供逐请求性能数据，不支持或读取失败时显示对应提示；刷新失败时保留上次趋势并标明错误，近 1h 数值在读取期间和失败时显示对应状态，读取成功后恢复正常显示
-- 请求明细分别筛选申请档位和实际处理模式，展开详情保留参考速度来源；列表与导出要求后端确认所选筛选，相对时间范围随刷新推进，自定义日期保留所选范围
-- 危险操作、焦点和选中状态使用当前主题颜色；更新前端依赖，保留 TypeScript 原生 CLI 与测试使用的 TypeScript compiler API
-- 使用后端新增能力时先升级 CPA，再从版本历史安装面板或下载 `management.html`；GitHub Latest 保留 v1.26.0-aug.6，供旧版更新器使用
+#### 功能
+
+1. 后端支持时，可配置指定模型的凭证绑定例外、三个模型目录来源和自动添加的 Claude 缓存标记有效期；系统页提供目录来源设置入口
+2. 后端支持重置券选择时，Codex 配额重置可选择有效券；确认时使用选中券和操作 ID，资格变化后需重新确认；只读查询失败时保留原额度显示
+3. 用量新增响应吞吐、首 Token 耗时和请求耗时趋势，可查看均值与分位数；需要后端提供逐请求性能数据，不支持或读取失败时显示对应提示；刷新失败时保留上次趋势并标明错误，近 1h 数值在读取期间和失败时显示对应状态，读取成功后恢复正常显示
+4. 请求明细分别筛选申请档位和实际处理模式，展开详情保留参考速度来源；列表与导出要求后端确认所选筛选
+
+#### 修复
+
+1. 编辑配置时保留 YAML 编码、BOM、混合行尾和归档文档；校验完整文档流，保存时继续检查并发修改并展示最新服务器差异
+2. 供应商编辑保留 Claude 隐藏配置和 Vertex 请求级错误规则
+3. 凭证卡标明需要重新登录的凭证；重新授权会校验回调与目标凭证，等待后端确认保存和采用后才显示完成
+4. 登录恢复倒计时使用后端返回的重试间隔，恢复等待结束后可再次登录
+5. 供应商模型发现使用选中的凭证，支持无 API key 的供应商；切换凭证时分别保留结果与选择，迟到响应保留原请求归属
+6. 从模型发现返回时恢复编辑器的搜索、页码、展开项和滚动位置；供应商弹窗与移动端页面转场恢复实际滚动区域和焦点
+7. 相对时间范围随刷新推进，自定义日期保留所选范围
+8. 危险操作、焦点和选中状态使用当前主题颜色；模型表头与操作按钮在列内换行
+
+#### 依赖
+
+1. 更新前端依赖，保留 TypeScript 原生 CLI 与测试使用的 TypeScript compiler API
+
+#### 兼容性与安装
+
+1. 使用后端新增能力时先升级 CPA，再从版本历史安装面板或下载 `management.html`；GitHub Latest 保留 v1.26.0-aug.6，供旧版更新器使用
 
 ## v1.29.3-aug.1
 
