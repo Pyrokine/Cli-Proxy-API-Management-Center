@@ -2130,6 +2130,9 @@ export default {
             models_catalog_source_hint:
                 '填写 HTTP(S) 地址或服务端绝对文件路径，留空使用默认来源，URL 继续受服务端公网目标检查约束',
             claude_cloak_cache_ttl_label: 'Claude 自动缓存时长',
+            claude_cloak_cache_ttl_: '默认时长',
+            claude_cloak_cache_ttl_5m: '5 分钟',
+            claude_cloak_cache_ttl_1h: '1 小时',
             claude_cloak_cache_ttl_hint: '只影响服务新增的缓存标记，留空使用默认时长',
             codex_models_catalog_source_hint:
                 '填写 HTTP(S) 地址或服务端绝对文件路径，留空使用默认来源，URL 继续受服务端公网目标检查约束',

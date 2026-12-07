@@ -1743,6 +1743,9 @@ export default {
             models_catalog_source_hint:
                 '填寫 HTTP(S) 位址或伺服器絕對檔案路徑，留空使用預設來源，URL 仍受伺服器公網目標檢查限制',
             claude_cloak_cache_ttl_label: 'Claude 自動快取時長',
+            claude_cloak_cache_ttl_: '預設時長',
+            claude_cloak_cache_ttl_5m: '5 分鐘',
+            claude_cloak_cache_ttl_1h: '1 小時',
             claude_cloak_cache_ttl_hint: '只影響服務新增的快取標記，留空使用預設時長',
             codex_models_catalog_source_hint:
                 '填寫 HTTP(S) 位址或伺服器絕對檔案路徑，留空使用預設來源，URL 仍受伺服器公網目標檢查限制',

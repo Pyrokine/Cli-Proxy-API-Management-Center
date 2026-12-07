@@ -2320,6 +2320,9 @@ export default {
             models_catalog_source_hint:
                 'URL HTTP(S) или абсолютный путь к файлу на сервере. Пустое поле включает источник по умолчанию. Для URL действуют проверки публичных адресов сервера.',
             claude_cloak_cache_ttl_label: 'Срок автоматического кеша Claude',
+            claude_cloak_cache_ttl_: 'Срок по умолчанию',
+            claude_cloak_cache_ttl_5m: '5 минут',
+            claude_cloak_cache_ttl_1h: '1 час',
             claude_cloak_cache_ttl_hint:
                 'Применяется к меткам кеша, созданным этим сервисом. Пустое поле использует срок по умолчанию.',
             codex_models_catalog_source_hint:

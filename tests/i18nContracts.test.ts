@@ -1,3 +1,4 @@
+import { VISUAL_YAML_FIELDS } from '@/hooks/visualConfigFields'
 import { translations } from '@/i18n/locales'
 import { describe, expect, test } from 'bun:test'
 import { createInstance } from 'i18next'
@@ -111,6 +112,11 @@ function staticTranslationKeys(file: string, source: string): string[] {
 }
 
 const dynamicKeyManifest = [
+    ...VISUAL_YAML_FIELDS.flatMap(field =>
+        field.deploymentSetting
+            ? (field.choices ?? []).map(choice => `config_management.yaml_fields.${field.deploymentSetting}_${choice}`)
+            : []
+    ),
     ...['gemini', 'interactions', 'codex', 'meta'].flatMap(provider =>
         [
             'models_label',

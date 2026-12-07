@@ -2273,6 +2273,9 @@ export default {
             models_catalog_source_hint:
                 'Use an HTTP(S) URL or an absolute server file path. Leave empty for the default source. URLs remain subject to the server public-target checks.',
             claude_cloak_cache_ttl_label: 'Claude automatic cache duration',
+            claude_cloak_cache_ttl_: 'Default duration',
+            claude_cloak_cache_ttl_5m: '5 minutes',
+            claude_cloak_cache_ttl_1h: '1 hour',
             claude_cloak_cache_ttl_hint:
                 'Applies to cache markers created by this service. Leave empty to use the default duration.',
             codex_models_catalog_source_hint:
