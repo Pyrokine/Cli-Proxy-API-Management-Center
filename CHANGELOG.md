@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.29.5-aug.2
+
+- Required server: CLIProxyAPI v8.0.23-aug.7
+
+### Release basis
+
+- Previous fork release: v1.29.5-aug.1 (`429f57c6548314df261ceff52d45eaa808ea4cf3`)
+- Upstream base: v1.29.5; this patch contains fork fixes
+
+### English
+
+#### Bug Fixes
+
+1. Usage charts update axis labels, grid lines, and tooltips when switching between dark, light, white, and automatic themes. The displayed data and selected performance statistic stay unchanged.
+2. Claude automatic cache duration shows readable default, five-minute, and one-hour options in English, Russian, Simplified Chinese, and Traditional Chinese.
+
+#### Compatibility and installation
+
+1. Install this panel from Version History or download `management.html`. The minimum CPA version stays unchanged; GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+
+### 简体中文
+
+#### 修复
+
+1. 切换深色、浅色、纯白及自动主题时，用量图表的坐标、网格和悬停提示同步使用当前配色，保留已显示的数据和所选性能统计档位
+2. Claude 自动缓存时长的默认、5 分钟和 1 小时选项，在简体中文、繁体中文、英文和俄文中显示正确文案
+
+#### 兼容性与安装
+
+1. 从版本历史安装面板，或下载 `management.html`；最低 CPA 版本保持不变，GitHub Latest 保留 v1.26.0-aug.6，供旧版更新器使用
+
 ## v1.29.5-aug.1
 
 - Required server: CLIProxyAPI v8.0.23-aug.7
