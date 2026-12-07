@@ -75,6 +75,7 @@ function eventsFixture(overrides: Record<string, unknown> = {}) {
         searchQuery: '',
         statusFilter: '',
         speedFilters: [],
+        requestedSpeedFilters: [],
         pauseAutoRefresh: false,
         backupPasswordDialog: null,
         requestLogPreview: null,

@@ -169,6 +169,7 @@ for (const scenario of [
                 ModelStatsCard: ModelStatsCard,
                 styles: {},
                 UnifiedTrendChart: hiddenChart,
+                PerformanceTrends: hiddenChart,
                 ServiceHealthCard: hiddenChart,
                 CredentialStatsCard: hiddenChart,
                 TokenBreakdownChart: hiddenChart,

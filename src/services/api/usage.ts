@@ -109,6 +109,40 @@ function rethrowSpeedFilterError(error: unknown, speeds: readonly RequestSpeed[]
     throw error
 }
 
+function validateRequestedSpeedFilter(payload: unknown, speeds: readonly RequestSpeed[]): void {
+    if (speeds.length === 0) {
+        return
+    }
+    if (payload && typeof payload === 'object') {
+        if (
+            speeds.length === 1 &&
+            'requested_speed_filter' in payload &&
+            payload.requested_speed_filter === speeds[0]
+        ) {
+            return
+        }
+        if (speeds.length > 1 && 'requested_speed_filters' in payload) {
+            const echo = payload.requested_speed_filters
+            if (Array.isArray(echo) && echo.length === speeds.length && speeds.every(speed => echo.includes(speed))) {
+                return
+            }
+        }
+    }
+    throw new Error(i18n.t('usage_stats.request_events_requested_speed_filter_unsupported'))
+}
+
+function rethrowRequestedSpeedFilterError(error: unknown, speeds: readonly RequestSpeed[]): never {
+    const failure = error as { status?: number; data?: { error?: string } } | null
+    if (
+        speeds.length > 1 &&
+        failure?.status === HttpStatusCode.BadRequest &&
+        failure.data?.error === 'invalid requested_speed parameter'
+    ) {
+        throw new Error(i18n.t('usage_stats.request_events_requested_speed_filter_unsupported'))
+    }
+    throw error
+}
+
 interface UsageImportResponse {
     added?: number
     skipped?: number
@@ -376,6 +410,8 @@ export interface PricingReceipt {
     effective_until?: string
     speed?: RequestSpeed
     speed_source?: RequestSpeedSource
+    reference_speed?: RequestSpeed
+    reference_speed_source?: string
     speed_multiplier?: number
     speed_rate_source?: string
     speed_effective_from?: string
@@ -461,6 +497,7 @@ export interface EventsParams {
     api_key_identity?: 'canonical'
     status?: 'success' | 'failure' | ''
     speed?: RequestSpeedFilter
+    requested_speed?: RequestSpeedFilter
     search?: string
     request_id?: string
     sort?: string
@@ -471,6 +508,8 @@ export interface EventsParams {
 export interface EventsResponse {
     speed_filter?: RequestSpeed
     speed_filters?: RequestSpeed[]
+    requested_speed_filter?: RequestSpeed
+    requested_speed_filters?: RequestSpeed[]
     events: UsageEvent[]
     total: number
     page: number
@@ -478,6 +517,50 @@ export interface EventsResponse {
     total_pages: number
     accessible_pages?: number
     request_id_filter?: string
+}
+
+export interface PerformanceStatValues {
+    mean: number | null
+    p50: number | null
+    p95: number | null
+    p99: number | null
+    count: number
+}
+
+export type PerformanceMetric = 'throughput' | 'ttft' | 'duration'
+
+export interface PerformanceBucket {
+    start: string
+    end: string
+    throughput: PerformanceStatValues
+    ttft: PerformanceStatValues
+    duration: PerformanceStatValues
+}
+
+export interface PerformanceMetricSummary {
+    throughput: PerformanceStatValues
+    ttft: PerformanceStatValues
+    duration: PerformanceStatValues
+}
+
+export interface UsagePerformance {
+    available: boolean
+    period: { from: string; to: string; granularity?: 'hourly' | 'daily' }
+    buckets: PerformanceBucket[]
+    summary?: PerformanceMetricSummary
+    speed_filter?: RequestSpeed
+    speed_filters?: RequestSpeed[]
+}
+
+export interface PerformanceParams {
+    from?: string
+    to?: string
+    granularity?: 'hourly' | 'daily'
+    model?: string
+    credential?: string
+    api_key?: string | readonly string[]
+    api_key_identity?: 'canonical'
+    speed?: readonly RequestSpeed[]
 }
 
 export const usageApi = {
@@ -502,11 +585,13 @@ export const usageApi = {
             api_key_identity?: 'canonical'
             credential?: string
             speed?: RequestSpeedFilter
+            requested_speed?: RequestSpeedFilter
         },
         options?: UsageBackupOptions
     ) => {
         const params = new URLSearchParams()
         const speeds = speedFilterValues(filters?.speed)
+        const requestedSpeeds = speedFilterValues(filters?.requested_speed)
         if (filters) {
             const { from, to, ...rest } = filters
             if (from && from.trim()) {
@@ -526,6 +611,7 @@ export const usageApi = {
                 params.set('credential', rest.credential)
             }
             appendQueryValues(params, 'speed', speeds)
+            appendQueryValues(params, 'requested_speed', requestedSpeeds)
         }
         const qs = params.toString()
         const url = qs ? `/usage/export?${qs}` : '/usage/export'
@@ -537,17 +623,23 @@ export const usageApi = {
                 headers: backupPasswordHeaders(options?.backupPassword),
             })
             .catch(error => rethrowSpeedFilterError(error, speeds))
-        if (speeds.length > 0) {
+            .catch(error => rethrowRequestedSpeedFilterError(error, requestedSpeeds))
+        if (speeds.length > 0 || requestedSpeeds.length > 0) {
             const body: unknown = response.data
             let payload = body instanceof Blob ? await body.text() : body
             if (typeof payload === 'string') {
                 try {
                     payload = JSON.parse(payload)
                 } catch {
-                    throw new Error(i18n.t('usage_stats.request_events_speed_filter_unsupported'))
+                    const key =
+                        speeds.length > 0
+                            ? 'usage_stats.request_events_speed_filter_unsupported'
+                            : 'usage_stats.request_events_requested_speed_filter_unsupported'
+                    throw new Error(i18n.t(key))
                 }
             }
             validateSpeedFilter(payload, speeds)
+            validateRequestedSpeedFilter(payload, requestedSpeeds)
         }
         return response
     },
@@ -685,6 +777,42 @@ export const usageApi = {
     },
 
     /**
+     * 获取逐请求性能统计（响应吞吐、首字耗时、总耗时）
+     */
+    getPerformance: async (params?: PerformanceParams, options?: { signal?: AbortSignal }) => {
+        const searchParams = new URLSearchParams()
+        if (params?.from) {
+            searchParams.set('from', localToIsoUtc(params.from))
+        }
+        if (params?.to) {
+            searchParams.set('to', localToIsoUtc(params.to))
+        }
+        if (params?.granularity) {
+            searchParams.set('granularity', params.granularity)
+        }
+        if (params?.model) {
+            searchParams.set('model', params.model)
+        }
+        if (params?.credential) {
+            searchParams.set('credential', params.credential)
+        }
+        appendQueryValues(searchParams, 'api_key', params?.api_key)
+        if (params?.api_key_identity) {
+            searchParams.set('api_key_identity', params.api_key_identity)
+        }
+        appendQueryValues(searchParams, 'speed', params?.speed)
+        const qs = searchParams.toString()
+        const performance = await apiClient.get<UsagePerformance>(`/usage/performance${qs ? `?${qs}` : ''}`, {
+            timeout: USAGE_TIMEOUT_MS,
+            signal: options?.signal,
+        })
+        if (!performance || typeof performance !== 'object' || Array.isArray(performance)) {
+            throw new Error('Invalid usage performance response')
+        }
+        return performance
+    },
+
+    /**
      * 获取分页事件明细（支持筛选、排序）
      */
     getEvents: async (params?: EventsParams, options?: UsageBackupOptions) => {
@@ -716,6 +844,8 @@ export const usageApi = {
         }
         const speeds = speedFilterValues(params?.speed)
         appendQueryValues(searchParams, 'speed', speeds)
+        const requestedSpeeds = speedFilterValues(params?.requested_speed)
+        appendQueryValues(searchParams, 'requested_speed', requestedSpeeds)
         if (params?.export) {
             searchParams.set('export', 'true')
         }
@@ -742,10 +872,12 @@ export const usageApi = {
                 headers: params?.export ? backupPasswordHeaders(options?.backupPassword) : undefined,
             })
             .catch(error => rethrowSpeedFilterError(error, speeds))
+            .catch(error => rethrowRequestedSpeedFilterError(error, requestedSpeeds))
         if (!Array.isArray(data?.events)) {
             throw new Error('Invalid usage events response')
         }
         validateSpeedFilter(data, speeds)
+        validateRequestedSpeedFilter(data, requestedSpeeds)
         return data
     },
 }

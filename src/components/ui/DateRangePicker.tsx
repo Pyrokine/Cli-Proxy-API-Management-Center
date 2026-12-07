@@ -69,16 +69,17 @@ function parseDateTimeInputValue(date: string, time: string): string | null {
 
 function DateTimeField({
     value,
-    label,
+    bound,
     hintId,
     onChange,
 }: {
     value: string
-    label: string
+    bound: 'from' | 'to'
     hintId: string
     onChange: (value: string) => void
 }) {
     const { t } = useTranslation()
+    const label = t(`usage_stats.range_${bound}`)
     const errorId = useId()
     const [draft, setDraft] = useState<{ source: string; date: string; time: string; invalid: boolean } | null>(null)
     const display = asDateTimeInputValue(value)
@@ -105,7 +106,7 @@ function DateTimeField({
     }
 
     return (
-        <div className={styles.dateField}>
+        <div className={`${styles.dateField} ${bound === 'from' ? styles.fromField : styles.toField}`}>
             <span className={styles.dateFieldLabel}>{label}</span>
             <input
                 type="date"
@@ -166,20 +167,9 @@ export function DateRangePicker({ from, to, onChange, presets, activePreset }: D
 
     return (
         <div className={styles.container}>
-            <div className={styles.dateInputs}>
-                <DateTimeField
-                    value={from}
-                    label={t('usage_stats.range_from')}
-                    hintId={hintId}
-                    onChange={value => onChange(value, to)}
-                />
-                <DateTimeField
-                    value={to}
-                    label={t('usage_stats.range_to')}
-                    hintId={hintId}
-                    onChange={value => onChange(from, value)}
-                />
-            </div>
+            <span className={styles.rangeLabel}>{t('usage_stats.range_filter')}</span>
+            <DateTimeField value={from} bound="from" hintId={hintId} onChange={value => onChange(value, to)} />
+            <DateTimeField value={to} bound="to" hintId={hintId} onChange={value => onChange(from, value)} />
             <div className={styles.presets}>
                 {effectivePresets.map(preset => {
                     const isActive = activePreset === preset.key

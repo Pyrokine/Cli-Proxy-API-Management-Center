@@ -1,4 +1,4 @@
-import type { UsageSummary } from '@/services/api/usage'
+import type { UsagePerformance, UsageSummary } from '@/services/api/usage'
 import type { GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types'
 import type { CredentialInfo } from '@/types/sourceInfo'
 import type { ChartDimension, ModelPrice } from '@/utils/usage'
@@ -9,6 +9,7 @@ import { CredentialStatsCard } from './CredentialStatsCard'
 import type { UsagePayload } from './hooks/useUsageData'
 import { ModelStatsCard } from './ModelStatsCard'
 import styles from './OverviewTab.module.scss'
+import { PerformanceTrends } from './PerformanceTrends'
 import { type HeatmapPaging, ServiceHealthCard } from './ServiceHealthCard'
 import { TokenBreakdownChart } from './TokenBreakdownChart'
 import { UnifiedTrendChart } from './UnifiedTrendChart'
@@ -35,6 +36,12 @@ interface OverviewTabProps {
     summary?: UsageSummary | null
     granularity?: 'hourly' | 'daily'
     liveSummary?: UsageSummary | null
+    performance?: UsagePerformance | null
+    livePerformance?: UsagePerformance | null
+    performanceLoading?: boolean
+    performanceError?: string
+    livePerformanceLoading?: boolean
+    livePerformanceError?: string
     heatmapSummary?: UsageSummary | null
     heatmapPaging?: HeatmapPaging
     fromMs: number
@@ -60,6 +67,12 @@ export function OverviewTab({
     summary,
     granularity,
     liveSummary,
+    performance,
+    livePerformance,
+    performanceLoading,
+    performanceError,
+    livePerformanceLoading,
+    livePerformanceError,
     heatmapSummary,
     heatmapPaging,
     fromMs,
@@ -108,6 +121,17 @@ export function OverviewTab({
                     />
                 ))}
             </div>
+
+            <PerformanceTrends
+                performance={performance ?? null}
+                livePerformance={livePerformance ?? null}
+                loading={performanceLoading ?? false}
+                error={performanceError}
+                liveLoading={livePerformanceLoading ?? false}
+                liveError={livePerformanceError}
+                granularity={granularity}
+                isMobile={isMobile}
+            />
 
             <ServiceHealthCard
                 loading={heatmapLoading ?? loading}

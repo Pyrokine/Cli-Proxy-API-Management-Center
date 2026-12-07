@@ -1,28 +1,68 @@
 @use '../../styles/variables' as *;
 
 .container {
-    display: flex;
-    align-items: center;
+    display: grid;
     gap: 8px;
-    flex-wrap: wrap;
+}
 
-    // R-472:窄屏(平板及以下)整体竖排,避免 input + 4 个 preset 按钮挤一行，
-    @media (max-width: 720px) {
-        flex-direction: column;
-        align-items: stretch;
+@supports (grid-template-rows: subgrid) {
+    @container usage-date-range (width > 40rem) {
+        .container {
+            grid-template-areas:
+                '. from to .'
+                'label from to presets'
+                '. from to presets'
+                '. hint hint hint';
+            grid-template-columns: max-content repeat(2, minmax(0, 17.75rem)) minmax(0, 1fr);
+            grid-template-rows: auto $control-height-md auto auto;
+            gap: 4px 8px;
+            align-items: start;
+        }
+
+        .rangeLabel {
+            grid-area: label;
+            align-self: center;
+        }
+
+        .dateField {
+            grid-template-rows: subgrid;
+        }
+
+        .fromField {
+            grid-area: from;
+        }
+
+        .toField {
+            grid-area: to;
+        }
+
+        .presets {
+            grid-area: presets;
+        }
+
+        .dateHint {
+            grid-area: hint;
+        }
+    }
+
+    @container usage-date-range (40rem < width <= 62rem) {
+        .container {
+            grid-template-areas:
+                '. from to'
+                'label from to'
+                '. from to'
+                '. presets presets'
+                '. hint hint';
+            grid-template-columns: max-content repeat(2, minmax(0, 17.75rem));
+            grid-template-rows: auto $control-height-md repeat(3, auto);
+        }
     }
 }
 
-.dateInputs {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    flex-wrap: wrap;
-
-    @media (max-width: 720px) {
-        flex-direction: column;
-        align-items: stretch;
-    }
+.rangeLabel {
+    color: var(--text-secondary);
+    font-size: $font-size-sm;
+    font-weight: $font-weight-medium;
 }
 
 .dateField {
@@ -43,7 +83,6 @@
 }
 
 .dateHint {
-    flex-basis: 100%;
     color: var(--text-secondary);
 }
 
@@ -78,10 +117,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
-
-    @media (min-width: 721px) {
-        margin-left: 4px;
-    }
 }
 
 .preset {

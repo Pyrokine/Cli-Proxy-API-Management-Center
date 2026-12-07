@@ -126,6 +126,8 @@ interface FilterBarProps {
     onSelectedStatusChange?: (status: string) => void
     selectedSpeeds?: RequestSpeed[]
     onSelectedSpeedsChange?: (speeds: RequestSpeed[]) => void
+    selectedRequestedSpeeds?: RequestSpeed[]
+    onSelectedRequestedSpeedsChange?: (speeds: RequestSpeed[]) => void
     summary?: UsageSummary | null
     // Separate summary without filter params, used to populate option lists.
     // Without this, selecting one option would collapse the dropdown to just that option.
@@ -159,6 +161,8 @@ export function FilterBar({
     onSelectedStatusChange,
     selectedSpeeds,
     onSelectedSpeedsChange,
+    selectedRequestedSpeeds,
+    onSelectedRequestedSpeedsChange,
     summary,
     optionsSummary,
     aliases,
@@ -254,8 +258,7 @@ export function FilterBar({
     return (
         <div className={styles.filterBar}>
             <div className={styles.filters}>
-                <div className={`${styles.filterItem} ${styles.rangeFilterItem}`}>
-                    <span className={styles.filterLabel}>{t('usage_stats.range_filter')}</span>
+                <div className={styles.rangeFilterItem}>
                     <DateRangePicker
                         from={dateFrom}
                         to={dateTo}
@@ -321,6 +324,29 @@ export function FilterBar({
                                 allLabel={t('usage_stats.filter_all')}
                                 fullWidth={false}
                                 ariaLabel={t('usage_stats.request_events_actual_speed')}
+                                className={styles.filterSelect}
+                            />
+                        </div>
+                    )}
+                    {selectedRequestedSpeeds !== undefined && onSelectedRequestedSpeedsChange && (
+                        <div className={styles.filterItem}>
+                            <span className={styles.filterLabel}>
+                                {t('usage_stats.request_events_requested_speed_filter')}
+                            </span>
+                            <MultiSelect
+                                values={selectedRequestedSpeeds}
+                                options={REQUEST_SPEEDS.map(speed => ({
+                                    value: speed,
+                                    label: t(`usage_stats.request_events_speed_${speed}`),
+                                }))}
+                                onChange={values =>
+                                    onSelectedRequestedSpeedsChange(
+                                        REQUEST_SPEEDS.filter(speed => values.includes(speed))
+                                    )
+                                }
+                                allLabel={t('usage_stats.filter_all')}
+                                fullWidth={false}
+                                ariaLabel={t('usage_stats.request_events_requested_speed_filter')}
                                 className={styles.filterSelect}
                             />
                         </div>

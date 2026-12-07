@@ -448,6 +448,7 @@ test('F08: clear filters resets model, credential, client key, result, speed and
         setSelectedApiKeys: mock(),
         setSelectedEventStatus: mock(),
         setSelectedEventSpeeds: mock(),
+        setSelectedEventRequestedSpeeds: mock(),
         setHeatmapPageOffset: mock(),
         setLiveWindowAnchorMs: mock(),
     }
@@ -460,6 +461,7 @@ test('F08: clear filters resets model, credential, client key, result, speed and
     expect(setters.setSelectedApiKeys).toHaveBeenCalledWith([])
     expect(setters.setSelectedEventStatus).toHaveBeenCalledWith('')
     expect(setters.setSelectedEventSpeeds).toHaveBeenCalledWith([])
+    expect(setters.setSelectedEventRequestedSpeeds).toHaveBeenCalledWith([])
     expect(setters.setHeatmapPageOffset).toHaveBeenCalledWith(0)
     expect(setters.setLiveWindowAnchorMs).toHaveBeenCalledWith(expect.any(Number))
     expect(setSearchInput).toHaveBeenCalledWith('')
@@ -508,6 +510,7 @@ test('F09 and F13: same-minute refresh advances milliseconds and the backup uses
             selectedCredentials: ['g'],
             activeTab: 'events',
             selectedEventSpeeds: ['fast', 'ultrafast'],
+            selectedEventRequestedSpeeds: ['batch'],
         }
     )
     select()
@@ -518,6 +521,7 @@ test('F09 and F13: same-minute refresh advances milliseconds and the backup uses
         credential: 'g',
         api_key_identity: 'canonical',
         speed: ['fast', 'ultrafast'],
+        requested_speed: ['batch'],
     })
     expect(
         sourceCallback<(value: string) => string>('components/ui/DateRangePicker.tsx', 'asDateTimeInputValue', {

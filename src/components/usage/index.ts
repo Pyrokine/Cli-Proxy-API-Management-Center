@@ -1,5 +1,6 @@
 // Hooks
 export { useUsageData } from './hooks/useUsageData'
+export { useUsagePerformance } from './hooks/useUsagePerformance'
 export { usageSummaryRequestKey, useUsageSummary } from './hooks/useUsageSummary'
 
 // Tab Components

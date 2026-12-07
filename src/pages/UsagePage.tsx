@@ -8,6 +8,7 @@ import {
     SettingsTab,
     usageSummaryRequestKey,
     useUsageData,
+    useUsagePerformance,
     useUsageSummary,
 } from '@/components/usage'
 import { useAuthFileMap } from '@/components/usage/hooks/useAuthFileMap'
@@ -127,6 +128,7 @@ export function UsagePage() {
     const [selectedApiKeys, setSelectedApiKeys] = useState<string[]>([])
     const [selectedEventStatus, setSelectedEventStatus] = useState('')
     const [selectedEventSpeeds, setSelectedEventSpeeds] = useState<RequestSpeed[]>([])
+    const [selectedEventRequestedSpeeds, setSelectedEventRequestedSpeeds] = useState<RequestSpeed[]>([])
     const [aliases, setAliases] = useState<Record<string, string>>({})
     const [activeTab, setActiveTabState] = useState<UsageTab>(() => initActiveTab())
     const usageStatsTabActive = activeTab !== 'settings'
@@ -246,6 +248,7 @@ export function UsagePage() {
         setSelectedApiKeys([])
         setSelectedEventStatus('')
         setSelectedEventSpeeds([])
+        setSelectedEventRequestedSpeeds([])
         setHeatmapPageOffset(0)
         setLiveWindowAnchorMs(Date.now())
     }, [])
@@ -392,6 +395,30 @@ export function UsagePage() {
         refreshToken: summaryRefreshToken,
     })
 
+    // Per-request performance series share the overview range and selections.
+    const performanceParams = useMemo(
+        () => ({
+            from: effectiveDateFrom,
+            to: effectiveDateTo,
+            granularity: summaryGranularity,
+            api_key_identity: 'canonical' as const,
+            model: selectedModels.length > 0 ? selectedModels.join(',') : undefined,
+            api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
+            credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
+        }),
+        [effectiveDateFrom, effectiveDateTo, summaryGranularity, selectedModels, selectedApiKeys, selectedCredentials]
+    )
+    const performanceEnabled =
+        activeTab === 'overview' && effectiveRangeReady && Boolean(effectiveDateFrom) && Boolean(effectiveDateTo)
+    const {
+        performance,
+        loading: performanceLoading,
+        error: performanceError,
+    } = useUsagePerformance(performanceParams, {
+        enabled: performanceEnabled,
+        refreshToken: summaryRefreshToken,
+    })
+
     const liveSummaryRange = useMemo(
         () => ({
             from: new Date(liveWindowAnchorMs - HOUR_MS).toISOString(),
@@ -413,6 +440,26 @@ export function UsagePage() {
         }),
         [liveSummaryRange, selectedModels, selectedApiKeys, selectedCredentials, chartDimension]
     )
+    const livePerformanceParams = useMemo(
+        () => ({
+            from: liveSummaryRange.from,
+            to: liveSummaryRange.to,
+            granularity: 'hourly' as const,
+            api_key_identity: 'canonical' as const,
+            model: selectedModels.length > 0 ? selectedModels.join(',') : undefined,
+            api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
+            credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
+        }),
+        [liveSummaryRange, selectedModels, selectedApiKeys, selectedCredentials]
+    )
+    const {
+        performance: livePerformance,
+        loading: livePerformanceLoading,
+        error: livePerformanceError,
+    } = useUsagePerformance(livePerformanceParams, {
+        enabled: performanceEnabled,
+        refreshToken: summaryRefreshToken,
+    })
     const reuseSummaryForLive = usageSummaryRequestKey(summaryParams) === usageSummaryRequestKey(liveSummaryParams)
     const {
         summary: requestedLiveSummary,
@@ -555,6 +602,10 @@ export function UsagePage() {
                     onSelectedStatusChange={activeTab === 'events' ? setSelectedEventStatus : undefined}
                     selectedSpeeds={activeTab === 'events' ? selectedEventSpeeds : undefined}
                     onSelectedSpeedsChange={activeTab === 'events' ? setSelectedEventSpeeds : undefined}
+                    selectedRequestedSpeeds={activeTab === 'events' ? selectedEventRequestedSpeeds : undefined}
+                    onSelectedRequestedSpeedsChange={
+                        activeTab === 'events' ? setSelectedEventRequestedSpeeds : undefined
+                    }
                     summary={summary}
                     optionsSummary={hasSelectionFilters ? filterOptionsSummary : summary}
                     aliases={aliases}
@@ -568,6 +619,7 @@ export function UsagePage() {
                             api_key_identity: 'canonical',
                             credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
                             speed: activeTab === 'events' ? selectedEventSpeeds : undefined,
+                            requested_speed: activeTab === 'events' ? selectedEventRequestedSpeeds : undefined,
                         })
                     }
                     exportDisabled={!effectiveRangeReady || !visibleDateRange.from || !visibleDateRange.to}
@@ -640,6 +692,12 @@ export function UsagePage() {
                     granularity={summary?.period?.granularity ?? summaryGranularity}
                     summary={summary}
                     liveSummary={liveSummary}
+                    performance={performance}
+                    livePerformance={livePerformance}
+                    performanceLoading={performanceLoading}
+                    performanceError={performanceError}
+                    livePerformanceLoading={livePerformanceLoading}
+                    livePerformanceError={livePerformanceError}
                     heatmapSummary={heatmapSummary}
                     heatmapPaging={{
                         page: heatmapPage.page,
@@ -689,6 +747,8 @@ export function UsagePage() {
                     onSelectedStatusChange={setSelectedEventStatus}
                     selectedSpeeds={selectedEventSpeeds}
                     onSelectedSpeedsChange={setSelectedEventSpeeds}
+                    selectedRequestedSpeeds={selectedEventRequestedSpeeds}
+                    onSelectedRequestedSpeedsChange={setSelectedEventRequestedSpeeds}
                 />
             )}
 

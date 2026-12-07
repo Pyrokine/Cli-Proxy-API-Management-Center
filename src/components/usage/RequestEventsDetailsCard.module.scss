@@ -186,7 +186,6 @@
     :global(tbody td) {
         padding-top: 12px;
         padding-bottom: 12px;
-        vertical-align: top;
     }
 }
 
@@ -418,14 +417,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-}
-
-.requestEventsMode {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    max-width: 100%;
 }
 
 .requestEventsNoUsage {

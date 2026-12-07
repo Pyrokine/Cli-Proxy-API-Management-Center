@@ -377,10 +377,8 @@ test('request summary shows reasoning, service class, performance, token splits 
     for (const text of [
         '推理设置',
         'xhigh',
-        '处理模式',
-        '普通',
-        '申请档位',
-        '快速',
+        '申请档位: 快速',
+        '上游返回: 普通',
         '首字耗时',
         '响应吞吐',
         '25 tok/s',
@@ -416,21 +414,17 @@ test('request summary shows reasoning, service class, performance, token splits 
     )
 })
 
-test('request summary uses matching localized badges and keeps recorded tiers in details', async () => {
+test('request summary labels the requested and upstream modes in order and preserves the original tiers', async () => {
     const instance = await locale('zh-CN')
     const translate = instance.t.bind(instance)
     const modes = (event: UsageEvent, t = translate) => {
         const { cell } = columns(t).find(column => column.key === 'model')!
-        return elements(cell(rowFor(event, t)))
-            .filter(group => group.props.className === styles.requestEventsMode)
-            .map(group => {
-                const pair = elements(group.props.children as ReactNode)
-                expect(pair.map(element => element.props.className)).toEqual([
-                    styles.requestEventsSubline,
-                    styles.requestEventsThinkingBadge,
-                ])
-                return pair.map(element => element.props.children)
-            })
+        const rendered = cell(rowFor(event, t))
+        const line = elements(rendered).find(node => node.props.className === styles.requestEventsResultLine)!
+        return elements(line.props.children as ReactNode).map(element => {
+            expect(element.props.className).toBe(styles.requestEventsSubline)
+            return (element.props.children as string[]).join('')
+        })
     }
     const event = {
         ...baseEvent,
@@ -438,54 +432,37 @@ test('request summary uses matching localized badges and keeps recorded tiers in
         sent_service_tier: 'priority',
         response_service_tier: 'default',
     }
-    expect(modes(event)).toEqual([
-        ['处理模式（上游返回）', '普通'],
-        ['申请档位', '普通'],
-        ['出站档位', '快速'],
-    ])
+    expect(modes(event)).toEqual(['申请档位: 普通', '出站档位: 快速', '上游返回: 普通'])
     for (const responseTier of ['priority', 'fast']) {
         expect(modes({ ...event, response_service_tier: responseTier })).toEqual([
-            ['处理模式（上游返回）', '快速'],
-            ['申请档位', '普通'],
-            ['出站档位', '快速'],
+            '申请档位: 普通',
+            '出站档位: 快速',
+            '上游返回: 快速',
         ])
     }
+    expect(modes({ ...event, sent_service_tier: 'default' })).toEqual(['申请档位: 普通', '上游返回: 普通'])
     expect(modes({ ...baseEvent, request_service_tier: 'ultrafast', response_service_tier: 'default' })).toEqual([
-        ['处理模式（上游返回）', '普通'],
-        ['申请档位', '极速'],
+        '申请档位: 极速',
+        '上游返回: 普通',
     ])
-    expect(modes({ ...baseEvent, sent_service_tier: 'priority' })).toEqual([
-        ['处理模式', '未知'],
-        ['出站档位', '快速'],
-    ])
+    expect(modes({ ...baseEvent, sent_service_tier: 'priority' })).toEqual(['出站档位: 快速', '上游返回: 未知'])
     expect(modes({ ...baseEvent, provider: 'claude', request_speed: 'fast', response_speed: 'standard' })).toEqual([
-        ['处理模式（上游返回）', '普通'],
-        ['申请速度', '快速'],
+        '申请速度: 快速',
+        '上游返回: 普通',
     ])
     expect(modes({ ...event, sent_service_tier: 'future-tier' })).toEqual([
-        ['处理模式（上游返回）', '普通'],
-        ['申请档位', '普通'],
-        ['出站档位', '未知'],
+        '申请档位: 普通',
+        '出站档位: 未知',
+        '上游返回: 普通',
     ])
 
-    for (const [language, returnLabel, requestLabel, sentLabel, standard, fast] of [
-        ['en', 'Processing mode (upstream response)', 'Requested tier', 'Forwarded tier', 'Standard', 'Fast'],
-        ['zh-TW', '處理模式（上游回傳）', '申請檔位', '送出檔位', '一般', '快速'],
-        [
-            'ru',
-            'Режим обработки (ответ провайдера)',
-            'Запрошенный уровень',
-            'Отправленный уровень',
-            'Стандартный',
-            'Быстрый',
-        ],
+    for (const [language, request, forwarded, upstream] of [
+        ['en', 'Requested tier: Standard', 'Forwarded tier: Fast', 'Upstream mode: Standard'],
+        ['zh-TW', '申請檔位: 一般', '送出檔位: 快速', '上游回傳: 一般'],
+        ['ru', 'Запрошенный уровень: Стандартный', 'Отправленный уровень: Быстрый', 'Режим в ответе: Стандартный'],
     ] as const) {
         const localized = await locale(language)
-        expect(modes(event, localized.t.bind(localized))).toEqual([
-            [returnLabel, standard],
-            [requestLabel, standard],
-            [sentLabel, fast],
-        ])
+        expect(modes(event, localized.t.bind(localized))).toEqual([request, forwarded, upstream])
     }
     const details = renderToStaticMarkup(renderDetails({ row: rowFor(event, translate), t: translate }))
     expect(details).toContain('申请档位</dt><dd>default')
@@ -1265,6 +1242,7 @@ test('the six-option filter and unchanged backup action carry speed only in the 
             {
                 activeTab,
                 selectedEventSpeeds: ['fast', 'batch'],
+                selectedEventRequestedSpeeds: ['ultrafast'],
                 visibleDateRange: { from: 'from', to: 'to' },
                 selectedModels: ['model'],
                 selectedApiKeys: ['client'],
@@ -1276,6 +1254,7 @@ test('the six-option filter and unchanged backup action carry speed only in the 
         )
         onExport()
         expect(exported?.speed).toEqual(activeTab === 'events' ? ['fast', 'batch'] : undefined)
+        expect(exported?.requested_speed).toEqual(activeTab === 'events' ? ['ultrafast'] : undefined)
         expect(exported).toMatchObject({
             from: 'from',
             to: 'to',
@@ -1296,6 +1275,7 @@ test('the six-option filter and unchanged backup action carry speed only in the 
         onClearFilters: undefined,
         onSelectedStatusChange: noop,
         onSelectedSpeedsChange: (values: string[]) => expect(values).toEqual([]),
+        onSelectedRequestedSpeedsChange: (values: string[]) => expect(values).toEqual([]),
         setSearchInput: noop,
         STATUS_ALL: '',
     })
@@ -1310,6 +1290,7 @@ test('actual filter, page reset and export builder share the same server-side sp
         searchQuery: 'returned',
         statusFilter: 'failure',
         speedFilters: ['ultrafast', 'fast'],
+        requestedSpeedFilters: [],
         sortField: 'timestampMs',
         sortDir: 'desc',
         page: 4,
@@ -1341,7 +1322,10 @@ test('actual filter, page reset and export builder share the same server-side sp
     const resetSignature = (speedFilters: readonly string[]) =>
         sourceInitializer<string>(file, 'pageResetSignature', {
             ...scope,
-            speedFilterKey: sourceInitializer<string>(file, 'speedFilterKey', { speedFilters }),
+            speedFilterKey: sourceInitializer<string>(file, 'speedFilterKey', {
+                speedFilters,
+                requestedSpeedFilters: [],
+            }),
         })
     const previous = resetSignature(['fast'])
     const current = resetSignature(scope.speedFilters)
@@ -1386,6 +1370,7 @@ test('multi-page details keep the speed condition and original request values in
         topApiKeys: [],
         statusFilter: 'failure',
         speedFilters: ['ultrafast', 'fast'],
+        requestedSpeedFilters: [],
         searchQuery: '',
         sortField: 'timestampMs',
         sortDir: 'desc',
@@ -2000,6 +1985,54 @@ test('request-time speed rates and item amounts render once while old receipts s
     expect(renderToStaticMarkup(renderDetails({ row: rowFor(baseEvent), t: instance.t.bind(instance) }))).toContain(
         'No request-time cost details were recorded'
     )
+})
+
+test('pricing details show the reference processing mode only when recorded', async () => {
+    const receipt: PricingReceipt = {
+        schema_version: 2,
+        captured_at: baseEvent.timestamp,
+        priced_at: baseEvent.timestamp,
+        provider: 'anthropic',
+        model: 'routed-model',
+        canonical_model: 'priced-model',
+        source: 'synthetic-price-source',
+        currency: 'USD',
+        cost_micro: 1_000_000,
+        cost_status: 'complete',
+        speed: 'unknown',
+        reference_speed: 'fast',
+        reference_speed_source: 'request_speed',
+        coverage: { priced_tokens: 1000, unpriced_tokens: 0, total_tokens: 1000 },
+        line_items: [],
+    }
+    for (const language of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
+        const instance = await locale(language)
+        const translate = instance.t.bind(instance)
+        const html = renderToStaticMarkup(
+            renderDetails({ row: rowFor({ ...baseEvent, cost: 1, pricing_receipt: receipt }, translate), t: translate })
+        )
+        const referenceLabel = translate('usage_stats.request_events_pricing_reference_speed')
+        expect(html).toContain(referenceLabel)
+        expect(html).toContain(translate('usage_stats.request_events_speed_fast'))
+        expect(html).toContain(translate('usage_stats.request_events_pricing_reference_speed_source_request_speed'))
+        const tierReceipt = { ...receipt, reference_speed_source: 'requested_service_tier' }
+        const tierHtml = renderToStaticMarkup(
+            renderDetails({
+                row: rowFor({ ...baseEvent, cost: 1, pricing_receipt: tierReceipt }, translate),
+                t: translate,
+            })
+        )
+        expect(tierHtml).toContain(
+            translate('usage_stats.request_events_pricing_reference_speed_source_request_service_tier')
+        )
+        const legacy = { ...receipt }
+        delete legacy.reference_speed
+        delete legacy.reference_speed_source
+        const legacyHtml = renderToStaticMarkup(
+            renderDetails({ row: rowFor({ ...baseEvent, cost: 1, pricing_receipt: legacy }, translate), t: translate })
+        )
+        expect(legacyHtml).not.toContain(referenceLabel)
+    }
 })
 
 test('costs render as plain amounts in summaries and details in all four languages', async () => {

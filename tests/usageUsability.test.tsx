@@ -132,6 +132,7 @@ test(
             searchQuery: '',
             statusFilter: '',
             speedFilters: [],
+            requestedSpeedFilters: [],
             USAGE_EVENT_EXPORT_PAGE_SIZE: 500,
             applyFilters: sourceCallback(eventFile, 'applyFilters', {}),
             toBackendSortField: sourceCallback(eventFile, 'toBackendSortField', {}),
@@ -204,6 +205,7 @@ test(
                     selectedCredentials: [],
                     activeTab: 'events',
                     selectedEventSpeeds: [],
+                    selectedEventRequestedSpeeds: [],
                 }
             )
             backup()

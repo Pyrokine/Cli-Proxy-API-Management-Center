@@ -27,6 +27,7 @@ export interface ExportFilters {
     api_key_identity?: 'canonical'
     credential?: string
     speed?: RequestSpeedFilter
+    requested_speed?: RequestSpeedFilter
 }
 
 export interface PriceSaveFeedback {

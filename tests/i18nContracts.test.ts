@@ -245,6 +245,7 @@ const technicalOnlyPatterns = [
             'Artifact|Arch|Beta Features|OS|Package Version|Runtime Version|' +
             'Timeout|Base URL:)$'
     ),
+    /^P(?:50|95|99)$/,
     /^OpenAI Response$/,
     /^Responses$/,
     /^English$/,

@@ -40,12 +40,7 @@
 }
 
 .rangeFilterItem {
-    justify-content: flex-start;
-
-    @include mobile {
-        flex-direction: column;
-        align-items: stretch;
-    }
+    container: usage-date-range / inline-size;
 }
 
 .filterLabel {

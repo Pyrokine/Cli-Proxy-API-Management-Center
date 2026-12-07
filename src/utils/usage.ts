@@ -960,7 +960,7 @@ function buildMultiGroupChartData(
     return { labels, datasets }
 }
 
-function formatSummaryBucketLabel(iso: string, granularity: 'hourly' | 'daily', timeZone?: string): string {
+export function formatSummaryBucketLabel(iso: string, granularity: 'hourly' | 'daily', timeZone?: string): string {
     const parsed = parseTimestamp(iso)
     if (!Number.isFinite(parsed)) {
         return iso

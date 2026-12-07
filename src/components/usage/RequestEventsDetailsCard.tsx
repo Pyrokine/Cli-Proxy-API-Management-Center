@@ -193,6 +193,8 @@ interface RequestEventsDetailsCardProps {
     onSelectedStatusChange?: (status: string) => void
     selectedSpeeds?: RequestSpeed[]
     onSelectedSpeedsChange?: (speeds: RequestSpeed[]) => void
+    selectedRequestedSpeeds?: RequestSpeed[]
+    onSelectedRequestedSpeedsChange?: (speeds: RequestSpeed[]) => void
 }
 
 const encodeCsv = (value: string | number): string => {
@@ -277,7 +279,8 @@ function applyFilters(
     selectedApiKeys: readonly string[],
     searchQuery: string,
     statusFilter: string,
-    speedFilters?: readonly RequestSpeed[]
+    speedFilters?: readonly RequestSpeed[],
+    requestedSpeedFilters?: readonly RequestSpeed[]
 ): void {
     params.api_key_identity = 'canonical'
     if (from) {
@@ -303,6 +306,9 @@ function applyFilters(
     }
     if (speedFilters?.length) {
         params.speed = speedFilters
+    }
+    if (requestedSpeedFilters?.length) {
+        params.requested_speed = requestedSpeedFilters
     }
 }
 
@@ -455,6 +461,23 @@ function formatPricingReceiptTitle(
                 : t('usage_stats.request_events_not_recorded')
         }`
     )
+    if (receipt.reference_speed) {
+        const referenceSourceKeys: Record<string, string> = {
+            request_speed: 'usage_stats.request_events_pricing_reference_speed_source_request_speed',
+            sent_service_tier: 'usage_stats.request_events_pricing_reference_speed_source_sent_service_tier',
+            requested_service_tier: 'usage_stats.request_events_pricing_reference_speed_source_request_service_tier',
+            request_service_tier: 'usage_stats.request_events_pricing_reference_speed_source_request_service_tier',
+        }
+        const referenceSourceKey = receipt.reference_speed_source
+            ? referenceSourceKeys[receipt.reference_speed_source]
+            : undefined
+        const referenceSource = referenceSourceKey ? t(referenceSourceKey) : receipt.reference_speed_source || ''
+        lines.push(
+            `${t('usage_stats.request_events_pricing_reference_speed')}: ${t(
+                `usage_stats.request_events_speed_${receipt.reference_speed}`
+            )}${referenceSource ? ` (${referenceSource})` : ''}`
+        )
+    }
     if (receipt.speed_rate_source) {
         lines.push(`${t('usage_stats.request_events_pricing_speed_rate_source')}: ${receipt.speed_rate_source}`)
     }
@@ -991,6 +1014,8 @@ export function RequestEventsDetailsCard({
     onSelectedStatusChange,
     selectedSpeeds,
     onSelectedSpeedsChange,
+    selectedRequestedSpeeds,
+    onSelectedRequestedSpeedsChange,
 }: RequestEventsDetailsCardProps) {
     const { t, i18n } = useTranslation()
     const config = useConfigStore(state => state.config)
@@ -1005,7 +1030,8 @@ export function RequestEventsDetailsCard({
 
     const statusFilter = selectedStatus ?? STATUS_ALL
     const speedFilters = selectedSpeeds
-    const speedFilterKey = speedFilters?.join(',') ?? ''
+    const requestedSpeedFilters = selectedRequestedSpeeds
+    const speedFilterKey = [speedFilters?.join(','), requestedSpeedFilters?.join(',')].join('|')
     const [searchInput, setSearchInput] = useState('')
     const debouncedSearch = useDebounce(searchInput, 300)
     const searchQuery = searchInput.trim() ? debouncedSearch : ''
@@ -1148,7 +1174,8 @@ export function RequestEventsDetailsCard({
             topApiKeys,
             searchQuery,
             statusFilter,
-            speedFilters
+            speedFilters,
+            requestedSpeedFilters
         )
         return params
     }, [
@@ -1163,6 +1190,7 @@ export function RequestEventsDetailsCard({
         topApiKeys,
         statusFilter,
         speedFilters,
+        requestedSpeedFilters,
         searchQuery,
     ])
     const eventsRequestSignature = useMemo(
@@ -1332,6 +1360,7 @@ export function RequestEventsDetailsCard({
     const hasActiveFilters =
         statusFilter !== STATUS_ALL ||
         Boolean(speedFilters?.length) ||
+        Boolean(requestedSpeedFilters?.length) ||
         searchInput.trim() !== '' ||
         topModels.length > 0 ||
         topCredentials.length > 0 ||
@@ -1343,6 +1372,7 @@ export function RequestEventsDetailsCard({
         } else {
             onSelectedStatusChange?.(STATUS_ALL)
             onSelectedSpeedsChange?.([])
+            onSelectedRequestedSpeedsChange?.([])
         }
         setSearchInput('')
     }
@@ -1364,7 +1394,8 @@ export function RequestEventsDetailsCard({
                 topApiKeys,
                 searchQuery,
                 statusFilter,
-                speedFilters
+                speedFilters,
+                requestedSpeedFilters
             )
             return params
         },
@@ -1375,6 +1406,7 @@ export function RequestEventsDetailsCard({
             topApiKeys,
             statusFilter,
             speedFilters,
+            requestedSpeedFilters,
             searchQuery,
             sortField,
             sortDir,
@@ -1740,8 +1772,12 @@ export function RequestEventsDetailsCard({
                 cell: row => {
                     const requestModes = [
                         ['usage_stats.request_events_requested_tier', row.requestServiceTier, true],
-                        ['usage_stats.request_events_sent_tier', row.sentServiceTier, true],
                         ['usage_stats.request_events_requested_speed', row.requestSpeed, false],
+                        [
+                            'usage_stats.request_events_sent_tier',
+                            row.sentServiceTier === row.requestServiceTier ? '' : row.sentServiceTier,
+                            true,
+                        ],
                     ] as const
                     return (
                         <div className={styles.requestEventsSummaryStack}>
@@ -1755,32 +1791,20 @@ export function RequestEventsDetailsCard({
                                 {t('usage_stats.request_events_thinking_column')}: {row.thinkingLabel}
                             </div>
                             <div className={styles.requestEventsResultLine}>
-                                <span className={styles.requestEventsMode}>
-                                    <span className={styles.requestEventsSubline}>
-                                        {t(
-                                            row.speed === 'unknown'
-                                                ? 'usage_stats.request_events_service_class'
-                                                : 'usage_stats.request_events_upstream_mode'
-                                        )}
-                                    </span>
-                                    <span className={styles.requestEventsThinkingBadge} title={row.speedSourceLabel}>
-                                        {row.speedLabel}
-                                    </span>
-                                </span>
                                 {requestModes.map(([label, value, serviceTier]) => {
                                     if (!value) {
                                         return null
                                     }
                                     const speed = requestSpeedFromValue(normalizeSpeedValue(value), serviceTier)
                                     return (
-                                        <span className={styles.requestEventsMode} key={label}>
-                                            <span className={styles.requestEventsSubline}>{t(label)}</span>
-                                            <span className={styles.requestEventsThinkingBadge}>
-                                                {t(`usage_stats.request_events_speed_${speed}`)}
-                                            </span>
+                                        <span className={styles.requestEventsSubline} key={label}>
+                                            {t(label)}: {t(`usage_stats.request_events_speed_${speed}`)}
                                         </span>
                                     )
                                 })}
+                                <span className={styles.requestEventsSubline} title={row.speedSourceLabel}>
+                                    {t('usage_stats.request_events_upstream_mode')}: {row.speedLabel}
+                                </span>
                             </div>
                             {row.upstreamUrl && (
                                 <div className={styles.requestEventsSubline}>
