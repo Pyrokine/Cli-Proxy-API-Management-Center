@@ -25,10 +25,10 @@ import {
     selectClaudeCodeClientModel,
     serializeClaudeCodeClientConfig,
 } from '@/utils/claudeCodeConfig'
-import { getChangedHeaderNames } from '@/utils/headers'
+import { buildHeaderObject, getChangedHeaderNames } from '@/utils/headers'
 import { buildProviderAutoFetchSignature, canApplyDiscoveredModels } from '@/utils/providerModels'
 import { calculateStatusBarDataFromSummaryPoints } from '@/utils/usage'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
 import { sourceCallback } from './sourceCallbacks'
@@ -716,6 +716,78 @@ describe('provider request and discovery contracts', () => {
             )
         ).toHaveLength(2)
     })
+
+    for (const credential of [
+        { name: 'saved key', apiKey: 'key...tail', authIndex: 'claude:stored', apiKeyIsMasked: true },
+        { name: 'new key', apiKey: 'synthetic-draft-key', draftToken: 'synthetic-draft-key', apiKeyIsMasked: false },
+        {
+            name: 'edited saved key',
+            apiKey: 'synthetic-edited-key',
+            authIndex: 'claude:stored',
+            draftToken: 'synthetic-edited-key',
+            apiKeyIsMasked: false,
+        },
+        {
+            name: 'saved header',
+            apiKey: '',
+            authIndex: 'claude:stored',
+            apiKeyIsMasked: true,
+            headers: [{ key: 'Authorization', value: 'Bearer key...tail' }],
+            maskedHeaderNames: ['authorization'],
+        },
+    ]) {
+        test(`discovers custom Claude models from the actual editor callback with ${credential.name}`, async () => {
+            const controller = new AbortController()
+            const post = spyOn(apiClient, 'post').mockResolvedValue({
+                status_code: 200,
+                header: { 'Content-Type': ['application/json'] },
+                body: JSON.stringify({
+                    data: [
+                        { id: 'synthetic-claude-sonnet', display_name: 'Synthetic Sonnet', type: 'model' },
+                        { id: 'synthetic-claude-sonnet', display_name: 'Synthetic Sonnet', type: 'model' },
+                    ],
+                }),
+            })
+            try {
+                const fetchModels = sourceCallback<(signal: AbortSignal) => Promise<Array<{ name: string }>>>(
+                    'pages/AiProvidersClaudeModelsPage.tsx',
+                    'fetchModels',
+                    {
+                        credentialIdentityAvailable: true,
+                        form: {
+                            baseUrl: 'https://claude.example.test/anthropic/v1/messages',
+                            apiKey: credential.apiKey,
+                            authIndex: credential.authIndex,
+                            proxyUrl: 'direct',
+                            headers: credential.headers ?? [],
+                        },
+                        modelsApi,
+                        buildHeaderObject,
+                        discovery: undefined,
+                        apiKeyIsMasked: credential.apiKeyIsMasked,
+                        maskedCredentialHeaderNames: credential.maskedHeaderNames ?? [],
+                    }
+                )
+                const models = await fetchModels(controller.signal)
+                expect(models.map(model => model.name)).toEqual(['synthetic-claude-sonnet'])
+                expect(post).toHaveBeenCalledTimes(1)
+                expect(post.mock.calls[0]).toEqual([
+                    '/api-call',
+                    {
+                        method: 'GET',
+                        url: 'https://claude.example.test/anthropic/v1/models',
+                        header: { 'x-api-key': '$TOKEN$', 'anthropic-version': '2023-06-01' },
+                        proxyUrl: 'direct',
+                        authIndex: credential.authIndex,
+                        draftToken: credential.draftToken,
+                    },
+                    { signal: controller.signal },
+                ])
+            } finally {
+                post.mockRestore()
+            }
+        })
+    }
 
     test('uses the DeepSeek root model endpoint with bearer authentication', async () => {
         const originalRequest = apiCallApi.request

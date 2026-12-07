@@ -32,6 +32,11 @@ function page() {
         // noinspection JSUnusedGlobalSymbols
         buildAutoFetchSignature: () => 'fixture',
         autoFetchSignatureRef: { current: '' },
+        restoredViewRef: { current: undefined },
+        fetchDeps: [],
+        setReadyDeps: mock(),
+        setOnlySelected: mock(),
+        setListViewRef: mock(),
         canAutoFetch: () => true,
         // noinspection JSUnusedGlobalSymbols
         setFetching: (value: boolean) => updates.push(['fetching', value]),

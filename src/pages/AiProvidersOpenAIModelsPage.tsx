@@ -6,20 +6,22 @@ import { resolveProviderProbeProxy } from '@/services/api/providers'
 import { buildHeaderObject, hasHeader } from '@/utils/headers'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useOutletContext } from 'react-router'
+import { useLocation, useOutletContext } from 'react-router'
 import type { OpenAIEditOutletContext } from './AiProvidersOpenAIEditLayout'
 import { ProviderModelsPage } from './ProviderModelsPage'
 
 export function AiProvidersOpenAIModelsPage() {
     const { t } = useTranslation()
-    const [anonymous, setAnonymous] = useState(false)
+    const location = useLocation()
     const {
         disableControls,
         loading: initialLoading,
         saving,
         form,
+        modelDiscoveryViews,
         mergeDiscoveredModels,
     } = useOutletContext<OpenAIEditOutletContext>()
+    const [anonymous, setAnonymous] = useState(modelDiscoveryViews?.get(location.key)?.anonymous ?? false)
 
     const buildEndpoint = useCallback(() => modelsApi.buildV1ModelsEndpoint(form.baseUrl), [form.baseUrl])
 
@@ -95,6 +97,9 @@ export function AiProvidersOpenAIModelsPage() {
 
     return (
         <ProviderModelsPage
+            viewStates={modelDiscoveryViews}
+            viewSource={[form.baseUrl, form.authIndex, form.apiKeyEntries, form.headers, anonymous]}
+            anonymous={anonymous}
             i18nPrefix="openai_models"
             controls={
                 <ToggleSwitch

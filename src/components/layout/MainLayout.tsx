@@ -237,6 +237,10 @@ export function MainLayout() {
     const brandCollapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     const headerRef = useRef<HTMLDivElement | null>(null)
     const refreshRouteKey = useRef(pageLocation.key)
+    const getPageScrollContainer = useCallback(
+        () => (window.matchMedia('(max-width: 768px)').matches ? document.scrollingElement : contentRef.current),
+        []
+    )
 
     useLayoutEffect(() => {
         refreshRouteKey.current = pageLocation.key
@@ -951,7 +955,7 @@ export function MainLayout() {
                             )}
                             getRouteOrder={getRouteOrder}
                             getTransitionVariant={getTransitionVariant}
-                            scrollContainerRef={contentRef}
+                            getScrollContainer={getPageScrollContainer}
                         />
                         {providerModal && (
                             <MainRoutes location={location} pluginsFeatureEnabled={pluginsFeatureEnabled} />

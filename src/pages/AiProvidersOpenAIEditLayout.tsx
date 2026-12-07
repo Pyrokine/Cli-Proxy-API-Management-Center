@@ -1,6 +1,7 @@
 import type { OpenAIFormState } from '@/components/providers/types'
 import { buildApiKeyEntry } from '@/components/providers/utils'
 import { entriesToModels, getModelEntriesValidationKey, modelsToEntries } from '@/components/ui/modelInputListUtils'
+import type { ModelInputListViewState } from '@/components/ui/ModelInputList'
 import { normalizeModelEntriesForSignature } from '@/hooks/useProviderEditForm'
 import { useProviderEditLayout } from '@/hooks/useProviderEditLayout'
 import { providersApi } from '@/services/api'
@@ -12,10 +13,12 @@ import { getCredentialWeightValidationKey } from '@/utils/credentialWeight'
 import { buildHeaderObject, headersToEntries, normalizeHeaderEntries } from '@/utils/headers'
 import { getErrorMessage } from '@/utils/helpers'
 import type { ModelInfo } from '@/utils/models'
-import type { Dispatch, SetStateAction } from 'react'
+import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet } from 'react-router'
+
+import type { ProviderModelsViewState } from './ProviderModelsPage'
 
 export type OpenAIEditOutletContext = {
     hasIndexParam: boolean
@@ -27,6 +30,8 @@ export type OpenAIEditOutletContext = {
     saving: boolean
     form: OpenAIFormState
     setForm: Dispatch<SetStateAction<OpenAIFormState>>
+    modelListViewRef: RefObject<ModelInputListViewState | undefined>
+    modelDiscoveryViews: Map<string, ProviderModelsViewState>
     testModel: string
     setTestModel: Dispatch<SetStateAction<string>>
     testStatus: 'idle' | 'loading' | 'success' | 'error'
@@ -356,6 +361,7 @@ export function AiProvidersOpenAIEditLayout() {
 
     return (
         <Outlet
+            key={layout.draftKey}
             context={
                 {
                     hasIndexParam: layout.hasIndexParam,
@@ -367,6 +373,8 @@ export function AiProvidersOpenAIEditLayout() {
                     saving: layout.saving,
                     form: layout.form,
                     setForm: layout.setForm,
+                    modelListViewRef: layout.modelListViewRef,
+                    modelDiscoveryViews: layout.modelDiscoveryViews,
                     testModel: layout.testModel,
                     setTestModel: layout.setTestModel,
                     testStatus: layout.testStatus,

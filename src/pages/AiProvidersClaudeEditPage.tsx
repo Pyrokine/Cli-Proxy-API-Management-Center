@@ -50,6 +50,7 @@ export function AiProvidersClaudeEditPage() {
         nativeToolSearchAvailable,
         form,
         setForm,
+        modelListViewRef,
         updateApiKey,
         updateHeaders,
         testModel,
@@ -411,6 +412,7 @@ export function AiProvidersClaudeEditPage() {
                     addLabel={t('ai_providers.claude_models_add_btn')}
                     fetchLabel={modelFetchLabel}
                     entries={form.modelEntries}
+                    viewStateRef={modelListViewRef}
                     setForm={setForm}
                     onFetchModels={openClaudeModelDiscovery}
                     fetchButtonId={CLAUDE_MODEL_DISCOVERY_BUTTON_ID}

@@ -2,6 +2,7 @@ import {
     type MouseEvent as ReactMouseEvent,
     type PropsWithChildren,
     type ReactNode,
+    type RefObject,
     useCallback,
     useEffect,
     useId,
@@ -29,6 +30,8 @@ interface ModalProps {
     closeLabel?: string
     initialFocusId?: string
     returnFocusId?: string
+    bodyScrollRef?: RefObject<number>
+    bodyScrollReady?: boolean
 }
 
 const CLOSE_ANIMATION_DURATION = 350
@@ -73,6 +76,8 @@ export function Modal({
     closeLabel,
     initialFocusId,
     returnFocusId,
+    bodyScrollRef,
+    bodyScrollReady = true,
     children,
 }: PropsWithChildren<ModalProps>) {
     const { t } = useTranslation()
@@ -81,6 +86,7 @@ export function Modal({
     const [isClosing, setIsClosing] = useState(false)
     const closeTimerRef = useRef<number | null>(null)
     const dialogRef = useRef<HTMLDivElement | null>(null)
+    const bodyRef = useRef<HTMLDivElement | null>(null)
     const previousFocusRef = useRef<HTMLElement | null>(null)
     const focusCapturedRef = useRef(false)
     const returnFocusIdRef = useRef(returnFocusId)
@@ -132,6 +138,17 @@ export function Modal({
             cancelled = true
         }
     }, [open])
+
+    useLayoutEffect(() => {
+        const body = bodyRef.current
+        if (!open || !body || !bodyScrollRef || !bodyScrollReady) {
+            return undefined
+        }
+        body.scrollTop = bodyScrollRef.current
+        return () => {
+            bodyScrollRef.current = body.scrollTop
+        }
+    }, [bodyScrollReady, bodyScrollRef, isVisible, open])
 
     useEffect(() => {
         if (open || !isVisible) {
@@ -322,7 +339,9 @@ export function Modal({
                         {title}
                     </div>
                 </div>
-                <div className="modal-body">{children}</div>
+                <div ref={bodyRef} className="modal-body">
+                    {children}
+                </div>
                 {footer && <div className="modal-footer">{footer}</div>}
             </div>
         </div>

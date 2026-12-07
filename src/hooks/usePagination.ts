@@ -9,7 +9,8 @@ const DEFAULT_PAGE_SIZE = 20
 
 export function usePagination<T>(
     items: T[],
-    initialPageSize = DEFAULT_PAGE_SIZE
+    initialPageSize = DEFAULT_PAGE_SIZE,
+    initialPage = 1
 ): PaginationState & {
     currentItems: T[]
     goToPage: (page: number) => void
@@ -17,7 +18,7 @@ export function usePagination<T>(
     prevPage: () => void
     setPageSize: (size: number) => void
 } {
-    const [storedPage, setCurrentPage] = useState(1)
+    const [storedPage, setCurrentPage] = useState(initialPage)
     const [pageSize, setPageSize] = useState(initialPageSize)
 
     const totalItems = items.length

@@ -1,8 +1,8 @@
 import type { ModelEntry } from '@/components/providers/types'
 import { Button } from '@/components/ui/Button'
-import { ModelInputList } from '@/components/ui/ModelInputList'
+import { ModelInputList, type ModelInputListViewState } from '@/components/ui/ModelInputList'
 import styles from '@/pages/ProviderEditForm.module.scss'
-import type { Dispatch, ReactNode, SetStateAction } from 'react'
+import type { Dispatch, ReactNode, RefObject, SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 
 interface ModelConfigSectionProps<F extends { modelEntries: ModelEntry[] }> {
@@ -16,6 +16,7 @@ interface ModelConfigSectionProps<F extends { modelEntries: ModelEntry[] }> {
     fetchLabel: string
     /** Model entries from form state */
     entries: ModelEntry[]
+    viewStateRef?: RefObject<ModelInputListViewState | undefined>
     /** Form state setter for updating model entries */
     setForm: Dispatch<SetStateAction<F>>
     /** Callback to open model discovery */
@@ -42,6 +43,7 @@ export function ModelConfigSection<F extends { modelEntries: ModelEntry[] }>({
     addLabel,
     fetchLabel,
     entries,
+    viewStateRef,
     setForm,
     onFetchModels,
     disabled,
@@ -86,6 +88,7 @@ export function ModelConfigSection<F extends { modelEntries: ModelEntry[] }>({
 
             <ModelInputList
                 entries={entries}
+                viewStateRef={viewStateRef}
                 onChange={updated => setForm(prev => ({ ...prev, modelEntries: updated }))}
                 namePlaceholder={t('common.model_name_placeholder')}
                 aliasPlaceholder={t('common.model_alias_placeholder')}

@@ -36,3 +36,67 @@ test('a pending animation closes once with the current parent callback', () => {
     expect(closeTimerRef.current).toBeNull()
     expect(setIsVisible).toHaveBeenCalledWith(false)
 })
+
+test('route modal scroll waits for loaded content and snapshots the live body before unmount', () => {
+    const bodyScrollRef = { current: 640 }
+    const body = { scrollTop: 0 }
+    const scope = { open: true, bodyRef: { current: body }, bodyScrollRef, bodyScrollReady: false }
+    const restore = () =>
+        sourceCallback<() => (() => void) | undefined>(
+            'components/ui/Modal.tsx',
+            'useLayoutEffect',
+            scope,
+            'body.scrollTop = bodyScrollRef.current'
+        )()
+    expect(restore()).toBeUndefined()
+    expect(body.scrollTop).toBe(0)
+    expect(bodyScrollRef.current).toBe(640)
+    scope.bodyScrollReady = true
+    const cleanup = restore()!
+    expect(body.scrollTop).toBe(640)
+    body.scrollTop = 815
+    cleanup()
+    expect(bodyScrollRef.current).toBe(815)
+    body.scrollTop = 0
+    restore()!()
+    expect(body.scrollTop).toBe(815)
+    scope.open = false
+    expect(restore()).toBeUndefined()
+})
+
+test('ordinary modal bodies retain their live scroll when no route snapshot is provided', () => {
+    const body = { scrollTop: 420 }
+    const cleanup = sourceCallback<() => (() => void) | undefined>(
+        'components/ui/Modal.tsx',
+        'useLayoutEffect',
+        { open: true, bodyRef: { current: body }, bodyScrollRef: undefined, bodyScrollReady: true },
+        'body.scrollTop = bodyScrollRef.current'
+    )()
+    expect(cleanup).toBeUndefined()
+    expect(body.scrollTop).toBe(420)
+})
+
+test('modal focus return uses the current connected trigger without scrolling its parent', () => {
+    const previous = { isConnected: true, focus: mock() }
+    const explicit = { focus: mock() }
+    const frames: Array<() => void> = []
+    const focusCapturedRef = { current: true }
+    const previousFocusRef = { current: previous as typeof previous | null }
+    const returnFocusIdRef = { current: 'child-trigger' }
+    const restoreFocus = sourceCallback<() => void>('components/ui/Modal.tsx', 'restoreFocus', {
+        focusCapturedRef,
+        previousFocusRef,
+        returnFocusIdRef,
+        document: { getElementById: (id: string) => (id === 'child-trigger' ? explicit : null) },
+        window: { requestAnimationFrame: (callback: () => void) => frames.push(callback) },
+    })
+    restoreFocus()
+    expect(focusCapturedRef.current).toBe(false)
+    expect(previousFocusRef.current).toBeNull()
+    expect(explicit.focus).not.toHaveBeenCalled()
+    frames.shift()!()
+    expect(explicit.focus).toHaveBeenCalledWith({ preventScroll: true })
+    expect(previous.focus).not.toHaveBeenCalled()
+    restoreFocus()
+    expect(frames).toHaveLength(0)
+})

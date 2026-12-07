@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import React, { type ReactElement } from 'react'
 import type { Location } from 'react-router'
 import ts from 'typescript'
-import { sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const component = 'components/common/PageTransition.tsx'
 const inspection: Location = {
@@ -41,6 +41,36 @@ test('the current path receives search changes while a new fragment uses its own
     const fragment = { ...inspection, hash: '#quota-refresh-settings', key: 'quota-settings' }
     expect(renderedLocation(inspection, 'current', fragment)).toBe(inspection)
     expect(renderedLocation(fragment, 'current', fragment)).toBe(fragment)
+})
+
+test('page transitions use document scroll on mobile and content scroll on desktop', () => {
+    const content = { scrollTop: 120 }
+    const document = { scrollingElement: { scrollTop: 432 } }
+    let mobile = true
+    type GetScrollContainer = () => { scrollTop: number } | null
+    const layout = 'components/layout/MainLayout.tsx'
+    const getPageScrollContainer = sourceCallback<GetScrollContainer>(layout, 'getPageScrollContainer', {
+        window: { matchMedia: () => ({ matches: mobile }) },
+        document,
+        contentRef: { current: content },
+    })
+    const getScrollContainer = sourceExpression<GetScrollContainer>(
+        layout,
+        node =>
+            ts.isIdentifier(node) &&
+            ts.isJsxExpression(node.parent) &&
+            ts.isJsxAttribute(node.parent.parent) &&
+            node.parent.parent.name.getText() === 'getScrollContainer',
+        { getPageScrollContainer }
+    )
+    const resolveScrollContainer = sourceCallback<GetScrollContainer>(component, 'resolveScrollContainer', {
+        document,
+        getScrollContainer,
+    })
+
+    expect(resolveScrollContainer()).toBe(document.scrollingElement)
+    mobile = false
+    expect(resolveScrollContainer()).toBe(content)
 })
 
 test('only the exiting layer is hidden and inert', () => {

@@ -1,5 +1,5 @@
 import { translations } from '@/i18n/locales'
-import type { ProviderModelsPageProps } from '@/pages/ProviderModelsPage'
+import type { ProviderModelsPageProps, ProviderModelsViewState } from '@/pages/ProviderModelsPage'
 import { apiCallApi, isCredentialHeaderName } from '@/services/api/apiCall'
 import { apiClient } from '@/services/api/client'
 import { modelsApi } from '@/services/api/models'
@@ -9,8 +9,8 @@ import React, { type ReactElement } from 'react'
 import ts from 'typescript'
 import { sourceCallback, sourceExpression } from './sourceCallbacks'
 
-function mount(withCredentials = true) {
-    let anonymous = false
+function mount(withCredentials = true, modelDiscoveryViews?: Map<string, ProviderModelsViewState>) {
+    let anonymous = modelDiscoveryViews?.get('fixture-models')?.anonymous ?? false
     const ToggleSwitch = () => null
     const page = sourceCallback<() => ReactElement<ProviderModelsPageProps>>(
         'pages/AiProvidersOpenAIModelsPage.tsx',
@@ -26,7 +26,7 @@ function mount(withCredentials = true) {
             // noinspection JSUnusedGlobalSymbols
             ProviderModelsPage: () => null,
             useState: (initial: boolean) => {
-                expect(initial).toBe(false)
+                expect(initial).toBe(modelDiscoveryViews?.get('fixture-models')?.anonymous ?? false)
                 return [
                     anonymous,
                     (value: boolean) => {
@@ -35,6 +35,7 @@ function mount(withCredentials = true) {
                 ]
             },
             useTranslation: () => ({ t: (key: string) => key }),
+            useLocation: () => ({ key: 'fixture-models' }),
             useMemo: <T,>(build: () => T) => build(),
             useCallback: <T,>(callback: T) => callback,
             // noinspection JSUnusedGlobalSymbols
@@ -64,6 +65,7 @@ function mount(withCredentials = true) {
                           ]
                         : [],
                 },
+                modelDiscoveryViews,
                 mergeDiscoveredModels: () => {},
             }),
         }
@@ -95,6 +97,27 @@ test('OpenAI and the shared discovery view show an off-by-default anonymous cont
         { controls: page().props.controls }
     )
     expect(consumer).toBeDefined()
+})
+
+test('history forward retains explicit anonymous mode and a new editor starts with it disabled', () => {
+    const views = new Map<string, ProviderModelsViewState>([
+        [
+            'fixture-models',
+            {
+                source: [],
+                search: 'Public',
+                selected: new Set(),
+                onlySelected: false,
+                listViewRef: { current: undefined },
+                anonymous: true,
+            },
+        ],
+    ])
+    const restored = mount(true, views)
+    expect(restored.control().props.checked).toBe(true)
+    expect(restored.page().props.viewStates).toBe(views)
+    expect(restored.page().props.anonymous).toBe(true)
+    expect(mount().control().props.checked).toBe(false)
 })
 
 test('anonymous discovery clears credentials but keeps the proxy, noncredential headers and signal', async () => {

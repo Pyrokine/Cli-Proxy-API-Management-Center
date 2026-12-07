@@ -37,6 +37,7 @@ export function AiProvidersClaudeModelsPage() {
         maskedCredentialHeaderNames,
         credentialIdentityAvailable,
         form,
+        modelDiscoveryViews,
         mergeDiscoveredModels,
     } = useOutletContext<ClaudeEditOutletContext>()
     const credentialMaterialRef = useRef<CredentialMaterial>({ apiKey: '', proxyUrl: '', headers: [], generation: 0 })
@@ -157,6 +158,17 @@ export function AiProvidersClaudeModelsPage() {
 
     return (
         <ProviderModelsPage
+            viewStates={modelDiscoveryViews}
+            viewSource={[
+                form.apiKey,
+                form.authIndex,
+                form.baseUrl,
+                form.headers,
+                form.proxyUrl,
+                credentialIdentityAvailable,
+                apiKeyIsMasked,
+                maskedCredentialHeaderNames,
+            ]}
             i18nPrefix="claude_models"
             disableControls={disableControls}
             initialLoading={initialLoading}

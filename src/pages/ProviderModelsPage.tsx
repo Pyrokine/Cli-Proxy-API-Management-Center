@@ -11,14 +11,27 @@ import {
     filterProviderDiscoveryModels,
     findMissingProviderModelNames,
 } from '@/utils/providerModels'
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
+import type { ModelCheckboxListViewState } from './ModelCheckboxList'
 import { ProviderModelSelectionContent } from './ModelDiscoveryModal'
 import layoutStyles from './ProviderEditLayout.module.scss'
 import { ProviderPresentationShell } from './ProviderEditShell'
 
+export type ProviderModelsViewState = {
+    source: readonly unknown[]
+    search: string
+    selected: Set<string>
+    onlySelected: boolean
+    listViewRef: RefObject<ModelCheckboxListViewState | undefined>
+    anonymous?: boolean
+}
+
 export type ProviderModelsPageProps = {
+    viewStates?: Map<string, ProviderModelsViewState>
+    viewSource?: readonly unknown[]
+    anonymous?: boolean
     /** i18n key prefix, e.g. "claude_models" or "openai_models" */
     i18nPrefix: string
     disableControls: boolean
@@ -47,6 +60,9 @@ export type ProviderModelsPageProps = {
 }
 
 export function ProviderModelsPage({
+    viewStates,
+    viewSource,
+    anonymous,
     i18nPrefix,
     disableControls,
     initialLoading,
@@ -68,17 +84,39 @@ export function ProviderModelsPage({
 }: ProviderModelsPageProps) {
     const { t } = useTranslation()
     const navigate = useNavigate()
+    const location = useLocation()
     const presentation = useProviderEditPresentation()
     const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const [discoveryGeneration, setDiscoveryGeneration] = useState(authGeneration)
     const sourceLoaded = discoveryGeneration === authGeneration
 
+    const source = [authGeneration, ...(viewSource ?? [])]
+    const candidate = viewStates?.get(location.key)
+    const savedView =
+        candidate &&
+        candidate.source.length === source.length &&
+        candidate.source.every((value, index) => Object.is(value, source[index]))
+            ? candidate
+            : undefined
     const [endpoint, setEndpoint] = useState('')
     const [models, setModels] = useState<ModelInfo[]>([])
     const [fetching, setFetching] = useState(false)
     const [error, setError] = useState('')
-    const [search, setSearch] = useState('')
-    const [selected, setSelected] = useState<Set<string>>(new Set())
+    const [search, setSearch] = useState(savedView?.search ?? '')
+    const [selected, setSelected] = useState<Set<string>>(savedView?.selected ?? new Set())
+    const [onlySelected, setOnlySelected] = useState(savedView?.onlySelected ?? false)
+    const [listViewRef, setListViewRef] = useState<RefObject<ModelCheckboxListViewState | undefined>>(
+        savedView?.listViewRef ?? { current: undefined }
+    )
+    const restoredViewRef = useRef(savedView)
+    const [readyDeps, setReadyDeps] = useState<readonly unknown[] | null>(null)
+    const bodyScrollReady =
+        !initialLoading &&
+        sourceLoaded &&
+        !fetching &&
+        readyDeps !== null &&
+        readyDeps.length === fetchDeps.length &&
+        fetchDeps.every((value, index) => Object.is(value, readyDeps[index]))
     const autoFetchSignatureRef = useRef('')
     const requestGenerationRef = useRef(0)
     const requestControllerRef = useRef<AbortController | null>(null)
@@ -106,8 +144,14 @@ export function ProviderModelsPage({
             authGeneration !== apiClient.getAuthGeneration() ||
             requestGenerationRef.current !== generation ||
             controller.signal.aborted
+        const restored = restoredViewRef.current
+        restoredViewRef.current = undefined
         setModels([])
-        setSelected(new Set())
+        setSelected(restored?.selected ?? new Set())
+        if (!restored) {
+            setOnlySelected(false)
+            setListViewRef({ current: undefined })
+        }
         setDiscoveryGeneration(authGeneration)
         setFetching(true)
         setError('')
@@ -117,11 +161,22 @@ export function ProviderModelsPage({
                 return
             }
             setModels(list)
+            if (restored) {
+                const missing = findMissingProviderModelNames(configuredModelEntries, list)
+                setSelected(
+                    new Set(
+                        list
+                            .filter(model => missing.has(model.name) && restored.selected.has(model.name))
+                            .map(model => model.name)
+                    )
+                )
+            }
         } catch (err: unknown) {
             if (isStale()) {
                 return
             }
             setModels([])
+            setSelected(new Set())
             let message = ''
             if (err instanceof Error) {
                 message = err.message
@@ -138,7 +193,7 @@ export function ProviderModelsPage({
                 setFetching(false)
             }
         }
-    }, [authGeneration, buildErrorDiagnostic, fetchErrorLabel, fetchModels, i18nPrefix, t])
+    }, [authGeneration, buildErrorDiagnostic, configuredModelEntries, fetchErrorLabel, fetchModels, i18nPrefix, t])
 
     // Reset state and auto-fetch when dependencies change
     useEffect(() => {
@@ -154,6 +209,7 @@ export function ProviderModelsPage({
             const signature = buildAutoFetchSignature
                 ? JSON.stringify([authGeneration, buildAutoFetchSignature()])
                 : null
+            setReadyDeps(fetchDeps)
             if (shouldFetch && signature !== null && autoFetchSignatureRef.current === signature) {
                 return
             }
@@ -163,14 +219,21 @@ export function ProviderModelsPage({
             setFetching(false)
             setEndpoint(buildEndpoint())
             setModels([])
-            setSearch('')
-            setSelected(new Set())
+            if (!restoredViewRef.current) {
+                setSearch('')
+                setSelected(new Set())
+                setOnlySelected(false)
+                setListViewRef({ current: undefined })
+            }
             setError('')
             setDiscoveryGeneration(authGeneration)
             autoFetchSignatureRef.current = shouldFetch ? (signature ?? '') : ''
 
             if (shouldFetch) {
                 void doFetch()
+            } else {
+                restoredViewRef.current = undefined
+                setSelected(new Set())
             }
         })
         return () => {
@@ -187,6 +250,35 @@ export function ProviderModelsPage({
         },
         []
     )
+
+    useEffect(() => {
+        if (!viewStates || initialLoading || !sourceLoaded || readyDeps === null) {
+            return
+        }
+        return () => {
+            viewStates.set(location.key, {
+                source: [authGeneration, ...(viewSource ?? [])],
+                search,
+                selected,
+                onlySelected,
+                listViewRef,
+                anonymous,
+            })
+        }
+    }, [
+        anonymous,
+        authGeneration,
+        initialLoading,
+        listViewRef,
+        location.key,
+        onlySelected,
+        readyDeps,
+        search,
+        selected,
+        sourceLoaded,
+        viewSource,
+        viewStates,
+    ])
 
     const handleBack = useCallback(() => {
         if (presentation) {
@@ -234,7 +326,7 @@ export function ProviderModelsPage({
         handleBack()
     }
 
-    const canApply = sourceLoaded && canApplyDiscoveredModels(selected.size, disableControls, saving, fetching)
+    const canApply = bodyScrollReady && canApplyDiscoveredModels(selected.size, disableControls, saving, fetching)
 
     const title = fetchTitle ?? t(`ai_providers.${i18nPrefix}_fetch_title`)
     const renderApplyAction = () => (
@@ -255,6 +347,9 @@ export function ProviderModelsPage({
                 error={sourceLoaded ? error : ''}
                 search={sourceLoaded ? search : ''}
                 onSearchChange={setSearch}
+                onlySelected={onlySelected}
+                onOnlySelectedChange={setOnlySelected}
+                listViewRef={listViewRef}
                 selected={sourceLoaded ? selected : new Set<string>()}
                 missingModelNames={sourceLoaded ? missingModelNames : new Set<string>()}
                 onToggleSelection={toggleSelection}
@@ -271,6 +366,7 @@ export function ProviderModelsPage({
         <ProviderPresentationShell
             title={title}
             loading={initialLoading}
+            bodyScrollReady={bodyScrollReady}
             closeDisabled={saving}
             onBack={handleBack}
             swipeRef={swipeRef}

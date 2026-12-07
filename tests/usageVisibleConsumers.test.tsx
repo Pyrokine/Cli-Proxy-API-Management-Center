@@ -640,6 +640,7 @@ describe('metadata Select consumers: R-221', () => {
                 useState: (initial: unknown) => [initial, noop],
                 useRef: (initial: unknown) => ({ current: initial }),
                 useEffect: noop,
+                useLayoutEffect: noop,
                 MODEL_PAGE_SIZE: sourceInitializer(modelFile, 'MODEL_PAGE_SIZE', {}),
                 styles,
                 Button,

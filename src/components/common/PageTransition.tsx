@@ -1,6 +1,6 @@
 import type { AnimationPlaybackControlsWithThen } from 'motion-dom'
 import { animate } from 'motion/mini'
-import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { type Location, useLocation } from 'react-router'
 import { type LayerStatus, PageTransitionLayerContext } from './PageTransitionLayer'
 import './PageTransition.scss'
@@ -10,7 +10,7 @@ interface PageTransitionProps {
     render: (location: Location) => ReactNode
     getRouteOrder?: (pathname: string) => number | null
     getTransitionVariant?: (fromPathname: string, toPathname: string) => TransitionVariant
-    scrollContainerRef?: RefObject<HTMLElement | null>
+    getScrollContainer?: () => Element | null
 }
 
 const VERTICAL_TRANSITION_DURATION = 0.35
@@ -156,7 +156,7 @@ export function PageTransition({
     render,
     getRouteOrder,
     getTransitionVariant,
-    scrollContainerRef,
+    getScrollContainer,
 }: PageTransitionProps) {
     const routerLocation = useLocation()
     const location = controlledLocation ?? routerLocation
@@ -184,14 +184,11 @@ export function PageTransition({
     const locationMatchesCurrentLayer = currentLayerPathname === location.pathname && currentLayerHash === location.hash
 
     const resolveScrollContainer = useCallback(() => {
-        if (scrollContainerRef?.current) {
-            return scrollContainerRef.current
-        }
         if (typeof document === 'undefined') {
             return null
         }
-        return document.scrollingElement as HTMLElement | null
-    }, [scrollContainerRef])
+        return getScrollContainer?.() ?? document.scrollingElement
+    }, [getScrollContainer])
 
     useLayoutEffect(() => {
         const scrollContainer = resolveScrollContainer()

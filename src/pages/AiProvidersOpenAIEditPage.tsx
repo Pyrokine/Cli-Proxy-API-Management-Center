@@ -57,6 +57,7 @@ export function AiProvidersOpenAIEditPage() {
         saving,
         form,
         setForm,
+        modelListViewRef,
         testModel,
         setTestModel,
         testStatus,
@@ -671,6 +672,7 @@ export function AiProvidersOpenAIEditPage() {
                     addLabel={t('ai_providers.openai_models_add_btn')}
                     fetchLabel={t('ai_providers.openai_models_fetch_button')}
                     entries={form.modelEntries}
+                    viewStateRef={modelListViewRef}
                     setForm={setForm}
                     onFetchModels={openOpenaiModelDiscovery}
                     fetchButtonId={OPENAI_MODEL_DISCOVERY_BUTTON_ID}

@@ -1,5 +1,5 @@
 import { normalizeModelThinking } from '@/utils/modelMetadata'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from './Button'
 import { IconX } from './icons'
@@ -31,8 +31,17 @@ const ADVANCED_BOOLEAN_FIELDS = [
 
 export type ModelProvider = 'gemini' | 'interactions' | 'claude' | 'codex' | 'xai' | 'meta' | 'vertex' | 'openai'
 
+export interface ModelInputListViewState {
+    search: string
+    page: number
+    scrollTop: number
+    expanded: number[]
+    advanced: number[]
+}
+
 interface ModelInputListProps {
     entries: ModelEntry[]
+    viewStateRef?: RefObject<ModelInputListViewState | undefined>
     onChange: (entries: ModelEntry[]) => void
     addLabel?: string
     disabled?: boolean
@@ -53,6 +62,7 @@ interface ModelInputListProps {
 
 export function ModelInputList({
     entries,
+    viewStateRef,
     onChange,
     addLabel,
     disabled = false,
@@ -72,8 +82,11 @@ export function ModelInputList({
 }: ModelInputListProps) {
     const { t } = useTranslation()
     const tokenLimitFieldLabel = t('ai_providers.model_token_limit_field_label')
-    const [search, setSearch] = useState('')
-    const [page, setPage] = useState(1)
+    const [search, setSearch] = useState(viewStateRef?.current?.search ?? '')
+    const [page, setPage] = useState(viewStateRef?.current?.page ?? 1)
+    const [expanded, setExpanded] = useState<number[]>(viewStateRef?.current?.expanded ?? [])
+    const [advanced, setAdvanced] = useState<number[]>(viewStateRef?.current?.advanced ?? [])
+    const positionRef = useRef(viewStateRef?.current)
     const [focusedIndex, setFocusedIndex] = useState<number | null>(null)
     const [previousCount, setPreviousCount] = useState(entries.length)
     const listRef = useRef<HTMLDivElement>(null)
@@ -107,11 +120,21 @@ export function ModelInputList({
         setPage(currentPage)
     }
 
-    useEffect(() => {
-        if (listRef.current) {
-            listRef.current.scrollTop = 0
+    useLayoutEffect(() => {
+        const list = listRef.current
+        if (!list) {
+            return
         }
-    }, [currentPage, search])
+        const previous = positionRef.current
+        list.scrollTop = previous?.search === search && previous.page === currentPage ? previous.scrollTop : 0
+        return () => {
+            const view = { search, page: currentPage, scrollTop: list.scrollTop, expanded, advanced }
+            positionRef.current = view
+            if (viewStateRef) {
+                viewStateRef.current = view
+            }
+        }
+    }, [advanced, currentPage, expanded, search, viewStateRef])
 
     useEffect(() => {
         const added = entries.length > previousLengthRef.current
@@ -217,6 +240,10 @@ export function ModelInputList({
 
     const removeEntry = (index: number) => {
         setFocusedIndex(null)
+        const shiftExpanded = (indices: number[]) =>
+            indices.filter(value => value !== index).map(value => (value > index ? value - 1 : value))
+        setExpanded(shiftExpanded)
+        setAdvanced(shiftExpanded)
         const next = currentEntries.filter((_, idx) => idx !== index)
         onChange(next.length ? next : [{ name: '', alias: '' }])
     }
@@ -320,7 +347,23 @@ export function ModelInputList({
                                     </div>
                                 )}
                                 {metadataEditing && (
-                                    <details className={styles.entryDetails} open={validationKey ? true : undefined}>
+                                    <details
+                                        className={styles.entryDetails}
+                                        open={Boolean(validationKey) || expanded.includes(index)}
+                                        onToggle={event => {
+                                            if (event.target !== event.currentTarget) {
+                                                return
+                                            }
+                                            const open = event.currentTarget.open
+                                            setExpanded(previous =>
+                                                previous.includes(index) === open
+                                                    ? previous
+                                                    : open
+                                                      ? [...previous, index]
+                                                      : previous.filter(value => value !== index)
+                                            )
+                                        }}
+                                    >
                                         <summary>{t('ai_providers.model_details_label')}</summary>
                                         <div className={styles.metadataFields}>
                                             {provider !== 'vertex' && (
@@ -448,7 +491,20 @@ export function ModelInputList({
                                                     disabled={disabled}
                                                 />
                                             </label>
-                                            <details className={styles.advancedOptions}>
+                                            <details
+                                                className={styles.advancedOptions}
+                                                open={advanced.includes(index)}
+                                                onToggle={event => {
+                                                    const open = event.currentTarget.open
+                                                    setAdvanced(previous =>
+                                                        previous.includes(index) === open
+                                                            ? previous
+                                                            : open
+                                                              ? [...previous, index]
+                                                              : previous.filter(value => value !== index)
+                                                    )
+                                                }}
+                                            >
                                                 <summary>{t('ai_providers.model_advanced_options_label')}</summary>
                                                 <div className={styles.metadataFields}>
                                                     <label className={styles.metadataField}>

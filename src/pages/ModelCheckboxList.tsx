@@ -2,12 +2,21 @@ import { Pagination } from '@/components/ui/Pagination'
 import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 import { usePagination } from '@/hooks/usePagination'
 import type { ModelInfo } from '@/utils/models'
-import { useRef } from 'react'
+import { type RefObject, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './ModelDiscovery.module.scss'
 
+export interface ModelCheckboxListViewState {
+    page: number
+    pageSize: number
+    scrollTop: number
+    filterKey: string
+}
+
 interface ModelCheckboxListProps {
     models: ModelInfo[]
+    viewStateRef?: RefObject<ModelCheckboxListViewState | undefined>
+    filterKey?: string
     selected: Set<string>
     missingModelNames: Set<string>
     onToggle: (name: string) => void
@@ -16,6 +25,8 @@ interface ModelCheckboxListProps {
 
 export function ModelCheckboxList({
     models,
+    viewStateRef,
+    filterKey = '',
     selected,
     missingModelNames,
     onToggle,
@@ -23,7 +34,26 @@ export function ModelCheckboxList({
 }: ModelCheckboxListProps) {
     const { t } = useTranslation()
     const listRef = useRef<HTMLDivElement>(null)
-    const { currentItems, currentPage, pageSize, goToPage, setPageSize } = usePagination(models, 20)
+    const saved = viewStateRef?.current?.filterKey === filterKey ? viewStateRef.current : undefined
+    const { currentItems, currentPage, pageSize, goToPage, setPageSize } = usePagination(
+        models,
+        saved?.pageSize ?? 20,
+        saved?.page ?? 1
+    )
+    useLayoutEffect(() => {
+        const list = listRef.current
+        if (!list || !viewStateRef) {
+            return
+        }
+        const previous = viewStateRef.current
+        list.scrollTop =
+            previous?.filterKey === filterKey && previous.page === currentPage && previous.pageSize === pageSize
+                ? previous.scrollTop
+                : 0
+        return () => {
+            viewStateRef.current = { page: currentPage, pageSize, scrollTop: list.scrollTop, filterKey }
+        }
+    }, [currentPage, filterKey, pageSize, viewStateRef])
     return (
         <div>
             <div className={styles.list} ref={listRef}>

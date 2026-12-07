@@ -10,6 +10,8 @@
  */
 
 import type { ModelEntry } from '@/components/providers/types'
+import type { ModelInputListViewState } from '@/components/ui/ModelInputList'
+import type { ProviderModelsViewState } from '@/pages/ProviderModelsPage'
 import { resolveProviderDraftInitAction } from '@/hooks/providerEditLayoutState'
 import { useProviderEditorCurrent } from '@/hooks/useProviderEditForm'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
@@ -19,7 +21,7 @@ import type { BaseDraft, DraftSliceState } from '@/stores/createDraftSlice'
 import { getErrorMessage, parseIndexParam } from '@/utils/helpers'
 import type { ModelInfo } from '@/utils/models'
 import { mergeProviderModelEntries } from '@/utils/providerModels'
-import type { Dispatch, SetStateAction } from 'react'
+import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BlockerFunction } from 'react-router'
@@ -108,6 +110,8 @@ interface ProviderEditLayoutResult<F, C> {
     configs: C[]
     setConfigs: Dispatch<SetStateAction<C[]>>
     draftKey: string
+    modelListViewRef: RefObject<ModelInputListViewState | undefined>
+    modelDiscoveryViews: Map<string, ProviderModelsViewState>
     handleBack: () => void
     handleSave: () => Promise<void>
     mergeDiscoveredModels: (selectedModels: ModelInfo[]) => void
@@ -194,6 +198,18 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
         }
         return `${sourceKey}:${editIndex}`
     }, [authGeneration, draftKeyPrefix, editIndex, invalidIndexParam, params.index])
+
+    // Route children share UI state only while this editor and connection remain mounted.
+    const [viewOwner, setViewOwner] = useState(draftKey)
+    const [modelListViewRef, setModelListViewRef] = useState<RefObject<ModelInputListViewState | undefined>>({
+        current: undefined,
+    })
+    const [modelDiscoveryViews, setModelDiscoveryViews] = useState(() => new Map<string, ProviderModelsViewState>())
+    if (viewOwner !== draftKey) {
+        setViewOwner(draftKey)
+        setModelListViewRef({ current: undefined })
+        setModelDiscoveryViews(new Map())
+    }
 
     const draft = useDraftStore(state => state.drafts[draftKey])
     const acquireDraft = useDraftStore(state => state.acquireDraft)
@@ -442,6 +458,18 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
                 const prevWithEntries = prev as F & { modelEntries: ModelEntry[] }
                 const merged = mergeProviderModelEntries(prevWithEntries.modelEntries, selectedModels)
                 addedCount = merged.addedCount
+                const view = modelListViewRef.current
+                if (view) {
+                    const remap = (indices: number[]) =>
+                        indices
+                            .map(index => merged.entries.indexOf(prevWithEntries.modelEntries[index]))
+                            .filter(index => index >= 0)
+                    modelListViewRef.current = {
+                        ...view,
+                        expanded: remap(view.expanded),
+                        advanced: remap(view.advanced),
+                    }
+                }
                 return {
                     ...prev,
                     modelEntries: merged.entries,
@@ -452,7 +480,7 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
                 showNotification(t(mergeNotificationKey, { count: addedCount }), 'success')
             }
         },
-        [mergeNotificationKey, setForm, showNotification, t]
+        [mergeNotificationKey, modelListViewRef, setForm, showNotification, t]
     )
 
     /* ---- Save (delegated to provider-specific callback) ---- */
@@ -510,6 +538,8 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
         configs,
         setConfigs,
         draftKey,
+        modelListViewRef,
+        modelDiscoveryViews,
         handleBack,
         handleSave,
         mergeDiscoveredModels,

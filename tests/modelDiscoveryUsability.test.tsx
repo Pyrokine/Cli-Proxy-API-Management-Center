@@ -96,6 +96,7 @@ function mount<P extends object>(file: string, name: string, initialProps: P, sc
             return (refs[index] ??= { current: initial })
         },
         useEffect: noop,
+        useLayoutEffect: noop,
         ...scope,
     })
     return {
@@ -181,6 +182,9 @@ for (const [file, callback] of [
             requestControllerRef: { current: null },
             requestIdRef: { current: 0 },
             requestGenerationRef: { current: 0 },
+            restoredViewRef: { current: undefined },
+            setOnlySelected: noop,
+            setListViewRef: noop,
             formState: { apiKey: 'synthetic', baseUrl: 'https://fixture.invalid', headers: [], modelEntries: entries },
             buildHeaderObject,
             discoveryConfigRef: { current: { fetchModels: async () => models } },
@@ -211,6 +215,7 @@ for (const [file, callback] of [
         ])
         const common = {
             sourceLoaded: true,
+            bodyScrollReady: true,
             selected,
             disableControls: false,
             saving: false,

@@ -3,9 +3,9 @@ import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import type { ModelInfo } from '@/utils/models'
-import { type ReactNode, useId, useState } from 'react'
+import { type ReactNode, type RefObject, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ModelCheckboxList } from './ModelCheckboxList'
+import { ModelCheckboxList, type ModelCheckboxListViewState } from './ModelCheckboxList'
 import styles from './ModelDiscovery.module.scss'
 
 interface ModelSelectionProps {
@@ -18,6 +18,9 @@ interface ModelSelectionProps {
     search: string
     onSearchChange: (value: string) => void
     selected: Set<string>
+    onlySelected?: boolean
+    onOnlySelectedChange?: (value: boolean) => void
+    listViewRef?: RefObject<ModelCheckboxListViewState | undefined>
     missingModelNames: Set<string>
     onToggleSelection: (name: string) => void
     onRefresh: () => void
@@ -37,6 +40,9 @@ export function ProviderModelSelectionContent({
     search,
     onSearchChange,
     selected,
+    onlySelected: controlledOnlySelected,
+    onOnlySelectedChange,
+    listViewRef,
     missingModelNames,
     onToggleSelection,
     onRefresh,
@@ -47,7 +53,9 @@ export function ProviderModelSelectionContent({
 }: ModelSelectionProps) {
     const { t } = useTranslation()
     const endpointId = useId()
-    const [onlySelected, setOnlySelected] = useState(false)
+    const [localOnlySelected, setLocalOnlySelected] = useState(false)
+    const onlySelected = controlledOnlySelected ?? localOnlySelected
+    const setOnlySelected = onOnlySelectedChange ?? setLocalOnlySelected
     const filteredModels = onlySelected ? matchingModels.filter(model => selected.has(model.name)) : matchingModels
     const selectableCount = filteredModels.filter(model => missingModelNames.has(model.name)).length
     const selectMatching = (checked: boolean) => {
@@ -82,6 +90,8 @@ export function ProviderModelSelectionContent({
         results = (
             <ModelCheckboxList
                 key={`${search}:${onlySelected}`}
+                filterKey={`${search}:${onlySelected}`}
+                viewStateRef={listViewRef}
                 models={filteredModels}
                 selected={selected}
                 missingModelNames={missingModelNames}

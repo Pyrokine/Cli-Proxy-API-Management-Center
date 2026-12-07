@@ -10,6 +10,7 @@ import layoutStyles from './ProviderEditLayout.module.scss'
 interface ProviderPresentationShellProps {
     title: string
     loading: boolean
+    bodyScrollReady?: boolean
     closeDisabled: boolean
     onBack: () => void
     swipeRef: RefObject<HTMLDivElement | null>
@@ -23,6 +24,7 @@ interface ProviderPresentationShellProps {
 export function ProviderPresentationShell({
     title,
     loading,
+    bodyScrollReady = !loading,
     closeDisabled,
     onBack,
     swipeRef,
@@ -48,6 +50,8 @@ export function ProviderPresentationShell({
                 closeLabel={t('common.close')}
                 initialFocusId={initialFocusId}
                 returnFocusId={returnFocusId ?? presentation.returnFocusId}
+                bodyScrollRef={presentation.bodyScrollRef}
+                bodyScrollReady={!loading && bodyScrollReady}
                 footer={
                     <>
                         <Button variant="secondary" onClick={onBack} disabled={closeDisabled}>

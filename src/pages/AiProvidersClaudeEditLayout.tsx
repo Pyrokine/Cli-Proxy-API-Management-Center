@@ -1,6 +1,7 @@
 import type { ProviderFormState } from '@/components/providers/types'
 import { excludedModelsToText, parseTextList } from '@/components/providers/utils'
 import { entriesToModels, getModelEntriesValidationKey, modelsToEntries } from '@/components/ui/modelInputListUtils'
+import type { ModelInputListViewState } from '@/components/ui/ModelInputList'
 import { normalizeModelEntriesForSignature } from '@/hooks/useProviderEditForm'
 import { useProviderEditLayout } from '@/hooks/useProviderEditLayout'
 import { findProviderConfigIndexByAuthIndex, providersApi } from '@/services/api'
@@ -12,10 +13,12 @@ import { getCredentialWeightValidationKey } from '@/utils/credentialWeight'
 import { buildHeaderObject, getChangedHeaderNames, headersToEntries, normalizeHeaderEntries } from '@/utils/headers'
 import { getErrorMessage } from '@/utils/helpers'
 import type { ModelInfo } from '@/utils/models'
-import type { Dispatch, SetStateAction } from 'react'
+import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet } from 'react-router'
+
+import type { ProviderModelsViewState } from './ProviderModelsPage'
 
 type TestStatus = 'idle' | 'loading' | 'success' | 'error'
 
@@ -33,6 +36,8 @@ export type ClaudeEditOutletContext = {
     nativeToolSearchAvailable: boolean
     form: ProviderFormState
     setForm: Dispatch<SetStateAction<ProviderFormState>>
+    modelListViewRef: RefObject<ModelInputListViewState | undefined>
+    modelDiscoveryViews: Map<string, ProviderModelsViewState>
     updateApiKey: (value: string) => void
     updateHeaders: (entries: ProviderFormState['headers']) => void
     testModel: string
@@ -362,6 +367,7 @@ export function AiProvidersClaudeEditLayout() {
 
     return (
         <Outlet
+            key={layout.draftKey}
             context={
                 {
                     hasIndexParam: layout.hasIndexParam,
@@ -377,6 +383,8 @@ export function AiProvidersClaudeEditLayout() {
                     nativeToolSearchAvailable,
                     form: layout.form,
                     setForm: layout.setForm,
+                    modelListViewRef: layout.modelListViewRef,
+                    modelDiscoveryViews: layout.modelDiscoveryViews,
                     updateApiKey,
                     updateHeaders,
                     testModel: layout.testModel,

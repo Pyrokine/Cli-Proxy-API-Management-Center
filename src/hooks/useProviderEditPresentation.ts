@@ -1,3 +1,4 @@
+import type { RefObject } from 'react'
 import type { Location } from 'react-router'
 import { useLocation } from 'react-router'
 
@@ -10,7 +11,7 @@ type ProviderEditModalState = {
     childReturnFocusId?: string
 }
 
-const activePresentationTokens = new Set<string>()
+const activePresentationTokens = new Map<string, Map<string, RefObject<number>>>()
 let fallbackTokenSequence = 0
 
 const PROVIDER_EDIT_PATH = new RegExp(
@@ -33,7 +34,7 @@ export function createProviderEditModalState(
     returnFocusId?: string
 ): ProviderEditModalState {
     const presentationToken = createPresentationToken()
-    activePresentationTokens.add(presentationToken)
+    activePresentationTokens.set(presentationToken, new Map())
     return {
         fromAiProviders: true,
         presentation: 'modal',
@@ -82,7 +83,17 @@ export function providerEditTriggerId(vendorId: string, identity: string): strin
     return `provider-edit-${encodeURIComponent(vendorId)}-${encodeURIComponent(identity)}`
 }
 
-export function useProviderEditPresentation(): ProviderEditModalState | null {
+export function useProviderEditPresentation(): (ProviderEditModalState & { bodyScrollRef: RefObject<number> }) | null {
     const location = useLocation()
-    return resolveProviderEditModalState(location.state, location.pathname)
+    const presentation = resolveProviderEditModalState(location.state, location.pathname)
+    if (!presentation) {
+        return null
+    }
+    const scrollPositions = activePresentationTokens.get(presentation.presentationToken)!
+    let bodyScrollRef = scrollPositions.get(location.key)
+    if (!bodyScrollRef) {
+        bodyScrollRef = { current: 0 }
+        scrollPositions.set(location.key, bodyScrollRef)
+    }
+    return { ...presentation, bodyScrollRef }
 }

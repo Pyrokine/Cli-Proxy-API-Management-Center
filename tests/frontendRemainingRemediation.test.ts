@@ -99,6 +99,7 @@ describe('remaining frontend remediation contracts', () => {
                 'components/credentials/OAuthLoginAction.tsx',
                 'startAuth',
                 {
+                    apiClient: { getAuthGeneration: () => 1 },
                     attemptsRef: { current: { begin: () => attempt } },
                     provider: 'codex',
                     plugin: false,
