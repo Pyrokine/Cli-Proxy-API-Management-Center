@@ -260,6 +260,8 @@ test('actual OAuth start callback waits after task.created and does not announce
     const onSuccess = mock(() => {})
     const start = sourceInitializer<() => Promise<void>>('components/credentials/OAuthLoginAction.tsx', 'startAuth', {
         useCallback: (value: unknown) => value,
+        apiClient,
+        showNotification: mock(),
         attemptsRef: { current: attempts },
         provider: 'codex',
         plugin: false,
@@ -582,6 +584,7 @@ test('plugin start waits after task.created without announcing credential succes
     const startPolling = mock()
     const start = sourceInitializer<() => Promise<void>>('components/credentials/OAuthLoginAction.tsx', 'startAuth', {
         useCallback: (callback: unknown) => callback,
+        showNotification: mock(),
         attemptsRef: { current: attempts },
         provider: 'synthetic-plugin',
         plugin: { id: 'synthetic-plugin', exact: false, authGeneration: apiClient.getAuthGeneration() },
@@ -634,6 +637,7 @@ test('plugin polling reports success only after terminal authorization is observ
         'components/credentials/OAuthLoginAction.tsx',
         'startPolling',
         {
+            onFailure: mock(),
             useCallback: (callback: unknown) => callback,
             oauthApi,
             setPhase: mock(),
@@ -686,6 +690,7 @@ for (const stale of ['cancelled', 'new connection']) {
             'startAuth',
             {
                 useCallback: (callback: unknown) => callback,
+                showNotification: mock(),
                 attemptsRef: { current: attempts },
                 provider: 'gemini-cli',
                 plugin: { id: 'synthetic-plugin', exact: true, authGeneration: apiClient.getAuthGeneration() },

@@ -8,6 +8,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { Select } from '@/components/ui/Select'
 import { AuthFileModelsModal } from '@/features/authFiles/components/AuthFileModelsModal'
 import {
+    fileNeedsRecoverySignIn,
     formatAuthFileDisplayName,
     formatModified,
     inferProviderFromAuthFileName,
@@ -1475,7 +1476,9 @@ export function AuthFileCardWithQuota({
     }>()
     const rawProvider = normalizeAuthFileProvider(file.type ?? file.provider)
     const reloginProvider =
-        rawProvider === 'anthropic' ? 'claude' : rawProvider === 'gemini' ? 'gemini-cli' : rawProvider
+        file.oauthProvider ||
+        (rawProvider === 'anthropic' ? 'claude' : rawProvider === 'gemini' ? 'gemini-cli' : rawProvider)
+    const requiresSignIn = fileNeedsRecoverySignIn(file)
     const fileTarget = Boolean(
         authIndex &&
         !isRuntimeOnlyAuthFile(file) &&
@@ -1614,6 +1617,13 @@ export function AuthFileCardWithQuota({
                     : 'unknown',
         checkedAt: runtimeObservedAt,
         nextRetryAfter: providerError?.nextRetryAfter ?? dateLikeToISOString(file.nextRetryAfter),
+        warning: requiresSignIn
+            ? t(
+                  file.renewalState === 'expired_sign_in_required'
+                      ? 'auth_login.expired_sign_in_required'
+                      : 'auth_login.sign_in_required'
+              )
+            : undefined,
         message: providerError?.message ?? (file.statusMessage?.trim() || undefined),
         providerError: providerError ?? undefined,
     }
@@ -2424,6 +2434,13 @@ export function AuthFileCardWithQuota({
                                 allowSessionProxy={serverFeatures.oauth_session_proxy === true}
                                 disableControls={disableControls || statusChanging || tokenRefreshBusy}
                                 onSuccess={() => {
+                                    void onRefresh().catch(() => {
+                                        if (apiClient.getAuthGeneration() === authGeneration) {
+                                            showNotification(t('notification.refresh_failed'), 'error')
+                                        }
+                                    })
+                                }}
+                                onFailure={() => {
                                     void onRefresh().catch(() => {
                                         if (apiClient.getAuthGeneration() === authGeneration) {
                                             showNotification(t('notification.refresh_failed'), 'error')

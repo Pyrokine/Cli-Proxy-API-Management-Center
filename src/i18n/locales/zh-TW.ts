@@ -1289,6 +1289,9 @@ export default {
             '目前伺服器版本不支援 OAuth 模型別名功能，請升級到最新版本的 CPA（CLI Proxy API）後重試，',
     },
     auth_login: {
+        sign_in_required: '需要重新登入以更新憑證',
+        expired_sign_in_required: '已過期，需要重新登入',
+        oauth_callback_invalid: '回呼位址與本次登入不符，請貼上本次登入的完整回呼位址',
         devin_session_hint:
             'Devin 登入工作階段有效期限為 5 分鐘，請在期限內完成回呼，需要 CLIProxyAPI v7.3.1 或更新版本',
         codex_oauth_title: 'Codex OAuth',

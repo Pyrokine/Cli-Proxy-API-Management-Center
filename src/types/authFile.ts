@@ -75,6 +75,10 @@ export interface AuthFileItem {
     unavailable?: boolean
     status?: string
     statusMessage?: string
+    requiresSignIn?: boolean
+    renewalState?: string
+    nextAction?: string
+    oauthProvider?: string
     runtimeError?: AuthFileRuntimeError
     updatedAt?: string | number
     lastRefresh?: string | number

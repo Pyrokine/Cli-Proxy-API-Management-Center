@@ -137,6 +137,7 @@ interface OAuthLoginActionProps {
     siwc?: boolean
     disableControls: boolean
     onSuccess: () => void
+    onFailure?: () => void
     onCancel: () => void
 }
 
@@ -156,6 +157,7 @@ export function OAuthLoginAction({
     siwc,
     disableControls,
     onSuccess,
+    onFailure,
     onCancel,
 }: OAuthLoginActionProps) {
     const { i18n, t } = useTranslation()
@@ -294,6 +296,21 @@ export function OAuthLoginAction({
                 async () => {
                     const observed = await oauthApi.getAuthStatus(stateValue, nonce, attempt.signal)
                     if (observed.status === 'ok' && session?.target && attempt.isCurrent()) {
+                        const receipt = observed.credential
+                        if (
+                            observed.phase !== 'success' ||
+                            (!session.siwc &&
+                                (observed.saved !== true ||
+                                    observed.adopted !== true ||
+                                    !receipt ||
+                                    !receipt.auth_id ||
+                                    receipt.name !== session.target.name ||
+                                    receipt.auth_index !== session.target.authIndex ||
+                                    !Number.isSafeInteger(receipt.generation) ||
+                                    receipt.generation < 1))
+                        ) {
+                            throw new Error(t('credentials.oauth_error'))
+                        }
                         if (!(await verifyCredentialTarget(session.target, attempt.signal, session.siwc))) {
                             throw new Error(t('auth_login.credential_target_changed'))
                         }
@@ -319,6 +336,9 @@ export function OAuthLoginAction({
                         return false
                     }
                     if (result.status === 'error') {
+                        if (session?.target) {
+                            onFailure?.()
+                        }
                         if (shouldFinalizeOAuthAttempt(result)) {
                             scopedSession.current = null
                             attempt.invalidate()
@@ -346,7 +366,7 @@ export function OAuthLoginAction({
                 POLL_INTERVAL
             )
         },
-        [onSuccess, t]
+        [onFailure, onSuccess, t]
     )
 
     const startAuth = useCallback(
@@ -362,6 +382,7 @@ export function OAuthLoginAction({
                 setError(t('auth_login.session_proxy_invalid'))
                 return
             }
+            const startGeneration = apiClient.getAuthGeneration()
             const attempt = attemptsRef.current.begin(provider)
             const nonce = generateNonce()
             nonceRef.current = nonce
@@ -426,6 +447,14 @@ export function OAuthLoginAction({
                         ? await oauthApi.startSiwcBinding(options.target.name, nonce, attempt.signal)
                         : await oauthApi.startAuth(provider, requestOptions)
                 if (!attempt.isCurrent()) {
+                    const state = typeof response?.state === 'string' ? response.state.trim() : ''
+                    if (state && startGeneration === apiClient.getAuthGeneration()) {
+                        await oauthApi.cancelSession(state, nonce).catch(() => {
+                            if (startGeneration === apiClient.getAuthGeneration()) {
+                                showNotification(t('credentials.oauth_cancel_failed'), 'error')
+                            }
+                        })
+                    }
                     return
                 }
                 const authUrl = typeof response?.url === 'string' ? safeExternalUrl(response.url) : null
@@ -493,7 +522,7 @@ export function OAuthLoginAction({
                 failStart(err instanceof Error ? err.message : undefined)
             }
         },
-        [disableControls, provider, plugin, projectId, needsProjectId, startPolling, t]
+        [disableControls, provider, plugin, projectId, needsProjectId, showNotification, startPolling, t]
     )
 
     const submitCallback = useCallback(
@@ -528,6 +557,10 @@ export function OAuthLoginAction({
                             : 'auth_login.missing_state'
                     )
                 )
+                return
+            }
+            if (session?.target && !session.siwc && !isSiwcCallbackForState(redirectUrl, oauthState)) {
+                setError(t('auth_login.oauth_callback_invalid'))
                 return
             }
             setCallbackSubmitting(true)

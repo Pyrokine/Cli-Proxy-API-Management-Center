@@ -1363,6 +1363,9 @@ export default {
             'Please upgrade to the latest CLI Proxy API (CPA) version.',
     },
     auth_login: {
+        sign_in_required: 'Sign in again to renew this credential',
+        expired_sign_in_required: 'Expired; sign in again',
+        oauth_callback_invalid: 'This callback does not match the current sign-in. Paste its full callback URL.',
         devin_session_hint:
             'Devin login sessions expire after 5 minutes. Complete the callback within that time. ' +
             'CLIProxyAPI v7.3.1 or later is required.',

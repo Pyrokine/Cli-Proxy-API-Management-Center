@@ -1289,6 +1289,9 @@ export default {
         upgrade_required_desc: '当前服务器版本不支持 OAuth 模型别名功能，请升级到最新版本的 CPA（CLI Proxy API）后重试',
     },
     auth_login: {
+        sign_in_required: '需要重新登录以更新凭证',
+        expired_sign_in_required: '已过期，需要重新登录',
+        oauth_callback_invalid: '回调地址与本次登录不符，请粘贴本次登录的完整回调地址',
         devin_session_hint: 'Devin 登录会话有效期为 5 分钟，请在有效期内完成回调，需要 CLIProxyAPI v7.3.1 或更新版本',
         codex_oauth_title: 'Codex OAuth',
         codex_oauth_button: '开始 Codex 登录',

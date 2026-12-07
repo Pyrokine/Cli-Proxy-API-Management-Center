@@ -96,13 +96,13 @@ const rateLimitDeadlineFromError = (error: unknown): number | null => {
     if (apiError?.status !== 429) {
         return null
     }
+    if (typeof apiError.retryAfterSeconds === 'number' && apiError.retryAfterSeconds > 0) {
+        return Date.now() + apiError.retryAfterSeconds * 1000
+    }
     const explicitDeadline =
         typeof apiError.rateLimitUntil === 'string' ? Date.parse(apiError.rateLimitUntil) : Number.NaN
     if (Number.isFinite(explicitDeadline) && explicitDeadline > Date.now()) {
         return explicitDeadline
-    }
-    if (typeof apiError.retryAfterSeconds === 'number' && apiError.retryAfterSeconds > 0) {
-        return Date.now() + apiError.retryAfterSeconds * 1000
     }
     return null
 }

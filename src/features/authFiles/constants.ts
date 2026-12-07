@@ -56,6 +56,9 @@ export const normalizeAuthFileProvider = (provider: unknown): string => {
     return normalized === 'cognition' ? 'devin' : normalized
 }
 
+export const fileNeedsRecoverySignIn = (file: AuthFileItem): boolean =>
+    file.requiresSignIn === true || file.nextAction === 'sign_in'
+
 export const supportsAuthFileUsingApi = (provider: unknown): boolean => normalizeAuthFileProvider(provider) === 'xai'
 
 export const supportsAuthFileWebsockets = (provider: unknown): boolean =>

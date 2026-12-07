@@ -79,6 +79,9 @@ export interface OAuthStatusResponse {
         | 'error'
         | 'expired'
     error?: string
+    saved?: boolean
+    adopted?: boolean
+    credential?: { auth_id: string; auth_index: string; name: string; generation: number }
 }
 
 interface OAuthRequestOptions {

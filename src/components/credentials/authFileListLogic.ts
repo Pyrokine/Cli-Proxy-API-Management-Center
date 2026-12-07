@@ -1,4 +1,8 @@
-import { formatAuthFileDisplayName, inferProviderFromAuthFileName } from '@/features/authFiles/constants'
+import {
+    fileNeedsRecoverySignIn,
+    formatAuthFileDisplayName,
+    inferProviderFromAuthFileName,
+} from '@/features/authFiles/constants'
 import { authFileIdentitySearchTokens, deriveAuthFileIdentity } from '@/features/authFiles/identity'
 import type { useQuotaStore } from '@/stores/useQuotaStore'
 import type { AuthFileItem } from '@/types/authFile'
@@ -81,7 +85,8 @@ export function filterAuthFiles(
         const disabled = file.disabled === true || status === 'disabled'
         if (options.statusFilter === 'problem' || options.statusFilter === 'disabled-problem') {
             return (
-                Boolean(String(file.statusMessage ?? file['status_message'] ?? '').trim()) &&
+                (fileNeedsRecoverySignIn(file) ||
+                    Boolean(String(file.statusMessage ?? file['status_message'] ?? '').trim())) &&
                 (options.statusFilter !== 'disabled-problem' || disabled)
             )
         }
