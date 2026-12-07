@@ -401,13 +401,16 @@ describe('provider identity and status UX', () => {
             expect(source).not.toContain('banked reset')
         }
         expectSourceToContain(quotaApiSource, "('/reset-quota', {")
-        expectSourceToContain(vendorSectionSource, 'await quotaApi.reset(authIndex, {signal: controller.signal})')
+        expectSourceToContain(
+            vendorSectionSource,
+            'await quotaApi.reset(authIndex, {signal: controller.signal, ...(selectCredit && {creditId: selectedCreditId, redeemRequestId: generateId()}),})'
+        )
         expectSourceToContain(vendorSectionSource, 'await authFilesApi.clearLocalCooldown(authIndex)')
         expectSourceToContain(vendorSectionSource, "purpose: 'codex_reset_credit', signal: controller.signal")
         expect(vendorSectionSource).toContain('await runCodexResetCreditAction(readAvailableCount, async () => {')
         expectSourceToContain(
             vendorSectionSource,
-            "message: t(recovering ? 'auth_files.quota_reset_codex_cleanup_" +
+            "t(recovering ? 'auth_files.quota_reset_codex_cleanup_" +
                 "confirm' : 'auth_files.quota_reset_codex_confirm', {name})"
         )
         expect(vendorSectionSource).not.toContain('reset-credits-applicable')

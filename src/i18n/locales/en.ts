@@ -959,6 +959,13 @@ export default {
             'account quota.',
         quota_reset_manual_confirm_button: 'Reset state',
         quota_reset_manual_hint: 'Clear backend quota and cooldown state for this credential',
+        quota_reset_codex_credit_label: 'Choose a reset credit',
+        quota_reset_codex_credit_option: 'Credit {{id}} · Expires {{expiry}}',
+        quota_reset_codex_credit_hint:
+            'The earliest-expiring credit is selected by default. This reset uses only the selected credit.',
+        quota_reset_codex_selection_required: 'No eligible credit details are available. Refresh quota and try again.',
+        quota_reset_codex_selection_changed:
+            'The selected credit is no longer eligible. Refresh quota and confirm again.',
         quota_reset_codex_title: 'Reset quota',
         quota_reset_codex_hint: 'Check current reset credits, then confirm to use one credit and reset quota',
         quota_reset_codex_check_failed:

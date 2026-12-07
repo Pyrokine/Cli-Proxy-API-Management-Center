@@ -983,6 +983,12 @@ export default {
             'Это не меняет реальную квоту upstream-аккаунта.',
         quota_reset_manual_confirm_button: 'Сбросить состояние',
         quota_reset_manual_hint: 'Очистить состояние квоты и охлаждения на сервере для этих учётных данных',
+        quota_reset_codex_credit_label: 'Выберите ваучер сброса',
+        quota_reset_codex_credit_option: 'Ваучер {{id}} · Действует до {{expiry}}',
+        quota_reset_codex_credit_hint:
+            'По умолчанию выбран ваучер с ближайшим сроком окончания. Будет использован только выбранный ваучер.',
+        quota_reset_codex_selection_required: 'Нет данных о доступных ваучерах. Обновите квоту и повторите попытку.',
+        quota_reset_codex_selection_changed: 'Выбранный ваучер больше недоступен. Обновите квоту и подтвердите снова.',
         quota_reset_codex_title: 'Сбросить квоту',
         quota_reset_codex_hint: 'Проверить доступные сбросы, затем подтвердить использование одного сброса квоты',
         quota_reset_codex_check_failed:

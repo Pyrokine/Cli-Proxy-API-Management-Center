@@ -42,12 +42,14 @@ import type {
 } from '@/types'
 import type { AuthFileItem } from '@/types/authFile'
 import { formatDateTime, maskApiKey } from '@/utils/format'
+import { generateId } from '@/utils/helpers'
 import { isModelScopedProviderError, parseProviderError } from '@/utils/providerError'
 import {
     type CodexResetCreditAvailability,
     type CodexResetCreditProbe,
     parseCodexResetCreditProbe,
     runCodexResetCreditAction,
+    selectableCodexResetCredits,
 } from '@/utils/quota/codexResetCredits'
 import { quotaCredentialKey } from '@/utils/quota/credentialKey'
 import { normalizePlanType } from '@/utils/quota/parsers'
@@ -1767,6 +1769,10 @@ export function AuthFileCardWithQuota({
                 (useQuotaStore.getState().subjectVersions[quotaKey]?.backendGeneration ?? 0) === backendGeneration &&
                 areQuotaSubjectsCurrent(claim, apiClient.getAuthGeneration(), [quotaKey])
             let checkedGeneration: number | undefined
+            let selectCredit = serverFeatures.codex_quota_reset_credit_selection === true
+            let checkedProbe: CodexResetCreditProbe | undefined
+            let choices: CodexRateLimitResetCredit[] = []
+            let selectedCreditId = ''
             let confirming = false
             let submitted = false
             let unsubscribe: (() => void) | undefined
@@ -1808,6 +1814,7 @@ export function AuthFileCardWithQuota({
                     throw new Error(t('common.connection_changed'))
                 }
                 checkedGeneration = probe.generation
+                checkedProbe = probe
                 setCodexResetProbe({ identity: pluginQuotaIdentity, probe })
                 const reason = codexResetCreditAvailabilityMessage(probe.availability, t)
                 if (reason) {
@@ -1837,10 +1844,64 @@ export function AuthFileCardWithQuota({
                 })
             }
             const name = formatAuthFileDisplayName(file.name)
+            const renderMessage = (): React.ReactNode =>
+                selectCredit && !recovering ? (
+                    <div className={styles.resetCreditSelection}>
+                        <p>{t('auth_files.quota_reset_codex_confirm', { name })}</p>
+                        <Select
+                            ariaLabel={t('auth_files.quota_reset_codex_credit_label')}
+                            value={selectedCreditId}
+                            disabled={confirming || submitted}
+                            options={choices.map(credit => ({
+                                value: credit.providerId!,
+                                label: t('auth_files.quota_reset_codex_credit_option', {
+                                    id: credit.id,
+                                    expiry: formatCodexResetCreditExpiry(credit, i18n.language, t),
+                                }),
+                            }))}
+                            onChange={value => {
+                                if (
+                                    confirming ||
+                                    submitted ||
+                                    !isCurrent() ||
+                                    !choices.some(credit => credit.providerId === value)
+                                ) {
+                                    return
+                                }
+                                selectedCreditId = value
+                                updateMessage()
+                            }}
+                        />
+                        <span>{t('auth_files.quota_reset_codex_credit_hint')}</span>
+                    </div>
+                ) : (
+                    t(
+                        recovering
+                            ? 'auth_files.quota_reset_codex_cleanup_confirm'
+                            : 'auth_files.quota_reset_codex_confirm',
+                        { name }
+                    )
+                )
+            const updateMessage = () => {
+                const confirmation = useNotificationStore.getState().confirmation
+                if (confirmation.options && confirmation.options.onConfirm === confirmAction) {
+                    useNotificationStore.setState({
+                        confirmation: {
+                            ...confirmation,
+                            options: { ...confirmation.options, message: renderMessage() },
+                        },
+                    })
+                }
+            }
             setQuotaResetGeneration(authGeneration)
             try {
                 if (!recovering) {
                     await readAvailableCount()
+                    if (selectCredit) {
+                        choices = selectableCodexResetCredits(checkedProbe?.credits ?? [])
+                        selectCredit = choices.length > 0
+                        selectedCreditId = choices[0]?.providerId ?? ''
+                    }
                 }
                 if (!isCurrent()) {
                     finish()
@@ -1855,6 +1916,9 @@ export function AuthFileCardWithQuota({
                         throw new Error(t('common.connection_changed'))
                     }
                     confirming = true
+                    if (selectCredit && !recovering) {
+                        updateMessage()
+                    }
                     setQuotaResetGeneration(authGeneration)
                     try {
                         if (recovering) {
@@ -1865,8 +1929,19 @@ export function AuthFileCardWithQuota({
                                 if (!isCurrent()) {
                                     throw new Error(t('common.connection_changed'))
                                 }
+                                if (
+                                    selectCredit &&
+                                    !selectableCodexResetCredits(checkedProbe?.credits ?? []).some(
+                                        credit => credit.providerId === selectedCreditId
+                                    )
+                                ) {
+                                    throw new Error(t('auth_files.quota_reset_codex_selection_changed'))
+                                }
                                 submitted = true
-                                await quotaApi.reset(authIndex, { signal: controller.signal })
+                                await quotaApi.reset(authIndex, {
+                                    signal: controller.signal,
+                                    ...(selectCredit && { creditId: selectedCreditId, redeemRequestId: generateId() }),
+                                })
                             })
                             const reason = codexResetCreditAvailabilityMessage(availability, t)
                             if (reason) {
@@ -1959,12 +2034,7 @@ export function AuthFileCardWithQuota({
                     title: t(
                         recovering ? 'auth_files.quota_reset_codex_cleanup_only' : 'auth_files.quota_reset_codex_title'
                     ),
-                    message: t(
-                        recovering
-                            ? 'auth_files.quota_reset_codex_cleanup_confirm'
-                            : 'auth_files.quota_reset_codex_confirm',
-                        { name }
-                    ),
+                    message: renderMessage(),
                     confirmText: t(
                         recovering
                             ? 'auth_files.quota_reset_codex_cleanup_only'
@@ -1997,6 +2067,8 @@ export function AuthFileCardWithQuota({
             pluginQuotaIdentity,
             quotaKey,
             quotaResetting,
+            serverFeatures.codex_quota_reset_credit_selection,
+            i18n.language,
             scheduler,
             showConfirmation,
             showNotification,

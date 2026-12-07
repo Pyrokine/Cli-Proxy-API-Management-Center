@@ -175,9 +175,11 @@ const normalizeCredit = (value: unknown, index: number, nowMs: number): Normaliz
                   : 'valid'
     }
 
+    const providerId = typeof record.id === 'string' && record.id.trim() ? record.id : undefined
     return {
         credit: {
-            id: stringValue(record.id) ?? `reset-credit-${index + 1}`,
+            id: providerId ?? stringValue(record.id) ?? `reset-credit-${index + 1}`,
+            ...(providerId !== undefined ? { providerId } : {}),
             status,
             grantedAt: stringValue(record.granted_at ?? record.grantedAt) ?? '',
             expiresAt,
@@ -185,6 +187,30 @@ const normalizeCredit = (value: unknown, index: number, nowMs: number): Normaliz
         },
         invalidEntry: false,
     }
+}
+
+export function selectableCodexResetCredits(
+    credits: readonly CodexRateLimitResetCredit[],
+    nowMs = Date.now()
+): CodexRateLimitResetCredit[] {
+    const counts = new Map<string, number>()
+    for (const credit of credits) {
+        if (credit.providerId) {
+            counts.set(credit.providerId, (counts.get(credit.providerId) ?? 0) + 1)
+        }
+    }
+    return credits
+        .filter(
+            credit =>
+                credit.providerId &&
+                credit.providerId === credit.id &&
+                counts.get(credit.providerId) === 1 &&
+                credit.status === 'available' &&
+                credit.expiryState === 'valid' &&
+                credit.expiresAt &&
+                Date.parse(credit.expiresAt) > nowMs
+        )
+        .sort((left, right) => Date.parse(left.expiresAt!) - Date.parse(right.expiresAt!))
 }
 
 export function normalizeCodexResetCreditsPayload(

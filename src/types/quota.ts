@@ -172,6 +172,7 @@ export type CodexResetCreditDetailsState = 'present' | 'empty' | 'missing' | 'in
 
 export interface CodexRateLimitResetCredit {
     id: string
+    providerId?: string
     status: string
     grantedAt: string
     expiresAt: string | null

@@ -1,6 +1,7 @@
 import { CredentialCard } from '@/components/credentials/CredentialCard'
 import { buildPluginQuotaIdentity, isPluginQuotaFile } from '@/components/credentials/pluginQuota'
 import {
+    fileNeedsRecoverySignIn,
     formatAuthFileDisplayName,
     formatModified,
     inferProviderFromAuthFileName,
@@ -82,6 +83,7 @@ const cardScope: Record<string, unknown> = {
     useQuotaStore,
     // noinspection JSUnusedGlobalSymbols
     useCredentialQuota: useCredentialQuota,
+    fileNeedsRecoverySignIn,
     formatAuthFileDisplayName,
     formatModified,
     inferProviderFromAuthFileName,

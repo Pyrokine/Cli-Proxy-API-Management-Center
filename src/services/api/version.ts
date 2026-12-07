@@ -15,6 +15,7 @@ export interface ServerFeatureFlags {
     session_affinity_rebind?: boolean
     session_affinity_rebind_on_models?: boolean
     external_model_catalog_sources?: boolean
+    codex_quota_reset_credit_selection?: boolean
     tls_handshake_timeout?: boolean
     antigravity_tos_pause?: boolean
     claude_native_tool_search_override?: boolean

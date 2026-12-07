@@ -8,11 +8,16 @@ import { authFileStatusRequestKey, useAuthFileStatusStore } from '@/stores/useAu
 import { useNotificationStore } from '@/stores/useNotificationStore'
 import { areQuotaSubjectsCurrent, captureQuotaRequestClaim, useQuotaStore } from '@/stores/useQuotaStore'
 import type { CodexResetCreditCountState, QuotaFreshness } from '@/types'
-import { parseCodexResetCreditProbe, runCodexResetCreditAction } from '@/utils/quota/codexResetCredits'
+import {
+    parseCodexResetCreditProbe,
+    runCodexResetCreditAction,
+    selectableCodexResetCredits,
+} from '@/utils/quota/codexResetCredits'
 import { quotaCredentialKey } from '@/utils/quota/credentialKey'
 import { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
-import { createElement } from 'react'
+import React, { createElement, type ReactElement } from 'react'
+import { Select } from '@/components/ui/Select'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
@@ -122,6 +127,7 @@ const prepare = (
     const setCleanup = mock()
     const scope = {
         apiClient,
+        serverFeatures: {},
         quotaApi,
         authFilesApi,
         useQuotaStore,
@@ -933,4 +939,177 @@ test('the actual recovery button names the cleanup-only operation and dispatches
     expect(html).toContain(t('auth_files.quota_reset_codex_cleanup_only'))
     state.onReset()
     expect(handle).toHaveBeenCalledWith(true)
+})
+
+const selectedCredits = (changes: Array<Record<string, unknown>> = []) =>
+    probeResponse(2, {
+        rate_limit_reset_credits_details: {
+            available_count: 2,
+            credits: [
+                {
+                    id: 'later-credit',
+                    reset_type: 'codex_rate_limits',
+                    status: 'available',
+                    expires_at: '2099-02-01T00:00:00Z',
+                    ...changes[0],
+                },
+                {
+                    id: 'early-credit',
+                    reset_type: 'codex_rate_limits',
+                    status: 'available',
+                    expires_at: '2099-01-01T00:00:00Z',
+                    ...changes[1],
+                },
+            ],
+        },
+    })
+function prepareSelection() {
+    const fixture = prepare()
+    const scope = {
+        ...fixture.scope,
+        React,
+        Select,
+        styles: { resetCreditSelection: 'reset-credit-selection' },
+        i18n,
+        serverFeatures: { codex_quota_reset_credit_selection: true },
+        selectableCodexResetCredits,
+        formatCodexResetCreditExpiry: (credit: { expiresAt: string }) => credit.expiresAt,
+        generateId: () => 'synthetic-redeem-request',
+    }
+    return {
+        ...fixture,
+        handle: sourceCallback<(recovering?: boolean) => Promise<void>>(
+            'components/credentials/VendorSection.tsx',
+            'handleResetQuota',
+            scope
+        ),
+    }
+}
+const creditSelect = () =>
+    (confirmation().message as ReactElement<{ children: ReactElement[] }>).props.children[1] as ReactElement<{
+        value: string
+        options: Array<{ value: string; label: string }>
+        onChange: (value: string) => void
+        disabled: boolean
+    }>
+
+test('credit selection capability preserves count-only confirmation without optional details', async () => {
+    currentProbe = probeResponse(1, { subscription_error: 'synthetic subscription 403' })
+    const fixture = prepareSelection()
+    await fixture.handle()
+    expect(reads()).toHaveLength(1)
+    expect(consumes()).toHaveLength(0)
+    expect(typeof confirmation().message).toBe('string')
+    confirmation().onCancel?.()
+    expect(consumes()).toHaveLength(0)
+
+    await fixture.handle()
+    await confirmation().onConfirm()
+    expect(reads()).toHaveLength(3)
+    expect(consumes()).toHaveLength(1)
+    expect(consumes()[0]?.[1]).toEqual({ auth_index: 'fixture-index' })
+})
+
+test('count-only confirmation keeps its chosen mode when selectable details arrive before submission', async () => {
+    currentProbe = probeResponse(2)
+    const fixture = prepareSelection()
+    await fixture.handle()
+    expect(typeof confirmation().message).toBe('string')
+    currentProbe = selectedCredits()
+    await confirmation().onConfirm()
+    expect(consumes()[0]?.[1]).toEqual({ auth_index: 'fixture-index' })
+})
+
+test('selected-credit confirmation defaults to earliest expiry and sends the user selection once', async () => {
+    currentProbe = selectedCredits()
+    const fixture = prepareSelection()
+    await fixture.handle()
+    expect(reads()).toHaveLength(1)
+    expect(consumes()).toHaveLength(0)
+    expect(creditSelect().props.value).toBe('early-credit')
+    expect(creditSelect().props.options.map(value => value.value)).toEqual(['early-credit', 'later-credit'])
+    expect(renderToStaticMarkup(createElement(React.Fragment, null, confirmation().message))).toContain(
+        'Choose a reset credit'
+    )
+    creditSelect().props.onChange('later-credit')
+    expect(creditSelect().props.value).toBe('later-credit')
+    const action = confirmation().onConfirm
+    await action()
+    expect(reads()).toHaveLength(2)
+    expect(consumes()).toHaveLength(1)
+    expect(consumes()[0]?.[1]).toEqual({
+        auth_index: 'fixture-index',
+        credit_id: 'later-credit',
+        redeem_request_id: 'synthetic-redeem-request',
+    })
+    await expect(Promise.resolve().then(() => action())).rejects.toThrow()
+    expect(consumes()).toHaveLength(1)
+})
+
+for (const replacement of ['missing', 'expired', 'consumed', 'generation'] as const) {
+    test(`selected credit ${replacement} requires fresh confirmation without switching credits`, async () => {
+        currentProbe = selectedCredits()
+        const fixture = prepareSelection()
+        await fixture.handle()
+        const action = confirmation().onConfirm
+        currentProbe =
+            replacement === 'missing'
+                ? selectedCredits([{}, { id: 'replacement-credit' }])
+                : replacement === 'expired'
+                  ? selectedCredits([{}, { expires_at: '2000-01-01T00:00:00Z' }])
+                  : replacement === 'consumed'
+                    ? selectedCredits([{}, { status: 'consumed' }])
+                    : { ...selectedCredits(), generation: 2 }
+        await expect(Promise.resolve().then(() => action())).rejects.toThrow()
+        expect(consumes()).toHaveLength(0)
+        expect(creditSelect().props.value).toBe('early-credit')
+        expect(confirmation().confirmDisabled).toBe(true)
+    })
+}
+
+test('selected-credit cancel and consumed cleanup recovery never redeem another credit', async () => {
+    currentProbe = selectedCredits()
+    const first = prepareSelection()
+    await first.handle()
+    confirmation().onCancel?.()
+    expect(consumes()).toHaveLength(0)
+    const fixture = prepareSelection()
+    await fixture.handle()
+    submitReset = async () => {
+        throw Object.assign(new Error('synthetic cleanup failed'), {
+            data: { auth_index: 'fixture-index', consumed: true, phase: 'local_cleanup' },
+        })
+    }
+    await expect(Promise.resolve().then(() => confirmation().onConfirm())).rejects.toThrow()
+    expect(fixture.setCleanup).toHaveBeenCalledWith('fixture-identity')
+    const before = consumes().length
+    await fixture.handle(true)
+    await confirmation().onConfirm()
+    expect(consumes()).toHaveLength(before)
+    expect(post.mock.calls.filter(([path]) => path === '/routing/cooldown/reset')).toHaveLength(1)
+})
+
+test('selected-credit identifiers reach the API unchanged and whitespace-only values fail visibly', async () => {
+    await quotaApi.reset('fixture-index', { creditId: ' original-credit ', redeemRequestId: ' original-request ' })
+    expect(consumes()[0]?.[1]).toEqual({
+        auth_index: 'fixture-index',
+        credit_id: ' original-credit ',
+        redeem_request_id: ' original-request ',
+    })
+    await expect(quotaApi.reset('fixture-index', { creditId: '   ', redeemRequestId: 'request' })).rejects.toThrow()
+    expect(consumes()).toHaveLength(1)
+})
+
+test('selected-credit uncertain submission is not replayed and does not claim local cleanup', async () => {
+    currentProbe = selectedCredits()
+    const fixture = prepareSelection()
+    await fixture.handle()
+    submitReset = async () => {
+        throw Object.assign(new Error('synthetic unknown result'), { mutation: { result: { outcome: 'uncertain' } } })
+    }
+    const action = confirmation().onConfirm
+    await expect(Promise.resolve().then(() => action())).rejects.toThrow()
+    await expect(Promise.resolve().then(() => action())).rejects.toThrow()
+    expect(consumes()).toHaveLength(1)
+    expect(fixture.setCleanup).not.toHaveBeenCalled()
 })

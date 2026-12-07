@@ -190,16 +190,26 @@ export const quotaApi = {
             mutationReadback: () => quotaApi.getTask(taskId),
         }),
 
-    reset: async (authIndex: string, options?: QuotaRequestOptions): Promise<void> => {
+    reset: async (
+        authIndex: string,
+        options?: QuotaRequestOptions & { creditId?: string; redeemRequestId?: string }
+    ): Promise<void> => {
         const identity = authIndex.trim()
         if (!identity) {
             throw new Error(i18n.t('auth_files.quota_reset_manual_missing_auth_index'))
+        }
+        const creditId = options?.creditId
+        const redeemRequestId = options?.redeemRequestId
+        const selectedCredit = creditId !== undefined || redeemRequestId !== undefined
+        if (selectedCredit && (!creditId?.trim() || !redeemRequestId?.trim())) {
+            throw new Error(i18n.t('auth_files.quota_reset_codex_selection_required'))
         }
         const generation = apiClient.getAuthGeneration()
         const result = await apiClient.post<{ status: string; auth_index: string }>(
             '/reset-quota',
             {
                 auth_index: identity,
+                ...(selectedCredit && { credit_id: creditId, redeem_request_id: redeemRequestId }),
             },
             {
                 signal: options?.signal,
