@@ -1,5 +1,5 @@
 import { apiClient } from '@/services/api/client'
-import { type UsagePerformance, usageApi } from '@/services/api/usage'
+import { usageApi, type UsagePerformance } from '@/services/api/usage'
 import { buildPerformanceSeries } from '@/utils/usage/performance'
 import { describe, expect, spyOn, test } from 'bun:test'
 import assert from 'node:assert/strict'
@@ -50,6 +50,33 @@ describe('performance series', () => {
         expect(duration.sampleCount).toBe(20)
     })
 
+    test('aligns requested groups independently without borrowing the aggregate values', () => {
+        const first = { ...performance.buckets[0], throughput: { mean: 6, p50: 4, p95: 9, p99: 10, count: 2 } }
+        const last = {
+            ...performance.buckets[2],
+            ttft: { ...performance.buckets[2].ttft, p95: 800 },
+            throughput: { mean: null, p50: null, p95: null, p99: null, count: 0 },
+        }
+        const grouped: UsagePerformance = {
+            ...performance,
+            group_by: 'model',
+            groups: { first: [last, first], outsideSelection: [performance.buckets[1]] },
+        }
+        const series = buildPerformanceSeries(grouped, 'throughput', 'p99', 'UTC', ['first', 'missing', 'constructor'])
+        expect(series.labels).toEqual(['12-01 00:00', '12-01 01:00', '12-01 02:00'])
+        expect(series.values).toEqual([62.4, null, 44])
+        expect(series.groups).toEqual([
+            { values: [10, null, null], counts: [2, 0, 0], sampleCount: 2 },
+            { values: [null, null, null], counts: [0, 0, 0], sampleCount: 0 },
+            { values: [null, null, null], counts: [0, 0, 0], sampleCount: 0 },
+        ])
+        expect(buildPerformanceSeries(grouped, 'ttft', 'p95', 'UTC', ['first']).groups?.[0].values).toEqual([
+            1500,
+            null,
+            800,
+        ])
+    })
+
     test('missing payload yields an empty series', () => {
         expect(buildPerformanceSeries(null, 'throughput', 'mean', 'UTC')).toEqual({
             labels: [],
@@ -62,7 +89,8 @@ describe('performance series', () => {
 
 describe('performance API', () => {
     test('serializes the shared range, selections, identity and repeated filters', async () => {
-        const get = spyOn(apiClient, 'get').mockResolvedValue(performance)
+        const grouped: UsagePerformance = { ...performance, group_by: 'api_key', groups: { 'key-a': [], '(none)': [] } }
+        const get = spyOn(apiClient, 'get').mockResolvedValue(grouped)
         try {
             const result = await usageApi.getPerformance({
                 from: '2026-12-01T00:00:00Z',
@@ -70,11 +98,13 @@ describe('performance API', () => {
                 granularity: 'daily',
                 model: 'model-a',
                 credential: 'credential-a',
-                api_key: ['key-a', 'key-b'],
+                api_key: ['key-a', '(none)'],
                 api_key_identity: 'canonical',
+                group_by: 'api_key',
                 speed: ['fast', 'ultrafast'],
             })
-            expect(result).toBe(performance)
+            expect(result).toBe(grouped)
+            expect(get).toHaveBeenCalledTimes(1)
             const [path, config] = get.mock.calls[get.mock.calls.length - 1]
             const query = new URL(String(path), 'https://fixture.invalid').searchParams
             expect(String(path).startsWith('/usage/performance?')).toBe(true)
@@ -83,8 +113,9 @@ describe('performance API', () => {
             expect(query.get('granularity')).toBe('daily')
             expect(query.get('model')).toBe('model-a')
             expect(query.get('credential')).toBe('credential-a')
-            expect(query.getAll('api_key')).toEqual(['key-a', 'key-b'])
+            expect(query.getAll('api_key')).toEqual(['key-a', '(none)'])
             expect(query.get('api_key_identity')).toBe('canonical')
+            expect(query.get('group_by')).toBe('api_key')
             expect(query.getAll('speed')).toEqual(['fast', 'ultrafast'])
             expect(config?.timeout).toBe(60 * 1000)
         } finally {
@@ -99,6 +130,10 @@ describe('performance API', () => {
             expect(get.mock.calls[get.mock.calls.length - 1][0]).toBe('/usage/performance')
             get.mockResolvedValue(null)
             await assert.rejects(usageApi.getPerformance(), { message: 'Invalid usage performance response' })
+            get.mockResolvedValue({ ...performance, group_by: 'model', groups: { first: {} } })
+            await assert.rejects(usageApi.getPerformance({ group_by: 'model' }), {
+                message: 'Invalid usage performance groups',
+            })
         } finally {
             get.mockRestore()
         }

@@ -5,6 +5,7 @@ import { formatDateTime, formatNumber } from '@/utils/format'
 import {
     extractLatencyMs,
     formatDurationMs,
+    getSummaryTrendValue,
     isNoThinkingUsage,
     normalizeUsageThinking,
     resolveUsageTokenMetrics,
@@ -111,6 +112,7 @@ test('all-range summary failures expose an error, release loading and recover on
             React,
             styles: {},
             rangeResolutionError: rangeError,
+            previousCharts: null,
             t: (key: string) => key,
             handleRefresh: refresh,
         }
@@ -240,6 +242,7 @@ test('a failed new live filter hides previous and late totals until retry recove
             React,
             styles: {},
             liveSummaryError,
+            previousCharts: null,
             reuseSummaryForLive: false,
             t: (key: string) => key,
             handleRefresh: refresh,
@@ -257,6 +260,8 @@ test('a failed new live filter hides previous and late totals until retry recove
                 summary: mainSummary,
                 liveSummary: readHook().summary,
                 metric: 'requests',
+                isAlternate: false,
+                getSummaryTrendValue,
                 formatCompactNumber: String,
                 formatUsd: String,
             }

@@ -14,6 +14,7 @@ function performanceRequestKey(params: PerformanceParams = {}): string {
         from: performanceTimeKey(params.from),
         to: performanceTimeKey(params.to),
         granularity: params.granularity ?? '',
+        group_by: params.group_by ?? '',
         model: params.model ?? '',
         credential: params.credential ?? '',
         api_key: typeof params.api_key === 'string' ? params.api_key : [...(params.api_key ?? [])],

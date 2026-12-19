@@ -2,9 +2,14 @@ import { CardSkeleton } from '@/components/common/CardSkeleton'
 import type { UsagePerformance } from '@/services/api/usage'
 import { useThemeStore } from '@/stores/useThemeStore'
 import { useTimezoneStore } from '@/stores/useTimezoneStore'
-import { formatCompactNumber, METRIC_COLORS } from '@/utils/usage'
-import { buildChartOptions } from '@/utils/usage/chartConfig'
-import { buildPerformanceSeries, PERFORMANCE_STATS, type PerformanceStat } from '@/utils/usage/performance'
+import { type ChartDimension, formatCompactNumber, type TrendGroup, trendGroupColors } from '@/utils/usage'
+import { buildChartOptions, isolatedPointRadii } from '@/utils/usage/chartConfig'
+import {
+    buildPerformanceSeries,
+    PERFORMANCE_STATS,
+    type PerformanceSeries,
+    type PerformanceStat,
+} from '@/utils/usage/performance'
 import type { ChartOptions } from 'chart.js'
 import { type CSSProperties, useMemo, useState } from 'react'
 import { Line } from 'react-chartjs-2'
@@ -16,9 +21,19 @@ type PerformanceMetricKey = 'throughput' | 'ttft' | 'duration'
 const PERFORMANCE_METRICS: PerformanceMetricKey[] = ['throughput', 'ttft', 'duration']
 
 const METRIC_ACCENTS: Record<PerformanceMetricKey, { border: string; soft: string; titleKey: string; unit: string }> = {
-    throughput: { ...METRIC_COLORS.requests, titleKey: 'usage_stats.performance_throughput', unit: 'tok/s' },
-    ttft: { ...METRIC_COLORS.tokens, titleKey: 'usage_stats.performance_ttft', unit: 'ms' },
-    duration: { ...METRIC_COLORS.cost, titleKey: 'usage_stats.performance_duration', unit: 'ms' },
+    throughput: {
+        border: '#00836b',
+        soft: 'rgba(0, 131, 107, 0.14)',
+        titleKey: 'usage_stats.performance_throughput',
+        unit: 'tok/s',
+    },
+    ttft: { border: '#c36828', soft: 'rgba(195, 104, 40, 0.14)', titleKey: 'usage_stats.performance_ttft', unit: 'ms' },
+    duration: {
+        border: '#2772cd',
+        soft: 'rgba(39, 114, 205, 0.14)',
+        titleKey: 'usage_stats.performance_duration',
+        unit: 'ms',
+    },
 }
 
 const STAT_LABEL_KEYS: Record<PerformanceStat, string> = {
@@ -36,6 +51,8 @@ interface PerformanceTrendsProps {
     liveLoading?: boolean
     liveError?: string
     granularity?: 'hourly' | 'daily'
+    chartDimension?: ChartDimension
+    selectedGroups?: readonly TrendGroup[]
     isMobile?: boolean
 }
 
@@ -54,6 +71,8 @@ export function PerformanceTrends({
     liveLoading = false,
     liveError,
     granularity,
+    chartDimension = 'total',
+    selectedGroups,
     isMobile = false,
 }: PerformanceTrendsProps) {
     // Canvas options read CSS theme colors during render.
@@ -62,35 +81,22 @@ export function PerformanceTrends({
     const timezone = useTimezoneStore(state => state.timezone)
     const [stat, setStat] = useState<PerformanceStat>('mean')
 
-    const throughput = useMemo(
-        () => buildPerformanceSeries(performance, 'throughput', stat, timezone || undefined),
-        [performance, stat, timezone]
-    )
-    const ttft = useMemo(
-        () => buildPerformanceSeries(performance, 'ttft', stat, timezone || undefined),
-        [performance, stat, timezone]
-    )
-    const duration = useMemo(
-        () => buildPerformanceSeries(performance, 'duration', stat, timezone || undefined),
-        [performance, stat, timezone]
-    )
-    const series: Record<PerformanceMetricKey, ReturnType<typeof buildPerformanceSeries>> = {
-        throughput,
-        ttft,
-        duration,
-    }
-    const hasSamples = useMemo(
-        () =>
-            (performance?.buckets ?? []).some(
-                bucket => bucket.throughput.count + bucket.ttft.count + bucket.duration.count > 0
-            ),
-        [performance]
-    )
-    const period = (granularity ?? performance?.period?.granularity ?? 'hourly') === 'daily' ? 'day' : 'hour'
+    const groups = chartDimension !== 'total' ? selectedGroups : undefined
+    const groupingUnavailable = Boolean(groups && performance?.available && performance.group_by !== chartDimension)
+    const title = t('usage_stats.performance_title')
+    const filteredSummary = t('usage_stats.performance_filtered_summary')
+    const heading = groups && !groupingUnavailable ? title : `${title} · ${filteredSummary}`
+    const series = useMemo(() => {
+        const groupKeys = groupingUnavailable ? undefined : groups?.map(group => group.id)
+        return PERFORMANCE_METRICS.map(metric =>
+            buildPerformanceSeries(performance, metric, stat, timezone || undefined, groupKeys)
+        )
+    }, [performance, groups, groupingUnavailable, stat, timezone])
+    const hasSamples = series.some(data => data.sampleCount > 0)
+    const period = (performance?.period?.granularity ?? granularity ?? 'hourly') === 'daily' ? 'day' : 'hour'
 
-    const buildOptions = (metric: PerformanceMetricKey): ChartOptions<'line'> => {
+    const buildOptions = (metric: PerformanceMetricKey, data: PerformanceSeries): ChartOptions<'line'> => {
         const accent = METRIC_ACCENTS[metric]
-        const data = series[metric]
         const base = buildChartOptions({
             period,
             labels: data.labels,
@@ -107,15 +113,22 @@ export function PerformanceTrends({
                 tooltip: {
                     ...(baseTooltip && typeof baseTooltip === 'object' ? baseTooltip : {}),
                     callbacks: {
-                        label: context => {
-                            const value = context.parsed.y
+                        label: ({ parsed, dataset, datasetIndex, dataIndex }) => {
+                            const value = parsed.y
                             if (typeof value !== 'number') {
                                 return t('usage_stats.performance_empty')
                             }
-                            const display = value.toLocaleString(i18n.language, { maximumFractionDigits: 1 })
-                            return `${t(accent.titleKey)}: ${display} ${accent.unit}`
+                            const display = formatStatValue(value, i18n.language)
+                            const label = `${dataset.label}: ${display} ${accent.unit}`
+                            const counts = data.groups?.[datasetIndex]?.counts
+                            return counts
+                                ? `${label} · ${t('usage_stats.performance_samples', { count: counts[dataIndex] })}`
+                                : label
                         },
                         footer: items => {
+                            if (groups) {
+                                return ''
+                            }
                             const index = items[0]?.dataIndex ?? -1
                             return t('usage_stats.performance_samples', { count: data.counts[index] ?? 0 })
                         },
@@ -163,7 +176,7 @@ export function PerformanceTrends({
             <div className={styles.container} aria-busy={loading || liveLoading}>
                 {statusMessages}
                 <div className={styles.header}>
-                    <span className={styles.title}>{t('usage_stats.performance_title')}</span>
+                    <span className={styles.title}>{heading}</span>
                 </div>
                 <div className={styles.grid}>
                     {PERFORMANCE_METRICS.map(metric => (
@@ -206,7 +219,7 @@ export function PerformanceTrends({
         )
     }
 
-    if (!performance || !hasSamples) {
+    if (!groups && (!performance || !hasSamples)) {
         return (
             <div className={styles.container} aria-busy={loading || liveLoading}>
                 {statusMessages}
@@ -218,8 +231,13 @@ export function PerformanceTrends({
     return (
         <div className={styles.container} aria-busy={loading || liveLoading}>
             {statusMessages}
+            {groupingUnavailable && (
+                <div className={styles.message} role="status">
+                    {t('usage_stats.performance_grouping_unavailable')}
+                </div>
+            )}
             <div className={styles.header}>
-                <span className={styles.title}>{t('usage_stats.performance_title')}</span>
+                <span className={styles.title}>{heading}</span>
                 <div className={styles.statTabs} role="tablist" aria-label={t('usage_stats.performance_title')}>
                     {PERFORMANCE_STATS.map(item => (
                         <button
@@ -236,13 +254,34 @@ export function PerformanceTrends({
                 </div>
             </div>
             <div className={styles.grid}>
-                {PERFORMANCE_METRICS.map(metric => {
+                {PERFORMANCE_METRICS.map((metric, index) => {
                     const accent = METRIC_ACCENTS[metric]
-                    const data = series[metric]
+                    const metricTitle = t(accent.titleKey)
+                    const data = series[index]
                     const rangeStats = performance?.summary?.[metric]
                     const liveStats = livePerformance?.summary?.[metric]
                     const rangeValue = rangeStats && rangeStats.count > 0 ? rangeStats[stat] : null
                     const liveValue = liveStats && liveStats.count > 0 ? liveStats[stat] : null
+                    const datasets = (groups ?? [{ id: 'total', label: metricTitle }]).map(
+                        ({ id, label }, groupIndex) => {
+                            const color = groups ? trendGroupColors(id)[2] : accent.border
+                            const values = groups ? (data.groups?.[groupIndex]?.values ?? []) : data.values
+                            return {
+                                id: `${chartDimension}:${id}`,
+                                label,
+                                data: values,
+                                borderColor: color,
+                                backgroundColor: groups ? color : accent.soft,
+                                pointBackgroundColor: color,
+                                pointBorderColor: color,
+                                pointRadius: isolatedPointRadii(values),
+                                pointBorderWidth: 0,
+                                fill: !groups,
+                                tension: 0.3,
+                                spanGaps: false,
+                            }
+                        }
+                    )
                     return (
                         <div className={styles.card} key={metric}>
                             <div className={styles.cardHeader}>
@@ -250,14 +289,19 @@ export function PerformanceTrends({
                                     className={styles.metricTitle}
                                     style={{ '--metric-accent': accent.border } as CSSProperties}
                                 >
-                                    {t(accent.titleKey)}
+                                    {metricTitle}
                                 </span>
-                                <span className={styles.samples}>
-                                    {t('usage_stats.performance_samples', { count: data.sampleCount })}
-                                </span>
+                                {rangeStats && (
+                                    <span className={styles.samples}>
+                                        {t('usage_stats.performance_samples', { count: rangeStats.count })}
+                                    </span>
+                                )}
                             </div>
                             <div className={styles.summaryBar}>
-                                <span className={styles.summaryTotal}>
+                                <span
+                                    className={styles.summaryTotal}
+                                    title={groups && !groupingUnavailable ? filteredSummary : undefined}
+                                >
                                     {formatStatValue(rangeValue, i18n.language)}
                                     <span className={styles.summaryUnit}>{accent.unit}</span>
                                     <span className={styles.summaryLabel}>{t(STAT_LABEL_KEYS[stat])}</span>
@@ -277,28 +321,35 @@ export function PerformanceTrends({
                                     </span>
                                 </span>
                             </div>
-                            <div className={styles.chartArea}>
-                                <Line
-                                    data={{
-                                        labels: data.labels,
-                                        datasets: [
-                                            {
-                                                label: t(accent.titleKey),
-                                                data: data.values,
-                                                borderColor: accent.border,
-                                                backgroundColor: accent.soft,
-                                                pointBackgroundColor: accent.border,
-                                                pointBorderColor: accent.border,
-                                                pointRadius: 0,
-                                                fill: true,
-                                                tension: 0.3,
-                                                spanGaps: false,
-                                            },
-                                        ],
-                                    }}
-                                    options={buildOptions(metric)}
-                                />
-                            </div>
+                            {!groupingUnavailable && (
+                                <div className={styles.chartArea}>
+                                    <Line
+                                        data={{ labels: data.labels, datasets }}
+                                        options={buildOptions(metric, data)}
+                                        datasetIdKey="id"
+                                        aria-label={metricTitle}
+                                    />
+                                </div>
+                            )}
+                            {groups && !groupingUnavailable && (
+                                <ul className={styles.legend} aria-label={metricTitle}>
+                                    {datasets.map(dataset => (
+                                        <li key={dataset.id}>
+                                            <span
+                                                className={styles.legendStroke}
+                                                aria-hidden="true"
+                                                style={{ borderColor: dataset.borderColor }}
+                                            />
+                                            <span>
+                                                {dataset.label}
+                                                {dataset.data.every(value => value === null) && (
+                                                    <> · {t('usage_stats.request_events_not_recorded')}</>
+                                                )}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
                         </div>
                     )
                 })}

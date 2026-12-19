@@ -201,6 +201,22 @@
     }
 }
 
+@mixin trend-tab {
+    padding: 6px 14px;
+    border: none;
+    border-radius: calc(#{$radius-md} - 2px);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: $font-size-sm;
+    font-weight: $font-weight-medium;
+    cursor: pointer;
+    transition:
+        background-color 0.15s ease,
+        color 0.15s ease,
+        box-shadow 0.15s ease;
+    white-space: nowrap;
+}
+
 @mixin management-stat-card {
     strong {
         display: block;

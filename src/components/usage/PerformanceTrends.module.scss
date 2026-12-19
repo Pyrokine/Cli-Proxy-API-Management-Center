@@ -35,19 +35,7 @@
 }
 
 .statTab {
-    padding: 6px 14px;
-    border: none;
-    border-radius: calc(#{$radius-md} - 2px);
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: $font-size-sm;
-    font-weight: $font-weight-medium;
-    cursor: pointer;
-    transition:
-        background-color 0.15s ease,
-        color 0.15s ease,
-        box-shadow 0.15s ease;
-    white-space: nowrap;
+    @include trend-tab;
 
     &:hover:not(.statTabActive) {
         color: var(--text-primary);
@@ -123,6 +111,31 @@
 .chartArea {
     position: relative;
     height: 180px;
+}
+
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: $font-size-xs;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+
+    li {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        max-width: 100%;
+    }
+}
+
+.legendStroke {
+    flex: 0 0 16px;
+    border-top: 2px solid;
 }
 
 .loadingChart {

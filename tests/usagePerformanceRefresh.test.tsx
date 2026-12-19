@@ -1,7 +1,8 @@
 import type { PerformanceTrends as PerformanceTrendsComponent } from '@/components/usage/PerformanceTrends'
-import type { PerformanceParams, UsagePerformance } from '@/services/api/usage'
+import type { PerformanceParams, UsagePerformance, UsageSummary } from '@/services/api/usage'
 import { HOUR_MS } from '@/utils/time/durations'
-import { formatCompactNumber, METRIC_COLORS } from '@/utils/usage'
+import { formatCompactNumber } from '@/utils/usage'
+import { isolatedPointRadii } from '@/utils/usage/chartConfig'
 import { buildPerformanceSeries, PERFORMANCE_STATS } from '@/utils/usage/performance'
 import { expect, mock, test } from 'bun:test'
 import React, { type ReactElement, type ReactNode } from 'react'
@@ -82,7 +83,8 @@ const PerformanceTrends = sourceCallback<typeof PerformanceTrendsComponent>(tren
     buildChartOptions: () => ({}),
     PERFORMANCE_STATS,
     PERFORMANCE_METRICS: sourceInitializer(trendFile, 'PERFORMANCE_METRICS', {}),
-    METRIC_ACCENTS: sourceInitializer(trendFile, 'METRIC_ACCENTS', { METRIC_COLORS }),
+    METRIC_ACCENTS: sourceInitializer(trendFile, 'METRIC_ACCENTS', {}),
+    isolatedPointRadii,
     STAT_LABEL_KEYS: sourceInitializer(trendFile, 'STAT_LABEL_KEYS', {}),
     formatStatValue: sourceCallback(trendFile, 'formatStatValue', {}),
     formatCompactNumber,
@@ -107,12 +109,16 @@ const OverviewTab = sourceCallback<(props: Record<string, unknown>) => ReactElem
     }
 )
 
-function usagePage(rangeState: ReadState, liveState: ReadState) {
-    const reads = [rangeState, liveState]
-    const useUsagePerformance = mock(
-        (_params: PerformanceParams, _options: { enabled: boolean; refreshToken: number }) => reads.shift()
-    )
-    const page = sourceCallback<() => ReactElement>(pageFile, 'UsagePage', {
+const FilterBar = () => null
+
+function usagePageComponent(
+    useUsagePerformance: (
+        params: PerformanceParams,
+        options: { enabled: boolean; refreshToken: number }
+    ) => ReadState | undefined,
+    overrides: Record<string, unknown> = {}
+) {
+    return sourceCallback<() => ReactElement>(pageFile, 'UsagePage', {
         React,
         useTranslation: () => ({ t }),
         useMediaQuery: () => false,
@@ -134,10 +140,18 @@ function usagePage(rangeState: ReadState, liveState: ReadState) {
         HOUR_MS,
         styles,
         Tabs: hidden,
-        FilterBar: hidden,
+        FilterBar,
         OverviewTab,
+        ...overrides,
     })
-    const tree = page()
+}
+
+function usagePage(rangeState: ReadState, liveState: ReadState) {
+    const reads = [rangeState, liveState]
+    const useUsagePerformance = mock(
+        (_params: PerformanceParams, _options: { enabled: boolean; refreshToken: number }) => reads.shift()
+    )
+    const tree = usagePageComponent(useUsagePerformance)()
     expect(useUsagePerformance).toHaveBeenCalledTimes(2)
     expect(useUsagePerformance.mock.calls[0]).toEqual([params, { enabled: true, refreshToken: 0 }])
     return tree
@@ -158,6 +172,186 @@ function alerts(tree: ReactNode) {
         .map(element => renderToStaticMarkup(element))
         .join('')
 }
+
+test('returning to all keeps candidates and old chart scope until matching responses arrive', () => {
+    const point = {
+        requests: 4,
+        success: 3,
+        failure: 1,
+        tokens: { input: 8, output: 2, total: 10, cached: 0, reasoning: 0 },
+        cost: 0,
+    }
+    const all: UsageSummary = {
+        period: performance.period,
+        totals: point,
+        by_model: { Alpha: point, Beta: point },
+        by_credential: {},
+        by_api_key: {},
+        time_series: [],
+        time_series_by_model: {},
+        time_series_by_credential: {},
+        time_series_by_api_key: {},
+    }
+    const selected = { ...all, by_model: { Alpha: point } }
+    type SummaryState = { summary: UsageSummary | null; loading: boolean; error: string }
+    const loaded = (summary: UsageSummary): SummaryState => ({ summary, loading: false, error: '' })
+    const pending = { summary: null, loading: true, error: '' }
+    const noPerformance = { performance: null, loading: true, error: '' }
+    let reads: SummaryState[] = []
+    let durations: ReadState[] = []
+    let stateIndex = 0
+    const enabled: boolean[] = []
+    const state: unknown[] = []
+    const page = usagePageComponent(() => durations.shift(), {
+        useState: (initial: unknown) => {
+            const index = stateIndex++
+            if (index === state.length) {
+                state.push(typeof initial === 'function' ? initial() : initial)
+            }
+            return [
+                state[index],
+                (update: unknown) => (state[index] = typeof update === 'function' ? update(state[index]) : update),
+            ]
+        },
+        useUsageSummary: (_params: unknown, options: { enabled: boolean }) => {
+            enabled.push(options.enabled)
+            return reads.shift()
+        },
+    })
+    const render = (
+        range: SummaryState,
+        live: SummaryState,
+        options: SummaryState,
+        perf: ReadState,
+        livePerf = perf
+    ) => {
+        reads = [range, live, options, pending]
+        durations = [perf, livePerf]
+        stateIndex = 0
+        enabled.length = 0
+        const tree = page()
+        const filter = elements(tree).find(element => element.type === FilterBar)!
+        const overview = elements(tree).find(element => element.type === OverviewTab)!
+        return { filter: filter.props, overview: overview.props, alerts: alerts(tree) }
+    }
+    const initial = render(loaded(all), pending, pending, { performance, loading: false, error: '' })
+    expect(enabled[2]).toBe(false)
+    ;(initial.filter.onSelectedModelsChange as (values: string[]) => void)(['Alpha'])
+    expect(render(pending, pending, pending, noPerformance).filter.optionsSummary).toBe(all)
+    expect(render(loaded(selected), loaded(selected), loaded(all), noPerformance).overview).toMatchObject({
+        chartDimension: 'total',
+        summary: all,
+        performance,
+    })
+    const grouped: UsagePerformance = { ...performance, group_by: 'model', groups: { Alpha: performance.buckets } }
+    const filtered = render(
+        loaded(selected),
+        loaded(selected),
+        loaded(all),
+        { performance: grouped, loading: false, error: '' },
+        { performance, loading: false, error: '' }
+    )
+    expect(enabled[2]).toBe(true)
+    expect(filtered.overview).toMatchObject({
+        chartDimension: 'model',
+        trendGroupKeys: ['Alpha'],
+        summary: selected,
+        performance: grouped,
+        livePerformance: performance,
+    })
+    ;(filtered.filter.onSelectedModelsChange as (values: string[]) => void)([])
+    const cleared = render(pending, loaded(all), pending, noPerformance)
+    expect(enabled[2]).toBe(false)
+    expect(cleared.filter.optionsSummary).toBe(all)
+    expect(cleared.filter.selectedModels).toEqual([])
+    expect(cleared.overview).toMatchObject({
+        chartDimension: 'model',
+        trendGroupKeys: ['Alpha'],
+        summary: selected,
+        liveSummary: selected,
+        loading: true,
+        performance: grouped,
+        performanceLoading: true,
+    })
+    expect(
+        render(loaded(all), loaded(all), pending, { performance, loading: false, error: '' }, noPerformance).overview
+    ).toMatchObject({
+        chartDimension: 'model',
+        trendGroupKeys: ['Alpha'],
+        summary: selected,
+        performance: grouped,
+        performanceLoading: true,
+    })
+    const failed = render(
+        { ...pending, loading: false, error: 'fixture summary failure' },
+        loaded(all),
+        pending,
+        noPerformance
+    )
+    expect(failed.overview.summary).toBe(selected)
+    expect(failed.alerts).toContain('usage_stats.previous_results_shown')
+    expect(
+        render(loaded(all), loaded(all), pending, { performance, loading: false, error: '' }).overview
+    ).toMatchObject({
+        chartDimension: 'total',
+        summary: all,
+        liveSummary: all,
+        loading: false,
+        performanceLoading: false,
+    })
+    ;(cleared.filter.onDateRangeChange as (from: string, to: string) => void)(
+        '2026-12-02T00:00:00Z',
+        '2026-12-02T01:00:00Z'
+    )
+    const newRange = render(pending, pending, pending, noPerformance)
+    expect(newRange.filter.optionsSummary).toBeUndefined()
+    expect(newRange.overview).toMatchObject({ summary: null, performance: null })
+})
+
+test('both rows use model, API key, then credential priority without another performance read', () => {
+    const read = mock((_params: PerformanceParams) => ({ performance: null, loading: true, error: '' }))
+    let cursor = 0
+    const state: unknown[] = []
+    const page = usagePageComponent(read, {
+        useState: (initial: unknown) => {
+            const index = cursor++
+            if (index === state.length) {
+                state.push(typeof initial === 'function' ? initial() : initial)
+            }
+            return [state[index], (next: unknown) => (state[index] = next)]
+        },
+    })
+    const render = () => {
+        read.mockClear()
+        cursor = 0
+        return elements(page())
+    }
+    let tree = render()
+    const steps = [
+        ['onSelectedCredentialsChange', 'credential', ['selected-credential']],
+        ['onSelectedApiKeysChange', 'api_key', ['key-id-a', '(none)']],
+        ['onSelectedModelsChange', 'model', ['Alpha', 'Beta']],
+    ] as const
+    for (const [control, dimension, keys] of steps) {
+        const filter = tree.find(element => element.type === FilterBar)!
+        ;(filter.props[control] as (keys: string[]) => void)([...keys])
+        tree = render()
+        expect(read).toHaveBeenCalledTimes(2)
+        expect(read.mock.calls[0][0].group_by).toBe(dimension)
+        expect(read.mock.calls[1][0].group_by).toBeUndefined()
+        expect(tree.find(element => element.type === OverviewTab)?.props).toMatchObject({
+            chartDimension: dimension,
+            trendGroupKeys: [...keys],
+        })
+    }
+    for (const [request] of read.mock.calls) {
+        expect(request).toMatchObject({
+            model: 'Alpha,Beta',
+            api_key: ['key-id-a', '(none)'],
+            credential: 'selected-credential',
+        })
+    }
+})
 
 test('an initial performance failure is announced and a successful retry clears it', async () => {
     const reader = performanceReader()
@@ -253,6 +447,19 @@ test('live errors remain visible while range data is loading, empty or unavailab
         )
         expect(renderToStaticMarkup(tree)).toContain('synthetic separate live failure')
     }
+})
+
+test('aggregate and grouped performance have separate request identities', async () => {
+    const reader = performanceReader()
+    const ungrouped = { ...params, model: 'Alpha' }
+    const grouped: PerformanceParams = { ...ungrouped, group_by: 'model' }
+    await reader.reload(ungrouped)
+    expect(reader.read(grouped)).toEqual({ performance: null, loading: true, error: '' })
+    const groupedResult: UsagePerformance = { ...performance, group_by: 'model', groups: { Alpha: [] } }
+    reader.getPerformance.mockResolvedValueOnce(groupedResult)
+    await reader.reload(grouped)
+    expect(reader.read(ungrouped)).toEqual({ performance: null, loading: true, error: '' })
+    expect(reader.read(grouped).performance).toBe(groupedResult)
 })
 
 test('changed query identity drops retained results and aborted responses cannot replace the latest read', async () => {

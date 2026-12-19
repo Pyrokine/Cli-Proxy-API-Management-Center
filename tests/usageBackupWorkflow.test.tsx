@@ -85,14 +85,14 @@ test('backup credentials stay operation-local; business 401s preserve the browse
         return response
     }
     try {
-        expect(usageApi.exportUsage()).rejects.toMatchObject({
+        await expect(usageApi.exportUsage()).rejects.toMatchObject({
             status: 401,
             backendCode: 'usage_backup_password_required',
             message: 'usage backup encryption key unavailable',
         })
-        expect(usageApi.getEvents({ export: true })).rejects.toMatchObject({ status: 401 })
-        expect(usageApi.importUsage({ format: 'cliproxy-usage-backup' })).rejects.toMatchObject({ status: 401 })
-        expect(usageApi.exportUsage(undefined, { backupPassword: '  ' })).rejects.toThrow()
+        await expect(usageApi.getEvents({ export: true })).rejects.toMatchObject({ status: 401 })
+        await expect(usageApi.importUsage({ format: 'cliproxy-usage-backup' })).rejects.toMatchObject({ status: 401 })
+        await expect(usageApi.exportUsage(undefined, { backupPassword: '  ' })).rejects.toThrow()
         await usageApi.exportUsage(
             { from: '2026-11-22T13:08:00Z', to: '2026-11-23T13:08:00Z' },
             { backupPassword: ` ${fixturePassword} ` }
@@ -105,7 +105,7 @@ test('backup credentials stay operation-local; business 401s preserve the browse
         expect(unauthorized).not.toHaveBeenCalled()
         expect(apiClient.getAuthGeneration()).toBe(generation)
         expired = true
-        expect(usageApi.exportUsage(undefined, { backupPassword: fixturePassword })).rejects.toMatchObject({
+        await expect(usageApi.exportUsage(undefined, { backupPassword: fixturePassword })).rejects.toMatchObject({
             status: 401,
         })
         expect(unauthorized).toHaveBeenCalledTimes(1)
@@ -216,7 +216,7 @@ test('sealed imports prompt before sending; unknown totals and server warnings r
     expect(importUsage).not.toHaveBeenCalled()
     const prompt = password.mock.calls[0][0]
     expect(prompt.message).toBe('usage_stats.import_confirm_unknown')
-    expect(prompt.onConfirm('incorrect')).rejects.toThrow('use the password')
+    await expect(prompt.onConfirm('incorrect')).rejects.toThrow('use the password')
     expect(notify).not.toHaveBeenCalled()
     await prompt.onConfirm(fixturePassword)
     expect(importUsage).toHaveBeenLastCalledWith(portable, { backupPassword: fixturePassword })
@@ -292,7 +292,7 @@ test('failed trim preview skips confirmation; success shows the real size and re
         expect(showNotification).toHaveBeenLastCalledWith('usage_stats.trim_preview_failed: preview failure', 'error')
         failure = { request: trimRequest, message: 'trim failure' }
         await trim()
-        expect(last(showConfirmation.mock.calls)![0].onConfirm()).rejects.toThrow('trim failure')
+        await expect(last(showConfirmation.mock.calls)![0].onConfirm()).rejects.toThrow('trim failure')
         expect(requests.splice(0)).toEqual([
             previewRequest,
             trimRequest,

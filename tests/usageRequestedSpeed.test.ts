@@ -139,7 +139,7 @@ test('combined actual and requested speed filters validate both echo markers', a
 
         getRaw.mockResolvedValue(rawResponse({ speed_filter: 'fast', requested_speed_filter: 'ultrafast' }))
         const asset = await usageApi.exportUsage({ speed: 'fast', requested_speed: 'ultrafast' })
-        expect(await await (asset.data as Blob).text()).toContain('requested_speed_filter')
+        expect(await (asset.data as Blob).text()).toContain('requested_speed_filter')
     } finally {
         get.mockRestore()
         getRaw.mockRestore()

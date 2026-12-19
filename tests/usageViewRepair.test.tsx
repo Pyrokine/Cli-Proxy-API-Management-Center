@@ -443,6 +443,7 @@ test('F07: tries the request ID before reading a crowded time window and disting
 
 test('F08: clear filters resets model, credential, client key, result, speed and debounced search immediately', () => {
     const setters = {
+        retainVisibleResults: mock(),
         setSelectedModels: mock(),
         setSelectedCredentials: mock(),
         setSelectedApiKeys: mock(),
@@ -452,7 +453,7 @@ test('F08: clear filters resets model, credential, client key, result, speed and
         setHeatmapPageOffset: mock(),
         setLiveWindowAnchorMs: mock(),
     }
-    const onClearFilters = sourceCallback(usagePage, 'clearUsageFilters', setters)
+    const onClearFilters = sourceInitializer<() => void>(usagePage, 'clearUsageFilters', setters)
     const setSearchInput = mock()
     const clear = sourceInitializer<() => void>(eventsCard, 'handleClearFilters', { onClearFilters, setSearchInput })
     clear()

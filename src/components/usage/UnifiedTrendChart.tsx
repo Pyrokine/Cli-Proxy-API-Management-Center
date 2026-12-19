@@ -12,10 +12,12 @@ import {
     formatCompactNumber,
     formatUsd,
     getSummaryDataStart,
+    getSummaryTrendValue,
     METRIC_COLORS,
     type TokenCategory,
+    type TrendGroup,
 } from '@/utils/usage'
-import { buildChartOptions, getHourChartMinWidth } from '@/utils/usage/chartConfig'
+import { buildChartOptions, getHourChartMinWidth, isolatedPointRadii } from '@/utils/usage/chartConfig'
 import { summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
 import type { ChartOptions } from 'chart.js'
 import { type CSSProperties, useCallback, useMemo, useState } from 'react'
@@ -33,6 +35,7 @@ interface UnifiedTrendChartProps {
     loading: boolean
     error?: string
     chartDimension: ChartDimension
+    selectedGroups?: readonly TrendGroup[]
     isMobile?: boolean
     /** When set, renders a single metric without tab switcher. */
     metric?: Metric
@@ -54,6 +57,7 @@ export function UnifiedTrendChart({
     loading,
     error,
     chartDimension,
+    selectedGroups,
     isMobile = false,
     metric: fixedMetric,
 }: UnifiedTrendChartProps) {
@@ -62,21 +66,26 @@ export function UnifiedTrendChart({
     const timezone = useTimezoneStore(state => state.timezone)
     const { t, i18n } = useTranslation()
     const [internalMetric, setInternalMetric] = useState<Metric>('requests')
-    const metric = fixedMetric ?? internalMetric
     const [hiddenSeries, setHiddenSeries] = useState<Set<string>>(new Set())
+    const metric = fixedMetric ?? internalMetric
+    const accent = METRIC_ACCENTS[metric]
+    const metricLabel = t(accent.labelKey)
+    const paired = metric === 'requests' || metric === 'tokens'
+    const totalLabel = t(metric === 'requests' ? 'usage_stats.total_requests' : 'usage_stats.total_tokens')
+    const subsetLabel = t(metric === 'requests' ? 'usage_stats.success_requests' : 'usage_stats.cache_read_tokens')
 
     const handleMetricChange = useCallback((next: Metric) => {
         setInternalMetric(next)
         setHiddenSeries(new Set())
     }, [])
 
-    const toggleDataset = useCallback((key: string) => {
+    const toggleDataset = useCallback((id: string) => {
         setHiddenSeries(prev => {
             const next = new Set(prev)
-            if (next.has(key)) {
-                next.delete(key)
+            if (next.has(id)) {
+                next.delete(id)
             } else {
-                next.add(key)
+                next.add(id)
             }
             return next
         })
@@ -85,10 +94,13 @@ export function UnifiedTrendChart({
     const period = granularity === 'daily' ? 'day' : 'hour'
 
     const chartData = useMemo(() => {
-        if (!summary) {
+        if (!summary && !selectedGroups) {
             return { labels: [], datasets: [] }
         }
         if (metric === 'token_breakdown') {
+            if (!summary) {
+                return { labels: [], datasets: [] }
+            }
             const categoryLabels: Record<TokenCategory, string> = {
                 input: t('usage_stats.input_tokens'),
                 output: t('usage_stats.output_tokens'),
@@ -97,40 +109,37 @@ export function UnifiedTrendChart({
             }
             return buildTokenBreakdownChartData(summary, categoryLabels, timezone || undefined, granularity)
         }
-        const keyLabels = Object.fromEntries(
-            summaryToApiKeyStats(summary.by_api_key ?? {}, aliases).map(row => [row.key!, row.model])
-        )
+        const keyLabels =
+            !selectedGroups && chartDimension === 'api_key'
+                ? Object.fromEntries(
+                      summaryToApiKeyStats(summary?.by_api_key ?? {}, aliases).map(row => [row.key!, row.model])
+                  )
+                : undefined
         return buildChartDataFromSummary(
             summary,
             metric,
             chartDimension,
             { ...aliases, ...keyLabels },
-            { timeZone: timezone || undefined, granularity, totalLabel: t('model_management.all_models') }
+            {
+                timeZone: timezone || undefined,
+                granularity,
+                totalLabel: t('model_management.all_models'),
+                selectedGroups,
+            }
         )
-    }, [summary, metric, chartDimension, t, aliases, timezone, granularity])
+    }, [summary, metric, chartDimension, selectedGroups, t, aliases, timezone, granularity])
 
     const summaryValues = useMemo(() => {
-        const zero = metric === 'cost' ? formatUsd(0) : formatCompactNumber(0)
-        const fmt = (v: number) => (metric === 'cost' ? formatUsd(v) : formatCompactNumber(v))
-
-        const totalOf = (source: UsageSummary | null | undefined) => {
-            const totals = source?.totals
-            if (!totals) {
-                return 0
+        const format = (source: UsageSummary | null | undefined) => {
+            const value = source?.totals
+                ? getSummaryTrendValue(source.totals, metric === 'token_breakdown' ? 'tokens' : metric)
+                : null
+            if (value === null) {
+                return '--'
             }
-            if (metric === 'requests') {
-                return totals.requests
-            }
-            if (metric === 'tokens' || metric === 'token_breakdown') {
-                return totals.tokens.total
-            }
-            return totals.cost
+            return metric === 'cost' ? formatUsd(value) : formatCompactNumber(value)
         }
-
-        return {
-            total: summary ? fmt(totalOf(summary)) : zero,
-            live: liveSummary ? fmt(totalOf(liveSummary)) : '--',
-        }
+        return { total: format(summary), live: format(liveSummary) }
     }, [summary, liveSummary, metric])
 
     // "Data starts at": earliest point in the series, shown in the card header
@@ -143,6 +152,46 @@ export function UnifiedTrendChart({
         const full = formatUnixTimestamp(earliest.getTime(), i18n.language)
         return full ? (full.split(' ')[0] ?? full) : ''
     }, [summary, i18n.language])
+
+    const visibleChartData = useMemo(
+        () => ({
+            labels: chartData.labels,
+            datasets: chartData.datasets.flatMap(({ comparison, ...dataset }) => {
+                const id = `${chartDimension}:${dataset.id ?? dataset.label}`
+                const main = {
+                    ...dataset,
+                    id,
+                    hidden: hiddenSeries.has(id),
+                    spanGaps: false,
+                    pointRadius: metric === 'token_breakdown' ? dataset.pointRadius : isolatedPointRadii(dataset.data),
+                    pointBorderWidth: 0,
+                }
+                if (!comparison) {
+                    return [main]
+                }
+                const suffix = chartDimension === 'total' ? '' : ` · ${dataset.label}`
+                const comparisonId = `comparison:${id}`
+                return [
+                    { ...main, label: `${totalLabel}${suffix}`, order: 1 },
+                    {
+                        ...main,
+                        id: comparisonId,
+                        label: `${subsetLabel}${suffix}`,
+                        data: comparison.data,
+                        borderColor: comparison.borderColor,
+                        backgroundColor: comparison.borderColor,
+                        pointBackgroundColor: comparison.borderColor,
+                        pointBorderColor: comparison.borderColor,
+                        pointRadius: isolatedPointRadii(comparison.data),
+                        borderDash: [5, 4],
+                        fill: false,
+                        hidden: hiddenSeries.has(comparisonId),
+                    },
+                ]
+            }),
+        }),
+        [chartData, chartDimension, hiddenSeries, metric, totalLabel, subsetLabel]
+    )
 
     const chartOptions = ((): ChartOptions<'line'> => {
         const base = buildChartOptions({
@@ -162,8 +211,54 @@ export function UnifiedTrendChart({
                 },
             }
         }
-        if (metric !== 'cost') {
-            return base
+        if (paired) {
+            const tooltip = base.plugins?.tooltip
+            const notRecorded = t('usage_stats.request_events_not_recorded')
+            const rateLabel = t(metric === 'requests' ? 'usage_stats.success_rate' : 'usage_stats.cache_hit_rate')
+            return {
+                ...base,
+                plugins: {
+                    ...base.plugins,
+                    tooltip: {
+                        ...(tooltip && typeof tooltip === 'object' ? tooltip : {}),
+                        callbacks: {
+                            label: ({ dataIndex, datasetIndex }) => {
+                                const dataset = visibleChartData.datasets[datasetIndex]
+                                const value = dataset?.data[dataIndex]
+                                return value == null ? '' : `${dataset.label}: ${value.toLocaleString(i18n.language)}`
+                            },
+                            footer: items => {
+                                const index = items[0]?.dataIndex
+                                if (index === undefined) {
+                                    return []
+                                }
+                                const groups = new Set(items.map(item => Math.floor(item.datasetIndex / 2)))
+                                return Array.from(groups).flatMap(group => {
+                                    const dataset = chartData.datasets[group]
+                                    if (!dataset?.comparison) {
+                                        return []
+                                    }
+                                    const suffix = chartDimension === 'total' ? '' : ` · ${dataset.label}`
+                                    const rate = dataset.comparison.rates[index]
+                                    const rateText =
+                                        rate == null
+                                            ? notRecorded
+                                            : rate.toLocaleString(i18n.language, {
+                                                  style: 'percent',
+                                                  maximumFractionDigits: 2,
+                                              })
+                                    const lines = [`${rateLabel}${suffix}: ${rateText}`]
+                                    const subset = visibleChartData.datasets[group * 2 + 1]
+                                    if (!subset.hidden && subset.data[index] == null) {
+                                        lines.unshift(`${subset.label}: ${notRecorded}`)
+                                    }
+                                    return lines
+                                })
+                            },
+                        },
+                    },
+                },
+            }
         }
         return {
             ...base,
@@ -193,48 +288,13 @@ export function UnifiedTrendChart({
         }
     })()
 
-    // Empty series renders a flat zero line so the card keeps its visual rhythm
-    // instead of collapsing. spanGaps:false draws real gaps for null points.
-    const visibleChartData = useMemo(() => {
-        if (chartData.labels.length === 0) {
-            const accent = METRIC_ACCENTS[metric]
-            return {
-                labels: ['', ''],
-                datasets: [
-                    {
-                        id: 'empty',
-                        label: '',
-                        data: [0, 0],
-                        borderColor: accent.border,
-                        backgroundColor: accent.soft,
-                        pointRadius: 0,
-                        fill: true,
-                        tension: 0,
-                        spanGaps: false,
-                    },
-                ],
-            }
-        }
-        return {
-            labels: chartData.labels,
-            datasets: chartData.datasets.map(ds => ({
-                ...ds,
-                id: ds.id ?? ds.label,
-                hidden: hiddenSeries.has(ds.id ?? ds.label),
-                spanGaps: false,
-            })),
-        }
-    }, [chartData, hiddenSeries, metric])
-
     const metricTabs: Array<{ key: Exclude<Metric, 'token_breakdown'>; label: string }> = [
         { key: 'requests', label: t('usage_stats.requests_trend') },
         { key: 'tokens', label: t('usage_stats.tokens_trend') },
         { key: 'cost', label: t('usage_stats.cost_trend') },
     ]
 
-    const isEmpty = chartData.labels.length === 0
-    const accent = METRIC_ACCENTS[metric]
-    const metricLabel = t(accent.labelKey)
+    const isEmpty = visibleChartData.datasets.every(dataset => dataset.data.every(value => value === null))
 
     // First-load skeleton: show only when there's no prior data — refreshes
     // keep the old chart visible so users don't see a flash on every filter
@@ -266,6 +326,8 @@ export function UnifiedTrendChart({
         )
     }
 
+    const legendClass = `${pageStyles.chartLegend} ${metric !== 'token_breakdown' ? styles.trendLegend : ''}`
+    const { legendItem, legendItemHidden } = pageStyles
     return (
         <div className={styles.container}>
             <div
@@ -303,69 +365,71 @@ export function UnifiedTrendChart({
 
             <div className={pageStyles.cardLoadingShell}>
                 {loading && summary && <BusyOverlay label={t('common.loading')} />}
-                <>
-                    <div className={styles.summaryBar}>
-                        <span className={styles.summaryTotal}>
-                            {summaryValues.total}
-                            <span className={styles.summaryLabel}>{t('usage_stats.unified_total_label')}</span>
-                        </span>
-                        <span className={styles.summaryLive}>
-                            <span className={styles.liveDot} />
-                            {summaryValues.live}
-                            <span className={styles.summaryLabel}>{t('usage_stats.unified_latest_label')}</span>
-                        </span>
-                    </div>
+                <div className={styles.summaryBar}>
+                    <span className={styles.summaryTotal}>
+                        {summaryValues.total}
+                        <span className={styles.summaryLabel}>{t('usage_stats.unified_total_label')}</span>
+                    </span>
+                    <span className={styles.summaryLive}>
+                        <span className={styles.liveDot} />
+                        {summaryValues.live}
+                        <span className={styles.summaryLabel}>{t('usage_stats.unified_latest_label')}</span>
+                    </span>
+                </div>
 
-                    <div className={styles.chartBody}>
-                        <div className={pageStyles.chartWrapper}>
-                            {chartData.datasets.length > 1 && (
-                                <div className={pageStyles.chartLegend} aria-label="Chart legend">
-                                    {chartData.datasets.map((dataset, index) => (
-                                        <div
-                                            key={dataset.id ?? `${dataset.label}-${index}`}
-                                            className={`${pageStyles.legendItem} ${
-                                                hiddenSeries.has(dataset.id ?? dataset.label)
-                                                    ? pageStyles.legendItemHidden
-                                                    : ''
-                                            }`}
-                                            title={dataset.label}
-                                            role="button"
-                                            tabIndex={0}
-                                            onClick={() => toggleDataset(dataset.id ?? dataset.label)}
-                                            onKeyDown={e => {
-                                                if (e.key === 'Enter' || e.key === ' ') {
-                                                    e.preventDefault()
-                                                    toggleDataset(dataset.id ?? dataset.label)
-                                                }
-                                            }}
-                                        >
-                                            <span
-                                                className={pageStyles.legendDot}
-                                                style={{ backgroundColor: dataset.borderColor }}
-                                            />
-                                            <span className={pageStyles.legendLabel}>{dataset.label}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                            <div className={pageStyles.chartArea}>
-                                <div className={pageStyles.chartScroller}>
-                                    <div
-                                        className={pageStyles.chartCanvas}
-                                        style={
-                                            period === 'hour'
-                                                ? { minWidth: getHourChartMinWidth(chartData.labels.length, isMobile) }
-                                                : undefined
-                                        }
+                <div className={styles.chartBody}>
+                    <div className={pageStyles.chartWrapper}>
+                        {(selectedGroups || visibleChartData.datasets.length > 1) && (
+                            <div className={legendClass} role="group" aria-label={metricLabel}>
+                                {visibleChartData.datasets.map(dataset => (
+                                    <button
+                                        key={dataset.id}
+                                        type="button"
+                                        className={`${legendItem} ${dataset.hidden ? legendItemHidden : ''}`}
+                                        title={dataset.label}
+                                        aria-pressed={!dataset.hidden}
+                                        onClick={() => toggleDataset(dataset.id)}
                                     >
-                                        <Line data={visibleChartData} options={chartOptions} datasetIdKey="id" />
-                                    </div>
+                                        <span
+                                            className={styles.legendStroke}
+                                            aria-hidden="true"
+                                            style={{
+                                                borderColor: dataset.borderColor,
+                                                borderTopStyle: 'borderDash' in dataset ? 'dashed' : 'solid',
+                                            }}
+                                        />
+                                        <span className={pageStyles.legendLabel}>{dataset.label}</span>
+                                        {selectedGroups && dataset.data.every(value => value === null) && (
+                                            <span className={styles.legendStatus}>
+                                                {t('usage_stats.request_events_not_recorded')}
+                                            </span>
+                                        )}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                        <div className={pageStyles.chartArea}>
+                            <div className={pageStyles.chartScroller}>
+                                <div
+                                    className={pageStyles.chartCanvas}
+                                    style={
+                                        period === 'hour'
+                                            ? { minWidth: getHourChartMinWidth(chartData.labels.length, isMobile) }
+                                            : undefined
+                                    }
+                                >
+                                    <Line
+                                        data={visibleChartData}
+                                        options={chartOptions}
+                                        datasetIdKey="id"
+                                        aria-label={metricLabel}
+                                    />
                                 </div>
                             </div>
                         </div>
                     </div>
-                    {isEmpty && <div className={styles.emptyHint}>{t('usage_stats.no_data')}</div>}
-                </>
+                </div>
+                {isEmpty && <div className={styles.emptyHint}>{t('usage_stats.no_data')}</div>}
             </div>
         </div>
     )

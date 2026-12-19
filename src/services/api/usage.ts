@@ -209,6 +209,7 @@ export interface SummaryTokens {
     cached: number
     cache_read?: number
     cache_write?: number
+    cache_hit?: { input_tokens: number; cache_read_tokens: number }
     reasoning: number
     total: number
 }
@@ -528,6 +529,7 @@ export interface PerformanceStatValues {
 }
 
 export type PerformanceMetric = 'throughput' | 'ttft' | 'duration'
+export type PerformanceGroupBy = 'model' | 'credential' | 'api_key'
 
 export interface PerformanceBucket {
     start: string
@@ -548,6 +550,8 @@ export interface UsagePerformance {
     period: { from: string; to: string; granularity?: 'hourly' | 'daily' }
     buckets: PerformanceBucket[]
     summary?: PerformanceMetricSummary
+    group_by?: PerformanceGroupBy
+    groups?: Record<string, PerformanceBucket[]>
     speed_filter?: RequestSpeed
     speed_filters?: RequestSpeed[]
 }
@@ -556,6 +560,7 @@ export interface PerformanceParams {
     from?: string
     to?: string
     granularity?: 'hourly' | 'daily'
+    group_by?: PerformanceGroupBy
     model?: string
     credential?: string
     api_key?: string | readonly string[]
@@ -801,6 +806,9 @@ export const usageApi = {
             searchParams.set('api_key_identity', params.api_key_identity)
         }
         appendQueryValues(searchParams, 'speed', params?.speed)
+        if (params?.group_by) {
+            searchParams.set('group_by', params.group_by)
+        }
         const qs = searchParams.toString()
         const performance = await apiClient.get<UsagePerformance>(`/usage/performance${qs ? `?${qs}` : ''}`, {
             timeout: USAGE_TIMEOUT_MS,
@@ -808,6 +816,16 @@ export const usageApi = {
         })
         if (!performance || typeof performance !== 'object' || Array.isArray(performance)) {
             throw new Error('Invalid usage performance response')
+        }
+        const groups = performance.groups
+        if (
+            groups !== undefined &&
+            (!groups ||
+                typeof groups !== 'object' ||
+                Array.isArray(groups) ||
+                Object.values(groups).some(buckets => !Array.isArray(buckets)))
+        ) {
+            throw new Error('Invalid usage performance groups')
         }
         return performance
     },

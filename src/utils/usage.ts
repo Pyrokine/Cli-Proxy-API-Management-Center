@@ -7,7 +7,11 @@ import type { PutModelPricesResponse } from '@/services/api/modelPrices'
 import type { ModelCatalogPrice } from '@/services/api/models'
 import type {
     EventTokens,
+    PerformanceGroupBy,
+    SummaryCredentialStats,
     SummaryTimePoint,
+    SummaryTokens,
+    SummaryTotals,
     UsageCostStatus,
     UsageSummary as ApiUsageSummary,
     UsageThinking,
@@ -812,13 +816,20 @@ function formatDayLabel(date: Date, timeZone = getEffectiveTimezone()): string {
     return `${value('year')}-${value('month')}-${value('day')}`
 }
 
-export type ChartDimension = 'total' | 'model' | 'credential' | 'api_key'
+export type ChartDimension = 'total' | PerformanceGroupBy
 export type TokenCategory = 'input' | 'output' | 'cached' | 'reasoning'
+
+export interface TrendGroup {
+    id: string
+    label: string
+    summaryKey?: string
+}
 
 interface ChartDataset {
     id?: string
     label: string
     data: Array<number | null>
+    comparison?: { data: Array<number | null>; rates: Array<number | null>; borderColor: string }
     borderColor: string
     backgroundColor: string | CanvasGradient | ((context: ScriptableContext<'line'>) => string | CanvasGradient)
     pointBackgroundColor?: string
@@ -833,17 +844,25 @@ interface ChartData {
     datasets: ChartDataset[]
 }
 
+// 每组依次使用用量总量、用量子量和性能曲线的颜色
 const CHART_COLORS = [
-    { borderColor: '#8b8680', backgroundColor: 'rgba(139, 134, 128, 0.15)' },
-    { borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.15)' },
-    { borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.15)' },
-    { borderColor: '#c65746', backgroundColor: 'rgba(198, 87, 70, 0.15)' },
-    { borderColor: '#8b5cf6', backgroundColor: 'rgba(139, 92, 246, 0.15)' },
-    { borderColor: '#06b6d4', backgroundColor: 'rgba(6, 182, 212, 0.15)' },
-    { borderColor: '#ec4899', backgroundColor: 'rgba(236, 72, 153, 0.15)' },
-    { borderColor: '#84cc16', backgroundColor: 'rgba(132, 204, 22, 0.15)' },
-    { borderColor: '#f97316', backgroundColor: 'rgba(249, 115, 22, 0.15)' },
-]
+    ['#216f8c', '#377dcc', '#b66c28'],
+    ['#b45049', '#c36026', '#6f5dd6'],
+    ['#588119', '#408757', '#d14747'],
+    ['#bb4278', '#ab51a5', '#008569'],
+    ['#6a4ce2', '#8469c8', '#9c6f03'],
+    ['#ad5d26', '#a45155', '#257de0'],
+    ['#008266', '#1f7ca3', '#c24a86'],
+    ['#5658ad', '#a04dae', '#458413'],
+] as const
+
+export function trendGroupColors(id: string) {
+    let hash = 2166136261
+    for (let index = 0; index < id.length; ++index) {
+        hash = Math.imul(hash ^ id.charCodeAt(index), 16777619)
+    }
+    return CHART_COLORS[((hash ^ (hash >>> 16)) >>> 0) % CHART_COLORS.length]
+}
 
 export const METRIC_COLORS = {
     requests: { border: '#0891b2', soft: 'rgba(8, 145, 178, 0.14)' },
@@ -901,63 +920,27 @@ const buildAreaGradient = (context: ScriptableContext<'line'>, baseHex: string, 
     return gradient
 }
 
-/**
- * 从后端 summary API 的预聚合时序数据构建图表数据
- * 跳过前端全量 details 遍历，直接使用预聚合结果
- * 支持 total、model、credential、api_key 维度
- */
+type SummaryTrendMetric = keyof typeof METRIC_COLORS
 
-function buildMultiGroupChartData(
-    groups: Record<string, SummaryTimePoint[]>,
-    extractValue: (pt: SummaryTimePoint) => number | null,
-    formatLabel: (iso: string) => string
-): ChartData {
-    if (Object.keys(groups).length === 0) {
-        return { labels: [], datasets: [] }
+function getSummaryCacheHitRate(tokens: SummaryTokens): number | null {
+    const match = tokens?.cache_hit
+    if (!match) {
+        return null
     }
+    const { input_tokens: input, cache_read_tokens: read } = match
+    return Number.isFinite(input) && input > 0 && Number.isFinite(read) && read >= 0 && read <= input
+        ? read / input
+        : null
+}
 
-    const labelSet = new Set<string>()
-    for (const points of Object.values(groups)) {
-        for (const pt of points) {
-            labelSet.add(pt.time)
-        }
-    }
-    const sortedTimes = Array.from(labelSet).sort()
-    const labels = sortedTimes.map(formatLabel)
-    const timeIndex = new Map(sortedTimes.map((t, i) => [t, i]))
-
-    const entries = Object.entries(groups)
-        .map(([name, points]) => ({
-            name,
-            total: points.reduce((s, pt) => s + (extractValue(pt) ?? 0), 0),
-            points,
-        }))
-        .sort((a, b) => b.total - a.total)
-
-    const datasets: ChartDataset[] = entries.map(({ name, points }, index) => {
-        const data = new Array(sortedTimes.length).fill(0)
-        for (const pt of points) {
-            const idx = timeIndex.get(pt.time)
-            if (idx !== undefined) {
-                data[idx] = extractValue(pt)
-            }
-        }
-        const colorIndex = index % CHART_COLORS.length
-        const style = CHART_COLORS[colorIndex]
-        return {
-            label: name,
-            data,
-            borderColor: style.borderColor,
-            backgroundColor: style.backgroundColor,
-            pointBackgroundColor: style.borderColor,
-            pointBorderColor: style.borderColor,
-            pointRadius: 0,
-            fill: false,
-            tension: 0.3,
-        }
-    })
-
-    return { labels, datasets }
+export function getSummaryTrendValue(sample: SummaryTotals, metric: SummaryTrendMetric): number | null {
+    const value =
+        metric === 'tokens'
+            ? typeof sample.tokens === 'number'
+                ? sample.tokens
+                : sample.tokens?.total
+            : sample[metric]
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
 }
 
 export function formatSummaryBucketLabel(iso: string, granularity: 'hourly' | 'daily', timeZone?: string): string {
@@ -1027,91 +1010,136 @@ export function getSummaryDataStart(summary?: ApiUsageSummary | null): Date | un
     return Number.isFinite(resolved) ? new Date(resolved) : undefined
 }
 
+export function formatSummaryCredentialLabel(
+    id: string,
+    credential: SummaryCredentialStats | undefined,
+    aliases?: Record<string, string>
+): string {
+    const sourceAlias = credential?.source ? aliases?.[credential.source]?.trim() : ''
+    return (
+        aliases?.[id]?.trim() ||
+        (sourceAlias && credential?.provider ? `${credential.provider}: ${sourceAlias}` : sourceAlias) ||
+        id
+    )
+}
+
+/**
+ * 从后端 summary API 的预聚合时序数据构建图表数据
+ * 跳过前端全量 details 遍历，直接使用预聚合结果
+ * 支持 total、model、credential、api_key 维度
+ */
 export function buildChartDataFromSummary(
-    summary: ApiUsageSummary,
-    metric: 'requests' | 'tokens' | 'cost',
+    summary: ApiUsageSummary | null,
+    metric: SummaryTrendMetric,
     dimension: ChartDimension = 'total',
     aliases?: Record<string, string>,
     {
         timeZone = getEffectiveTimezone(),
-        granularity = summary.period?.granularity ?? 'hourly',
+        granularity = summary?.period?.granularity ?? 'hourly',
         totalLabel = 'All Models',
-    }: { timeZone?: string; granularity?: 'hourly' | 'daily'; totalLabel?: string } = {}
+        selectedGroups,
+    }: {
+        timeZone?: string
+        granularity?: 'hourly' | 'daily'
+        totalLabel?: string
+        selectedGroups?: readonly TrendGroup[]
+    } = {}
 ): ChartData {
-    const extractValue = (pt: SummaryTimePoint): number | null => {
-        if (metric === 'requests') {
-            return pt.requests
-        }
-        if (metric === 'tokens') {
-            return typeof pt.tokens === 'number' ? pt.tokens : (pt.tokens?.total ?? 0)
-        }
-        return pt.cost ?? 0
-    }
-
-    const formatLabel = (iso: string): string => formatSummaryBucketLabel(iso, granularity, timeZone)
-
-    if (dimension === 'model') {
-        return buildMultiGroupChartData(summary.time_series_by_model ?? {}, extractValue, formatLabel)
-    }
-
-    if (dimension === 'credential') {
-        const data = buildMultiGroupChartData(summary.time_series_by_credential ?? {}, extractValue, formatLabel)
-        return {
-            ...data,
-            datasets: data.datasets.map(dataset => {
-                const credential = summary.by_credential?.[dataset.label]
-                const sourceAlias = credential?.source ? aliases?.[credential.source]?.trim() : ''
-                const label =
-                    aliases?.[dataset.label]?.trim() ||
-                    (sourceAlias
-                        ? credential?.provider
-                            ? `${credential.provider}: ${sourceAlias}`
-                            : sourceAlias
-                        : dataset.label)
-                return { ...dataset, id: dataset.label, label }
-            }),
+    const totalPoints = summary?.time_series ?? []
+    const isTotal = dimension === 'total'
+    const groups = new Map(
+        Object.entries(isTotal ? { total: totalPoints } : (summary?.[`time_series_by_${dimension}`] ?? {}))
+    )
+    const rows =
+        !isTotal && selectedGroups
+            ? selectedGroups.map(({ id, label, summaryKey }) => ({
+                  id,
+                  label,
+                  points: summaryKey === undefined ? [] : (groups.get(summaryKey) ?? []),
+              }))
+            : Array.from(groups, ([id, points]) => ({
+                  id,
+                  points,
+                  label: isTotal
+                      ? totalLabel
+                      : dimension === 'api_key'
+                        ? formatKeyDisplay(id, aliases)
+                        : dimension === 'credential'
+                          ? formatSummaryCredentialLabel(id, summary?.by_credential?.[id], aliases)
+                          : id,
+              }))
+    const times = new Set(totalPoints.map(point => point.time))
+    for (const { points } of rows) {
+        for (const point of points) {
+            times.add(point.time)
         }
     }
-
-    if (dimension === 'api_key') {
-        const data = buildMultiGroupChartData(summary.time_series_by_api_key ?? {}, extractValue, formatLabel)
-        return {
-            ...data,
-            datasets: data.datasets.map(dataset => ({
-                ...dataset,
-                id: dataset.label,
-                label: formatKeyDisplay(dataset.label, aliases),
-            })),
-        }
-    }
-
-    // total 维度
-    const points = summary.time_series
-    if (!points || points.length === 0) {
-        return { labels: [], datasets: [] }
-    }
-
-    const labels = points.map(pt => formatLabel(pt.time))
-    const data: (number | null)[] = points.map(extractValue)
+    const sortedTimes = Array.from(times).sort()
+    const labels = sortedTimes.map(time => formatSummaryBucketLabel(time, granularity, timeZone))
+    const timeIndex = new Map(sortedTimes.map((time, index) => [time, index]))
     const style = METRIC_COLORS[metric]
+    const emptySeries = () => new Array<number | null>(labels.length).fill(null)
+    const datasets = rows.map(({ id, points, label }) => {
+        const data = emptySeries()
+        const [borderColor, comparisonColor] = isTotal
+            ? [style.border, metric === 'requests' ? '#345fb7' : '#a33c77']
+            : trendGroupColors(id)
+        const comparison =
+            metric === 'cost' ? undefined : { data: emptySeries(), rates: emptySeries(), borderColor: comparisonColor }
+        let sum = 0
+        for (const point of points) {
+            const index = timeIndex.get(point.time)
+            if (index === undefined || !(point.requests > 0)) {
+                continue
+            }
+            const value = getSummaryTrendValue(point, metric)
+            data[index] = value
+            sum += value ?? 0
+            if (comparison && metric === 'requests') {
+                const { success, failure } = point
+                if (
+                    Number.isFinite(success) &&
+                    Number.isFinite(failure) &&
+                    success >= 0 &&
+                    failure >= 0 &&
+                    success + failure > 0
+                ) {
+                    comparison.data[index] = success
+                    comparison.rates[index] = success / (success + failure)
+                }
+            } else if (comparison) {
+                const rate = getSummaryCacheHitRate(point.tokens)
+                const read = point.tokens?.cache_read
+                comparison.rates[index] = rate
+                // 旧摘要也会把未上报的读取量返回为 0
+                if (typeof read === 'number' && Number.isFinite(read) && (read > 0 || (read === 0 && rate === 0))) {
+                    comparison.data[index] = read
+                }
+            }
+        }
 
-    return {
-        labels,
-        datasets: [
-            {
-                id: 'total',
-                label: totalLabel,
+        return {
+            sum,
+            dataset: {
+                id,
+                label,
                 data,
-                borderColor: style.border,
-                backgroundColor: ctx => buildAreaGradient(ctx, style.border, style.soft),
-                pointBackgroundColor: style.border,
-                pointBorderColor: style.border,
-                pointRadius: 0,
-                fill: true,
+                comparison,
+                borderColor,
+                backgroundColor: isTotal
+                    ? (context: ScriptableContext<'line'>) => buildAreaGradient(context, style.border, style.soft)
+                    : borderColor,
+                pointBackgroundColor: borderColor,
+                pointBorderColor: borderColor,
+                fill: isTotal,
                 tension: 0.3,
             },
-        ],
+        }
+    })
+    if (!selectedGroups) {
+        datasets.sort((a, b) => b.sum - a.sum)
     }
+    return { labels, datasets: datasets.map(({ dataset }) => dataset) }
 }
 
 /**

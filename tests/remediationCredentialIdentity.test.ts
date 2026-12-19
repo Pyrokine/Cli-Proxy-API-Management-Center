@@ -5,10 +5,8 @@ import { formatDateTime, formatNumber, maskApiKey } from '@/utils/format'
 import { buildSourceInfoMap, resolveSourceDisplay } from '@/utils/sourceResolver'
 import {
     buildCandidateUsageSourceIds,
-    collectUsageDetails,
     extractLatencyMs,
     formatDurationMs,
-    formatThinkingLabel,
     isNoThinkingUsage,
     normalizeAuthIndex,
     normalizeUsageThinking,
@@ -42,8 +40,6 @@ const detailScope: Record<string, unknown> = {
     // noinspection JSUnusedGlobalSymbols
     extractLatencyMs: extractLatencyMs,
     formatDurationMs,
-    // noinspection JSUnusedGlobalSymbols
-    formatThinkingLabel: formatThinkingLabel,
     // noinspection JSUnusedGlobalSymbols
     isNoThinkingUsage: isNoThinkingUsage,
     normalizeUsageThinking,
@@ -357,10 +353,6 @@ function credentialRows(
         authFileMap: new Map(),
         aliases,
         summaryToCredentialEntries,
-        // noinspection JSUnusedGlobalSymbols
-        buildCandidateUsageSourceIds: buildCandidateUsageSourceIds,
-        // noinspection JSUnusedGlobalSymbols
-        collectUsageDetails: collectUsageDetails,
         normalizeAuthIndex,
         inferProviderFromAuthFileName,
         formatAuthFileDisplayName,

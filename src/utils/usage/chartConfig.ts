@@ -5,6 +5,12 @@
 
 import type { ChartOptions } from 'chart.js'
 
+export function isolatedPointRadii(values: readonly (number | null)[]): number[] {
+    return values.map((value, index) =>
+        value !== null && values[index - 1] == null && values[index + 1] == null ? 2 : 0
+    )
+}
+
 function getCssVar(name: string, fallback: string): string {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
 }
@@ -40,6 +46,7 @@ export function buildChartOptions({
     return {
         responsive: true,
         maintainAspectRatio: false,
+        animation: false,
         interaction: {
             mode: 'index',
             intersect: false,

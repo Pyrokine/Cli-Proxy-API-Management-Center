@@ -1,4 +1,4 @@
-import type { UsageSummary } from '@/services/api/usage'
+import type { SummaryTimePoint, SummaryTokens, UsageSummary } from '@/services/api/usage'
 
 import { buildChartDataFromSummary, buildTokenBreakdownChartData, resolveUsageTokenMetrics } from '@/utils/usage'
 import { describe, expect, test } from 'bun:test'
@@ -118,5 +118,92 @@ describe('canonical usage token metrics', () => {
                 'UTC'
             ).labels
         ).toEqual(['2026-09-01'])
+    })
+})
+
+describe('request and cache read trends from preaggregated summaries', () => {
+    const point = (
+        day: number,
+        success: number,
+        failure: number,
+        tokens: Partial<SummaryTokens>
+    ): SummaryTimePoint => ({
+        time: `2026-12-${10 + day}T00:00:00Z`,
+        requests: success + failure,
+        success,
+        failure,
+        cost: 0,
+        has_cost: false,
+        tokens: { input: 300, output: 20, cached: 160, cache_write: 80, reasoning: 0, total: 320, ...tokens },
+    })
+    const paired = point(0, 1, 3, { cache_read: 80, cache_hit: { input_tokens: 50, cache_read_tokens: 20 } })
+    const legacy = point(1, 8, 0, { cache_read: 30 })
+    const reportedZero = point(2, 0, 2, { cache_read: 0, cache_hit: { input_tokens: 3, cache_read_tokens: 0 } })
+    const legacyZero = point(3, 1, 0, { cache_read: 0 })
+    const combinedOnly = point(4, 1, 0, {})
+    const empty = point(5, 0, 0, { total: 0 })
+    const groups = { first: [paired, reportedZero], second: [legacy, legacyZero, combinedOnly] }
+    const summary: UsageSummary = {
+        period: { from: paired.time, to: empty.time },
+        totals: paired,
+        by_model: {},
+        by_credential: {},
+        by_api_key: {},
+        time_series: [paired, legacy, reportedZero, legacyZero, combinedOnly, empty],
+        time_series_by_model: groups,
+        time_series_by_credential: groups,
+        time_series_by_api_key: groups,
+    }
+
+    test('pairs quantities with same-bucket rates and distinguishes missing samples from zero', () => {
+        const missingStatus: Partial<SummaryTimePoint> = { ...combinedOnly }
+        delete missingStatus.failure
+        const incomplete = {
+            ...summary,
+            time_series: [paired, legacy, reportedZero, legacyZero, missingStatus, empty],
+        } as UsageSummary
+        for (const granularity of ['hourly', 'daily'] as const) {
+            const options = { timeZone: 'Asia/Kolkata', granularity }
+            const requests = buildChartDataFromSummary(incomplete, 'requests', 'total', undefined, options)
+            const tokens = buildChartDataFromSummary(summary, 'tokens', 'total', undefined, options)
+            const cost = buildChartDataFromSummary(summary, 'cost', 'total', undefined, options)
+            expect(requests.labels).toEqual(tokens.labels)
+            expect(requests.labels).toEqual(cost.labels)
+            expect(requests.labels[0]).toBe(granularity === 'hourly' ? '12-10 05:30' : '2026-12-10')
+            expect(requests.datasets[0]).toMatchObject({
+                data: [4, 8, 2, 1, 1, null],
+                comparison: { data: [1, 8, 0, 1, null, null], rates: [0.25, 1, 0, 1, null, null] },
+            })
+            expect(tokens.datasets[0]).toMatchObject({
+                data: [320, 320, 320, 320, 320, null],
+                comparison: { data: [80, 30, 0, null, null, null], rates: [0.4, null, 0, null, null, null] },
+            })
+            expect(cost.datasets[0].data).toEqual([0, 0, 0, 0, 0, null])
+        }
+    })
+
+    test('uses the same bucket grid for groups and keeps a group’s color when it is selected alone', () => {
+        const aliases = { first: 'Alpha', second: 'Beta' }
+        for (const dimension of ['model', 'credential', 'api_key'] as const) {
+            const requests = buildChartDataFromSummary(summary, 'requests', dimension, aliases)
+            const tokens = buildChartDataFromSummary(summary, 'tokens', dimension, aliases)
+            const oneGroup = { ...summary, [`time_series_by_${dimension}`]: { first: groups.first } }
+            const selected = buildChartDataFromSummary(oneGroup, 'requests', dimension, { first: 'Renamed' })
+            const requested = requests.datasets.find(dataset => dataset.id === 'first')!
+            const tokenCount = tokens.datasets.find(dataset => dataset.id === 'first')!
+            expect(requests.labels).toEqual(tokens.labels)
+            expect(selected.labels).toEqual(requests.labels)
+            expect(selected.datasets[0].borderColor).toBe(requested.borderColor)
+            expect(requested.borderColor).not.toBe('#8b8680')
+            expect(tokenCount.borderColor).toBe(requested.borderColor)
+            expect(requested).toMatchObject({
+                data: [4, null, 2, null, null, null],
+                comparison: { data: [1, null, 0, null, null, null], rates: [0.25, null, 0, null, null, null] },
+            })
+            expect(tokenCount).toMatchObject({
+                data: [320, null, 320, null, null, null],
+                comparison: { data: [80, null, 0, null, null, null], rates: [0.4, null, 0, null, null, null] },
+            })
+        }
     })
 })

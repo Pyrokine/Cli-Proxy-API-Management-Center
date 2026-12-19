@@ -17,7 +17,7 @@ import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { apiKeyAliasApi } from '@/services/api/apiKeys'
 import { providersApi } from '@/services/api/providers'
-import { type RequestSpeed, usageApi } from '@/services/api/usage'
+import { type RequestSpeed, usageApi, type UsagePerformance, type UsageSummary } from '@/services/api/usage'
 import { useConfigStore } from '@/stores'
 import type { OpenAIProviderConfig } from '@/types'
 import { DAY_MS, HOUR_MS } from '@/utils/time/durations'
@@ -236,23 +236,6 @@ export function UsagePage() {
         }
     }, [usageStatsTabActive, config?.openaiCompatibility])
 
-    const changeSummarySelection = (setSelection: (values: string[]) => void, values: string[]) => {
-        setSelection(values)
-        setHeatmapPageOffset(0)
-        setLiveWindowAnchorMs(Date.now())
-    }
-
-    const clearUsageFilters = useCallback(() => {
-        setSelectedModels([])
-        setSelectedCredentials([])
-        setSelectedApiKeys([])
-        setSelectedEventStatus('')
-        setSelectedEventSpeeds([])
-        setSelectedEventRequestedSpeeds([])
-        setHeatmapPageOffset(0)
-        setLiveWindowAnchorMs(Date.now())
-    }, [])
-
     const handleDateRangeChange = useCallback((from: string, to: string, preset?: string) => {
         setDateRange({ from, to, preset: preset ?? '' })
         setHeatmapPageOffset(0)
@@ -405,8 +388,17 @@ export function UsagePage() {
             model: selectedModels.length > 0 ? selectedModels.join(',') : undefined,
             api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
             credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
+            ...(chartDimension === 'total' ? {} : { group_by: chartDimension }),
         }),
-        [effectiveDateFrom, effectiveDateTo, summaryGranularity, selectedModels, selectedApiKeys, selectedCredentials]
+        [
+            effectiveDateFrom,
+            effectiveDateTo,
+            summaryGranularity,
+            selectedModels,
+            selectedApiKeys,
+            selectedCredentials,
+            chartDimension,
+        ]
     )
     const performanceEnabled =
         activeTab === 'overview' && effectiveRangeReady && Boolean(effectiveDateFrom) && Boolean(effectiveDateTo)
@@ -553,6 +545,68 @@ export function UsagePage() {
 
     const combinedSummaryLoading = (usageStatsTabActive && rangeResolutionLoading) || summaryLoading
     const combinedSummaryError = rangeResolutionError ?? summaryError
+    const combinedPerformanceLoading = rangeResolutionLoading || performanceLoading
+    const currentOptionsSummary = hasSelectionFilters ? filterOptionsSummary : summary
+    const [lastRangeResults, setLastRangeResults] = useState<{
+        range: typeof dateRange
+        options: UsageSummary | null
+        charts: {
+            summary: UsageSummary | null
+            liveSummary: UsageSummary | null
+            performance: UsagePerformance | null
+            livePerformance: UsagePerformance | null
+            dimension: ChartDimension
+            groupKeys?: readonly string[]
+            granularity: 'hourly' | 'daily'
+        }
+    } | null>(null)
+    const retained = lastRangeResults?.range === dateRange ? lastRangeResults : null
+    const chartsLoading =
+        combinedSummaryLoading || combinedPerformanceLoading || liveSummaryLoading || livePerformanceLoading
+    // Keep both rows on the same selection while the matching range and live reads finish.
+    const previousCharts =
+        !rangeEmpty &&
+        (retained?.charts.summary || retained?.charts.performance) &&
+        (!summary || !performance || !liveSummary || !livePerformance) &&
+        (chartsLoading || combinedSummaryError || performanceError || liveSummaryError || livePerformanceError)
+            ? retained.charts
+            : null
+    const charts = previousCharts ?? {
+        summary,
+        liveSummary,
+        performance,
+        livePerformance,
+        dimension: chartDimension,
+        groupKeys:
+            chartDimension === 'total'
+                ? undefined
+                : { model: selectedModels, api_key: selectedApiKeys, credential: selectedCredentials }[chartDimension],
+        granularity: summary?.period?.granularity ?? summaryGranularity,
+    }
+    const retainVisibleResults = () => {
+        setLastRangeResults({ range: dateRange, options: currentOptionsSummary ?? retained?.options ?? null, charts })
+    }
+
+    const changeSummarySelection = (setSelection: (values: string[]) => void, values: string[]) => {
+        retainVisibleResults()
+        setSelection(values)
+        setHeatmapPageOffset(0)
+        setLiveWindowAnchorMs(Date.now())
+    }
+
+    const clearUsageFilters = () => {
+        retainVisibleResults()
+        setSelectedModels([])
+        setSelectedCredentials([])
+        setSelectedApiKeys([])
+        setSelectedEventStatus('')
+        setSelectedEventSpeeds([])
+        setSelectedEventRequestedSpeeds([])
+        setHeatmapPageOffset(0)
+        setLiveWindowAnchorMs(Date.now())
+    }
+
+    const retainedChartsLoading = Boolean(previousCharts && chartsLoading)
     const combinedHeatmapLoading = (usageStatsTabActive && rangeResolutionLoading) || heatmapSummaryLoading
     const combinedHeatmapError = rangeResolutionError ?? heatmapSummaryError
     const resolvedOpenaiProviders = openaiProvidersForUsage ?? config?.openaiCompatibility ?? []
@@ -607,7 +661,7 @@ export function UsagePage() {
                         activeTab === 'events' ? setSelectedEventRequestedSpeeds : undefined
                     }
                     summary={summary}
-                    optionsSummary={hasSelectionFilters ? filterOptionsSummary : summary}
+                    optionsSummary={currentOptionsSummary ?? retained?.options}
                     aliases={aliases}
                     authFileMap={authFileMap}
                     onExport={() =>
@@ -653,6 +707,7 @@ export function UsagePage() {
             {rangeResolutionError && (
                 <div className={styles.errorBox} role="alert">
                     {t('notification.load_failed')}: {rangeResolutionError}
+                    {previousCharts && <> · {t('usage_stats.previous_results_shown')}</>}
                     <button type="button" className="btn btn-secondary" onClick={handleRefresh}>
                         {t('common.retry')}
                     </button>
@@ -661,13 +716,14 @@ export function UsagePage() {
             {liveSummaryError && !reuseSummaryForLive && (
                 <div className={styles.errorBox} role="alert">
                     {t('usage_stats.unified_latest_label')}: {liveSummaryError}
+                    {previousCharts?.liveSummary && <> · {t('usage_stats.previous_results_shown')}</>}
                     <button type="button" className="btn btn-secondary" onClick={handleRefresh}>
                         {t('common.retry')}
                     </button>
                 </div>
             )}
 
-            {activeTab === 'overview' && summaryError && summary && (
+            {activeTab === 'overview' && summaryError && charts.summary && (
                 <div className={styles.errorBox} role="alert">
                     {summaryError} ·{' '}
                     {t('usage_stats.previous_results_shown', {
@@ -678,25 +734,31 @@ export function UsagePage() {
                     </button>
                 </div>
             )}
-            {activeTab === 'overview' && rangeEmpty && <EmptyState title={t('service_health.no_requests')} />}
-            {activeTab === 'overview' && !rangeEmpty && (
+            {activeTab === 'overview' && rangeEmpty && !hasSelectionFilters && (
+                <EmptyState title={t('service_health.no_requests')} />
+            )}
+            {activeTab === 'overview' && (!rangeEmpty || hasSelectionFilters) && (
                 <OverviewTab
                     usage={filteredUsage}
-                    loading={combinedSummaryLoading}
+                    loading={combinedSummaryLoading || retainedChartsLoading}
                     usageLoading={loading || rangeResolutionLoading || combinedSummaryLoading}
                     summaryError={combinedSummaryError}
                     heatmapLoading={combinedHeatmapLoading}
                     heatmapError={combinedHeatmapError}
                     isMobile={isMobile}
-                    chartDimension={chartDimension}
-                    granularity={summary?.period?.granularity ?? summaryGranularity}
-                    summary={summary}
-                    liveSummary={liveSummary}
-                    performance={performance}
-                    livePerformance={livePerformance}
-                    performanceLoading={performanceLoading}
+                    chartDimension={charts.dimension}
+                    trendGroupKeys={charts.groupKeys}
+                    groupOptionsSummary={
+                        previousCharts ? retained?.options : (currentOptionsSummary ?? retained?.options)
+                    }
+                    granularity={charts.granularity}
+                    summary={charts.summary}
+                    liveSummary={charts.liveSummary}
+                    performance={charts.performance}
+                    livePerformance={charts.livePerformance}
+                    performanceLoading={combinedPerformanceLoading || retainedChartsLoading}
                     performanceError={performanceError}
-                    livePerformanceLoading={livePerformanceLoading}
+                    livePerformanceLoading={livePerformanceLoading || retainedChartsLoading}
                     livePerformanceError={livePerformanceError}
                     heatmapSummary={heatmapSummary}
                     heatmapPaging={{

@@ -4,6 +4,7 @@ import { ModelStatsCard } from '@/components/usage/ModelStatsCard'
 import { apiClient } from '@/services/api/client'
 import { type SummaryApiKeyStats, usageApi, type UsageSummary } from '@/services/api/usage'
 import { buildChartDataFromSummary } from '@/utils/usage'
+import { isolatedPointRadii } from '@/utils/usage/chartConfig'
 import { summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
 import { expect, spyOn, test } from 'bun:test'
 import React, { type ReactElement, type ReactNode } from 'react'
@@ -57,6 +58,7 @@ function chart(summary: UsageSummary) {
         summary,
         metric: 'requests',
         chartDimension: 'api_key',
+        selectedGroups: undefined,
         aliases: {},
         timezone: 'UTC',
         granularity: 'hourly',
@@ -322,19 +324,25 @@ test('equal aliases remain distinct chart datasets, legend actions and Chart.js 
             hidden = update(hidden)
         },
     })
-    toggle(firstId)
+    toggle(`api_key:${firstId}`)
     const visible = sourceCallback<() => { datasets: { id: string; hidden: boolean }[] }>(
         chartFile,
         'visibleChartData',
         {
             chartData: data,
+            chartDimension: 'api_key',
             hiddenSeries: hidden,
+            isolatedPointRadii,
             metric: 'requests',
+            totalLabel: 'Requests',
+            subsetLabel: 'Successful requests',
         }
     )()
-    expect(visible.datasets.find(dataset => dataset.id === firstId)?.hidden).toBe(true)
-    expect(visible.datasets.find(dataset => dataset.id === secondId)?.hidden).toBe(false)
-    toggle(firstId)
+    expect(visible.datasets.find(dataset => dataset.id === `api_key:${firstId}`)?.hidden).toBe(true)
+    expect(visible.datasets.find(dataset => dataset.id === `comparison:api_key:${firstId}`)?.hidden).toBe(false)
+    expect(visible.datasets.find(dataset => dataset.id === `api_key:${secondId}`)?.hidden).toBe(false)
+    expect(new Set(visible.datasets.map(dataset => dataset.id)).size).toBe(4)
+    toggle(`api_key:${firstId}`)
     expect(hidden.size).toBe(0)
     const line = sourceExpression<ReactElement<Record<string, unknown>>>(
         chartFile,
@@ -344,6 +352,7 @@ test('equal aliases remain distinct chart datasets, legend actions and Chart.js 
             Line: noop,
             visibleChartData: visible,
             chartOptions: {},
+            metricLabel: 'Request trend',
         }
     )
     expect(line.props.datasetIdKey).toBe('id')

@@ -7,7 +7,14 @@ import type { UsageSummary } from '@/services/api/usage'
 import { useTimezoneStore } from '@/stores/useTimezoneStore'
 import type { AuthFileItem } from '@/types/authFile'
 import { DAY_MS, HOUR_MS } from '@/utils/time/durations'
-import { buildChartDataFromSummary, formatCompactNumber, formatUsd, type ServiceHealthData } from '@/utils/usage'
+import {
+    buildChartDataFromSummary,
+    formatCompactNumber,
+    formatUsd,
+    getSummaryTrendValue,
+    type ServiceHealthData,
+} from '@/utils/usage'
+import { isolatedPointRadii } from '@/utils/usage/chartConfig'
 import { summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
 import { describe, expect, spyOn, test } from 'bun:test'
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
@@ -337,6 +344,7 @@ describe('frontend credential and usage remediation', () => {
         const changeSummarySelection = sourceInitializer<
             (setSelection: (value: string[]) => void, values: string[]) => void
         >(page, 'changeSummarySelection', {
+            retainVisibleResults: () => {},
             setHeatmapPageOffset: (value: number) => {
                 heatmapPageOffset = value
             },
@@ -430,6 +438,8 @@ describe('frontend credential and usage remediation', () => {
                 },
                 liveSummary,
                 metric: 'token_breakdown',
+                isAlternate: false,
+                getSummaryTrendValue,
                 formatCompactNumber,
                 formatUsd: String,
             }
@@ -458,6 +468,8 @@ describe('frontend credential and usage remediation', () => {
                         summary,
                         liveSummary,
                         metric,
+                        isAlternate: false,
+                        getSummaryTrendValue,
                         formatCompactNumber,
                         formatUsd,
                     }
@@ -505,6 +517,7 @@ describe('frontend credential and usage remediation', () => {
                     summary,
                     metric,
                     chartDimension: 'total',
+                    selectedGroups: undefined,
                     aliases: undefined,
                     timezone: 'UTC',
                     granularity: 'hourly',
@@ -518,8 +531,12 @@ describe('frontend credential and usage remediation', () => {
                 'visibleChartData',
                 {
                     chartData,
+                    chartDimension: 'total',
                     hiddenSeries: new Set<string>(),
+                    isolatedPointRadii,
                     metric,
+                    totalLabel: 'Total',
+                    subsetLabel: 'Subset',
                 }
             )()
             expect(visible.datasets[0]).toMatchObject({
@@ -529,9 +546,13 @@ describe('frontend credential and usage remediation', () => {
                 data: [values[index]],
                 hidden: false,
             })
-            expect(
-                buildChartDataFromSummary(summary, metric, 'model').datasets.map(dataset => dataset.borderColor)
-            ).toEqual(['#8b8680', '#10b981'])
+            const groupedColors = buildChartDataFromSummary(summary, metric, 'model').datasets.map(
+                dataset => dataset.borderColor
+            )
+            expect(groupedColors).toEqual(
+                buildChartDataFromSummary(summary, 'requests', 'model').datasets.map(dataset => dataset.borderColor)
+            )
+            expect(new Set(groupedColors).size).toBe(2)
         }
     })
 
@@ -547,6 +568,7 @@ describe('frontend credential and usage remediation', () => {
             chartData: { labels: [] },
             isMobile: false,
             metric: 'cost',
+            paired: false,
             i18n: { language: 'en' },
             t: (key: string) => key,
         })

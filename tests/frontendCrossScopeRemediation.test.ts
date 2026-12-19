@@ -92,8 +92,6 @@ test('built-in model catalogs do not claim an automatic-update failure', async (
             {
                 catalogMeta: { source: 'embed', last_error: '' },
                 t: instance.t.bind(instance),
-                // noinspection JSUnusedGlobalSymbols
-                renderCatalogSources: (sources: string[]) => sources.join(', '),
             }
         )
         expect(label).toBe(expected)
@@ -401,8 +399,6 @@ test('trace loading keeps the UTC window for exact and nearby results in a non-U
                 createRouteDecisionTraceState: () => ({}),
                 // noinspection JSUnusedGlobalSymbols
                 requestLogPreviewState: () => ({}),
-                // noinspection JSUnusedGlobalSymbols
-                requestLogFailureState: () => ({}),
                 setTraceAuthFileMap: noop,
                 setTraceError: (error: string) => expect(error).toBe(''),
                 setTraceExactLookupUnavailable: (value: boolean) => {
@@ -501,6 +497,7 @@ test('both activity trend builders consume the selected timezone through the ren
                         timezone,
                         granularity: 'hourly',
                         chartDimension: 'total',
+                        selectedGroups: undefined,
                         aliases: undefined,
                         t: (key: string) => key,
                         buildChartDataFromSummary,

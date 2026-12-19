@@ -1,8 +1,9 @@
 import type { UsagePerformance, UsageSummary } from '@/services/api/usage'
 import type { GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types'
 import type { CredentialInfo } from '@/types/sourceInfo'
-import type { ChartDimension, ModelPrice } from '@/utils/usage'
-import { summaryToApiKeyStats, summaryToModelStats } from '@/utils/usage/summaryHelpers'
+import { maskApiKey } from '@/utils/format'
+import { type ChartDimension, formatSummaryCredentialLabel, type ModelPrice, type TrendGroup } from '@/utils/usage'
+import { summaryToApiKeyStats, summaryToCredentialEntries, summaryToModelStats } from '@/utils/usage/summaryHelpers'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CredentialStatsCard } from './CredentialStatsCard'
@@ -33,6 +34,8 @@ interface OverviewTabProps {
     heatmapError?: string
     isMobile: boolean
     chartDimension: ChartDimension
+    trendGroupKeys?: readonly string[]
+    groupOptionsSummary?: UsageSummary | null
     summary?: UsageSummary | null
     granularity?: 'hourly' | 'daily'
     liveSummary?: UsageSummary | null
@@ -64,6 +67,8 @@ export function OverviewTab({
     heatmapError,
     isMobile,
     chartDimension,
+    trendGroupKeys,
+    groupOptionsSummary,
     summary,
     granularity,
     liveSummary,
@@ -84,6 +89,39 @@ export function OverviewTab({
     refreshing,
 }: OverviewTabProps) {
     const { t } = useTranslation()
+
+    const selectedGroups = useMemo<TrendGroup[] | undefined>(() => {
+        if (!trendGroupKeys?.length || chartDimension === 'total') {
+            return undefined
+        }
+        if (chartDimension === 'model') {
+            return trendGroupKeys.map(id => ({ id, label: id, summaryKey: id }))
+        }
+        if (chartDimension === 'api_key') {
+            const options = { ...summary?.by_api_key, ...groupOptionsSummary?.by_api_key }
+            const labels = new Map(summaryToApiKeyStats(options, aliases).map(row => [row.key, row.model]))
+            return trendGroupKeys.map(id => ({
+                id,
+                summaryKey: id,
+                label: id === '(none)' ? t('usage_stats.filter_api_key_none') : (labels.get(id) ?? maskApiKey(id)),
+            }))
+        }
+        const stats = summary?.by_credential ?? {}
+        const options = { ...stats, ...groupOptionsSummary?.by_credential }
+        const displayKeys = new Map(summaryToCredentialEntries(stats).map(row => [row.filterKey, row.key]))
+        const labels = new Map(
+            summaryToCredentialEntries(options).map(({ filterKey, key }) => [
+                filterKey,
+                formatSummaryCredentialLabel(key, options[key], aliases),
+            ])
+        )
+        return trendGroupKeys.map(id => ({
+            id,
+            label: labels.get(id) ?? maskApiKey(id),
+            // A display key can name a different credential; use its filter_key to match the request.
+            summaryKey: displayKeys.get(id) ?? (Object.prototype.hasOwnProperty.call(stats, id) ? undefined : id),
+        }))
+    }, [chartDimension, trendGroupKeys, summary, groupOptionsSummary, aliases, t])
 
     const modelStats = useMemo(() => {
         if (summary?.by_model && Object.keys(summary.by_model).length > 0) {
@@ -115,6 +153,7 @@ export function OverviewTab({
                         loading={loading}
                         error={summaryError}
                         chartDimension={chartDimension}
+                        selectedGroups={selectedGroups}
                         isMobile={isMobile}
                         metric={metric}
                         aliases={aliases}
@@ -130,6 +169,8 @@ export function OverviewTab({
                 liveLoading={livePerformanceLoading ?? false}
                 liveError={livePerformanceError}
                 granularity={granularity}
+                chartDimension={chartDimension}
+                selectedGroups={selectedGroups}
                 isMobile={isMobile}
             />
 
