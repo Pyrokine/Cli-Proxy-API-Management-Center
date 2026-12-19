@@ -18,9 +18,9 @@ import { ModelStatsCard } from '@/components/usage/ModelStatsCard'
 import { translations } from '@/i18n/locales'
 import { parseLogLine } from '@/pages/hooks/logParsing'
 import type { EventsParams, EventsResponse, UsageSummary } from '@/services/api/usage'
-import { formatLogTimestamp, formatNumber, toLocalDateTimeString } from '@/utils/format'
+import { formatLogTimestamp, formatNumber } from '@/utils/format'
 import { normalizeModelThinking } from '@/utils/modelMetadata'
-import { formatDurationMs, formatThinkingLabel, resolveUsageTokenMetrics } from '@/utils/usage'
+import { formatDurationMs, resolveUsageTokenMetrics } from '@/utils/usage'
 import { describe, expect, test } from 'bun:test'
 import { createInstance } from 'i18next'
 import { readFileSync } from 'node:fs'
@@ -80,7 +80,7 @@ function eventCard(
         (node, tree) =>
             ts.isJsxElement(node) &&
             node.openingElement.tagName.getText(tree) === 'Card' &&
-            node.openingElement.getText(tree).includes('extra='),
+            node.getText(tree).includes('styles.requestEventsToolbar'),
         {
             React,
             Card,
@@ -101,7 +101,7 @@ function eventCard(
             setAutoRefreshClockMs: noop,
             setAutoRefreshIntervalOverride: noop,
             activePreset: '',
-            handleClearFilters: noop,
+            clearFiltersButton: null,
             hasActiveFilters: false,
             handleExport: noop,
             canExport: !fetching && !fetchError && rows.length > 0,
@@ -117,6 +117,8 @@ function eventCard(
             rows,
             fetchError,
             isRefreshingRows: fetching && rows.length > 0,
+            viewportProps: undefined,
+            rememberPage: noop,
             page: 1,
             pageSize: 50,
             setPage: noop,
@@ -166,7 +168,6 @@ describe('usage visible consumers: R-457 R-643', () => {
                 setEventsRefreshToken: (update: (value: number) => number) => {
                     refreshToken = update(refreshToken)
                 },
-                toLocalDateTimeString,
             })
             const params: EventsParams = {
                 page: 1,
@@ -180,16 +181,16 @@ describe('usage visible consumers: R-457 R-643', () => {
                 resolve: (data: EventsResponse) => void
                 reject: (error: Error) => void
             }[] = []
-            type LoadedEvents = { data: EventsResponse; speedFilterKey: string }
+            type LoadedEvents = { data: EventsResponse; pageResetSignature: string }
             let lastEvents: LoadedEvents | null = null
-            let speedFilterKey = ''
+            let pageResetSignature = 'unfiltered'
             let fetchError = ''
             let settledRequestSignature = ''
             const events = () =>
                 sourceInitializer<EventsResponse | null>(eventFile, 'eventsData', {
                     lastEvents,
                     fetchError,
-                    speedFilterKey,
+                    pageResetSignature,
                 })
             let eventsRequestSignature = ''
             let dependencies: unknown[] | undefined
@@ -212,7 +213,7 @@ describe('usage visible consumers: R-457 R-643', () => {
                         eventsParams: params,
                         eventsRequestSignature,
                         refreshToken,
-                        speedFilterKey,
+                        pageResetSignature,
                         eventsRequestControllerRef: controllerRef,
                         usageApi: {
                             getEvents: (_params: EventsParams, options: { signal: AbortSignal }) =>
@@ -311,10 +312,29 @@ describe('usage visible consumers: R-457 R-643', () => {
             expect(fetchError).toBe('')
             expect(events()).toEqual(response('recovered'))
 
-            params.speed = ['fast', 'ultrafast']
-            speedFilterKey = 'fast,ultrafast'
+            params.source = 'claude:fixture-a,codex:fixture-b'
+            pageResetSignature = 'two credentials'
             register()
-            calls[5].reject(new Error('Unconfirmed processing modes'))
+            expect(fetching()).toBe(true)
+            expect(events()).toEqual(response('recovered'))
+            calls[5].reject(new Error('Request count timed out'))
+            await settle()
+            expect(fetchError).toBe('Request count timed out')
+            expect(fetching()).toBe(false)
+            expect(events()).toBeNull()
+
+            delete params.source
+            pageResetSignature = 'unfiltered'
+            register()
+            calls[6].resolve(response('cleared'))
+            await settle()
+            expect(events()).toEqual(response('cleared'))
+            expect(fetchError).toBe('')
+
+            params.speed = ['fast', 'ultrafast']
+            pageResetSignature = 'fast,ultrafast'
+            register()
+            calls[7].reject(new Error('Unconfirmed processing modes'))
             await settle()
             expect(fetchError).toBe('Unconfirmed processing modes')
             expect(fetching()).toBe(false)
@@ -336,7 +356,6 @@ describe('usage visible consumers: R-457 R-643', () => {
                 setEventsRefreshToken: (update: (value: number) => number) => {
                     token = update(token)
                 },
-                toLocalDateTimeString,
             })()
             expect(token).toBe(1)
         }
@@ -562,8 +581,6 @@ describe('visible metric and log guidance: R-593 R-658 R-613', () => {
             // noinspection JSUnusedGlobalSymbols
             resolveUsageTokenMetrics: resolveUsageTokenMetrics,
             trace: { resolveTraceSourceInfo: () => ({ displayName: 'Fixture', type: '' }) },
-            // noinspection JSUnusedGlobalSymbols
-            formatThinkingLabel: formatThinkingLabel,
             formatLogTimestamp,
             maxTraceTokenValue: sourceInitializer(file, 'maxTraceTokenValue', { numberFromValue }),
             formatTraceDuration: sourceInitializer(file, 'formatTraceDuration', { numberFromValue, formatDurationMs }),
@@ -641,6 +658,7 @@ describe('metadata Select consumers: R-221', () => {
                 useRef: (initial: unknown) => ({ current: initial }),
                 useEffect: noop,
                 useLayoutEffect: noop,
+                usePageViewport: () => ({ viewportRef: { current: null }, viewportProps: {}, rememberPage: noop }),
                 MODEL_PAGE_SIZE: sourceInitializer(modelFile, 'MODEL_PAGE_SIZE', {}),
                 styles,
                 Button,
@@ -790,7 +808,19 @@ describe('real event height consumers: R-231', () => {
             }
             visit(tree)
             expect(cards).toEqual(['className={styles.eventsCard}', 'className={styles.eventsCard}'])
-            const skeleton = sourceExpression<ReactElement>(
+            let cleared = false
+            const handleClearFilters = sourceInitializer<() => void>(eventFile, 'handleClearFilters', {
+                onClearFilters: () => {
+                    cleared = true
+                },
+                setSearchInput: noop,
+            })
+            const clearFiltersButton = sourceInitializer<ReactElement<{ onClick: () => void }>>(
+                eventFile,
+                'clearFiltersButton',
+                { React, Button, handleClearFilters, hasActiveFilters: true, t: translate }
+            )
+            const skeleton = sourceExpression<ReactElement<{ extra: typeof clearFiltersButton }>>(
                 eventFile,
                 (node, source) =>
                     ts.isJsxElement(node) &&
@@ -803,9 +833,15 @@ describe('real event height consumers: R-231', () => {
                     CardSkeleton: CardSkeleton,
                     t: translate,
                     styles,
+                    hasActiveFilters: true,
+                    clearFiltersButton,
                 }
             )
-            expect(renderToStaticMarkup(skeleton)).toContain('eventsCard')
+            const markup = renderToStaticMarkup(skeleton)
+            expect(markup).toContain('eventsCard')
+            expect(markup).toContain('usage_stats.clear_filters')
+            skeleton.props.extra.props.onClick()
+            expect(cleared).toBe(true)
             const css = compile(
                 new URL('../src/components/usage/RequestEventsDetailsCard.module.scss', import.meta.url).pathname
             ).css

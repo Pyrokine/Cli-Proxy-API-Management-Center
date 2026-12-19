@@ -21,7 +21,13 @@ import {
 } from '@/services/api/models'
 import { REQUEST_SPEEDS } from '@/services/api/usage'
 import { useNotificationStore } from '@/stores'
-import { buildModelTree, getModelMetadata, modelLeaves, type ModelTreeNode } from '@/utils/modelTree'
+import {
+    buildModelTree,
+    getCatalogModelGrouping,
+    getModelMetadata,
+    modelLeaves,
+    type ModelTreeNode,
+} from '@/utils/modelTree'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -41,6 +47,7 @@ type ModelRow = {
     model: string
     displayName: string
     provider: string
+    displayProvider: string
     channel: string
     generation: string
     family: string
@@ -590,6 +597,19 @@ function flattenTreeTableRows(rows: ModelTreeTableRow[], collapsed: Set<string>)
     })
 }
 
+function getModelTreePageContext(rows: readonly ModelTreeTableRow[], start: number): ModelTreeTableRow[] {
+    const context: ModelTreeTableRow[] = []
+    let depth = rows[start]?.depth ?? 0
+    for (let index = start - 1; index >= 0 && depth > 0; index--) {
+        const row = rows[index]
+        if (row.depth < depth) {
+            context.unshift(row)
+            depth = row.depth
+        }
+    }
+    return context
+}
+
 function filterTreeTableRows(rows: ModelTreeTableRow[], keyword: string): ModelTreeTableRow[] {
     const query = keyword.trim().toLowerCase()
     if (!query) {
@@ -804,9 +824,9 @@ export function ModelManagementPage() {
                 .map(catalogRow => {
                     const model = catalogRow.name.trim()
                     const metadata = getModelMetadata(model)
-                    const configuredProvider = String(catalogRow.provider || '').trim()
-                    const provider = configuredProvider || metadata.provider
-                    const channel = String(catalogRow.channel || '').trim()
+                    const grouping = getCatalogModelGrouping(catalogRow)
+                    const provider = catalogRow.provider?.trim() || metadata.provider
+                    const channel = catalogRow.channel?.trim() || ''
                     const catalogGroup = catalogGroupLabel(catalogRow)
                     const runtimeReady = catalogRow.enabled && catalogRow.runtime_available
                     const reason = catalogRow.not_requestable_reason
@@ -821,9 +841,10 @@ export function ModelManagementPage() {
                         model,
                         displayName: catalogRow.display_name?.trim() || model,
                         provider,
+                        displayProvider: grouping.provider,
                         channel,
-                        generation: catalogGroup || metadata.generation,
-                        family: metadata.family,
+                        generation: grouping.group,
+                        family: metadata.provider === grouping.provider ? metadata.family : grouping.group,
                         enabled: catalogRow.enabled,
                         runtimeReady,
                         notReadyReason,
@@ -853,8 +874,8 @@ export function ModelManagementPage() {
             buildModelTree(
                 modelRows.map(row => ({
                     model: row.model,
-                    provider: row.provider,
-                    group: row.catalogGroup,
+                    provider: row.displayProvider,
+                    group: row.generation,
                 }))
             ),
         [modelRows]
@@ -1387,6 +1408,7 @@ export function ModelManagementPage() {
                                 <button
                                     type="button"
                                     className={styles.matrixExpand}
+                                    aria-expanded={expandable ? expanded : undefined}
                                     disabled={!expandable}
                                     onClick={event => {
                                         event.stopPropagation()
@@ -1502,7 +1524,10 @@ export function ModelManagementPage() {
                                     </span>
                                 </div>
                             ) : (
-                                <span className={styles.muted}>{t('model_management.speed_unavailable')}</span>
+                                <span className={styles.muted}>
+                                    {t('model_management.speed_unavailable')}
+                                    {row.channel ? ` · ${row.channel}` : ''}
+                                </span>
                             )}
                         </div>
                     </td>
@@ -1825,6 +1850,8 @@ export function ModelManagementPage() {
                     rows={visibleTreeTableRows}
                     pagination
                     defaultPageSize={25}
+                    getPageContext={getModelTreePageContext}
+                    pageScope={searchValue.trim().toLowerCase()}
                     columns={modelColumns}
                     rowKey={item => item.key}
                     status={treeStatus}

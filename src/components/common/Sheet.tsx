@@ -1,5 +1,6 @@
 import { Input } from '@/components/ui/Input'
 import { Pagination } from '@/components/ui/Pagination'
+import { usePageViewport } from '@/hooks/usePagination'
 import { Fragment, type ReactNode, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BusyOverlay } from './BusyOverlay'
@@ -38,6 +39,10 @@ interface SheetProps<T> {
     pagination?: boolean
     defaultPageSize?: number
     pageSizeOptions?: number[]
+    getPageContext?: (rows: readonly T[], start: number) => T[]
+    pageViewport?: ReturnType<typeof usePageViewport>['viewportProps']
+    pageScope?: string
+    onSortChange?: () => void
     toolbarContent?: ReactNode
     summaryContent?: ReactNode
     footerContent?: ReactNode
@@ -89,6 +94,10 @@ export function Sheet<T>({
     pagination = false,
     defaultPageSize = DEFAULT_PAGE_SIZE,
     pageSizeOptions = DEFAULT_PAGE_SIZES,
+    getPageContext,
+    pageViewport,
+    pageScope,
+    onSortChange,
     toolbarContent,
     summaryContent,
     footerContent,
@@ -149,16 +158,36 @@ export function Sheet<T>({
             return sortedRows
         }
         const start = (currentPage - 1) * pageSize
-        return sortedRows.slice(start, start + pageSize)
-    }, [currentPage, pageSize, pagination, sortedRows])
+        const pageRows = sortedRows.slice(start, start + pageSize)
+        return getPageContext ? [...getPageContext(sortedRows, start), ...pageRows] : pageRows
+    }, [currentPage, getPageContext, pageSize, pagination, sortedRows])
 
-    const handleSort = (key: string) => {
-        if (sortKey === key) {
-            setSortDir(prev => (prev === 'asc' ? 'desc' : 'asc'))
+    const scope = useMemo(() => [pageScope, searchValue, sortKey, sortDir], [pageScope, searchValue, sortKey, sortDir])
+    const { viewportProps, rememberPage } = usePageViewport(
+        currentPage,
+        pageSize,
+        totalPages > 1,
+        scope,
+        status === 'ready'
+    )
+    const pagingViewport = pageViewport ?? viewportProps
+
+    const handlePageChange = (next: number) => {
+        if (next === currentPage) {
             return
         }
+        rememberPage()
+        setPage(next)
+    }
+
+    const handleSort = (key: string) => {
         const column = columns.find(item => item.key === key)
         if (!column?.sortable) {
+            return
+        }
+        onSortChange?.()
+        if (sortKey === key) {
+            setSortDir(prev => (prev === 'asc' ? 'desc' : 'asc'))
             return
         }
         setSortKey(key)
@@ -256,8 +285,8 @@ export function Sheet<T>({
             >
                 <div className={styles.busyShell}>
                     {refreshing && <BusyOverlay label={refreshingText || t('common.loading')} />}
-                    <div className={scrollClasses}>
-                        <div className={tableWrapClasses}>
+                    <div className={scrollClasses} {...(scrollClassName ? pagingViewport : undefined)}>
+                        <div className={tableWrapClasses} {...(scrollClassName ? undefined : pagingViewport)}>
                             <table className={tableClasses}>
                                 {colGroup}
                                 <thead>
@@ -273,8 +302,9 @@ export function Sheet<T>({
                                 total={sortedRows.length}
                                 page={currentPage}
                                 pageSize={pageSize}
+                                maxPage={getPageContext ? totalPages : undefined}
                                 pageSizeOptions={pageSizeOptions}
-                                onPageChange={setPage}
+                                onPageChange={handlePageChange}
                                 onPageSizeChange={size => {
                                     setPageSize(size)
                                     setPage(1)

@@ -56,6 +56,7 @@ describe('frontend remediation shared contracts', () => {
                 DEFAULT_PAGE_SIZE: sourceInitializer<number>('hooks/usePagination.ts', 'DEFAULT_PAGE_SIZE', {}),
                 useState: (initial: number) => [call++ === 0 ? 3 : initial, (value: number) => updates.push(value)],
                 useMemo: (fn: () => unknown) => fn(),
+                usePageViewport: () => ({ viewportProps: {}, rememberPage: () => {} }),
             }
         )
         expect(paginate([1, 2])).toMatchObject({ currentPage: 1, currentItems: [1, 2] })

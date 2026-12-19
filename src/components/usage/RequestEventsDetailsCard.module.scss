@@ -173,11 +173,14 @@
 .requestEventsTableWrapper {
     container-type: inline-size;
     overflow-x: auto;
-    overflow-y: hidden;
     border: 1px solid var(--border-color);
     border-radius: $radius-md;
     margin-bottom: $spacing-sm;
     padding-bottom: 8px;
+
+    &:not([data-paged]) {
+        overflow-y: hidden;
+    }
 
     :global(tbody tr) {
         min-height: 58px;

@@ -156,15 +156,8 @@ export function formatNumber(value: number, locale?: string): string {
 }
 
 /**
- * 将 Date 转为 datetime-local 输入框所需的 "YYYY-MM-DDTHH:mm" 格式
+ * 将 Date 转为 datetime-local 输入框所需的 "YYYY-MM-DDTHH:mm:ss" 格式
  */
-export function toLocalDateTimeString(date: Date): string {
-    const pad = (n: number) => String(n).padStart(2, '0')
-    const datePart = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-    const timePart = `${pad(date.getHours())}:${pad(date.getMinutes())}`
-    return `${datePart}T${timePart}`
-}
-
 export function toLocalDateTimeSecondsString(date: Date): string {
     const pad = (n: number) => String(n).padStart(2, '0')
     const datePart = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`

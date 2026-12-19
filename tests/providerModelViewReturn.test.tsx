@@ -1,5 +1,5 @@
-import { getModelEntriesValidationKey, type ModelEntry } from '@/components/ui/modelInputListUtils'
 import type { ModelInputListViewState } from '@/components/ui/ModelInputList'
+import { getModelEntriesValidationKey, type ModelEntry } from '@/components/ui/modelInputListUtils'
 import type { ModelCheckboxListViewState } from '@/pages/ModelCheckboxList'
 import type { ProviderModelsPageProps, ProviderModelsViewState } from '@/pages/ProviderModelsPage'
 import type { ModelInfo } from '@/utils/models'
@@ -169,7 +169,8 @@ function configured(
         },
         metadataEditing: true,
     }
-    const mounted = mount(listFile, 'ModelInputList', props, {
+    const mounted = mount(listFile, 'ModelInputList', props, hooks => ({
+        usePageViewport: sourceCallback('hooks/usePagination.ts', 'usePageViewport', hooks),
         Input,
         Pagination,
         Button: Stub,
@@ -179,7 +180,7 @@ function configured(
         MODEL_PAGE_SIZE: sourceInitializer(listFile, 'MODEL_PAGE_SIZE', {}),
         ADVANCED_BOOLEAN_FIELDS: sourceInitializer(listFile, 'ADVANCED_BOOLEAN_FIELDS', {}),
         THINKING_BOOLEAN_FIELDS: sourceInitializer(listFile, 'THINKING_BOOLEAN_FIELDS', {}),
-    })
+    }))
     const snapshot = () => {
         const node = mounted.render()
         const paging = elements(node).find(value => value.type === Pagination)
@@ -235,6 +236,16 @@ function configured(
         },
     }
 }
+
+test('returning from a short model page restores the previous reading position', () => {
+    const list = configured('openai', undefined, entries.slice(0, 21))
+    list.scroll(180)
+    list.page(2)
+    expect(list.snapshot()).toMatchObject({ page: 2, scrollTop: 0 })
+    list.page(1)
+    expect(list.snapshot()).toMatchObject({ page: 1, scrollTop: 180 })
+    list.unmount()
+})
 
 const renderShell = sourceCallback<
     (props: Record<string, unknown>) => ReactElement<{ bodyScrollReady: boolean; bodyScrollRef: RefObject<number> }>
@@ -621,6 +632,7 @@ function checkboxList(
         hooks => ({
             usePagination: sourceCallback('hooks/usePagination.ts', 'usePagination', {
                 ...hooks,
+                usePageViewport: sourceCallback('hooks/usePagination.ts', 'usePageViewport', hooks),
                 DEFAULT_PAGE_SIZE: 20,
             }),
             Pagination,
@@ -629,57 +641,61 @@ function checkboxList(
     )
 }
 
-test('discovered model pagination restores page size and inner scroll, clamps removed pages and resets on a new query', () => {
-    const viewport: RefObject<ModelCheckboxListViewState | undefined> = { current: undefined }
-    const first = checkboxList(viewport)
-    invoke(
-        find(first.render(), node => node.type === Pagination),
-        'onPageChange',
-        2
-    )
-    let node = first.render()
-    ;(
-        find(node, value => value.props.className === 'list').props.ref as RefObject<{ scrollTop: number }>
-    ).current.scrollTop = 336
-    first.unmount()
-    const returned = checkboxList(viewport)
-    node = returned.render()
-    expect(find(node, value => value.type === Pagination).props.page).toBe(2)
-    expect(
-        (find(node, value => value.props.className === 'list').props.ref as RefObject<{ scrollTop: number }>).current
-            .scrollTop
-    ).toBe(336)
-    invoke(
-        find(node, value => value.type === Pagination),
-        'onPageSizeChange',
-        50
-    )
-    node = returned.render()
-    expect(find(node, value => value.type === Pagination).props.pageSize).toBe(50)
-    returned.unmount()
-    const resized = checkboxList(viewport)
-    expect(find(resized.render(), value => value.type === Pagination).props.pageSize).toBe(50)
-    resized.unmount()
-    const narrowed = checkboxList(viewport, 'model-001:false', entries.slice(0, 1))
-    expect(
-        (
-            find(narrowed.render(), value => value.props.className === 'list').props.ref as RefObject<{
-                scrollTop: number
-            }>
-        ).current.scrollTop
-    ).toBe(0)
-    narrowed.unmount()
-    viewport.current = { page: 3, pageSize: 20, scrollTop: 336, filterKey: 'model:false' }
-    const reduced = checkboxList(viewport, 'model:false', entries.slice(0, 5))
-    expect(
-        (
-            find(reduced.render(), value => value.props.className === 'list').props.ref as RefObject<{
-                scrollTop: number
-            }>
-        ).current.scrollTop
-    ).toBe(0)
-    reduced.unmount()
-})
+test(
+    'discovered model pagination restores page size and inner scroll, clamps removed pages' +
+        ' and resets on a new query',
+    () => {
+        const viewport: RefObject<ModelCheckboxListViewState | undefined> = { current: undefined }
+        const first = checkboxList(viewport)
+        invoke(
+            find(first.render(), node => node.type === Pagination),
+            'onPageChange',
+            2
+        )
+        let node = first.render()
+        ;(
+            find(node, value => value.props.className === 'list').props.ref as RefObject<{ scrollTop: number }>
+        ).current.scrollTop = 336
+        first.unmount()
+        const returned = checkboxList(viewport)
+        node = returned.render()
+        expect(find(node, value => value.type === Pagination).props.page).toBe(2)
+        expect(
+            (find(node, value => value.props.className === 'list').props.ref as RefObject<{ scrollTop: number }>)
+                .current.scrollTop
+        ).toBe(336)
+        invoke(
+            find(node, value => value.type === Pagination),
+            'onPageSizeChange',
+            50
+        )
+        node = returned.render()
+        expect(find(node, value => value.type === Pagination).props.pageSize).toBe(50)
+        returned.unmount()
+        const resized = checkboxList(viewport)
+        expect(find(resized.render(), value => value.type === Pagination).props.pageSize).toBe(50)
+        resized.unmount()
+        const narrowed = checkboxList(viewport, 'model-001:false', entries.slice(0, 1))
+        expect(
+            (
+                find(narrowed.render(), value => value.props.className === 'list').props.ref as RefObject<{
+                    scrollTop: number
+                }>
+            ).current.scrollTop
+        ).toBe(0)
+        narrowed.unmount()
+        viewport.current = { page: 3, pageSize: 20, scrollTop: 336, filterKey: 'model:false' }
+        const reduced = checkboxList(viewport, 'model:false', entries.slice(0, 5))
+        expect(
+            (
+                find(reduced.render(), value => value.props.className === 'list').props.ref as RefObject<{
+                    scrollTop: number
+                }>
+            ).current.scrollTop
+        ).toBe(0)
+        reduced.unmount()
+    }
+)
 
 test('selection content passes the route-owned filter and viewport to the actual checkbox-list consumer', () => {
     const listViewRef = { current: undefined }

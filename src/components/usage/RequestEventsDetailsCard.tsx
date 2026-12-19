@@ -8,6 +8,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { Select } from '@/components/ui/Select'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { useDebounce } from '@/hooks/useDebounce'
+import { usePageViewport } from '@/hooks/usePagination'
 import { authFilesApi } from '@/services/api/authFiles'
 import { apiClient } from '@/services/api/client'
 import { logsApi, PendingRequestLogError } from '@/services/api/logs'
@@ -1052,11 +1053,9 @@ export function RequestEventsDetailsCard({
     const [autoRefreshClockMs, setAutoRefreshClockMs] = useState(() => Date.now())
 
     // Server-side data
-    const [lastEvents, setLastEvents] = useState<{ data: EventsResponse; speedFilterKey: string } | null>(null)
+    const [lastEvents, setLastEvents] = useState<{ data: EventsResponse; pageResetSignature: string } | null>(null)
     const [settledRequestSignature, setSettledRequestSignature] = useState('')
     const [fetchError, setFetchError] = useState<string>('')
-    const eventsData =
-        lastEvents && (!fetchError || lastEvents.speedFilterKey === speedFilterKey) ? lastEvents.data : null
     const [requestLogPreview, setRequestLogPreview] = useState<{
         id: string
         homeIp: string
@@ -1139,10 +1138,10 @@ export function RequestEventsDetailsCard({
     }, [t])
 
     // Reset page when filters change
-    const pageResetSignature = [
-        topModels.join(','),
-        topCredentials.join(','),
-        topApiKeys.join(','),
+    const pageResetSignature = JSON.stringify([
+        topModels,
+        topCredentials,
+        topApiKeys,
         statusFilter,
         speedFilterKey,
         searchQuery,
@@ -1150,7 +1149,9 @@ export function RequestEventsDetailsCard({
         sortDir,
         dateRange.from,
         dateRange.to,
-    ].join('|')
+    ])
+    const eventsData =
+        lastEvents && (!fetchError || lastEvents.pageResetSignature === pageResetSignature) ? lastEvents.data : null
     const [prevPageResetSig, setPrevPageResetSig] = useState(pageResetSignature)
     if (prevPageResetSig !== pageResetSignature) {
         setPrevPageResetSig(pageResetSignature)
@@ -1222,7 +1223,7 @@ export function RequestEventsDetailsCard({
                     if (lastPage > 0 && data.page > lastPage) {
                         setPage(lastPage)
                     } else {
-                        setLastEvents({ data, speedFilterKey })
+                        setLastEvents({ data, pageResetSignature })
                         setFetchError('')
                     }
                 }
@@ -1247,7 +1248,7 @@ export function RequestEventsDetailsCard({
             }
             controller.abort()
         }
-    }, [enabled, eventsParams, eventsRequestSignature, speedFilterKey])
+    }, [enabled, eventsParams, eventsRequestSignature, pageResetSignature])
 
     useEffect(() => {
         const scheduleEligible = shouldRefreshUsageEvents({
@@ -1352,6 +1353,13 @@ export function RequestEventsDetailsCard({
         eventsData &&
         (eventsData.accessible_pages ??
             Math.min(eventsData.total_pages, Math.floor(LEGACY_MAX_EVENT_OFFSET / eventsData.page_size) + 1))
+    const { viewportProps, rememberPage } = usePageViewport(
+        eventsData?.page ?? page,
+        eventsData?.page_size ?? pageSize,
+        enabled && (accessiblePages ?? 0) > 1,
+        pageResetSignature,
+        rows.length > 0 && lastEvents?.pageResetSignature === pageResetSignature
+    )
     const hasSettledResults = !fetching && !fetchError
     const hasExportableRows = enabled && hasSettledResults && totalCount > 0
     const exportFilterMatchesResults = searchInput.trim() === searchQuery.trim()
@@ -1376,6 +1384,11 @@ export function RequestEventsDetailsCard({
         }
         setSearchInput('')
     }
+    const clearFiltersButton = (
+        <Button variant="ghost" size="sm" onClick={handleClearFilters} disabled={!hasActiveFilters}>
+            {t('usage_stats.clear_filters')}
+        </Button>
+    )
 
     const buildExportParams = useCallback(
         (page: number): EventsParams => {
@@ -1984,7 +1997,11 @@ export function RequestEventsDetailsCard({
     // keep the table visible.
     if (isInitialLoading) {
         return (
-            <Card title={t('usage_stats.request_events_title')} className={styles.eventsCard}>
+            <Card
+                title={t('usage_stats.request_events_title')}
+                className={styles.eventsCard}
+                extra={hasActiveFilters ? clearFiltersButton : undefined}
+            >
                 <CardSkeleton variant="rows" rowCount={6} />
             </Card>
         )
@@ -2016,9 +2033,7 @@ export function RequestEventsDetailsCard({
                             fullWidth={false}
                         />
                     </div>
-                    <Button variant="ghost" size="sm" onClick={handleClearFilters} disabled={!hasActiveFilters}>
-                        {t('usage_stats.clear_filters')}
-                    </Button>
+                    {clearFiltersButton}
                     <Button variant="secondary" size="sm" onClick={() => handleExport('csv')} disabled={!canExport}>
                         {t('usage_stats.export_csv')}
                     </Button>
@@ -2082,18 +2097,6 @@ export function RequestEventsDetailsCard({
                 />
             ) : (
                 <div className={styles.cardLoadingShell}>
-                    {!fetching && fetchError && (
-                        <div className="error-box" role="alert">
-                            {t('usage_stats.request_events_page_load_failed', {
-                                requested: page,
-                                shown: eventsData?.page ?? page,
-                                defaultValue:
-                                    'Could not load page {{requested}}; ' +
-                                    'showing the last loaded results (page {{shown}})',
-                            })}
-                            : {fetchError}
-                        </div>
-                    )}
                     <div className={styles.requestEventsMeta}>
                         <span>{t('usage_stats.request_events_count', { count: totalCount })}</span>
                         <span className={styles.requestEventsLimitHint}>
@@ -2119,6 +2122,7 @@ export function RequestEventsDetailsCard({
                         rowKey={row => row.id}
                         renderRow={renderRequestEventRow}
                         status="ready"
+                        pageViewport={viewportProps}
                         tableWrapClassName={styles.requestEventsTableWrapper}
                         tableClassName={styles.table}
                     />
@@ -2138,9 +2142,26 @@ export function RequestEventsDetailsCard({
                         page={eventsData?.page ?? page}
                         pageSize={eventsData?.page_size ?? pageSize}
                         maxPage={accessiblePages ?? undefined}
-                        onPageChange={setPage}
+                        onPageChange={next => {
+                            if (next !== eventsData?.page) {
+                                rememberPage()
+                            }
+                            setPage(next)
+                        }}
                         onPageSizeChange={setPageSize}
                     />
+                    {!fetching && fetchError && (
+                        <div className="error-box" role="alert">
+                            {t('usage_stats.request_events_page_load_failed', {
+                                requested: page,
+                                shown: eventsData?.page ?? page,
+                                defaultValue:
+                                    'Could not load page {{requested}}; ' +
+                                    'showing the last loaded results (page {{shown}})',
+                            })}
+                            : {fetchError}
+                        </div>
+                    )}
                 </div>
             )}
 

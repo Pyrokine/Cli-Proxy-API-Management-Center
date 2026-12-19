@@ -2,7 +2,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 import { usePagination } from '@/hooks/usePagination'
 import type { ModelInfo } from '@/utils/models'
-import { type RefObject, useLayoutEffect, useRef } from 'react'
+import { type RefObject, useLayoutEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './ModelDiscovery.module.scss'
 
@@ -33,30 +33,33 @@ export function ModelCheckboxList({
     disabled = false,
 }: ModelCheckboxListProps) {
     const { t } = useTranslation()
-    const listRef = useRef<HTMLDivElement>(null)
     const saved = viewStateRef?.current?.filterKey === filterKey ? viewStateRef.current : undefined
-    const { currentItems, currentPage, pageSize, goToPage, setPageSize } = usePagination(
+    const { currentItems, currentPage, pageSize, viewportProps, goToPage, setPageSize } = usePagination(
         models,
         saved?.pageSize ?? 20,
-        saved?.page ?? 1
+        saved?.page ?? 1,
+        filterKey
     )
+    const listRef = viewportProps.ref
+    const paged = models.length > pageSize
     useLayoutEffect(() => {
         const list = listRef.current
         if (!list || !viewStateRef) {
             return
         }
         const previous = viewStateRef.current
-        list.scrollTop =
-            previous?.filterKey === filterKey && previous.page === currentPage && previous.pageSize === pageSize
-                ? previous.scrollTop
-                : 0
+        if (previous?.filterKey === filterKey && previous.page === currentPage && previous.pageSize === pageSize) {
+            list.scrollTop = previous.scrollTop
+        } else if (!paged) {
+            list.scrollTop = 0
+        }
         return () => {
             viewStateRef.current = { page: currentPage, pageSize, scrollTop: list.scrollTop, filterKey }
         }
-    }, [currentPage, filterKey, pageSize, viewStateRef])
+    }, [currentPage, filterKey, listRef, pageSize, paged, viewStateRef])
     return (
         <div>
-            <div className={styles.list} ref={listRef}>
+            <div className={styles.list} {...viewportProps}>
                 {currentItems.map(model => {
                     const configured = !missingModelNames.has(model.name)
                     const checked = configured || selected.has(model.name)
@@ -99,18 +102,13 @@ export function ModelCheckboxList({
                     )
                 })}
             </div>
-            {models.length > pageSize && (
+            {paged && (
                 <Pagination
                     total={models.length}
                     page={currentPage}
                     pageSize={pageSize}
                     pageSizeOptions={[20, 50]}
-                    onPageChange={page => {
-                        goToPage(page)
-                        if (listRef.current) {
-                            listRef.current.scrollTop = 0
-                        }
-                    }}
+                    onPageChange={goToPage}
                     onPageSizeChange={size => {
                         setPageSize(size)
                         if (listRef.current) {

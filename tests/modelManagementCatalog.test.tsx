@@ -1,11 +1,5 @@
 import { Button } from '@/components/ui/Button'
-import {
-    parsePriceRules,
-    priceBoundary,
-    priceRulesSignature,
-    priceRulesToInputs,
-    withPriceRules,
-} from '@/pages/modelPriceRules'
+import { parsePriceRules, priceRulesSignature, priceRulesToInputs, withPriceRules } from '@/pages/modelPriceRules'
 import { apiClient } from '@/services/api/client'
 import {
     type ModelCatalogDefaultUpdateChange,
@@ -30,7 +24,6 @@ const scope: Record<string, unknown> = {
     t,
     REQUEST_SPEEDS,
     parsePriceRules,
-    priceBoundary,
     priceRulesSignature,
     priceRulesToInputs,
     withPriceRules,

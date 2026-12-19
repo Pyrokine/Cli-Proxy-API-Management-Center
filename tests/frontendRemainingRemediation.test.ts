@@ -370,8 +370,15 @@ describe('remaining frontend remediation contracts', () => {
     })
 
     test('connects model-management pagination to the actual shared table', () => {
-        const rows = Array.from({ length: 30 }, (_, index) => ({ key: String(index), name: `Catalog item ${index}` }))
-        const table = sourceExpression<ReactElement>(
+        const rows = Array.from({ length: 30 }, (_, index) => ({
+            key: String(index),
+            name: `Catalog item ${index}`,
+            depth: Math.min(index, 2),
+        }))
+        const getModelTreePageContext = sourceCallback<
+            (rows: readonly { depth: number }[], start: number) => unknown[]
+        >('pages/ModelManagementPage.tsx', 'getModelTreePageContext', {})
+        const table = sourceExpression<ReactElement<{ getPageContext: typeof getModelTreePageContext }>>(
             'pages/ModelManagementPage.tsx',
             (node, tree) =>
                 ts.isJsxSelfClosingElement(node) &&
@@ -381,6 +388,7 @@ describe('remaining frontend remediation contracts', () => {
                 React,
                 Sheet,
                 visibleTreeTableRows: rows,
+                getModelTreePageContext,
                 modelColumns: [
                     {
                         key: 'name',
@@ -409,6 +417,9 @@ describe('remaining frontend remediation contracts', () => {
         const html = renderToStaticMarkup(table)
         expect(html).toContain('Catalog item 24')
         expect(html).not.toContain('Catalog item 25')
+        expect(table.props.getPageContext(rows, 0)).toEqual([])
+        expect(table.props.getPageContext(rows, 1)).toEqual([rows[0]])
+        expect(table.props.getPageContext(rows, 25)).toEqual([rows[0], rows[1]])
     })
 
     test('retains populated event rows while displaying and clearing refresh failure feedback', () => {
@@ -455,6 +466,8 @@ describe('remaining frontend remediation contracts', () => {
                             ? `${key}: requested ${params?.requested}, showing ${params?.shown}`
                             : key,
                     isRefreshingRows: false,
+                    viewportProps: undefined,
+                    rememberPage: noop,
                     requestEventColumns,
                     renderRequestEventRow,
                     Sheet,

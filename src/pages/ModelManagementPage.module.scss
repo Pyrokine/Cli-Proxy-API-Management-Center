@@ -175,14 +175,22 @@
 }
 
 .modelMatrixWrap {
+    --model-matrix-height: clamp(360px, calc(100vh - 300px), 680px);
+
     position: relative;
     overflow: auto;
-    max-height: clamp(360px, calc(100vh - 300px), 680px);
+    max-height: var(--model-matrix-height);
     border: 1px solid color-mix(in srgb, var(--border-color) 82%, transparent);
     border-radius: $radius-lg;
     background:
         radial-gradient(circle at 0 0, color-mix(in srgb, var(--primary-color) 10%, transparent), transparent 32%),
         color-mix(in srgb, var(--bg-primary) 94%, transparent);
+
+    &[data-paged] {
+        height: var(--model-matrix-height);
+        overflow-anchor: none;
+        scrollbar-gutter: stable;
+    }
 }
 
 .modelMatrix {

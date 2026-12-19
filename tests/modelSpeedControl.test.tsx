@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, mock, test } from 'bun:test'
 import React, { type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { sourceCallback } from './sourceCallbacks'
@@ -67,6 +67,8 @@ test('failed model speed save keeps the current catalog and reports the failure'
 test('actual model table renders channel-specific speed options and disables the control while saving', () => {
     let control: { value: string; disabled: boolean; onChange: (value: string) => void; options: unknown[] } | undefined
     const selected: string[] = []
+    const handleSetModelEnabled = mock()
+    const deleteModel = mock()
     const renderRow = sourceCallback<(item: unknown) => ReactElement>(file, 'renderModelTreeRow', {
         React,
         styles: new Proxy({}, { get: (_, name) => String(name) }),
@@ -77,9 +79,9 @@ test('actual model table renders channel-specific speed options and disables the
         t,
         savingModel: 'gpt-6.2-astra',
         handleSetModelSpeed: (_: unknown, speed: string) => selected.push(speed),
-        handleSetModelEnabled: () => {},
+        handleSetModelEnabled,
         openEditModal: () => {},
-        deleteModel: () => {},
+        deleteModel,
         ToggleSwitch: () => React.createElement('input', { type: 'checkbox' }),
         Button: ({ children }: { children: React.ReactNode }) => React.createElement('button', null, children),
         Select: (props: NonNullable<typeof control>) => {
@@ -115,6 +117,8 @@ test('actual model table renders channel-specific speed options and disables the
     expect(control?.disabled).toBe(true)
     control?.onChange('standard')
     expect(selected).toEqual(['standard'])
+    expect(handleSetModelEnabled).not.toHaveBeenCalled()
+    expect(deleteModel).not.toHaveBeenCalled()
     const unsupported = renderToStaticMarkup(renderRow({ row: { ...row, speedOptions: [] }, depth: 3, key: row.model }))
     expect(unsupported).toContain('model_management.speed_unavailable')
     expect(unsupported).not.toContain('<select')

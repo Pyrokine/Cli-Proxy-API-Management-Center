@@ -65,3 +65,12 @@ body.modal-open .content {
 .text-ellipsis {
     @include text-ellipsis;
 }
+
+[data-paged] {
+    height: var(--pagination-viewport-height, clamp(220px, calc(100dvh - 300px), 680px));
+    min-height: 0;
+    overflow: auto;
+    overflow-anchor: none;
+    scrollbar-gutter: stable;
+    align-content: start;
+}

@@ -1,3 +1,4 @@
+import { usePageViewport } from '@/hooks/usePagination'
 import { normalizeModelThinking } from '@/utils/modelMetadata'
 import { Fragment, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -57,6 +58,7 @@ interface ModelInputListProps {
     removeButtonAriaLabel?: string
     metadataEditing?: boolean
     vertexOpenAPIAvailable?: boolean
+    vertexContextAvailable?: boolean
     provider: ModelProvider
 }
 
@@ -78,6 +80,7 @@ export function ModelInputList({
     removeButtonAriaLabel = 'Remove',
     metadataEditing = false,
     vertexOpenAPIAvailable = false,
+    vertexContextAvailable = false,
     provider,
 }: ModelInputListProps) {
     const { t } = useTranslation()
@@ -89,7 +92,6 @@ export function ModelInputList({
     const positionRef = useRef(viewStateRef?.current)
     const [focusedIndex, setFocusedIndex] = useState<number | null>(null)
     const [previousCount, setPreviousCount] = useState(entries.length)
-    const listRef = useRef<HTMLDivElement>(null)
     const lastEntryRef = useRef<HTMLInputElement>(null)
     const previousLengthRef = useRef(entries.length)
     const currentEntries = entries.length ? entries : [{ name: '', alias: '' }]
@@ -105,6 +107,8 @@ export function ModelInputList({
                 )
         )
     const currentPage = Math.min(page, Math.max(1, Math.ceil(filteredEntries.length / MODEL_PAGE_SIZE)))
+    const paged = filteredEntries.length > MODEL_PAGE_SIZE
+    const { viewportRef, viewportProps, rememberPage } = usePageViewport(currentPage, MODEL_PAGE_SIZE, paged, filter)
     const visibleEntries = filteredEntries.slice((currentPage - 1) * MODEL_PAGE_SIZE, currentPage * MODEL_PAGE_SIZE)
     const containerClassName = ['header-input-list', className].filter(Boolean).join(' ')
     const inputClassNames = ['input', inputClassName].filter(Boolean).join(' ')
@@ -121,12 +125,16 @@ export function ModelInputList({
     }
 
     useLayoutEffect(() => {
-        const list = listRef.current
+        const list = viewportRef.current
         if (!list) {
             return
         }
         const previous = positionRef.current
-        list.scrollTop = previous?.search === search && previous.page === currentPage ? previous.scrollTop : 0
+        if (previous?.search === search && previous.page === currentPage) {
+            list.scrollTop = previous.scrollTop
+        } else if (!paged) {
+            list.scrollTop = 0
+        }
         return () => {
             const view = { search, page: currentPage, scrollTop: list.scrollTop, expanded, advanced }
             positionRef.current = view
@@ -134,7 +142,7 @@ export function ModelInputList({
                 viewStateRef.current = view
             }
         }
-    }, [advanced, currentPage, expanded, search, viewStateRef])
+    }, [advanced, currentPage, expanded, paged, search, viewStateRef, viewportRef])
 
     useEffect(() => {
         const added = entries.length > previousLengthRef.current
@@ -268,7 +276,7 @@ export function ModelInputList({
                     })}
                 </span>
             </div>
-            <div className={styles.entryList} ref={listRef}>
+            <div className={styles.entryList} {...viewportProps}>
                 {filteredEntries.length === 0 && (
                     <div className={styles.empty}>{t('ai_providers.configured_models_search_empty')}</div>
                 )}
@@ -366,7 +374,7 @@ export function ModelInputList({
                                     >
                                         <summary>{t('ai_providers.model_details_label')}</summary>
                                         <div className={styles.metadataFields}>
-                                            {provider !== 'vertex' && (
+                                            {(provider !== 'vertex' || vertexContextAvailable) && (
                                                 <label className={styles.metadataField}>
                                                     <span>{t('ai_providers.model_max_context_length_label')}</span>
                                                     <input
@@ -585,12 +593,15 @@ export function ModelInputList({
                     )
                 })}
             </div>
-            {filteredEntries.length > MODEL_PAGE_SIZE && (
+            {paged && (
                 <Pagination
                     total={filteredEntries.length}
                     page={currentPage}
                     pageSize={MODEL_PAGE_SIZE}
-                    onPageChange={setPage}
+                    onPageChange={nextPage => {
+                        rememberPage()
+                        setPage(nextPage)
+                    }}
                 />
             )}
             {!hideAddButton && addLabel && (

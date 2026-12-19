@@ -6,6 +6,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { Select } from '@/components/ui/Select'
 import { Tabs } from '@/components/ui/Tabs'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
+import { usePageViewport } from '@/hooks/usePagination'
 import type {
     AccountInspectionLogEntry,
     AccountInspectionRefreshQueue,
@@ -357,6 +358,11 @@ function AccountInspectionSession({
     const [pageSize, setPageSize] = useState(initialUIState.pageSize ?? DEFAULT_PAGE_SIZE)
     const [page, setPage] = useState(1)
     const [statusFilter, setStatusFilter] = useState('')
+    const resultsFilters = useMemo(
+        () => ({ status: statusFilter, issuesOnly, includeDisabled, pageSize }),
+        [statusFilter, issuesOnly, includeDisabled, pageSize]
+    )
+    const resultsQuery = useMemo(() => ({ filters: resultsFilters, page }), [resultsFilters, page])
     const [status, setStatus] = useState<AccountInspectionStatusResponse>(emptyStatus)
     const [quotaConfig, setQuotaConfig] = useState<QuotaConfig>(emptyQuotaConfig)
     const [quotaStatus, setQuotaStatus] = useState<QuotaStatusResponse | null>(null)
@@ -375,7 +381,7 @@ function AccountInspectionSession({
     const [invalidScheduleFields, setInvalidScheduleFields] = useState<ScheduleDraftField[]>([])
     const [inspectionScheduleLoaded, setInspectionScheduleLoaded] = useState(false)
     const [resultSnapshot, setResultSnapshot] = useState<{
-        scope: string
+        query: typeof resultsQuery
         rows: AccountInspectionResult[]
         total: number
     }>()
@@ -407,16 +413,14 @@ function AccountInspectionSession({
     const quotaTaskActive = polledTask !== undefined && !isQuotaRefreshTaskTerminal(polledTask)
     const quotaTaskActionBusy = busyAction.startsWith('quota-')
 
-    const resultsQuery = useMemo(
-        () => ({ status: statusFilter, issuesOnly, includeDisabled, page, pageSize }),
-        [statusFilter, issuesOnly, includeDisabled, page, pageSize]
-    )
     const resultsScope = JSON.stringify(resultsQuery)
     const resultsQueryRef = useRef(resultsQuery)
     useLayoutEffect(() => {
         resultsQueryRef.current = resultsQuery
+        readOwners.current.delete('results')
     }, [resultsQuery])
-    const currentResult = resultSnapshot?.scope === resultsScope ? resultSnapshot : undefined
+    const currentResult = resultSnapshot?.query.filters === resultsFilters ? resultSnapshot : undefined
+    const resultPage = currentResult?.query.page ?? page
     const results = currentResult?.rows ?? []
     const total = currentResult?.total ?? 0
     const resultsRead = reads.results?.scope === resultsScope ? reads.results : undefined
@@ -486,18 +490,20 @@ function AccountInspectionSession({
         const scope = JSON.stringify(query)
         return read(
             'results',
-            () => accountInspectionApi.getResults(query),
+            () => accountInspectionApi.getResults({ ...query.filters, page: query.page }),
             response => {
-                if (resultsQueryRef.current === query) {
-                    setResultSnapshot({
-                        scope,
-                        rows: Array.isArray(response.results) ? response.results : [],
-                        total: typeof response.total === 'number' ? response.total : 0,
-                    })
-                    if (response.total_pages > 0 && query.page > response.total_pages) {
-                        setPage(response.total_pages)
-                    }
+                if (resultsQueryRef.current !== query) {
+                    return
                 }
+                if (response.total_pages > 0 && query.page > response.total_pages) {
+                    setPage(response.total_pages)
+                    return
+                }
+                setResultSnapshot({
+                    query,
+                    rows: Array.isArray(response.results) ? response.results : [],
+                    total: typeof response.total === 'number' ? response.total : 0,
+                })
             },
             scope
         )
@@ -649,11 +655,6 @@ function AccountInspectionSession({
 
     const handleStatusFilterChange = useCallback((value: string) => {
         setStatusFilter(value)
-        setPage(1)
-    }, [])
-
-    const handlePageSizeChange = useCallback((value: number) => {
-        setPageSize(value)
         setPage(1)
     }, [])
 
@@ -1123,6 +1124,13 @@ function AccountInspectionSession({
     }, [formatTime, renderAdvice, renderReason, renderRowActions, t])
 
     const totalPages = Math.max(1, Math.ceil(total / pageSize))
+    const { viewportProps, rememberPage, resetPagePositions } = usePageViewport(
+        resultPage,
+        pageSize,
+        totalPages > 1,
+        resultsFilters,
+        detailTab === 'results' && results.length > 0
+    )
     const sheetStatus = sheetDataStatus(results.length > 0, resultsRead)
     const visibleLogs = useMemo(() => logs.slice(-80), [logs])
     const providerHealthRows = useMemo(
@@ -1714,7 +1722,6 @@ function AccountInspectionSession({
                             />
                         </div>
 
-                        {results.length > 0 && renderReadError(resultsRead, fetchResults)}
                         <Sheet
                             rows={results}
                             columns={columns}
@@ -1726,17 +1733,36 @@ function AccountInspectionSession({
                             emptyText={t('credentials.inspection_empty', { defaultValue: '暂无巡检结果' })}
                             emptyHint={sheetEmptyHint}
                             loadingText={t('common.loading')}
-                            refreshing={resultsRead?.loading && results.length > 0}
+                            refreshing={(resultsRead?.loading ?? true) && results.length > 0}
                             refreshingText={t('common.loading')}
+                            pageViewport={viewportProps}
+                            onSortChange={resetPagePositions}
                         />
 
                         <Pagination
                             total={total}
-                            page={Math.min(page, totalPages)}
+                            page={resultPage}
                             pageSize={pageSize}
-                            onPageChange={setPage}
-                            onPageSizeChange={handlePageSizeChange}
+                            maxPage={totalPages}
+                            onPageChange={next => {
+                                if (next !== resultPage) {
+                                    rememberPage()
+                                }
+                                setPage(next)
+                            }}
+                            onPageSizeChange={setPageSize}
                         />
+                        {results.length > 0 &&
+                            renderReadError(
+                                resultsRead,
+                                fetchResults,
+                                resultPage !== page
+                                    ? t('usage_stats.request_events_page_load_failed', {
+                                          requested: page,
+                                          shown: resultPage,
+                                      })
+                                    : undefined
+                            )}
                     </div>
                 ) : detailTab === 'quota' ? (
                     <div className={styles.sectionCard}>

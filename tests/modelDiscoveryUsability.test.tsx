@@ -93,7 +93,8 @@ function mount<P extends object>(file: string, name: string, initialProps: P, sc
         useRef: (initial: unknown) => {
             const index = refIndex
             ++refIndex
-            return (refs[index] ??= { current: initial })
+            refs[index] ??= { current: initial }
+            return refs[index]
         },
         useEffect: noop,
         useLayoutEffect: noop,
@@ -135,6 +136,7 @@ function editor(initial: ModelEntry[]) {
             Select,
             Pagination,
             IconX,
+            usePageViewport: () => ({ viewportRef: { current: null }, viewportProps: {}, rememberPage: noop }),
             getModelEntriesValidationKey,
             updateModelNumericField,
             parseThinkingLevelsInput,

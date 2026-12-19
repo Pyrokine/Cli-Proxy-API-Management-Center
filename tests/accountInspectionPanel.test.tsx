@@ -71,8 +71,8 @@ const scheduleDraftFrom = sourceCallback<
 >(panel, 'scheduleDraftFrom', {})
 
 function resultFetcher(read: Read, getResults: (query: { page: number }) => Promise<unknown>) {
-    let result: { scope: string; rows: { id: string }[]; total: number } | undefined
-    const query = { current: { page: 1 } }
+    const query = { current: { filters: {}, page: 1 } }
+    let result: { query: typeof query.current; rows: { id: string }[]; total: number } | undefined
     // The extracted result callback calls setResultSnapshot through the fixture.
     // noinspection JSUnusedGlobalSymbols
     const fetch = sourceCallback<() => Promise<void>>(panel, 'fetchResults', {
@@ -174,16 +174,17 @@ test('the latest inspection query owns rows, errors and total across delayed res
     const pending = deferred<unknown>()
     const results = resultFetcher(read, ({ page }) => [old, current, pending][page - 1].promise)
     const first = results.fetch()
-    results.query.current = { page: 2 }
+    const secondQuery = { filters: {}, page: 2 }
+    results.query.current = secondQuery
     const second = results.fetch()
     current.resolve({ results: [{ id: 'page-two' }], total: 41 })
     await second
     old.resolve({ results: [{ id: 'page-one' }], total: 25 })
     await first
-    expect(results.result()).toEqual({ scope: '{"page":2}', rows: [{ id: 'page-two' }], total: 41 })
-    expect(state().results).toEqual({ scope: '{"page":2}', loading: false, error: '' })
+    expect(results.result()).toEqual({ query: secondQuery, rows: [{ id: 'page-two' }], total: 41 })
+    expect(state().results).toEqual({ scope: JSON.stringify(secondQuery), loading: false, error: '' })
 
-    results.query.current = { page: 3 }
+    results.query.current = { filters: {}, page: 3 }
     const third = results.fetch()
     disconnect()
     pending.reject(new Error('old connection'))
