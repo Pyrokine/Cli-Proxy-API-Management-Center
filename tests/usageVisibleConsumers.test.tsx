@@ -193,6 +193,7 @@ describe('usage visible consumers: R-457 R-643', () => {
                     pageResetSignature,
                 })
             let eventsRequestSignature = ''
+            let pageRetry = 0
             let dependencies: unknown[] | undefined
             let cleanup: (() => void) | undefined
             const controllerRef = { current: null as AbortController | null }
@@ -200,6 +201,7 @@ describe('usage visible consumers: R-457 R-643', () => {
                 eventsRequestSignature = sourceInitializer(eventFile, 'eventsRequestSignature', {
                     eventsParams: params,
                     refreshToken,
+                    pageRetry,
                     useMemo: (read: () => string) => read(),
                 })
                 sourceExpression(
@@ -339,6 +341,47 @@ describe('usage visible consumers: R-457 R-643', () => {
             expect(fetchError).toBe('Unconfirmed processing modes')
             expect(fetching()).toBe(false)
             expect(events()).toBeNull()
+
+            delete params.speed
+            pageResetSignature = 'unfiltered'
+            params.page = 2
+            register()
+            calls[8].reject(new Error('Page unavailable'))
+            await settle()
+            expect(events()?.page).toBe(1)
+            const selectPage = () => {
+                sourceExpression<(next: number) => void>(
+                    eventFile,
+                    node =>
+                        ts.isArrowFunction(node) &&
+                        ts.isJsxExpression(node.parent) &&
+                        ts.isJsxAttribute(node.parent.parent) &&
+                        node.parent.parent.name.getText() === 'onPageChange',
+                    {
+                        page: params.page,
+                        eventsData: events(),
+                        fetching: fetching(),
+                        fetchError,
+                        rememberPage: noop,
+                        setPage: noop,
+                        setPageRetry: (increment: (value: number) => number) => {
+                            pageRetry = increment(pageRetry)
+                        },
+                    }
+                )(2)
+                register()
+            }
+            selectPage()
+            expect(fetching()).toBe(true)
+            selectPage()
+            expect(calls).toHaveLength(10)
+            expect(events()?.page).toBe(1)
+            calls[9].resolve({ ...response('second'), page: 2, total: 51, total_pages: 2 })
+            await settle()
+            expect(events()?.page).toBe(2)
+            expect(fetchError).toBe('')
+            selectPage()
+            expect(calls).toHaveLength(10)
         }
     )
 

@@ -1039,6 +1039,7 @@ export function RequestEventsDetailsCard({
     const [sortField, setSortField] = useState<SortField>('timestampMs')
     const [sortDir, setSortDir] = useState<SortDir>('desc')
     const [page, setPage] = useState(1)
+    const [pageRetry, setPageRetry] = useState(0)
     const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
     // 自动刷新需要手动开启，并且只用于滚动的最近 24 小时范围
@@ -1195,8 +1196,8 @@ export function RequestEventsDetailsCard({
         searchQuery,
     ])
     const eventsRequestSignature = useMemo(
-        () => JSON.stringify([eventsParams, refreshToken]),
-        [eventsParams, refreshToken]
+        () => JSON.stringify([eventsParams, refreshToken, pageRetry]),
+        [eventsParams, refreshToken, pageRetry]
     )
     const [previousDetailsSignature, setPreviousDetailsSignature] = useState(eventsRequestSignature)
     if (previousDetailsSignature !== eventsRequestSignature) {
@@ -2146,7 +2147,11 @@ export function RequestEventsDetailsCard({
                             if (next !== eventsData?.page) {
                                 rememberPage()
                             }
-                            setPage(next)
+                            if (next === page && fetchError && !fetching) {
+                                setPageRetry(prev => prev + 1)
+                            } else {
+                                setPage(next)
+                            }
                         }}
                         onPageSizeChange={setPageSize}
                     />

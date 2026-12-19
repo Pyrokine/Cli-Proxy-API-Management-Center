@@ -1748,7 +1748,11 @@ function AccountInspectionSession({
                                 if (next !== resultPage) {
                                     rememberPage()
                                 }
-                                setPage(next)
+                                if (next === page && resultsRead?.error && !resultsRead.loading) {
+                                    void fetchResults()
+                                } else {
+                                    setPage(next)
+                                }
                             }}
                             onPageSizeChange={setPageSize}
                         />

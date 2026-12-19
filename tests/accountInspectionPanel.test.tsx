@@ -2,7 +2,7 @@ import { buildProviderHealthRows } from '@/components/credentials/providerHealth
 import type { AccountInspectionSchedule } from '@/services/api/accountInspection'
 import { apiClient } from '@/services/api/client'
 import { quotaApi, type QuotaRefreshTask } from '@/services/api/quota'
-import { expect, spyOn, test } from 'bun:test'
+import { expect, mock, spyOn, test } from 'bun:test'
 import assert from 'node:assert/strict'
 import React, { type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -191,6 +191,49 @@ test('the latest inspection query owns rows, errors and total across delayed res
     await third
     expect(state().results.error).toBe('')
     expect(results.result()?.rows).toEqual([{ id: 'page-two' }])
+})
+
+test('selecting the failed inspection page retries once and keeps the visible rows until success', async () => {
+    const { read, state } = panelReads()
+    const retry = deferred<unknown>()
+    const getResults = mock((_query: { page: number }) => retry.promise)
+        .mockResolvedValueOnce({ results: [{ id: 'first' }], total: 41 })
+        .mockRejectedValueOnce(new Error('Read failed'))
+    const results = resultFetcher(read, getResults)
+    let retryRequest: Promise<void> | undefined
+    const select = () =>
+        sourceExpression<(page: number) => void>(
+            panel,
+            node =>
+                ts.isArrowFunction(node) &&
+                ts.isJsxExpression(node.parent) &&
+                ts.isJsxAttribute(node.parent.parent) &&
+                node.parent.parent.name.getText() === 'onPageChange',
+            {
+                page: results.query.current.page,
+                resultPage: results.result()?.query.page,
+                resultsRead: state().results,
+                rememberPage: noop,
+                setPage: noop,
+                fetchResults: () => {
+                    retryRequest = results.fetch()
+                },
+            }
+        )(2)
+    await results.fetch()
+    results.query.current = { filters: results.query.current.filters, page: 2 }
+    await results.fetch()
+    expect(state().results.error).toBe('Read failed')
+    select()
+    select()
+    expect(getResults.mock.calls).toEqual([[{ page: 1 }], [{ page: 2 }], [{ page: 2 }]])
+    expect(results.result()?.query.page).toBe(1)
+    retry.resolve({ results: [{ id: 'second' }], total: 41 })
+    await retryRequest
+    expect(results.result()?.query.page).toBe(2)
+    expect(state().results.error).toBe('')
+    select()
+    expect(getResults.mock.calls).toEqual([[{ page: 1 }], [{ page: 2 }], [{ page: 2 }]])
 })
 
 test('polling and save failure keep the draft; the schedule toggle changes only the saved flag', async () => {
