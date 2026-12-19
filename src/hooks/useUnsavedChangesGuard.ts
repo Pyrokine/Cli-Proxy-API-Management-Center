@@ -59,7 +59,7 @@ const removeGuard = (id: number) => {
 }
 
 function UnsavedChangesBlocker({ activeGuard }: { activeGuard: GuardEntry }) {
-    const { showConfirmation } = useNotificationStore()
+    const showConfirmation = useNotificationStore(state => state.showConfirmation)
     const lastBlockedRef = useRef('')
     const blocker = useBlocker(activeGuard.shouldBlock)
 
@@ -185,6 +185,7 @@ export function useUnsavedChangesGuard(options: UseUnsavedChangesGuardOptions) {
 
         const handleBeforeUnload = (event: BeforeUnloadEvent) => {
             event.preventDefault()
+            // 旧版浏览器还需要非空的 returnValue 才会提示用户保存草稿
             event.returnValue = '1'
         }
 

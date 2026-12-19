@@ -13,7 +13,6 @@ import {
 } from '@/pages/pluginReleaseVersions'
 import {
     buildRepositoryURL,
-    findPluginStoreUpdate,
     getPluginConfirmToken,
     getPluginLogo,
     getPluginStoreDisplay,
@@ -188,13 +187,20 @@ function mutate(flow: ReturnType<typeof management>, action: (typeof mutationAct
 }
 
 const releaseVersions = [{ tagName: 'v1.0.0', name: 'Fixture', prerelease: false }]
+const pluginVersionMatches = sourceInitializer(storePage, 'pluginVersionMatches', {
+    normalizePluginVersion: sourceInitializer(storePage, 'normalizePluginVersion', {}),
+})
 
 function store() {
     const current = context()
     const list = mock(async () => listing)
     const install = mock(async () => installResult)
     const releases = mock(async () => releaseVersions)
-    const poll = mock(async () => ({ response: listing, plugin: entry, timedOut: false }))
+    const poll = mock(async (_id: string, _sourceId: string, matches: (plugin: PluginStoreEntry) => boolean) => ({
+        response: listing,
+        plugin: entry,
+        timedOut: !matches(entry),
+    }))
     const scope = {
         ...current.scope,
         pluginStoreApi: { list, install },
@@ -217,8 +223,7 @@ function store() {
         getGitHubRepositorySlug,
         isValidManualReleaseTag,
         storeEntryKey: (item: PluginStoreEntry) => item.store_id || `${item.source_id}/${item.id}`,
-        // noinspection JSUnusedGlobalSymbols
-        pluginVersionMatches: (left: string, right: string) => left.replace(/^v/i, '') === right.replace(/^v/i, ''),
+        pluginVersionMatches,
         installEntry: entry,
         installVersion: 'v1.0.0',
         installingKey: '',
@@ -421,7 +426,6 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
         storeEntryKey: sourceInitializer(storePage, 'storeEntryKey', { pluginStoreEntryKey }),
         safePluginStoreLink,
         getPluginStoreDisplay,
-        findPluginStoreUpdate,
         formatPluginVersion: sourceInitializer(storePage, 'formatPluginVersion', {
             normalizePluginVersion: (value: string) => value,
         }),
@@ -1008,6 +1012,8 @@ describe('plugin store connection ownership', () => {
             expect.objectContaining({ signal: expect.any(AbortSignal) })
         )
         expect(flow.poll).toHaveBeenCalledTimes(2)
+        const matchesInstall = flow.poll.mock.calls[0][2]
+        expect(matchesInstall({ ...entry, installed_version: '0.9.0' })).toBe(false)
         expect(flow.writes.clearConfigCache).toHaveBeenCalledTimes(1)
         expect(flow.writes.notifyPluginResourcesChanged).toHaveBeenCalledTimes(1)
         expect(flow.writes.showNotification).toHaveBeenCalledWith('plugin_store.update_success', 'success')
@@ -1018,9 +1024,11 @@ describe('plugin store connection ownership', () => {
         ['installed version', { installed_version: 'v0.9.0' }],
         ['source URL', { source_url: 'https://alternate.invalid/' }],
     ] as const) {
-        test(`rejects an update reviewed before the ${field} changed`, () => {
+        test(`rejects an update reviewed before the ${field} changed`, async () => {
             const flow = store()
-            expect(flow.runInstall({ ...entry, ...changed }, true)).rejects.toThrow('plugin_store.update_unavailable')
+            await expect(flow.runInstall({ ...entry, ...changed }, true)).rejects.toThrow(
+                'plugin_store.update_unavailable'
+            )
             expect(flow.install).not.toHaveBeenCalled()
             expect(flow.poll).not.toHaveBeenCalled()
             expect(flow.writes.showNotification).toHaveBeenLastCalledWith('plugin_store.update_unavailable', 'warning')
@@ -1116,7 +1124,7 @@ describe('plugin store connection ownership', () => {
     test('current installation failures still reject and display their error', async () => {
         const flow = store()
         flow.install.mockRejectedValue(new Error('Fixture install failed'))
-        expect(flow.runInstall(entry, false)).rejects.toThrow('Fixture install failed')
+        await expect(flow.runInstall(entry, false)).rejects.toThrow('Fixture install failed')
         expect(flow.writes.showNotification).toHaveBeenCalledWith('Fixture install failed', 'error')
         expect(flow.writes.setInstallingKey).toHaveBeenLastCalledWith('')
     })
@@ -1267,7 +1275,7 @@ describe('plugin install polling connection ownership', () => {
     test('a supplied old install generation is rejected before requesting another server', async () => {
         const flow = polling()
         flow.change()
-        expect(
+        await expect(
             flow.callback(entry.id, entry.source_id, () => true, undefined, undefined, undefined, 1)
         ).rejects.toMatchObject({ name: 'AbortError' })
         expect(flow.list).not.toHaveBeenCalled()
@@ -1280,7 +1288,7 @@ describe('plugin install polling connection ownership', () => {
         const pending = flow.callback(entry.id, entry.source_id, predicate)
         flow.change()
         response.resolve(listing)
-        expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+        await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
         expect(predicate).not.toHaveBeenCalled()
         expect(flow.list).toHaveBeenCalledTimes(1)
     })
@@ -1295,14 +1303,14 @@ describe('plugin install polling connection ownership', () => {
         await flow.timerReady.promise
         flow.change()
         flow.scheduled[0]()
-        expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+        await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
         expect(flow.list).toHaveBeenCalledTimes(1)
     })
     test('explicit cancellation before the first request remains effective', async () => {
         const flow = polling()
         const controller = new AbortController()
         controller.abort()
-        expect(
+        await expect(
             flow.callback(entry.id, entry.source_id, () => true, undefined, undefined, controller.signal)
         ).rejects.toMatchObject({ name: 'AbortError' })
         expect(flow.list).not.toHaveBeenCalled()

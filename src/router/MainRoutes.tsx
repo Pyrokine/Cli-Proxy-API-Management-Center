@@ -21,6 +21,7 @@ import { PluginResourcePage } from '@/pages/PluginResourcePage'
 import { PluginStorePage } from '@/pages/PluginStorePage'
 import { SystemPage } from '@/pages/SystemPage'
 import { UsagePage } from '@/pages/UsagePage'
+import { memo, useMemo } from 'react'
 import { type Location, useRoutes } from 'react-router'
 
 const buildMainRoutes = (pluginsFeatureEnabled: boolean) => [
@@ -93,12 +94,13 @@ const buildMainRoutes = (pluginsFeatureEnabled: boolean) => [
     { path: '*', element: <NotFoundPage /> },
 ]
 
-export function MainRoutes({
+export const MainRoutes = memo(function MainRoutes({
     location,
     pluginsFeatureEnabled,
 }: {
     location?: Location
     pluginsFeatureEnabled: boolean
 }) {
-    return useRoutes(buildMainRoutes(pluginsFeatureEnabled), location)
-}
+    const routes = useMemo(() => buildMainRoutes(pluginsFeatureEnabled), [pluginsFeatureEnabled])
+    return useRoutes(routes, location)
+})

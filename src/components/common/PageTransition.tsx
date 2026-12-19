@@ -1,8 +1,8 @@
 import type { AnimationPlaybackControlsWithThen } from 'motion-dom'
 import { animate } from 'motion/mini'
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { memo, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { type Location, useLocation } from 'react-router'
-import { type LayerStatus, PageTransitionLayerContext } from './PageTransitionLayer'
+import { layerContextValues, type LayerStatus, PageTransitionLayerContext } from './PageTransitionLayer'
 import './PageTransition.scss'
 
 interface PageTransitionProps {
@@ -151,7 +151,7 @@ function animateTransitionLayers({
 
 const getLayerKey = (location: Location) => `${location.key}:${location.pathname}${location.search}${location.hash}`
 
-export function PageTransition({
+export const PageTransition = memo(function PageTransition({
     location: controlledLocation,
     render,
     getRouteOrder,
@@ -382,7 +382,7 @@ export function PageTransition({
                         inert={isExiting}
                         ref={isExiting ? exitingLayerRef : currentLayerRef}
                     >
-                        <PageTransitionLayerContext.Provider value={{ status: layer.status }}>
+                        <PageTransitionLayerContext.Provider value={layerContextValues[layer.status]}>
                             {render(renderLocation)}
                         </PageTransitionLayerContext.Provider>
                     </div>
@@ -390,4 +390,4 @@ export function PageTransition({
             })}
         </div>
     )
-}
+})

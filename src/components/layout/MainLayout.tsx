@@ -28,7 +28,7 @@ import { LANGUAGE_LABEL_KEYS, LANGUAGE_ORDER } from '@/utils/constants'
 import { isSupportedLanguage } from '@/utils/language'
 import { ReactNode, SVGProps, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { NavLink, useLocation } from 'react-router'
+import { type Location, NavLink, useLocation } from 'react-router'
 
 const sidebarIcons: Record<string, ReactNode> = {
     dashboard: <IconSidebarDashboard size={18} />,
@@ -200,7 +200,7 @@ const THEME_CARDS: Array<{
 
 export function MainLayout() {
     const { t } = useTranslation()
-    const { showNotification } = useNotificationStore()
+    const showNotification = useNotificationStore(state => state.showNotification)
     const location = useLocation()
     const providerModal = resolveProviderEditModalState(location.state, location.pathname)
     const pageLocation = providerModal?.backgroundLocation ?? location
@@ -617,9 +617,13 @@ export function MainLayout() {
         [t, config?.loggingToFile, pluginsFeatureEnabled, credentialsCount]
     )
     const navItems = useMemo(() => navSections.flatMap(section => section.items), [navSections])
+    const renderRoutes = useCallback(
+        (location: Location) => <MainRoutes location={location} pluginsFeatureEnabled={pluginsFeatureEnabled} />,
+        [pluginsFeatureEnabled]
+    )
+    const navOrder = useMemo(() => navItems.map(item => item.path), [navItems])
     const getRouteOrder = useCallback(
         (pathname: string) => {
-            const navOrder = navItems.map(item => item.path)
             const trimmedPath = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
             const normalizedPath = trimmedPath === '/dashboard' ? '/' : trimmedPath
 
@@ -661,7 +665,7 @@ export function MainLayout() {
             const nestedIndex = navOrder.findIndex(path => path !== '/' && normalizedPath.startsWith(`${path}/`))
             return nestedIndex === -1 ? null : nestedIndex
         },
-        [navItems]
+        [navOrder]
     )
 
     const getTransitionVariant = useCallback((fromPathname: string, toPathname: string) => {
@@ -950,9 +954,7 @@ export function MainLayout() {
                     <main className={`main-content${isLogsPage ? ' main-content-logs' : ''}`}>
                         <PageTransition
                             location={pageLocation}
-                            render={location => (
-                                <MainRoutes location={location} pluginsFeatureEnabled={pluginsFeatureEnabled} />
-                            )}
+                            render={renderRoutes}
                             getRouteOrder={getRouteOrder}
                             getTransitionVariant={getTransitionVariant}
                             getScrollContainer={getPageScrollContainer}

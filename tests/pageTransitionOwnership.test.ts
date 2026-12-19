@@ -1,3 +1,4 @@
+import { layerContextValues } from '@/components/common/PageTransitionLayer'
 import { expect, test } from 'bun:test'
 import React, { type ReactElement } from 'react'
 import type { Location } from 'react-router'
@@ -83,6 +84,7 @@ test('only the exiting layer is hidden and inert', () => {
         (node, tree) => ts.isArrowFunction(node) && node.parent.getText(tree).startsWith('layers.map('),
         {
             React,
+            layerContextValues,
             PageTransitionLayerContext: React.createContext({} as Pick<Layer, 'status'>),
             location: config,
             locationMatchesCurrentLayer: true,

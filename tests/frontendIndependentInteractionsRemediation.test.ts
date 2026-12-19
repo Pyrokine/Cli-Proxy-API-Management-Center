@@ -719,6 +719,10 @@ test('provider fields opt out of password managers and management login keeps sa
     expect(html).toContain('data-lpignore="true"')
     expect(html).toContain('data-1p-ignore="true"')
     for (const showKey of [false, true]) {
+        let visible = showKey
+        const setShowKey = (update: (value: boolean) => boolean) => {
+            visible = update(visible)
+        }
         const element = sourceExpression<React.ReactElement<React.ComponentProps<typeof Input>>>(
             'pages/LoginPage.tsx',
             (node, tree) =>
@@ -742,8 +746,7 @@ test('provider fields opt out of password managers and management login keeps sa
                 displayedError: '',
                 // noinspection JSUnusedGlobalSymbols
                 setManagementKey: () => {},
-                // noinspection JSUnusedGlobalSymbols
-                setShowKey: () => {},
+                setShowKey,
             }
         )
         const login = renderToStaticMarkup(element)
@@ -753,6 +756,9 @@ test('provider fields opt out of password managers and management login keeps sa
         expect(login).toContain('value="synthetic-management-key"')
         expect(login).not.toContain('data-lpignore')
         expect(login).not.toContain('data-1p-ignore')
+        const toggle = element.props.rightElement as React.ReactElement<{ onClick: () => void }>
+        toggle.props.onClick()
+        expect(visible).toBe(!showKey)
     }
     const openAI = readFileSync(new URL('../src/pages/AiProvidersOpenAIEditPage.tsx', import.meta.url), 'utf8')
     expect(openAI).toMatch(/\bdata-lpignore\s*=\s*(?<quote>['"])true\k<quote>/)
@@ -981,7 +987,7 @@ test(
         load = async () => {
             throw new Error('runtime list failed')
         }
-        expect(
+        await expect(
             waitForState(
                 'synthetic',
                 () => true,
@@ -992,7 +998,7 @@ test(
             current = false
             return { plugins_enabled: true, plugins_dir: '', plugins: [pluginFixture] }
         }
-        expect(
+        await expect(
             waitForState(
                 'synthetic',
                 () => true,
@@ -1227,8 +1233,6 @@ test('date consumers trim submillisecond precision before using a precision-limi
         Date: PrecisionLimitedDate,
         // noinspection JSUnusedGlobalSymbols
         getEffectiveTimezone: () => 'UTC',
-        // noinspection JSUnusedGlobalSymbols
-        resolveDefaultLocale: () => 'en-US',
     }
     const formatDateTime = sourceCallback<(value: string, locale: string) => string>(
         'utils/format.ts',

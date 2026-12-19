@@ -178,7 +178,7 @@ describe('management authentication lifecycle', () => {
         expect(loginPageSource).toContain('disabled={insecureStorage}')
         expect(loginPageSource).toContain("t('login.storage_clear_failed')")
         const noticeRequest = loginPageSource.search(
-            /rateLimitsApi\s*\.getStatus\(\{ consumeFailedLoginNotices: true \}\)/
+            /rateLimitsApi\s*\.getStatus\(\{ consumeFailedLoginNotices: true }\)/
         )
         const successNotice = loginPageSource.lastIndexOf("showNotification(t('common.connected_status'), 'success')")
         expect(noticeRequest).toBeGreaterThanOrEqual(0)

@@ -19,7 +19,6 @@ async function loginError(body: Record<string, unknown>, headers: Record<string,
     const Client = apiClient.constructor as new () => typeof apiClient
     try {
         await new Client().createManagementSession('https://login-recovery.invalid', 'synthetic-management-key')
-        throw new Error('Expected the synthetic login to be rate limited')
     } catch (error: unknown) {
         expect(transport).toHaveBeenCalledTimes(1)
         expect((error as ApiError).status).toBe(429)
@@ -27,6 +26,7 @@ async function loginError(body: Record<string, unknown>, headers: Record<string,
     } finally {
         globalThis.fetch = originalFetch
     }
+    throw new Error('Expected the synthetic login to be rate limited')
 }
 
 describe('management login recovery countdown', () => {

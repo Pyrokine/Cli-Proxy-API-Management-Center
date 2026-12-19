@@ -1649,13 +1649,25 @@ async function runTransientDenialReloadScenario(): Promise<void> {
     const freshModuleUrl = new URL('../../src/stores/useAuthStore.ts', import.meta.url)
     freshModuleUrl.searchParams.set('reload', 'transient-denial')
     const { useAuthStore: freshAuthStore } = await import(freshModuleUrl.href)
+    assert.notEqual(freshAuthStore, useAuthStore)
     await freshAuthStore.persist.rehydrate()
-
+    assert.equal(sessionStorage.getItem('cli-proxy-auth:invalidated'), 'true')
     assert.equal(await freshAuthStore.getState().restoreSession(), false)
     assert.equal(fetchCallCount, 0)
     assert.equal(freshAuthStore.getState().sessionToken, '')
     assert.equal(freshAuthStore.getState().isAuthenticated, false)
-    assert.equal(sessionStorage.getItem('cli-proxy-auth:invalidated'), 'true')
+    assert.equal(freshAuthStore.getState().storageClearFailed, false)
+    assert.equal(freshAuthStore.getState().sessionRestoreStatus, 'failed')
+    assert.equal(localStorage.getItem('isLoggedIn'), null)
+    for (const key of AUTH_STORAGE_KEYS) {
+        assert.equal(localStorage.getItem(key), null)
+        assert.equal(sessionStorage.getItem(key), null)
+    }
+    assert.equal(sessionStorage.getItem('cli-proxy-auth:invalidated'), null)
+    assert.equal(
+        [...cookies.keys()].some(name => name.startsWith('cpam_auth_invalidated_')),
+        false
+    )
 }
 
 async function runIntentFailsAfterSharedLogin(): Promise<void> {
