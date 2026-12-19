@@ -66,20 +66,22 @@ export function NotificationCenter() {
 
     const pageSizes = [5, 10, 20]
     const maxBadgeCount = 99
-    const { currentItems, currentPage, pageSize, goToPage, setPageSize } = usePagination(
+    const { currentItems, currentPage, pageSize, viewportProps, goToPage, setPageSize } = usePagination(
         persistentNotifications,
         pageSizes[0]
     )
     const count = unreadCount()
-    const wrapperRef = useRef<HTMLDivElement>(null)
+    const insideMouseDownRef = useRef<MouseEvent | null>(null)
 
-    // 点击外部关闭面板
+    // 分页下拉选项通过 Portal 渲染，React 仍会把事件传给通知面板
     useEffect(() => {
         if (!panelOpen) {
             return undefined
         }
-        const handler = (e: MouseEvent) => {
-            if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        const handler = (event: MouseEvent) => {
+            const clickedInside = insideMouseDownRef.current === event
+            insideMouseDownRef.current = null
+            if (!clickedInside) {
                 closePanel()
             }
         }
@@ -95,7 +97,14 @@ export function NotificationCenter() {
     )
 
     return (
-        <div className={styles.wrapper} ref={wrapperRef}>
+        <div
+            className={styles.wrapper}
+            onMouseDown={event => {
+                if (panelOpen) {
+                    insideMouseDownRef.current = event.nativeEvent
+                }
+            }}
+        >
             <Button
                 variant="ghost"
                 size="sm"
@@ -134,7 +143,7 @@ export function NotificationCenter() {
                             </Button>
                         </div>
                     </div>
-                    <div className={styles.panelBody}>
+                    <div className={styles.panelBody} {...viewportProps}>
                         {persistentNotifications.length === 0 ? (
                             <div className={styles.empty}>{t('notifications.empty')}</div>
                         ) : (

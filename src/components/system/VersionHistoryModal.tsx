@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/Button'
 import { IconDownload, IconExternalLink } from '@/components/ui/icons'
 import { Modal } from '@/components/ui/Modal'
 import { Pagination } from '@/components/ui/Pagination'
+import { usePageViewport } from '@/hooks/usePagination'
 import { apiClient } from '@/services/api/client'
 import type { Release, ReleasesTarget } from '@/services/api/releases'
 import { releasesApi } from '@/services/api/releases'
@@ -93,12 +94,8 @@ function extractBreakingHints(body: string): string[] {
     return hints
 }
 
-/** Classify a release body line into features / fixes / other for side-by-side display. */
-interface ReleaseSections {
-    features: string[]
-    fixes: string[]
-    other: string[]
-}
+type ReleaseLine = string | { heading: string }
+type ReleaseSections = Record<'features' | 'fixes' | 'other', ReleaseLine[]>
 
 const FEATURE_SECTION_PATTERN = new RegExp(
     String.raw`^(?:#+\s*)?(?:features?|enhancements?|` +
@@ -110,27 +107,40 @@ const FIX_SECTION_PATTERN = /^(?:#+\s*)?(?:fix(?:es)?|bug\s*fix(?:es)?|修复|�
 
 function classifyReleaseBody(body: string): ReleaseSections {
     const sections: ReleaseSections = { features: [], fixes: [], other: [] }
-    if (!body) {
-        return sections
-    }
-    let bucket: keyof ReleaseSections = 'other'
+    let column = sections.other
+    let language = ''
+    let heading = ''
     for (const raw of body.split('\n')) {
         const line = raw.trimEnd()
-        if (/^#{1,6}\s+/.test(line)) {
-            const heading = line.replace(/^#+\s+/, '')
-            if (FEATURE_SECTION_PATTERN.test(heading)) {
-                bucket = 'features'
-            } else if (FIX_SECTION_PATTERN.test(heading)) {
-                bucket = 'fixes'
+        const title = line.match(/^(#{1,6})\s+(.+)/)
+        if (title) {
+            const [, level, name] = title
+            if (level.length <= 3) {
+                language = /^(English|简体中文|繁體中文|中文|Русский)$/i.test(name) ? name : ''
+            }
+            if (FEATURE_SECTION_PATTERN.test(name)) {
+                column = sections.features
+            } else if (FIX_SECTION_PATTERN.test(name)) {
+                column = sections.fixes
             } else {
-                bucket = 'other'
+                column = sections.other
             }
-        } else {
-            const content = line.replace(/^\s*[-*•]\s*/, '').trim()
-            if (content) {
-                sections[bucket].push(content)
-            }
+            heading = column === sections.other && name !== language && !/^v\d/.test(name) ? name : language
+            continue
         }
+        const content = line.replace(/^\s*[-*•]\s*/, '').trim()
+        if (!content) {
+            continue
+        }
+        const last = column[column.length - 1]
+        if (heading) {
+            column.push({ heading })
+            heading = ''
+        } else if (typeof last === 'string' && /^\s+/.test(line) && !/^\s+(?:[-*•]|\d+\.)\s/.test(line)) {
+            column[column.length - 1] = `${last} ${content}`
+            continue
+        }
+        column.push(content)
     }
     return sections
 }
@@ -399,6 +409,14 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
     const safePageIndex = Math.min(pageIndex, totalPages - 1)
     const pageReleases = sortedReleases.slice(safePageIndex * PAGE_SIZE, (safePageIndex + 1) * PAGE_SIZE)
     const totalReleases = sortedReleases.length
+    const canDisplayReleases = !loading && !error
+    const { viewportProps, rememberPage } = usePageViewport(
+        safePageIndex + 1,
+        PAGE_SIZE,
+        totalPages > 1,
+        previousView,
+        open && canDisplayReleases
+    )
 
     const currentParsed = useMemo(() => parseLooseSemver(currentVersion, 'release'), [currentVersion])
 
@@ -453,7 +471,6 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
     const updatePhase = updateStatus?.status ?? 'idle'
     const isUpdating = ['downloading', 'verifying', 'draining', 'replacing'].includes(updatePhase)
     const updateBlocked = isUpdating || pollingReady || Boolean(pollError || checkingVersion)
-    const canDisplayReleases = !loading && !error
 
     useEffect(() => {
         if (!open || target !== 'cpa' || !pollingReady) {
@@ -926,6 +943,40 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
         }
     }
 
+    const renderReleaseBody = (body: string) => {
+        const { features, fixes, other } = classifyReleaseBody(body)
+        const columns = [
+            { title: t('version_history.section_features', { defaultValue: 'Features' }), lines: features },
+            { title: t('version_history.section_fixes', { defaultValue: 'Fixes' }), lines: fixes },
+            { title: t('version_history.section_other', { defaultValue: 'Details' }), lines: other },
+        ].filter(column => column.lines.length)
+        if (!columns.length) {
+            return <div className={styles.releaseBody}>{body}</div>
+        }
+        return (
+            <div className={styles.releaseSections}>
+                {columns.map(({ title, lines }) => (
+                    <div key={title} className={styles.releaseColumn}>
+                        <div className={styles.columnTitle}>{title}</div>
+                        <ul className={styles.columnList}>
+                            {lines.map((item, index) =>
+                                typeof item === 'string' ? (
+                                    <li key={index} className={/^\d+\.\s/.test(item) ? styles.numbered : undefined}>
+                                        {item}
+                                    </li>
+                                ) : (
+                                    <li key={index} className={styles.sectionHeading}>
+                                        <strong>{item.heading}</strong>
+                                    </li>
+                                )
+                            )}
+                        </ul>
+                    </div>
+                ))}
+            </div>
+        )
+    }
+
     const bannerClass = [
         styles.updateBanner,
         updatePhase === 'error' && styles.updateError,
@@ -1019,7 +1070,13 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                         </span>
                     </div>
 
-                    <div className={styles.releaseList}>
+                    <div
+                        {...viewportProps}
+                        className={styles.releaseList}
+                        role="region"
+                        aria-label={targetLabel}
+                        tabIndex={totalPages > 1 ? 0 : undefined}
+                    >
                         {pageReleases.map(release => {
                             const isCurrent = isCurrentVersion(release.tag_name)
                             const breaking = extractBreakingHints(release.body)
@@ -1066,63 +1123,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                                         <div className={styles.releaseName}>{release.name}</div>
                                     )}
 
-                                    {release.body &&
-                                        (() => {
-                                            const sections = classifyReleaseBody(release.body)
-                                            const hasStructured =
-                                                sections.features.length > 0 ||
-                                                sections.fixes.length > 0 ||
-                                                sections.other.length > 0
-                                            if (hasStructured) {
-                                                return (
-                                                    <div className={styles.releaseSections}>
-                                                        {sections.features.length > 0 && (
-                                                            <div className={styles.releaseColumn}>
-                                                                <div className={styles.columnTitle}>
-                                                                    {t('version_history.section_features', {
-                                                                        defaultValue: 'Features',
-                                                                    })}
-                                                                </div>
-                                                                <ul className={styles.columnList}>
-                                                                    {sections.features.map((item, idx) => (
-                                                                        <li key={`feat-${idx}`}>{item}</li>
-                                                                    ))}
-                                                                </ul>
-                                                            </div>
-                                                        )}
-                                                        {sections.fixes.length > 0 && (
-                                                            <div className={styles.releaseColumn}>
-                                                                <div className={styles.columnTitle}>
-                                                                    {t('version_history.section_fixes', {
-                                                                        defaultValue: 'Fixes',
-                                                                    })}
-                                                                </div>
-                                                                <ul className={styles.columnList}>
-                                                                    {sections.fixes.map((item, idx) => (
-                                                                        <li key={`fix-${idx}`}>{item}</li>
-                                                                    ))}
-                                                                </ul>
-                                                            </div>
-                                                        )}
-                                                        {sections.other.length > 0 && (
-                                                            <div className={styles.releaseColumn}>
-                                                                <div className={styles.columnTitle}>
-                                                                    {t('version_history.section_other', {
-                                                                        defaultValue: 'Details',
-                                                                    })}
-                                                                </div>
-                                                                <ul className={styles.columnList}>
-                                                                    {sections.other.map((item, idx) => (
-                                                                        <li key={`other-${idx}`}>{item}</li>
-                                                                    ))}
-                                                                </ul>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                )
-                                            }
-                                            return <div className={styles.releaseBody}>{release.body}</div>
-                                        })()}
+                                    {release.body && renderReleaseBody(release.body)}
 
                                     {breaking.length > 0 && (
                                         <div className={styles.breakingSection}>
@@ -1173,7 +1174,12 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                                 total={totalReleases}
                                 page={safePageIndex + 1}
                                 pageSize={PAGE_SIZE}
-                                onPageChange={page => setPageIndex(page - 1)}
+                                onPageChange={page => {
+                                    if (page !== safePageIndex + 1) {
+                                        rememberPage()
+                                        setPageIndex(page - 1)
+                                    }
+                                }}
                             />
                         </div>
                     )}

@@ -76,8 +76,6 @@ function executeKeyAction(
         visualT: (key: string) => key,
         t: (key: string) => key,
         closeModal: noop,
-        // noinspection JSUnusedGlobalSymbols
-        makeClientId: () => 'added-key',
     }
     const handler = sourceInitializer<(keyId?: string) => void>(
         'components/config/VisualConfigEditorBlocks.tsx',

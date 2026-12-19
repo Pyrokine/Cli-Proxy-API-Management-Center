@@ -22,7 +22,7 @@ function filtered(searchQuery: string, aliases: Record<string, string> = {}) {
     return sourceInitializer<Array<{ key: string; index: number }>>(file, 'filteredKeys', {
         useMemo: (callback: () => unknown) => callback(),
         apiKeys,
-        searchQuery,
+        query: sourceInitializer<string>(file, 'query', { searchQuery }),
         aliases,
         keyLabel,
         hiddenKeyLabel,
@@ -60,6 +60,7 @@ test('the editor paginates search results with their original row indexes', () =
             node.arguments[0]?.getText(tree) === 'filteredKeys',
         {
             filteredKeys: rows,
+            query: hiddenKeyLabel.toLowerCase(),
             usePagination: (items: typeof rows, size: number) => items.slice(size),
         }
     )

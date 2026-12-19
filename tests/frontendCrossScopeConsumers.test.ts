@@ -132,7 +132,7 @@ test('release history exposes incomplete or repeated continuation instead of dec
             releases:
                 page === 1 || repeated ? Array.from({ length: 100 }, (_, index) => ({ tag_name: `v${index}` })) : [],
         }))
-        expect(load()).rejects.toThrow('version_history.pagination_incomplete')
+        await expect(load()).rejects.toThrow('version_history.pagination_incomplete')
     }
 })
 
@@ -722,7 +722,7 @@ for (const changed of [
         if (changed === 'none' || changed === 'connection') {
             await Promise.all(jobs)
         } else {
-            expect(Promise.all(jobs)).rejects.toThrow('credentials.inspection_result_outdated_retry')
+            await expect(Promise.all(jobs)).rejects.toThrow('credentials.inspection_result_outdated_retry')
         }
         expect(writes).toBe(changed === 'none' || changed === 'server_409' ? 1 : 0)
     })
@@ -770,7 +770,7 @@ test('status API preserves manual requests and sends expected_probe once without
     try {
         await authFilesApi.setStatus('synthetic.json', false, '42')
         await authFilesApi.setStatus('synthetic.json', false, '42', proof)
-        expect(authFilesApi.setStatus('synthetic.json', false, '42', proof)).rejects.toHaveProperty('status', 409)
+        await expect(authFilesApi.setStatus('synthetic.json', false, '42', proof)).rejects.toHaveProperty('status', 409)
         expect(bodies).toEqual([
             { name: 'synthetic.json', disabled: false, auth_index: '42' },
             {

@@ -849,8 +849,8 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
     const keyLabel = visualT('api_keys.input_label')
     const hiddenKeyLabel = visualT('api_keys.saved_key_hidden')
 
+    const query = searchQuery.trim().toLowerCase()
     const filteredKeys = useMemo(() => {
-        const query = searchQuery.trim().toLowerCase()
         const rows = apiKeys.map((key, index) => ({ key, index }))
         if (!query) {
             return rows
@@ -864,7 +864,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
             }
             return visible.some(text => text.toLowerCase().includes(query))
         })
-    }, [apiKeys, searchQuery, aliases, keyLabel, hiddenKeyLabel])
+    }, [apiKeys, query, aliases, keyLabel, hiddenKeyLabel])
 
     useEffect(() => {
         if (modelLimitKey === null) {
@@ -1016,9 +1016,10 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
         currentPage,
         pageSize,
         totalPages,
+        viewportProps,
         goToPage,
         setPageSize,
-    } = usePagination(filteredKeys, 20)
+    } = usePagination(filteredKeys, 20, 1, query)
 
     const validateAlias = useCallback(
         (alias: string): string | null => {
@@ -1304,7 +1305,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
             {apiKeys.length === 0 ? (
                 <div className={styles.emptyState}>{visualT('api_keys.empty')}</div>
             ) : (
-                <div className="item-list" style={{ marginTop: 4 }}>
+                <div className="item-list" style={{ marginTop: 4 }} {...viewportProps}>
                     {pagedKeys.map(item => {
                         const redacted = CONFIG_SECRET_PLACEHOLDER.test(item.key)
                         const displayKey = redacted ? hiddenKeyLabel : maskApiKey(item.key)

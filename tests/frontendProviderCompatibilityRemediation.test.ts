@@ -195,6 +195,7 @@ test('version history consumes shared pagination and presents a valid page after
     expect(safePageIndex).toBe(1)
     expect(pageReleases).toEqual(['second'])
     const selected: number[] = []
+    let remembered = 0
     const pagination = sourceExpression<
         ReactElement<{
             page: number
@@ -210,9 +211,13 @@ test('version history consumes shared pagination and presents a valid page after
         PAGE_SIZE: 1,
         // noinspection JSUnusedGlobalSymbols
         setPageIndex: (page: number) => selected.push(page),
+        rememberPage: () => ++remembered,
     })
     expect(pagination.props).toMatchObject({ page: 2, total: 2, pageSize: 1 })
+    pagination.props.onPageChange(2)
+    expect(remembered).toBe(0)
     pagination.props.onPageChange(1)
+    expect(remembered).toBe(1)
     expect(selected).toEqual([0])
 })
 

@@ -110,15 +110,13 @@ export function AuthFileExcludedModelsField({
 
     const candidateIds = useMemo(() => mergedModels.map(model => model.id), [mergedModels])
 
+    const query = search.trim().toLowerCase()
     const visibleModels = useMemo(
-        () =>
-            mergedModels.filter(model =>
-                `${model.id} ${model.display_name ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())
-            ),
-        [mergedModels, search]
+        () => mergedModels.filter(model => `${model.id} ${model.display_name ?? ''}`.toLowerCase().includes(query)),
+        [mergedModels, query]
     )
 
-    const pagination = usePagination(visibleModels)
+    const pagination = usePagination(visibleModels, undefined, undefined, JSON.stringify([identity, query]))
 
     const customRules = useMemo(() => splitExcludedModelRules(rules, candidateIds).customRules, [candidateIds, rules])
     const [ruleDraft, setRuleDraft] = useState<ExcludedModelRulesDraft | null>(null)
@@ -199,7 +197,12 @@ export function AuthFileExcludedModelsField({
                 )}
             </div>
             {visibleModels.length > 0 && (
-                <div className={styles.catalog} role="group" aria-label={t('auth_files.excluded_models_label')}>
+                <div
+                    className={styles.catalog}
+                    role="group"
+                    aria-label={t('auth_files.excluded_models_label')}
+                    {...pagination.viewportProps}
+                >
                     {pagination.currentItems.map(model => {
                         const exact = hasExcludedModelRule(rules, model.id)
                         const wildcard = isModelExcludedByWildcardRule(rules, model.id)

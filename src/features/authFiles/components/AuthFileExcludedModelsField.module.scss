@@ -23,6 +23,8 @@
 }
 
 .catalog {
+    --pagination-viewport-height: min(280px, 40dvh);
+
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: $spacing-xs $spacing-sm;

@@ -77,6 +77,11 @@
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
+
+    &[data-paged] {
+        --pagination-viewport-height: 360px;
+        flex-basis: auto;
+    }
 }
 
 .empty {

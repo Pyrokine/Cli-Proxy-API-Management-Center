@@ -631,12 +631,14 @@
         z-index: 1;
     }
 
-    &.content-logs {
-        overflow: hidden;
+    &::after {
+        content: '';
+        flex: 0 0 30vh;
+        flex-basis: 30dvh;
+    }
 
-        @media (max-width: $breakpoint-mobile) {
-            overflow: visible;
-            overflow-y: auto;
+    @media (max-width: $breakpoint-mobile) {
+        &.content-logs {
             height: auto;
         }
     }
@@ -651,9 +653,9 @@
     overflow-x: clip;
 
     &.main-content-logs {
-        flex: 1 1 auto;
-        min-height: 0;
-        overflow: hidden;
+        // 日志页保留一屏高度，工具栏和分页放不下时随页面向下延伸
+        flex: 0 0 100%;
+        min-height: min-content;
 
         @media (max-width: $breakpoint-mobile) {
             flex: 0 0 auto;

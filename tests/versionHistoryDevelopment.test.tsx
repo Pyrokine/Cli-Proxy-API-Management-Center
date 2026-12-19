@@ -324,10 +324,12 @@ function harness({
         useRef: (value: unknown) => {
             const index = refIndex
             ++refIndex
-            return (refs[index] ??= { current: value })
+            refs[index] ??= { current: value }
+            return refs[index]
         },
         useMemo: (callback: () => unknown) => callback(),
         useCallback: (callback: unknown) => callback,
+        usePageViewport: () => ({ viewportProps: {}, rememberPage: () => {} }),
         useEffect: (callback: () => (() => void) | void, dependencies: unknown[]) => {
             if (dependencies.length === 0) {
                 unmountCleanup = callback() ?? undefined
@@ -505,6 +507,36 @@ for (const previous of ['panel', 'cpa'] as const) {
         expect(view.panelUpdate).not.toHaveBeenCalled()
     })
 }
+
+test('version history keeps category labels, numbering and wrapped list items in both languages', () => {
+    const releaseBody = [
+        '### English',
+        '#### Features',
+        '1. Show request counts',
+        '   and success rates',
+        '#### Bug Fixes',
+        '1. Restore the page',
+        '#### Dependencies',
+        '1. Update Bun',
+        '#### Compatibility and installation',
+        '1. Install the server first',
+        '### 简体中文',
+        '#### 功能',
+        '1. 显示请求数与成功率',
+        '#### 修复',
+        '1. 恢复页码',
+        '#### 依赖',
+        '1. 更新 Bun',
+        '#### 兼容性与安装',
+        '1. 先安装服务端',
+    ].join('\n')
+    const { markup } = harness({ releaseBody })
+    expect(markup).toContain('1. Show request counts and success rates')
+    expect(markup).toMatch(/English.*1\. Show request counts.*简体中文.*1\. 显示请求数与成功率/)
+    expect(markup).toMatch(/English.*1\. Restore the page.*简体中文.*1\. 恢复页码/)
+    expect(markup).toMatch(/Dependencies.*1\. Update Bun.*Compatibility and installation.*1\. Install the server first/)
+    expect(markup).toMatch(/依赖.*1\. 更新 Bun.*兼容性与安装.*1\. 先安装服务端/)
+})
 
 async function openInstall(view: ReturnType<typeof harness>, label = '安装') {
     const button = view.action(label)
@@ -1148,6 +1180,7 @@ describe('release confirmation contracts', () => {
     })
 
     test('uses the single published requirement instead of the version mentioned in legacy prose', async () => {
+        const requiredVersion = 'v8.0.23-aug.7'
         const view = harness({
             target: 'panel',
             targetVersion: 'v1.26.0-aug.7',
@@ -1155,12 +1188,12 @@ describe('release confirmation contracts', () => {
             locale: 'en',
             releaseBody: [
                 '- The minimum backend version for the management panel remains `8.0.23-aug.1` in older builds',
-                '- Required server: CLIProxyAPI v8.0.23-aug.7',
+                `- Required server: CLIProxyAPI ${requiredVersion}`,
             ].join('\r\n'),
         })
         expect((await openInstall(view, 'Install')).confirmDisabled).toBe(true)
         const popup = view.confirmationView()
-        expect(popup.markup).toContain('Required server</span>' + '<span class="confirmValue">v8.0.23-aug.7</span>')
+        expect(popup.markup).toContain(`Required server</span><span class="confirmValue">${requiredVersion}</span>`)
         await popup.confirm?.onClick?.()
         expect(view.panelUpdate).not.toHaveBeenCalled()
     })

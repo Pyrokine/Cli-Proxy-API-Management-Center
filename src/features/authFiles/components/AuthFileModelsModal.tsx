@@ -40,7 +40,7 @@ export function AuthFileModelsModal({ file, onClose }: { file: AuthFileItem | nu
     const identity = `${generation}:${file ? authFileSelectionKey(file) : ''}`
     const current =
         state.identity === identity ? state : { identity, models: [], loading: true, error: null, unsupported: false }
-    const pagination = usePagination(current.models)
+    const pagination = usePagination(current.models, undefined, undefined, identity)
     const provider = normalizeAuthFileProvider(String(file?.provider || file?.type || ''))
     const rules = [...(excluded?.[provider] ?? []), ...(file?.excludedModels ?? [])]
 
@@ -125,7 +125,7 @@ export function AuthFileModelsModal({ file, onClose }: { file: AuthFileItem | nu
     } else {
         content = (
             <>
-                <div className={styles.modelsList}>
+                <div className={styles.modelsList} {...pagination.viewportProps}>
                     {pagination.currentItems.map(model => {
                         const disabled = isModelExcludedByRules(rules, model.id)
                         return (

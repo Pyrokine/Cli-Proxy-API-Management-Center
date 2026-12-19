@@ -1,11 +1,21 @@
 @use '../../styles/variables' as *;
 
 .historyModal {
-    max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 48px);
 
     :global(.modal-body) {
         max-height: calc(100vh - 180px);
         overflow: auto;
+
+        &:has(> .releaseList[data-paged]) {
+            display: flex;
+            flex-direction: column;
+            max-height: none;
+
+            > :not(.releaseList) {
+                flex: none;
+            }
+        }
     }
 }
 
@@ -111,11 +121,19 @@
     border: 1px solid var(--border-color);
     border-radius: $radius-md;
     overflow: hidden;
+
+    &[data-paged] {
+        min-height: 96px;
+        overflow: auto;
+        overscroll-behavior: contain;
+    }
 }
 
 .releaseItem {
+    flex: none;
     padding: $spacing-md;
     border-bottom: 1px solid var(--border-color);
+    overflow-wrap: anywhere;
 
     &:last-child {
         border-bottom: none;
@@ -410,5 +428,19 @@
 
     li {
         margin-bottom: 2px;
+    }
+
+    .numbered,
+    .sectionHeading {
+        margin-left: -$spacing-md;
+        list-style: none;
+    }
+
+    .sectionHeading {
+        color: var(--text-primary);
+
+        &:not(:first-child) {
+            margin-top: $spacing-sm;
+        }
     }
 }
