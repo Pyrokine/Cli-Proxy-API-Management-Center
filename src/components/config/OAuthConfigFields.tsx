@@ -32,7 +32,8 @@ export function OAuthConfigFields({
     onChange,
 }: OAuthConfigFieldsProps) {
     const { t } = useTranslation()
-    const { showConfirmation, showNotification } = useNotificationStore()
+    const showConfirmation = useNotificationStore(state => state.showConfirmation)
+    const showNotification = useNotificationStore(state => state.showNotification)
     const vertexOpenAPIAvailable = useAuthStore(state => state.serverFeatures.vertex_oauth_openapi === true)
     const [channel, setChannel] = useState('')
     const [renameDraft, setRenameDraft] = useState<{

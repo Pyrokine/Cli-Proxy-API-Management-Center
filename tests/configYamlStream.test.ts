@@ -1,7 +1,7 @@
 import { decodeVisualConfigYaml, encodeVisualConfigYaml } from '@/hooks/visualConfigCodec'
+import { yamlConfigField } from '@/hooks/visualConfigFields'
 import { ConfigEditorRevisionState } from '@/pages/configEditorRevision'
 import { findYamlFieldRange } from '@/pages/configYamlSearch'
-import { yamlConfigField } from '@/hooks/visualConfigFields'
 import { apiClient } from '@/services/api/client'
 import { configFileApi } from '@/services/api/configFile'
 import {
@@ -90,7 +90,9 @@ test('unedited archives adopt the latest server suffix and competing archive edi
 
 test('archive expansion limits are checked before a full configuration write', () => {
     const source =
-        'debug: true\n---\na: &a [a,a,a,a,a,a,a,a,a,a]\nb: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a,*a]\nc: [*b,*b,*b,*b,*b,*b,*b,*b,*b,*b]\n'
+        'debug: true\n---\na: &a [a,a,a,a,a,a,a,a,a,a]\n' +
+        'b: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a,*a]\n' +
+        'c: [*b,*b,*b,*b,*b,*b,*b,*b,*b,*b]\n'
     expect(() => validateConfigYamlStream(source)).toThrow()
 })
 
@@ -200,10 +202,14 @@ test('visual changes leave unrelated field formatting and the original final-new
 })
 
 for (const source of [
-    'routing:\r\n  strategy:   round-robin\r  session-affinity: false\n  session-affinity-ttl:   "1h"\r\nunknown: {  x: [ 1,  2 ] }',
-    'routing: { strategy:   round-robin, session-affinity: false, session-affinity-ttl: "1h" }\r\nunknown: {  x: [ 1,  2 ] }\r',
+    'routing:\r\n  strategy:   round-robin\r  session-affinity: false\n  session-affinity-ttl:   "1h"\r\n' +
+        'unknown: {  x: [ 1,  2 ] }',
+    'routing: { strategy:   round-robin, session-affinity: false, session-affinity-ttl: "1h" }\r\n' +
+        'unknown: {  x: [ 1,  2 ] }\r',
     'routing:   {  strategy:   round-robin, session-affinity:   false, session-affinity-ttl:   "1h"  }',
-    '﻿%YAML 1.2\r\n---\rrouting:\n   strategy:   round-robin\r\n   session-affinity: false   # retained\r   session-affinity-ttl:   "1h"\n... # end\r\n---\rarchived: keep\n',
+    '﻿%YAML 1.2\r\n---\rrouting:\n   strategy:   round-robin\r\n' +
+        '   session-affinity: false   # retained\r   session-affinity-ttl:   "1h"\n' +
+        '... # end\r\n---\rarchived: keep\n',
 ]) {
     test('nested scalar edits preserve every unchanged block/flow sibling and parent separator', () => {
         const loaded = decodeVisualConfigYaml(source)
@@ -214,7 +220,7 @@ for (const source of [
             loaded.apiKeysStorage,
             source
         )
-        const expected = source.replace(/session-affinity:( +)false/, 'session-affinity:$1true')
+        const expected = source.replace(/session-affinity:(?<spacing> +)false/, 'session-affinity:$<spacing>true')
         expect(output).toBe(expected)
         for (const encoding of ['utf-8-bom', 'utf-16le', 'utf-16be'] as const) {
             expect(encodeConfigYamlBytes(output, encoding)).toEqual(encodeConfigYamlBytes(expected, encoding))

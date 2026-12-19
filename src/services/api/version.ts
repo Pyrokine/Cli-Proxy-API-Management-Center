@@ -8,6 +8,7 @@ export interface ServerFeatureFlags {
     plugins?: boolean
     payload_replace?: boolean
     vertex_openapi?: boolean
+    vertex_max_context_length?: boolean
     vertex_oauth_openapi?: boolean
     credential_connection_pool?: boolean
     deployment_config_settings?: boolean
@@ -20,6 +21,7 @@ export interface ServerFeatureFlags {
     antigravity_tos_pause?: boolean
     claude_native_tool_search_override?: boolean
     copilot_oauth?: boolean
+    google_ultra_oauth?: boolean
     codex_siwc?: boolean
     oauth_targeted_relogin?: boolean
     oauth_targeted_relogin_providers?: string[]

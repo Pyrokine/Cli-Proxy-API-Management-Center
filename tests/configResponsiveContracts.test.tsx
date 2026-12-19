@@ -1,6 +1,6 @@
 import { IconCheck, IconRefreshCw, IconX } from '@/components/ui/icons'
 import { Modal } from '@/components/ui/Modal'
-import { expect, test } from 'bun:test'
+import { expect, mock, test } from 'bun:test'
 import React, { type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { compile } from 'sass'
@@ -169,6 +169,7 @@ test('shared modal focuses expanded payload text and returns focus to the invoki
 
     const input = new Element()
     const editor = new Element()
+    const focusableElements = mock(() => [editor])
     const document = {
         activeElement: input,
         // noinspection JSUnusedGlobalSymbols
@@ -201,12 +202,12 @@ test('shared modal focuses expanded payload text and returns focus to the invoki
             modalId: 'payload-modal',
             activeModalStack: ['payload-modal'],
             dialogRef: { current: { contains: (target: Element) => target === editor } },
-            // noinspection JSUnusedGlobalSymbols
-            focusableElements: () => [editor],
+            focusableElements,
         },
         'const explicitTarget'
     )()
     expect(editor.focused).toEqual([{ preventScroll: true }])
+    expect(focusableElements).not.toHaveBeenCalled()
     expect(previousFocusRef.current).toBe(input)
     sourceCallback<() => void>('components/ui/Modal.tsx', 'restoreFocus', {
         focusCapturedRef,

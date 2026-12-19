@@ -6,10 +6,10 @@ import i18n from '@/i18n'
 import type { ManagementMutationReceipt } from '@/types/api'
 import {
     activeConfigYaml,
+    type ConfigYamlEncoding,
     decodeConfigYamlBytes,
     encodeConfigYamlBytes,
     validateConfigYamlStream,
-    type ConfigYamlEncoding,
 } from '@/utils/configYaml'
 import { getOAuthModelAliasIssues } from '@/utils/oauthModelAlias'
 import { parseDocument } from 'yaml'

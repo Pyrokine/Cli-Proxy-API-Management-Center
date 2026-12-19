@@ -729,6 +729,7 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         (field): ConfigFieldSearchEntry => ({
             ...yamlFieldLabel(field),
             fieldId: field.id,
+            keywords: field.path[0] === 'google-ultra' ? ['SIWG', 'Google AI Ultra'] : undefined,
             sectionId: field.path[0] === 'remote-management' ? 'connectivity' : 'advanced',
             yamlKeys: field.path.map(String),
         })
@@ -851,11 +852,7 @@ const buildYamlSearchText = (yamlKeys: string[] = []) => {
 const SEARCH_ONLY_ENTRIES = CONFIG_FIELD_SEARCH_INDEX.filter(entry => !yamlConfigField(entry.yamlKeys?.join('.') ?? ''))
 
 function searchScore(entry: ConfigFieldSearchEntry, q: string, t: Translate): number {
-    const label = (entry.label ?? t(entry.labelKey)).toLowerCase()
-    const qualifier = entry.qualifierKey ? t(entry.qualifierKey).toLowerCase() : ''
-    const hint = entry.hintKey ? t(entry.hintKey).toLowerCase() : ''
     const path = (entry.yamlPath ?? entry.yamlKeys?.join('.') ?? '').toLowerCase()
-    const keywords = (entry.keywords ?? []).join(' ').toLowerCase()
 
     if (path === q) {
         return -2
@@ -863,19 +860,23 @@ function searchScore(entry: ConfigFieldSearchEntry, q: string, t: Translate): nu
     if (withoutSelectors(path) === q || entry.yamlKeys?.some(key => key.toLowerCase() === q)) {
         return -1
     }
+    const label = (entry.label ?? t(entry.labelKey)).toLowerCase()
     if (label.startsWith(q)) {
         return 0
     }
     if (label.includes(q)) {
         return 1
     }
-    if (qualifier.includes(q) || keywords.includes(q)) {
+    if (
+        entry.keywords?.join(' ').toLowerCase().includes(q) ||
+        (entry.qualifierKey && t(entry.qualifierKey).toLowerCase().includes(q))
+    ) {
         return 2
     }
     if (path && (matchesYamlConfigField(path, q) || buildYamlSearchText(entry.yamlKeys).includes(q))) {
         return 3
     }
-    return hint.includes(q) ? 4 : Number.POSITIVE_INFINITY
+    return entry.hintKey && t(entry.hintKey).toLowerCase().includes(q) ? 4 : Number.POSITIVE_INFINITY
 }
 
 export function searchConfigFields(

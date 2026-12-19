@@ -29,8 +29,6 @@ import {
     joinConfigYamlStream,
     splitConfigYamlStream,
 } from '@/utils/configYaml'
-import { diff } from '@codemirror/merge'
-import { ChangeSet } from '@codemirror/state'
 import { rewriteModelMetadataForYaml } from '@/utils/modelMetadata'
 import {
     getOAuthErrorRuleIssues,
@@ -38,6 +36,8 @@ import {
     OAUTH_ERROR_RULES_KEY,
     OAuthErrorRulesDraftError,
 } from '@/utils/oauthErrorRules'
+import { diff } from '@codemirror/merge'
+import { ChangeSet } from '@codemirror/state'
 import {
     type Alias,
     isAlias,
@@ -442,7 +442,7 @@ function isModelCatalogSource(value: string): boolean {
         return true
     }
     try {
-        const url = new URL(source.replace(/\[([0-9a-f:.]+)%(?:25)?[^\]]+\]/i, '[$1]'))
+        const url = new URL(source.replace(/\[(?<address>[0-9a-f:.]+)%(?:25)?[^\]]+]/i, '[$<address>]'))
         return ['http:', 'https:'].includes(url.protocol) && Boolean(url.hostname) && !url.username && !url.password
     } catch {
         return false
@@ -4011,7 +4011,11 @@ export function encodeVisualConfigYaml(
         if (alreadyDefault || alreadySaved) {
             continue
         }
-        if (!areMergeValuesEqual(latest, before)) {
+        const hiddenChanged =
+            field.statusOnly &&
+            baselineDoc &&
+            !areMergeValuesEqual(baselineDoc.getIn(field.path), originalDocument.getIn(field.path))
+        if (hiddenChanged || !areMergeValuesEqual(latest, before)) {
             throw new Error(`${id} changed on the server; reload configuration before editing it`)
         }
         // Null restores optional defaults while preserving the existing key's comments.

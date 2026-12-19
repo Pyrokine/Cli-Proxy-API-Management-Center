@@ -17,7 +17,7 @@ const authStoreSource = readFileSync(fileURLToPath(new URL('../src/stores/useAut
 const configPageSource = readFileSync(fileURLToPath(new URL('../src/pages/ConfigPage.tsx', import.meta.url)), 'utf8')
 
 describe('config section descriptors', () => {
-    test('normalizes cleanup warnings from successful config saves', () => {
+    test('normalizes cleanup warnings from successful config saves', async () => {
         expect(normalizeConfigYamlSaveResult({ cleanup_error: ' cleanup failed ' })).toEqual({
             cleanupError: 'cleanup failed',
         })
@@ -25,11 +25,14 @@ describe('config section descriptors', () => {
 
         const put = spyOn(apiClient, 'put').mockResolvedValue({ cleanup_error: 'remove failed' })
         try {
-            expect(configFileApi.saveConfigYaml('debug: true\n', '"etag-value"')).resolves.toEqual({
+            await expect(configFileApi.saveConfigYaml('debug: true\n', '"etag-value"')).resolves.toEqual({
                 cleanupError: 'remove failed',
             })
             for (const invalid of ['', '*', 'W/"weak"', '"one", "two"']) {
-                expect(configFileApi.saveConfigYaml('debug: true\n', invalid)).rejects.toHaveProperty('status', 428)
+                await expect(configFileApi.saveConfigYaml('debug: true\n', invalid)).rejects.toHaveProperty(
+                    'status',
+                    428
+                )
             }
             expect(put).toHaveBeenCalledTimes(1)
             expect(put.mock.calls[0]?.[2]?.headers?.['If-Match']).toBe('"etag-value"')

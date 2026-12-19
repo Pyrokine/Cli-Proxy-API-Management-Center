@@ -656,6 +656,19 @@ export const normalizeConfigResponse = (raw: unknown): Config => {
         return config
     }
 
+    if ('google-ultra' in raw) {
+        const ultra = raw['google-ultra']
+        const safeRaw = { ...raw }
+        delete safeRaw['google-ultra']
+        if (isRecord(ultra) && typeof ultra.configured === 'boolean') {
+            const version = ultra['client-version']
+            const clientVersion = typeof version === 'string' ? version.trim() : ''
+            const configured = ultra.configured && clientVersion !== ''
+            config.googleUltra = { configured, clientVersion }
+            safeRaw['google-ultra'] = { configured, 'client-version': clientVersion }
+        }
+        config.raw = safeRaw
+    }
     config.debug = normalizeBoolean(raw.debug)
     const proxyUrl = raw['proxy-url']
     config.proxyUrl = proxyUrl == null ? undefined : String(proxyUrl)

@@ -1,9 +1,11 @@
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
+import { configYamlParseText } from '@/utils/configYaml'
 import { Chunk } from '@codemirror/merge'
 import { Text } from '@codemirror/state'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isNode, isScalar, parseAllDocuments, visit } from 'yaml'
 import styles from './DiffModal.module.scss'
 
 type DiffModalProps = {
@@ -45,7 +47,7 @@ type DiffResult = {
 const DIFF_CONTEXT_LINES = 3
 const LINE_PREFIX: Record<UnifiedLineType, string> = { context: ' ', addition: '+', deletion: '-' }
 
-function changedLines(doc: Text, from: number, to: number, type: 'deletion' | 'addition') {
+function changedLines(doc: Text, display: string[], from: number, to: number, type: 'deletion' | 'addition') {
     if (from === to) {
         const anchor = doc.lineAt(Math.max(0, Math.min(from, doc.length)))
         const before = from === anchor.from ? anchor.number - 1 : anchor.number
@@ -61,28 +63,55 @@ function changedLines(doc: Text, from: number, to: number, type: 'deletion' | 'a
             type,
             oldNum: type === 'deletion' ? num : null,
             newNum: type === 'addition' ? num : null,
-            text: doc.line(num).text,
+            text: display[num - 1],
         }
     })
     return { before: first - 1, after: last + 1, lines }
 }
 
+function maskedConfigLines(source: string) {
+    if (!source.includes('client-')) {
+        return source.split('\n')
+    }
+    const ranges: Array<[number, number]> = []
+    for (const document of parseAllDocuments(configYamlParseText(source))) {
+        visit(document, {
+            Pair(_, { key, value }) {
+                if (
+                    isScalar(key) &&
+                    (key.value === 'client-secret' || key.value === 'client-id') &&
+                    isNode(value) &&
+                    value.range
+                ) {
+                    ranges.push([value.range[0], value.range[1]])
+                }
+            },
+        })
+    }
+    for (const [start, end] of ranges.reverse()) {
+        source = source.slice(0, start) + source.slice(start, end).replace(/[^\r\n]+/g, '••••') + source.slice(end)
+    }
+    return source.split('\n')
+}
+
 function computeUnifiedDiff(original: string, modified: string): DiffResult {
     const oldDoc = Text.of(original.split('\n'))
     const newDoc = Text.of(modified.split('\n'))
+    const oldLines = maskedConfigLines(original)
+    const newLines = maskedConfigLines(modified)
     const contextLines = (oldStart: number, newStart: number, count: number) =>
         Array.from({ length: count }, (_, offset): UnifiedLine => ({
             type: 'context',
             oldNum: oldStart + offset,
             newNum: newStart + offset,
-            text: oldDoc.line(oldStart + offset).text,
+            text: oldLines[oldStart + offset - 1],
         }))
 
     let additions = 0
     let deletions = 0
     const hunks: Hunk[] = Chunk.build(oldDoc, newDoc).map(chunk => {
-        const old = changedLines(oldDoc, chunk.fromA, chunk.toA, 'deletion')
-        const next = changedLines(newDoc, chunk.fromB, chunk.toB, 'addition')
+        const old = changedLines(oldDoc, oldLines, chunk.fromA, chunk.toA, 'deletion')
+        const next = changedLines(newDoc, newLines, chunk.fromB, chunk.toB, 'addition')
         const before = Math.min(DIFF_CONTEXT_LINES, old.before, next.before)
         const after = Math.min(DIFF_CONTEXT_LINES, oldDoc.lines - old.after + 1, newDoc.lines - next.after + 1)
         const oldCount = old.lines.length + before + after

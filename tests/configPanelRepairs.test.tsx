@@ -14,14 +14,16 @@ import {
 import { listYamlConfigFields, VISUAL_YAML_FIELDS, yamlConfigField } from '@/hooks/visualConfigFields'
 import i18n from '@/i18n'
 import { findYamlFieldRange, findYamlSearchMatch } from '@/pages/configYamlSearch'
+import { normalizeConfigResponse } from '@/services/api/transformers'
 import type { ServerFeatureFlags } from '@/services/api/version'
 import type { RequestScopedErrorRule } from '@/types'
 import type { VisualConfigRuntimeInfo, VisualConfigValues } from '@/types/visualConfig'
+import { configYamlParseText } from '@/utils/configYaml'
 import { EditorState } from '@codemirror/state'
 import { expect, mock, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
-import { isMap, isSeq, parse, parseDocument } from 'yaml'
+import { isMap, isNode, isScalar, isSeq, parse, parseAllDocuments, parseDocument, visit } from 'yaml'
 import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
 function editYaml(source: string, change: (values: VisualConfigValues) => void) {
@@ -1014,4 +1016,105 @@ test('the relay toggle reads and updates the active compatibility spelling with 
     expect(toggled).not.toContain('disable-private-remote-ips')
     expect(decodeVisualConfigYaml(toggled).values.codexLiveMediaRelayDisablePrivateRemoteIPs).toBe(false)
     expect(yamlConfigField(path)?.defaultValue).toBe(false)
+})
+
+test('Google Ultra configuration is local to supported servers and hides both client fields in previews', () => {
+    const fields = ['client-id', 'client-secret', 'client-version']
+    const values = decodeVisualConfigYaml('debug: true\n').values
+    const setup = { google_ultra_oauth: false, oauth_session_proxy: true }
+    const old = renderEditor(values, undefined, { deployment_config_settings: true })
+    const home = renderEditor(values, undefined, { ...setup, oauth_session_proxy: false })
+    const html = renderEditor(values, undefined, setup)
+    for (const field of fields) {
+        const path = `google-ultra.${field}`
+        expect(old).not.toContain(`id="cfg-field-${path}"`)
+        expect(home).not.toContain(`id="cfg-field-${path}"`)
+        expect(html).toContain(`id="cfg-field-${path}"`)
+        expect(searchConfigFields(path, i18n.t, values.yamlFields, false, false, setup)[0]?.fieldId).toBe(path)
+    }
+    expect(
+        searchConfigFields('SIWG', i18n.t, values.yamlFields, false, false, setup).map(item => item.fieldId)
+    ).toEqual(fields.map(field => `google-ultra.${field}`))
+    const source = 'debug: true\ngoogle-ultra:\n  extra: keep\n---\narchive: unchanged\n'
+    const result = editYaml(source, value => {
+        value.yamlFieldEdits = {
+            'google-ultra.client-id': 'fixture-client',
+            'google-ultra.client-secret': 'fixture-secret',
+            'google-ultra.client-version': 'fixture/1',
+        }
+    })
+    expect(result).toContain('---\narchive: unchanged\n')
+    expect(parseAllDocuments(result)[0].toJS()['google-ultra']).toEqual({
+        extra: 'keep',
+        'client-id': 'fixture-client',
+        'client-secret': 'fixture-secret',
+        'client-version': 'fixture/1',
+    })
+    const decoded = decodeVisualConfigYaml(result).values
+    const displayed = renderEditor(decoded, undefined, setup)
+    expect(displayed).not.toContain('fixture-client')
+    expect(displayed).not.toContain('fixture-secret')
+    expect(displayed).toContain('fixture/1')
+    expect(decoded.yamlFields['google-ultra.client-secret']).toEqual({ source: 'yaml' })
+    const hide = sourceCallback<(source: string) => string[]>('components/config/DiffModal.tsx', 'maskedConfigLines', {
+        parseAllDocuments,
+        visit,
+        isScalar,
+        isNode,
+        configYamlParseText,
+    })
+    for (const raw of [
+        result,
+        'google-ultra: {client-secret: fixture-secret, client-id: fixture-client}\n',
+        'google-ultra:\n  client-secret: |-\n    fixture-secret\n    fixture-client\n',
+    ]) {
+        const preview = hide(raw)
+        expect(preview).toHaveLength(raw.split('\n').length)
+        expect(preview.join('\n')).not.toContain('fixture-secret')
+        expect(preview.join('\n')).not.toContain('fixture-client')
+    }
+    const protectedYaml =
+        'google-ultra:\n  client-secret: __CLI_PROXY_CONFIG_SECRET_0123456789abcdef0123456789abcdef__\n'
+    expect(
+        editYaml(protectedYaml, value => {
+            value.yamlFieldEdits = { 'google-ultra.client-version': 'v1' }
+        })
+    ).toContain('__CLI_PROXY_CONFIG_SECRET_0123456789abcdef0123456789abcdef__')
+})
+
+test('Google Ultra requires a boolean and a nonempty version and omits private fields from raw config', () => {
+    const data = {
+        configured: true,
+        'client-id': 'fixture-client',
+        'client-secret': 'fixture-secret',
+        'client-version': ' fixture/1 ',
+    }
+    const config = normalizeConfigResponse({ debug: true, 'google-ultra': data })
+    expect(config.googleUltra).toEqual({ configured: true, clientVersion: 'fixture/1' })
+    expect(config.raw).toEqual({ debug: true, 'google-ultra': { configured: true, 'client-version': 'fixture/1' } })
+    expect(data['client-secret']).toBe('fixture-secret')
+    for (const value of [
+        { ...data, configured: false },
+        { ...data, configured: 'true' },
+        null,
+        { ...data, 'client-version': {} },
+    ]) {
+        const parsed = normalizeConfigResponse({ 'google-ultra': value })
+        expect(parsed.googleUltra?.configured).not.toBe(true)
+        expect(JSON.stringify(parsed)).not.toContain('fixture-secret')
+    }
+    expect(normalizeConfigResponse({}).googleUltra).toBeUndefined()
+})
+
+test('an updated private Google client value cannot be overwritten by a stale form', () => {
+    const baseline = 'google-ultra: {client-id: first, client-version: v1}\n'
+    const decoded = decodeVisualConfigYaml(baseline)
+    const draft = { ...decoded.values, yamlFieldEdits: { 'google-ultra.client-id': 'local' } }
+    const save = (current: string) =>
+        encodeVisualConfigYaml(current, draft, decoded.values, decoded.apiKeysStorage, baseline)
+    expect(() => save(baseline.replace('first', 'remote'))).toThrow('google-ultra.client-id changed')
+    expect(parse(save(baseline.replace('v1', 'v2')))['google-ultra']).toEqual({
+        'client-id': 'local',
+        'client-version': 'v2',
+    })
 })

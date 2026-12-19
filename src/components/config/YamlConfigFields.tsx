@@ -374,6 +374,28 @@ export function YamlConfigFieldRows({
                         value = stored
                     }
                     content = <YamlConfigFieldInput {...inputProps} kind="boolean" value={value} />
+                } else if (editable && field.statusOnly && field.kind === 'string') {
+                    content = (
+                        <Input
+                            label={label}
+                            type="password"
+                            autoComplete="new-password"
+                            spellCheck={false}
+                            disabled={disabled}
+                            hint={hint}
+                            value={typeof draft === 'string' ? draft : ''}
+                            onChange={event => {
+                                const value = event.target.value
+                                if (value) {
+                                    apply(value)
+                                } else {
+                                    const next = { ...edits }
+                                    delete next[field.id]
+                                    onChange?.(next)
+                                }
+                            }}
+                        />
+                    )
                 } else if (editable && field.choices) {
                     content = (
                         <YamlConfigFieldInput

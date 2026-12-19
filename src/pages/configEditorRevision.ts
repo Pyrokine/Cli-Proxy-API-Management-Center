@@ -1,5 +1,5 @@
-import type { ChangeSet } from '@codemirror/state'
 import { applyConfigSourceChanges, mergeConfigYamlSuffix } from '@/utils/configYaml'
+import type { ChangeSet } from '@codemirror/state'
 
 export type ConfigRevisionSnapshot = Readonly<{
     authGeneration: number
@@ -42,6 +42,10 @@ export class ConfigEditorRevisionState {
         return `${this.loadGeneration}:${this.saveGeneration}`
     }
 
+    get sourceYaml(): string {
+        return this.sourceText
+    }
+
     resetSource(yaml: string): void {
         this.sourceBaseYaml = yaml
         this.sourceText = yaml
@@ -67,10 +71,6 @@ export class ConfigEditorRevisionState {
         this.sourceDirtyBeforeView = this.sourceDirty
         this.sourceNeedsReload = false
         return yaml
-    }
-
-    get sourceYaml(): string {
-        return this.sourceText
     }
 
     editSource(source: string, changes?: ChangeSet): boolean {

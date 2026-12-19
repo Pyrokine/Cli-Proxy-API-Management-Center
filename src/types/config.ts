@@ -73,6 +73,7 @@ export interface Config {
     routingSessionAffinityTTL?: string
     apiKeys?: string[]
     geminiApiKeys?: GeminiKeyConfig[]
+    googleUltra?: { configured: boolean; clientVersion: string }
     interactionsApiKeys?: GeminiKeyConfig[]
     codexApiKeys?: ProviderKeyConfig[]
     metaApiKeys?: ProviderKeyConfig[]

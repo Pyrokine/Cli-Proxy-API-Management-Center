@@ -412,6 +412,14 @@ const schema: YamlConfigSchema = {
         }),
         claude: map({ 'show-codex-commentary': deploymentField('codex_commentary', 'boolean', false) }),
     }),
+    'google-ultra': map(
+        {
+            'client-id': { ...deploymentField('google_ultra_client_id', 'string'), statusOnly: true },
+            'client-secret': { ...deploymentField('google_ultra_client_secret', 'string'), statusOnly: true },
+            'client-version': deploymentField('google_ultra_client_version', 'string'),
+        },
+        { requiredFeature: 'google_ultra_oauth' }
+    ),
     'codex-siwc-client-id': deploymentField('siwc_client_id', 'string', ''),
     codex: {
         fields: {
@@ -522,7 +530,8 @@ const schema: YamlConfigSchema = {
         ...providerCommon,
         'base-url': { ...hiddenText, defaultNote: 'vertex_address' },
         interactions: bool,
-        models: list(map(model)),
+        'stream-function-call-arguments': bool,
+        models: list(map({ ...model, 'max-context-length': completeModel['max-context-length'] })),
     }),
     'openai-compatibility': provider({
         name: text,
@@ -677,9 +686,11 @@ export function listYamlConfigFields(states: Partial<Record<string, YamlConfigFi
 }
 
 export const isYamlConfigFieldAvailable = (field?: YamlConfigField, features?: ServerFeatureFlags): boolean =>
-    field?.requiredFeature
-        ? features?.[field.requiredFeature] === true
-        : !field?.deploymentSetting || features?.deployment_config_settings === true
+    field?.requiredFeature === 'google_ultra_oauth'
+        ? typeof features?.google_ultra_oauth === 'boolean' && features.oauth_session_proxy !== false
+        : field?.requiredFeature
+          ? features?.[field.requiredFeature] === true
+          : !field?.deploymentSetting || features?.deployment_config_settings === true
 
 export const canEditYamlConfigField = (field: YamlConfigField, state?: YamlConfigFieldState): boolean => {
     if (field.editable !== true || state?.shared) {

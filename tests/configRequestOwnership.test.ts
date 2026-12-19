@@ -1,9 +1,3 @@
-import {
-    activeConfigYaml,
-    decodeConfigYamlBytes,
-    encodeConfigYamlBytes,
-    mergeConfigYamlSuffix,
-} from '@/utils/configYaml'
 import { type ConfigFieldSearchEntry, searchConfigFields } from '@/components/config/configSearchIndex'
 import { decodeVisualConfigYaml, encodeVisualConfigYaml, getConfigRestartFields } from '@/hooks/visualConfigCodec'
 import type { YamlConfigField } from '@/hooks/visualConfigFields'
@@ -17,6 +11,12 @@ import { configFileApi } from '@/services/api/configFile'
 import { useConfigStore } from '@/stores/useConfigStore'
 import type { ManagementMutationReceipt } from '@/types/api'
 import type { VisualConfigValues } from '@/types/visualConfig'
+import {
+    activeConfigYaml,
+    decodeConfigYamlBytes,
+    encodeConfigYamlBytes,
+    mergeConfigYamlSuffix,
+} from '@/utils/configYaml'
 import { EditorState, type TransactionSpec } from '@codemirror/state'
 import { AxiosHeaders } from 'axios'
 import { describe, expect, mock, spyOn, test } from 'bun:test'
@@ -26,6 +26,7 @@ import { parse, parseDocument } from 'yaml'
 import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const PAGE = 'pages/ConfigPage.tsx'
+const yamlText = (yaml: unknown) => (yaml instanceof Uint8Array ? decodeConfigYamlBytes(yaml).content : String(yaml))
 
 function deferred<T>() {
     let resolve!: (value: T) => void
@@ -208,7 +209,7 @@ test('management session lifetime uses ConfigPage validation, conflict preview a
             etag = '"concurrent-ttl"'
             throw Object.assign(new Error('config changed'), { status: 412 })
         }
-        current = `${yaml instanceof Uint8Array ? decodeConfigYamlBytes(yaml).content : String(yaml)}# server readback\n`
+        current = `${yamlText(yaml)}# server readback\n`
         etag = '"saved-ttl"'
         return { ok: true } as never
     })
@@ -394,16 +395,14 @@ openai-compatibility:
             config: { headers: new AxiosHeaders() },
         }))
         const validate = spyOn(apiClient, 'post').mockImplementation(async (_route, yaml) => {
-            const errors = (yaml instanceof Uint8Array ? decodeConfigYamlBytes(yaml).content : String(yaml)).includes(
-                'invalid-flag'
-            )
+            const errors = yamlText(yaml).includes('invalid-flag')
                 ? [{ field: path, message: 'Expected a boolean' }]
                 : []
             return { valid: errors.length === 0, errors, warnings: [] } as never
         })
         const put = spyOn(apiClient, 'put').mockImplementation(async (_route, yaml, options) => {
             expect(options?.headers).toMatchObject({ 'If-Match': '"fixture-config-v1"' })
-            current = `${yaml instanceof Uint8Array ? decodeConfigYamlBytes(yaml).content : String(yaml)}# server readback\n`
+            current = `${yamlText(yaml)}# server readback\n`
             etag = '"fixture-config-v2"'
             return { ok: true } as never
         })
