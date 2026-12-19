@@ -1,5 +1,39 @@
 # Changelog
 
+## v1.29.8-aug.3
+
+- Required server: CLIProxyAPI v8.0.23-aug.7
+
+### Release basis
+
+- Previous fork release: v1.29.8-aug.2 (`44a9de4f396856d00673d3871f4141951e82ae8f`)
+- Upstream base: v1.29.8 (`dab02725b6e834b3a4a7235e40255c24fffc3550`); this patch contains a fork fix
+- Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
+
+### English
+
+#### Bug Fixes
+
+1. If a page fails to load in Request Details or Account Inspection results, select it again to retry.
+   The current rows stay visible until the new page loads. Repeated clicks while waiting send no extra requests.
+
+#### Compatibility and installation
+
+1. CPA v8.0.23-aug.7 remains the minimum. Install the panel from Version History or use `management.html`.
+2. GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+
+### 简体中文
+
+#### 修复
+
+1. 请求明细或账号巡检结果翻页失败后，再次选择同一页即可重试
+   新页面加载完成前保留当前记录，等待期间重复点击同一页不会重复请求
+
+#### 兼容性与安装
+
+1. 最低后端版本仍为 CPA v8.0.23-aug.7，可从版本历史安装面板或使用本版的 `management.html`
+2. GitHub Latest 保留 v1.26.0-aug.6，供旧版更新器使用
+
 ## v1.29.8-aug.2
 
 - Required server: CLIProxyAPI v8.0.23-aug.7
