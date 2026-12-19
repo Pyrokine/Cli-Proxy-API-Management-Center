@@ -196,6 +196,12 @@ export interface CodexQuotaState {
     errorStatus?: number
 }
 
+export interface GoogleUltraQuotaState {
+    status: 'success'
+    remainingPercentage: number
+    resetAtMs: number | null
+}
+
 export interface CopilotQuotaState {
     status: 'success'
     percentRemaining: number | null

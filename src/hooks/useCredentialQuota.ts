@@ -393,13 +393,14 @@ export function useCredentialQuota(
     const copilot = useQuotaStore(s => s.copilotQuota[key])
     const devin = useQuotaStore(s => s.devinQuota[key])
     const geminiCli = useQuotaStore(s => s.geminiCliQuota[key])
+    const googleUltra = useQuotaStore(s => s.googleUltraQuota[key])
     const kimi = useQuotaStore(s => s.kimiQuota[key])
     const meta = useQuotaStore(s => s.metaQuota[key])
     const xai = useQuotaStore(s => s.xaiQuota[key])
 
     const language = i18n.language
     return useMemo(() => {
-        const states = [antigravity, claude, codex, copilot, devin, geminiCli, kimi, meta, xai]
+        const states = [antigravity, claude, codex, copilot, devin, geminiCli, googleUltra, kimi, meta, xai]
         const active = states.find(state => state != null)
         const result: CredentialQuotaResult = {
             lastError: quotaErrorForDisplay(metadata),
@@ -459,6 +460,20 @@ export function useCredentialQuota(
         if (geminiCli?.status === 'success') {
             return { ...result, items: fromGeminiCli(geminiCli), planType: geminiCli.tierLabel }
         }
+        if (googleUltra?.status === 'success') {
+            return {
+                ...result,
+                items: [
+                    {
+                        id: 'google-ultra-monthly',
+                        model: i18n.t('credentials.quota_window_monthly'),
+                        percent: googleUltra.remainingPercentage,
+                        percentDigits: 2,
+                        resetAtMs: googleUltra.resetAtMs,
+                    },
+                ],
+            }
+        }
         if (kimi?.status === 'success') {
             return { ...result, items: fromKimi(kimi) }
         }
@@ -483,5 +498,19 @@ export function useCredentialQuota(
         }
 
         return metadata || active ? result : {}
-    }, [metadata, antigravity, authIndex, claude, codex, copilot, devin, geminiCli, kimi, language, meta, xai])
+    }, [
+        metadata,
+        antigravity,
+        authIndex,
+        claude,
+        codex,
+        copilot,
+        devin,
+        geminiCli,
+        googleUltra,
+        kimi,
+        language,
+        meta,
+        xai,
+    ])
 }

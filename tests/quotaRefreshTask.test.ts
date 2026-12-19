@@ -94,7 +94,7 @@ describe('quota refresh task polling', () => {
         const controller = new AbortController()
         const fetchTask = mock(async () => createTask('running', 'running'))
         const wait = mock(async () => {})
-        expect(
+        await expect(
             waitForQuotaRefreshTask(createTask('queued', 'queued'), {
                 signal: controller.signal,
                 fetchTask,
@@ -112,7 +112,7 @@ describe('quota refresh task polling', () => {
         const error = new Error('cached quota read failed')
         const fetchTask = mock(async () => createTask('running', 'running'))
         const wait = mock(async () => {})
-        expect(
+        await expect(
             waitForQuotaRefreshTask(createTask('queued', 'queued'), {
                 fetchTask,
                 onProgress: async () => {
@@ -168,7 +168,7 @@ describe('quota refresh task polling', () => {
             generation = 2
         })
 
-        expect(
+        await expect(
             waitForQuotaRefreshTask(createTask('queued', 'queued'), {
                 fetchTask: getTask,
                 isCurrent: () => generation === initialGeneration,

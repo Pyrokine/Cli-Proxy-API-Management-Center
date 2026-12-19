@@ -1,6 +1,7 @@
 import { CredentialCard } from '@/components/credentials/CredentialCard'
 import { buildPluginQuotaIdentity, isPluginQuotaFile } from '@/components/credentials/pluginQuota'
 import {
+    authFileQuotaProvider,
     fileNeedsRecoverySignIn,
     formatAuthFileDisplayName,
     formatModified,
@@ -22,7 +23,7 @@ import type { CodexQuotaState, QuotaFreshness } from '@/types'
 import type { AuthFileItem } from '@/types/authFile'
 import { formatDateTime } from '@/utils/format'
 import { isModelScopedProviderError, parseProviderError } from '@/utils/providerError'
-import { parseCodexResetCreditProbe, resolveCodexResetCredits } from '@/utils/quota/codexResetCredits'
+import { resolveCodexResetCredits } from '@/utils/quota/codexResetCredits'
 import { quotaCredentialKey } from '@/utils/quota/credentialKey'
 import {
     normalizeCodexAccountCredits,
@@ -83,6 +84,7 @@ const cardScope: Record<string, unknown> = {
     useQuotaStore,
     // noinspection JSUnusedGlobalSymbols
     useCredentialQuota: useCredentialQuota,
+    authFileQuotaProvider,
     fileNeedsRecoverySignIn,
     formatAuthFileDisplayName,
     formatModified,
@@ -93,8 +95,6 @@ const cardScope: Record<string, unknown> = {
     isModelScopedProviderError,
     // noinspection JSUnusedGlobalSymbols
     parseProviderError: parseProviderError,
-    // noinspection JSUnusedGlobalSymbols
-    parseCodexResetCreditProbe: parseCodexResetCreditProbe,
     quotaCredentialKey,
     normalizePlanType,
     // noinspection JSUnusedGlobalSymbols
@@ -117,7 +117,7 @@ for (const name of [
 ]) {
     cardScope[name] = sourceCallback(cardPath, name, cardScope)
 }
-for (const name of ['authFileQuotaProvider', 'authFileQuotaKey', 'authFileProviderLabel', 'PREMIUM_CODEX_PLAN_TYPES']) {
+for (const name of ['authFileQuotaKey', 'authFileProviderLabel', 'PREMIUM_CODEX_PLAN_TYPES']) {
     cardScope[name] = sourceInitializer(cardPath, name, cardScope)
 }
 const AuthFileCardWithQuota = sourceCallback<

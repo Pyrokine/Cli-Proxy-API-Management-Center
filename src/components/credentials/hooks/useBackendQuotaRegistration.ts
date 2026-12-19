@@ -31,6 +31,7 @@ import type {
     CopilotQuotaState,
     GeminiCliQuotaBucketState,
     GeminiCliQuotaState,
+    GoogleUltraQuotaState,
     KimiQuotaState,
     MetaQuotaState,
     QuotaCacheMetadata,
@@ -51,7 +52,7 @@ import {
     parseQuotaRecord as asRecord,
     parseQuotaScalarNumber,
 } from '@/utils/quota/parsers'
-import { parseOffsetSecondsToMs, resolveResetMs } from '@/utils/quota/resetInstants'
+import { parseIsoToMs, parseOffsetSecondsToMs, resolveResetMs } from '@/utils/quota/resetInstants'
 import { resolveClaudePlanType } from '@/utils/quota/resolvers'
 import { parseXaiQuotaPayload } from '@/utils/quota/xaiBilling'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -139,7 +140,7 @@ const quotaMetaSnapshot = (quotaEnabled: boolean): Record<string, EntryMeta> =>
         ])
     )
 
-export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
+export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUltraAvailable = false) {
     const cacheGeneration = useQuotaStore(state => state.cacheGeneration)
     const { i18n: translation } = useTranslation()
     const quotaLanguage = translation.resolvedLanguage ?? translation.language
@@ -181,7 +182,11 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
 
                 const seenKeys = new Set<string>()
                 const rejectedAt = new Date().toISOString()
-                for (const [credentialKey, entry] of Object.entries(status.credentials)) {
+                for (const [credentialKey, credential] of Object.entries(status.credentials)) {
+                    const entry =
+                        !credential.type && credential.provider === 'google-ultra'
+                            ? { ...credential, type: credential.provider }
+                            : credential
                     const fileName = entry.file_name?.trim() || credentialKey
                     const metaKey = quotaCredentialKey(entry.type, fileName, entry.auth_index)
                     seenKeys.add(metaKey)
@@ -470,6 +475,7 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[]) {
     )
 
     return {
+        googleUltraAvailable,
         statusMap,
         getLastRefreshTime: (name: string): Date | null => metaForIdentifier(meta, name)?.lastRefresh ?? null,
         getNextRefreshTime: (name: string): Date | null =>
@@ -648,6 +654,10 @@ function mapQuotaPayload(type: string, data: unknown, observedAt?: string | null
         }
         case 'gemini-cli':
             return { provider: type, value: mapGemini(data) }
+        case 'google-ultra':
+            return { provider: type, value: mapGoogleUltra(data) }
+        case 'kimi-ai':
+            return { provider: 'kimi', value: mapKimi(data, referenceMs) }
         case 'kimi':
             return { provider: type, value: mapKimi(data, referenceMs) }
         case 'meta':
@@ -657,6 +667,41 @@ function mapQuotaPayload(type: string, data: unknown, observedAt?: string | null
         default:
             throw invalidQuotaPayload(type || 'unknown')
     }
+}
+
+export function mapGoogleUltra(data: unknown): GoogleUltraQuotaState {
+    const record = asRecord(data)
+    if (
+        !record ||
+        (record.remainingPercentage != null && record.remaining_percentage != null) ||
+        (record.resetTime != null && record.reset_time != null)
+    ) {
+        throw invalidQuotaPayload('Google AI Ultra')
+    }
+    const reset = record.resetTime ?? record.reset_time
+    let resetAtMs: number | null = null
+    if (reset != null) {
+        const text = typeof reset === 'string' ? reset.trim() : ''
+        const date = text.slice(0, 10)
+        resetAtMs = parseIsoToMs(text)
+        if (
+            !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(text) ||
+            resetAtMs === null ||
+            resetAtMs === Date.parse('0001-01-01T00:00:00Z') ||
+            !new Date(date).toISOString().startsWith(date)
+        ) {
+            throw invalidQuotaPayload('Google AI Ultra')
+        }
+    }
+    const percent = record.remainingPercentage ?? record.remaining_percentage
+    if (
+        percent == null
+            ? resetAtMs === null
+            : typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100
+    ) {
+        throw invalidQuotaPayload('Google AI Ultra')
+    }
+    return { status: 'success', remainingPercentage: typeof percent === 'number' ? percent : 0, resetAtMs }
 }
 
 export function mapCopilot(data: unknown): CopilotQuotaState {

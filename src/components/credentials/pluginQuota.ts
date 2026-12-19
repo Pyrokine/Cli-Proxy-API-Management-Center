@@ -1,4 +1,4 @@
-import { normalizeAuthFileProvider } from '@/features/authFiles/constants'
+import { authFileQuotaProvider, normalizeAuthFileProvider } from '@/features/authFiles/constants'
 import type { AuthFileItem } from '@/types/authFile'
 import { resolveResetMs } from '@/utils/quota/resetInstants'
 import type { CredentialField, QuotaItem } from './CredentialCard'
@@ -25,6 +25,7 @@ const builtInQuotaProviders = new Set([
     'devin',
     'gemini',
     'gemini-cli',
+    'google-ultra',
     'kimi',
     'kimi-ai',
     'kimi.ai',
@@ -37,7 +38,7 @@ export function isPluginQuotaFile(file: AuthFileItem): boolean {
     if (file.disabled || file.status?.trim().toLowerCase() === 'disabled') {
         return false
     }
-    const provider = normalizeAuthFileProvider(file.type || file.provider)
+    const provider = normalizeAuthFileProvider(authFileQuotaProvider(file))
     if (provider === 'copilot') {
         return Boolean(file.quotaPluginId)
     }

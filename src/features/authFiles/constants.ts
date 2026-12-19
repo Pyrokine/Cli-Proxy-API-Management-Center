@@ -4,7 +4,7 @@ import { formatDateTime } from '@/utils/format'
 import { normalizeOAuthProviderKey } from '@/utils/providerKeys'
 
 const AUTH_FILE_PREFIX_REGEX = new RegExp(
-    '^(?<vendor>gemini[-_]cli|claude|anthropic|antigravity|anti[-_]gravity|codex|' +
+    '^(?<vendor>gemini[-_]cli|google[-_]ultra|claude|anthropic|antigravity|anti[-_]gravity|codex|' +
         'gemini|aistudio|kimi[-_]ai|kimi|meta|muse|qwen|x[-_.]?ai|grok|devin|cognition|vertex|iflow|copilot)' +
         '-(?<rest>.+)$',
     'i'
@@ -23,6 +23,9 @@ export function inferProviderFromAuthFileName(name: string): string {
     const prefixMatch = base.match(AUTH_FILE_PREFIX_REGEX)
     return normalizeAuthFileProvider(prefixMatch?.groups?.vendor)
 }
+
+export const authFileQuotaProvider = (file: AuthFileItem): string =>
+    file.type?.trim() || file.provider?.trim() || inferProviderFromAuthFileName(file.name)
 
 export function formatAuthFileDisplayName(name: string): string {
     const trimmed = String(name ?? '').trim()

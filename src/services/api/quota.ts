@@ -9,6 +9,7 @@ import { apiClient, MUTATION_TARGET_REACHED } from './client'
 export interface QuotaEntry {
     file_name: string
     type: string
+    provider?: string
     auth_index?: string
     generation: number
     state_revision: number

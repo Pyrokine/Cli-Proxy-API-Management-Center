@@ -47,6 +47,7 @@ import { AuthFilesPrefixProxyEditorModal } from '@/features/authFiles/components
 import { useAuthFilesPrefixProxyEditor } from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor'
 import { useAutoRefresh } from '@/hooks/useAutoRefresh'
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
+import { usePageViewport } from '@/hooks/usePagination'
 import { createProviderEditModalState, resolveProviderEditModalState } from '@/hooks/useProviderEditPresentation'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { accountInspectionApi, type AccountInspectionResult } from '@/services/api/accountInspection'
@@ -408,7 +409,14 @@ export default function CredentialsPage() {
 
     const [quotaPageSize, setQuotaPageSize] = useState(initialUIState.pageSize ?? 24)
 
-    const quotaFilterSignature = JSON.stringify([searchQuery, statusFilter, typeFilter, selectedVendors, quotaSort])
+    const quotaFilterSignature = JSON.stringify([
+        authGeneration,
+        searchQuery,
+        statusFilter,
+        typeFilter,
+        selectedVendors,
+        quotaSort,
+    ])
 
     const [previousQuotaFilterSignature, setPreviousQuotaFilterSignature] = useState(quotaFilterSignature)
     if (previousQuotaFilterSignature !== quotaFilterSignature) {
@@ -457,6 +465,10 @@ export default function CredentialsPage() {
     )
 
     const copilotAvailable = useAuthStore(state => state.serverFeatures.copilot_oauth === true)
+    const googleUltraOAuth = useAuthStore(state =>
+        state.serverFeatures.oauth_session_proxy === false ? undefined : state.serverFeatures.google_ultra_oauth
+    )
+    const googleUltraAvailable = googleUltraOAuth === true && config?.googleUltra?.configured === true
     const vendors: VendorDefinition[] = useMemo(
         () =>
             createVendorRegistry(
@@ -474,7 +486,8 @@ export default function CredentialsPage() {
                     Devin: makeThemedIconComponent(iconDevin, iconDevinDark, 'Devin'),
                     Generic: IconKey,
                 },
-                copilotAvailable ? IconGithub : undefined
+                copilotAvailable ? IconGithub : undefined,
+                googleUltraAvailable
             )
                 .map(vendor => ({
                     ...vendor,
@@ -494,7 +507,7 @@ export default function CredentialsPage() {
                     }
                     return a.label.localeCompare(b.label)
                 }),
-        [copilotAvailable, t, vendorOrder]
+        [copilotAvailable, googleUltraAvailable, t, vendorOrder]
     )
 
     const { vendorData, authFiles, loading, refreshing, error, refresh, completeMutation } = useCredentialsData(vendors)
@@ -520,7 +533,7 @@ export default function CredentialsPage() {
 
     const credentialInsightsTrackerRef = useRef(createLatestCredentialsRequestTracker())
 
-    const quotaScheduler = useBackendQuotaRegistration(authFiles)
+    const quotaScheduler = useBackendQuotaRegistration(authFiles, googleUltraAvailable)
 
     const quotaStatusMap = quotaScheduler.statusMap
 
@@ -553,6 +566,12 @@ export default function CredentialsPage() {
     }, [quotaState, visibleVendors, vendorData, searchQuery, statusFilter, typeFilter, quotaStatusMap, t, quotaNowMs])
 
     const safeQuotaPage = Math.min(quotaPage, Math.max(1, Math.ceil(sortedQuotaFiles.length / quotaPageSize)))
+    const quotaViewport = usePageViewport(
+        safeQuotaPage,
+        quotaPageSize,
+        sortedQuotaFiles.length > quotaPageSize,
+        quotaFilterSignature
+    )
 
     const paginatedQuotaFiles = useMemo(
         () => sortedQuotaFiles.slice((safeQuotaPage - 1) * quotaPageSize, safeQuotaPage * quotaPageSize),
@@ -1011,7 +1030,12 @@ export default function CredentialsPage() {
             skippedDisabled,
             skippedUnsupported,
             skippedAmbiguous,
-        } = authFileRefreshIdentifiers(authFiles, selectedVisibleKeys)
+        } = authFileRefreshIdentifiers(
+            authFiles,
+            selectedVisibleKeys,
+            googleUltraAvailable,
+            useQuotaStore.getState().kimiQuota
+        )
         if (refreshableItems.length === 0) {
             showNotification(
                 skippedAmbiguous > 0
@@ -1062,6 +1086,7 @@ export default function CredentialsPage() {
         authFiles,
         selectedVisibleKeys,
         selectedVisibleCount,
+        googleUltraAvailable,
         quotaScheduler,
         refresh,
         markRefreshed,
@@ -1162,6 +1187,14 @@ export default function CredentialsPage() {
             <div className={styles.header}>
                 <h1 className={styles.title}>{t('credentials.page_title')}</h1>
                 <div className={styles.headerRight}>
+                    {googleUltraOAuth === false && config?.googleUltra && (
+                        <Button
+                            variant="secondary"
+                            onClick={() => void navigate('/config?field=google-ultra.client-id')}
+                        >
+                            {t('auth_login.google_ultra_configure')}
+                        </Button>
+                    )}
                     <Button variant="secondary" onClick={() => void navigate('/credentials/oauth-config')}>
                         {t('config_management.oauth_config_title')}
                     </Button>
@@ -1377,7 +1410,11 @@ export default function CredentialsPage() {
 
             {activeTab === 'credentials' && quotaSort === 'soonest' && typeFilter !== 'api-key' && (
                 <>
-                    <div className={styles.quotaGrid} aria-busy={loading && authFiles.length === 0}>
+                    <div
+                        className={styles.quotaGrid}
+                        aria-busy={loading && authFiles.length === 0}
+                        {...quotaViewport.viewportProps}
+                    >
                         {paginatedQuotaFiles.map((file, index) => (
                             <AuthFileCardWithQuota
                                 key={authFileSelectionKey(file)}
@@ -1418,7 +1455,10 @@ export default function CredentialsPage() {
                         page={safeQuotaPage}
                         pageSize={quotaPageSize}
                         pageSizeOptions={[...new Set([quotaPageSize, 24, 48, 96])].sort((a, b) => a - b)}
-                        onPageChange={setQuotaPage}
+                        onPageChange={page => {
+                            quotaViewport.rememberPage()
+                            setQuotaPage(page)
+                        }}
                         onPageSizeChange={size => {
                             setQuotaPageSize(size)
                             setQuotaPage(1)

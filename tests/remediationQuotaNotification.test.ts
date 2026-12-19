@@ -3,6 +3,7 @@ import {
     QuotaRefreshTaskWaitTimeoutError,
     waitForQuotaRefreshTask,
 } from '@/components/credentials/hooks/quotaRefreshTask'
+import { mapGoogleUltra, quotaMetadataFromEntry } from '@/components/credentials/hooks/useBackendQuotaRegistration'
 import { normalizeAuthFileNames } from '@/features/authFiles/identity'
 import i18n from '@/i18n'
 import type { QuotaRefreshTargetStatus, QuotaRefreshTask } from '@/services/api/quota'
@@ -10,6 +11,7 @@ import { type PersistentNotification, useNotificationStore } from '@/stores/useN
 import {
     areQuotaSubjectsCurrent,
     captureQuotaRequestClaim,
+    commitQuotaSnapshot,
     isQuotaRequestCurrent,
     quotaRequestClaimSignature,
     reconcileQuotaSubjects,
@@ -291,9 +293,15 @@ for (const phase of ['creation', 'wait'] as const) {
     })
 }
 
-test('automatic quota polling and its registered interval do not publish global events', async () => {
+test('automatic polling maps Google Ultra by type or provider without publishing global events', async () => {
+    const credentials: Record<string, unknown> = {}
     const scope: Record<string, unknown> = {
         captureQuotaRequestClaim,
+        commitQuotaSnapshot,
+        quotaCredentialKey,
+        quotaMetadataFromEntry,
+        mapQuotaPayload: sourceCallback(file, 'mapQuotaPayload', { mapGoogleUltra }),
+        resolveEntryStatus: sourceCallback(file, 'resolveEntryStatus', {}),
         quotaRequestClaimSignature,
         isQuotaRequestCurrent,
         reconcileQuotaSubjects,
@@ -306,7 +314,7 @@ test('automatic quota polling and its registered interval do not publish global 
         setMeta: noop,
         setQuotaEnabled: noop,
         setPollIntervalMs: noop,
-        quotaApi: { getStatus: async () => ({ enabled: true, interval_seconds: 60, credentials: {} }) },
+        quotaApi: { getStatus: async () => ({ enabled: true, interval_seconds: 60, credentials }) },
         entryMetaFromMetadata: sourceInitializer(file, 'entryMetaFromMetadata', {}),
         useNotificationStore,
         i18n,
@@ -332,8 +340,25 @@ test('automatic quota polling and its registered interval do not publish global 
         'window.setInterval'
     )()
     expect(intervalCallback).toBeDefined()
+    const entry = { status: 'success', freshness: 'fresh', generation: 1, state_revision: 1 }
+    credentials.first = {
+        ...entry,
+        type: 'google-ultra',
+        file_name: 'first.json',
+        data: { remainingPercentage: 99.9 },
+    }
+    credentials.second = {
+        ...entry,
+        provider: 'google-ultra',
+        file_name: 'second.json',
+        data: JSON.stringify({ remaining_percentage: 0 }),
+    }
     await intervalCallback!()
     cleanup()
+    expect(useQuotaStore.getState().googleUltraQuota).toMatchObject({
+        'google-ultra::first.json': { remainingPercentage: 99.9 },
+        'google-ultra::second.json': { remainingPercentage: 0 },
+    })
     expect(useNotificationStore.getState().persistentNotifications).toEqual([])
 })
 

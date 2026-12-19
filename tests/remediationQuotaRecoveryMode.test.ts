@@ -109,6 +109,8 @@ for (const names of [[key], [key, 'codex::synthetic-exhausted.json']]) {
             {
                 selectedVisibleCount: names.length,
                 selectedVisibleKeys: new Set(names),
+                googleUltraAvailable: false,
+                useQuotaStore: { getState: () => ({ kimiQuota: {} }) },
                 authFiles: [],
                 authFileRefreshIdentifiers: () => ({
                     identifiers: names,

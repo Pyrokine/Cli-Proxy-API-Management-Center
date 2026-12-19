@@ -101,7 +101,7 @@ test(
         'and preserves its uncertain receipt and both identities',
     async () => {
         const fixture = transport()
-        expect(quotaApi.reset(identity)).resolves.toBeUndefined()
+        await expect(quotaApi.reset(identity)).resolves.toBeUndefined()
         expect(fixture.calls).toEqual([
             ['post', '/reset-quota'],
             ['get', `/mutations/${fixture.id()}`],
@@ -132,7 +132,7 @@ for (const [name, body] of [
 ] as const) {
     test(`${name} keeps the no-effect receipt uncertain and never starts another operation`, async () => {
         const fixture = transport({ body })
-        expect(quotaApi.reset(identity)).rejects.toHaveProperty('mutation.result.outcome', 'uncertain')
+        await expect(quotaApi.reset(identity)).rejects.toHaveProperty('mutation.result.outcome', 'uncertain')
         expect(fixture.calls.filter(([method]) => method !== 'get')).toEqual([['post', '/reset-quota']])
         expect(fixture.calls.some(([, path]) => path === '/auth-files' || path === '/quota/fetch')).toBe(false)
     })
@@ -181,7 +181,7 @@ for (const [name, files] of [
 ] as const) {
     test(`${name} does not confirm a reset target through another identity or unknown state`, async () => {
         const fixture = transport({ files })
-        expect(quotaApi.reset(identity)).rejects.toHaveProperty('mutation.result.outcome', 'uncertain')
+        await expect(quotaApi.reset(identity)).rejects.toHaveProperty('mutation.result.outcome', 'uncertain')
         expect(fixture.calls.filter(([method]) => method !== 'get')).toEqual([['post', '/reset-quota']])
         expect(fixture.calls[fixture.calls.length - 1]).toEqual(['get', '/auth-files'])
     })
@@ -216,7 +216,7 @@ for (const duringRead of ['/quota/status', '/auth-files'] as const) {
                 })
             },
         })
-        expect(quotaApi.reset(identity)).rejects.toThrow(i18n.t('common.connection_changed'))
+        await expect(quotaApi.reset(identity)).rejects.toThrow(i18n.t('common.connection_changed'))
         expect(fixture.calls.filter(([method]) => method !== 'get')).toHaveLength(1)
         if (duringRead === '/quota/status') {
             expect(fixture.calls.some(([, path]) => path === '/auth-files')).toBe(false)
@@ -228,7 +228,7 @@ for (const duringRead of ['/quota/status', '/auth-files'] as const) {
 for (const outcome of ['partial', 'rejected'] as const) {
     test(`a completed body does not upgrade a ${outcome} receipt`, async () => {
         const fixture = transport({ outcome })
-        expect(quotaApi.reset(identity)).rejects.toHaveProperty('mutation.result.outcome', outcome)
+        await expect(quotaApi.reset(identity)).rejects.toHaveProperty('mutation.result.outcome', outcome)
         expect(fixture.calls.some(([, path]) => path === '/auth-files')).toBe(false)
         expect(fixture.calls.filter(([method]) => method !== 'get')).toHaveLength(1)
     })
@@ -237,7 +237,7 @@ for (const outcome of ['partial', 'rejected'] as const) {
 for (const legacy of [true, false]) {
     test(`ordinary successful reset legacy=${legacy} keeps its old response and readback contract`, async () => {
         const fixture = transport({ legacy, outcome: 'succeeded', body: { consumed: undefined, phase: undefined } })
-        expect(quotaApi.reset(identity)).resolves.toBeUndefined()
+        await expect(quotaApi.reset(identity)).resolves.toBeUndefined()
         expect(fixture.calls).toEqual([
             ['post', '/reset-quota'],
             ['get', '/quota/status'],
@@ -248,7 +248,7 @@ for (const legacy of [true, false]) {
 test('cancelling an already-completed reset during target readback does not confirm or replay it', async () => {
     const controller = new AbortController()
     const fixture = transport({ duringRead: '/auth-files', change: () => controller.abort() })
-    expect(quotaApi.reset(identity, { signal: controller.signal })).rejects.toHaveProperty(
+    await expect(quotaApi.reset(identity, { signal: controller.signal })).rejects.toHaveProperty(
         'mutation.result.outcome',
         'uncertain'
     )

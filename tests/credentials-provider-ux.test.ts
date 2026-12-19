@@ -12,7 +12,14 @@ import {
     withProviderEditReturnFocus,
 } from '@/hooks/useProviderEditPresentation'
 import { translations } from '@/i18n/locales'
-import { CLAUDE_QUICK_FILL_PRESETS, resolveClaudeModelDiscovery } from '@/pages/providerQuickFill'
+import {
+    applyProviderQuickFill,
+    CLAUDE_QUICK_FILL_PRESETS,
+    CODEX_QUICK_FILL_PRESETS,
+    GEMINI_QUICK_FILL_PRESETS,
+    OPENAI_QUICK_FILL_PRESETS,
+    resolveClaudeModelDiscovery,
+} from '@/pages/providerQuickFill'
 import { apiCallApi, getApiCallErrorMessage, isCredentialHeaderName, prepareApiCallAuth } from '@/services/api/apiCall'
 import { apiClient } from '@/services/api/client'
 import { modelsApi } from '@/services/api/models'
@@ -126,6 +133,28 @@ describe('provider identity and status UX', () => {
             createRoute: '/credentials/meta/new',
         })
         expect(vendors.find(vendor => vendor.id === 'kimi')?.oauthProviders).toEqual(['kimi', 'kimi-ai'])
+    })
+
+    test('registers Google Ultra only when enabled and keeps it separate from Gemini CLI', () => {
+        expect(createVendorRegistry(registryIcons).map(item => item.id)).not.toContain('google-ultra')
+        const vendors = createVendorRegistry(registryIcons, undefined, true)
+        expect(vendors.find(item => item.id === 'google-ultra')).toMatchObject({
+            authFileTypes: ['google-ultra'],
+            oauthProviders: ['google-ultra'],
+            quotaConfig: { provider: 'google-ultra' },
+        })
+        expect(vendors.find(item => item.id === 'gemini')?.oauthProviders).toEqual(['gemini-cli'])
+    })
+
+    test('ModelGo presets only change the explicit protocol endpoint and keep existing drafts', () => {
+        const draft = { baseUrl: 'https://fixture.invalid', models: ['fixture-model'], label: 'custom' }
+        for (const presets of [OPENAI_QUICK_FILL_PRESETS, CODEX_QUICK_FILL_PRESETS, CLAUDE_QUICK_FILL_PRESETS]) {
+            const preset = presets.find(item => item.label === 'ModelGo')!
+            const url = 'https://api.modelgo.ai' + (presets === CLAUDE_QUICK_FILL_PRESETS ? '' : '/v1')
+            expect(applyProviderQuickFill(draft, preset)).toEqual({ ...draft, baseUrl: url })
+            expect(draft.baseUrl).toBe('https://fixture.invalid')
+        }
+        expect(GEMINI_QUICK_FILL_PRESETS.some(item => item.label === 'ModelGo')).toBe(false)
     })
 
     test('keeps active API keys in available and disabled providers in disabled', () => {
@@ -365,7 +394,7 @@ describe('provider identity and status UX', () => {
         expectSourceToContain(
             vendorSectionSource,
             'refreshState={isPluginQuota ? pluginRefreshState : ' +
-                'isMetaProvider || isKimiAIProvider ? undefined : refreshState}'
+                'isMetaProvider || kimiQuotaUnavailable || ultraUnavailable ? undefined : refreshState}'
         )
         expect(credentialCardSource).toContain('quotaResetState?: QuotaResetState')
         expect(credentialCardSource).toContain("t('auth_files.quota_refresh_hint'")
@@ -403,7 +432,8 @@ describe('provider identity and status UX', () => {
         expectSourceToContain(quotaApiSource, "('/reset-quota', {")
         expectSourceToContain(
             vendorSectionSource,
-            'await quotaApi.reset(authIndex, {signal: controller.signal, ...(selectCredit && {creditId: selectedCreditId, redeemRequestId: generateId()}),})'
+            'await quotaApi.reset(authIndex, {signal: controller.signal, ' +
+                '...(selectCredit && {creditId: selectedCreditId, redeemRequestId: generateId()}),})'
         )
         expectSourceToContain(vendorSectionSource, 'await authFilesApi.clearLocalCooldown(authIndex)')
         expectSourceToContain(vendorSectionSource, "purpose: 'codex_reset_credit', signal: controller.signal")

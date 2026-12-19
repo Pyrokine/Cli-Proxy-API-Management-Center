@@ -8,6 +8,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { Select } from '@/components/ui/Select'
 import { AuthFileModelsModal } from '@/features/authFiles/components/AuthFileModelsModal'
 import {
+    authFileQuotaProvider,
     fileNeedsRecoverySignIn,
     formatAuthFileDisplayName,
     formatModified,
@@ -18,6 +19,7 @@ import { isRuntimeOnlyAuthFile } from '@/features/authFiles/hooks/useAuthFilesPr
 import { deriveAuthFileIdentity } from '@/features/authFiles/identity'
 import { useCredentialQuota } from '@/hooks/useCredentialQuota'
 import { useLocalStorage } from '@/hooks/useLocalStorage'
+import { usePageViewport } from '@/hooks/usePagination'
 import { createProviderEditModalState, providerEditTriggerId } from '@/hooks/useProviderEditPresentation'
 import type { AccountInspectionResult } from '@/services/api/accountInspection'
 import { authFilesApi } from '@/services/api/authFiles'
@@ -72,6 +74,7 @@ import styles from './VendorSection.module.scss'
 import { VertexImportFlow } from './VertexImportFlow'
 
 interface QuotaSchedulerLike {
+    googleUltraAvailable?: boolean
     getLastRefreshTime: (name: string) => Date | null
     getNextRefreshTime: (name: string) => Date | null
     getStatus: (name: string) => string
@@ -143,9 +146,6 @@ const joinSearchTokens = (items: Array<string | number | null | undefined | fals
 
 const authFileProviderLabel = (file: AuthFileItem): string =>
     String(file.provider || file.type || inferProviderFromAuthFileName(file.name) || '').trim()
-
-const authFileQuotaProvider = (file: AuthFileItem): string =>
-    String(file.type || inferProviderFromAuthFileName(file.name) || file.provider || '').trim()
 
 const authFileQuotaKey = (file: AuthFileItem): string =>
     quotaCredentialKey(authFileQuotaProvider(file), file.name, file.authIndex)
@@ -466,6 +466,7 @@ export function VendorSection({
     const [expanded, setExpanded] = useState(data.apiKeys.length > 0 || data.authFiles.length > 0)
     const [userToggled, setUserToggled] = useState(false)
     const allowSessionProxy = useAuthStore(state => state.serverFeatures.oauth_session_proxy === true)
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const [activeFlow, setActiveFlow] = useState<ActiveFlow>(null)
     const fileInputRef = useRef<HTMLInputElement>(null)
     const [modelsFileKey, setModelsFileKey] = useState<string | null>(null)
@@ -644,14 +645,17 @@ export function VendorSection({
 
     // Sort auth files
     const sortedAuthFiles = useMemo(() => {
+        if (sortField === 'default') {
+            return filteredAuthFiles
+        }
         const files = [...filteredAuthFiles]
         const dir = sortDir === 'asc' ? 1 : -1
+        if (sortField === 'name') {
+            const names = new Map(files.map(file => [file, deriveAuthFileIdentity(file).primary]))
+            return files.sort((a, b) => dir * compareAuthFilesBySafeIdentity(a, b, names))
+        }
         files.sort((a, b) => {
             switch (sortField) {
-                case 'default':
-                    return 0
-                case 'name':
-                    return dir * compareAuthFilesBySafeIdentity(a, b)
                 case 'type':
                     return dir * (a.type ?? '').localeCompare(b.type ?? '')
                 case 'status': {
@@ -673,7 +677,7 @@ export function VendorSection({
         return files
     }, [filteredAuthFiles, sortField, sortDir])
 
-    // Pagination state (auth files only — API keys are typically few)
+    // Independent pagination for each credential group
     const PAGE_SIZE_OPTIONS = [...new Set([initialListPreferences?.pageSize ?? 24, 24, 48, 96])].sort((a, b) => a - b)
     const [authFilePage, setAuthFilePage] = useState(1)
     const [authFilePageSize, setAuthFilePageSize] = useLocalStorage<number>(
@@ -688,6 +692,7 @@ export function VendorSection({
 
     // Reset pagination when a list filter changes
     const filterSignature = JSON.stringify([
+        authGeneration,
         query,
         statusFilter,
         typeFilter,
@@ -707,6 +712,20 @@ export function VendorSection({
     const apiKeyPageCount = Math.max(1, Math.ceil(filteredApiKeys.length / apiKeyPageSize))
     const safeAuthFilePage = Math.min(authFilePage, authFilePageCount)
     const safeApiKeyPage = Math.min(apiKeyPage, apiKeyPageCount)
+    const authFileViewport = usePageViewport(
+        safeAuthFilePage,
+        authFilePageSize,
+        authFilePageCount > 1,
+        JSON.stringify([filterSignature, sortField, sortDir]),
+        expanded
+    )
+    const apiKeyViewport = usePageViewport(
+        safeApiKeyPage,
+        apiKeyPageSize,
+        apiKeyPageCount > 1,
+        filterSignature,
+        expanded
+    )
 
     const paginatedAuthFiles = useMemo(() => {
         const start = (safeAuthFilePage - 1) * authFilePageSize
@@ -1297,14 +1316,19 @@ export function VendorSection({
                                 {t('credentials.api_keys')}
                                 <span className={styles.groupCount}>{filteredApiKeys.length}</span>
                             </div>
-                            <div className={styles.grid}>{paginatedApiKeys.map(renderApiKeyCard)}</div>
+                            <div className={styles.grid} {...apiKeyViewport.viewportProps}>
+                                {paginatedApiKeys.map(renderApiKeyCard)}
+                            </div>
                             {showApiKeyPagination && (
                                 <Pagination
                                     total={filteredApiKeys.length}
                                     page={safeApiKeyPage}
                                     pageSize={apiKeyPageSize}
                                     pageSizeOptions={PAGE_SIZE_OPTIONS}
-                                    onPageChange={setApiKeyPage}
+                                    onPageChange={page => {
+                                        apiKeyViewport.rememberPage()
+                                        setApiKeyPage(page)
+                                    }}
                                     onPageSizeChange={size => {
                                         setApiKeyPageSize(size)
                                         setApiKeyPage(1)
@@ -1345,7 +1369,7 @@ export function VendorSection({
                                     )}
                                 </div>
                             </div>
-                            <div className={styles.grid}>
+                            <div className={styles.grid} {...authFileViewport.viewportProps}>
                                 {paginatedAuthFiles.map((file, index) => (
                                     <div key={`af-${file.name}-${String(file.authIndex ?? index)}`}>
                                         <AuthFileCardWithQuota
@@ -1391,7 +1415,10 @@ export function VendorSection({
                                     page={safeAuthFilePage}
                                     pageSize={authFilePageSize}
                                     pageSizeOptions={PAGE_SIZE_OPTIONS}
-                                    onPageChange={setAuthFilePage}
+                                    onPageChange={page => {
+                                        authFileViewport.rememberPage()
+                                        setAuthFilePage(page)
+                                    }}
                                     onPageSizeChange={size => {
                                         setAuthFilePageSize(size)
                                         setAuthFilePage(1)
@@ -1488,8 +1515,12 @@ export function AuthFileCardWithQuota({
         !/[/\\]/.test(file.name) &&
         !['api_key', 'api-key', 'apikey'].includes(String(file.account_type ?? ''))
     )
+    const ultraUnavailable =
+        normalizeAuthFileProvider(quotaProvider) === 'google-ultra' &&
+        (!scheduler.googleUltraAvailable || file.disabled || file.status?.trim().toLowerCase() === 'disabled')
     const canRelogin =
         fileTarget &&
+        !ultraUnavailable &&
         serverFeatures.oauth_targeted_relogin === true &&
         Array.isArray(serverFeatures.oauth_targeted_relogin_providers) &&
         serverFeatures.oauth_targeted_relogin_providers.includes(reloginProvider)
@@ -1567,7 +1598,8 @@ export function AuthFileCardWithQuota({
     const controlLabel = `${providerLabel || t('credentials.auth_files')} ${authIndex || `#${position}`}`
     const isCodexProvider = quotaProvider.toLowerCase().includes('codex')
     const isMetaProvider = ['meta', 'muse'].includes(quotaProvider.toLowerCase())
-    const isKimiAIProvider = quotaProvider.toLowerCase() === 'kimi-ai'
+    const kimiQuotaUnavailable =
+        ['kimi-ai', 'kimi.ai'].includes(normalizeAuthFileProvider(quotaProvider)) && !quotaItems?.length
     const isDevinProvider = ['devin', 'cognition'].includes(quotaProvider.toLowerCase())
     const providerError = parseProviderError(file.runtimeError ?? file.statusMessage)
     const runtimeObservedAt = providerError?.observedAt ?? dateLikeToISOString(file.updatedAt)
@@ -2414,9 +2446,11 @@ export function AuthFileCardWithQuota({
                     ? undefined
                     : isMetaProvider
                       ? 'meta_unavailable'
-                      : isKimiAIProvider
+                      : kimiQuotaUnavailable
                         ? 'kimi_ai_unavailable'
-                        : undefined
+                        : ultraUnavailable
+                          ? 'unsupported'
+                          : undefined
             }
             quotaItems={isPluginQuota ? currentPluginQuota?.data?.items : quotaItems}
             quotaSummary={isPluginQuota ? pluginQuotaSummary : undefined}
@@ -2439,7 +2473,11 @@ export function AuthFileCardWithQuota({
             cooldownSnapshot={file.cooldownSnapshot}
             onClearCooldown={authIndex ? handleClearCooldown : undefined}
             refreshState={
-                isPluginQuota ? pluginRefreshState : isMetaProvider || isKimiAIProvider ? undefined : refreshState
+                isPluginQuota
+                    ? pluginRefreshState
+                    : isMetaProvider || kimiQuotaUnavailable || ultraUnavailable
+                      ? undefined
+                      : refreshState
             }
             quotaResetState={isCodexProvider && !isPluginQuota ? quotaResetState : undefined}
             onToggle={enabled => void onToggle(file, !enabled)}

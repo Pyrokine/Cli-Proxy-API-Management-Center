@@ -146,7 +146,7 @@ test('a failed provider keeps the visible credential total unknown and makes exp
         value: '-',
         sublabel: 'dashboard.stats_read_failed',
     })
-    expect(flow.fetch(true)).rejects.toThrow('synthetic provider failure')
+    await expect(flow.fetch(true)).rejects.toThrow('synthetic provider failure')
 })
 
 test('header refresh awaits both statistics and a forced runtime inventory refresh', async () => {

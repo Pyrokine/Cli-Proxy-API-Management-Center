@@ -29,6 +29,8 @@ function context() {
         batchBusy: false,
         selectedVisibleCount: 1,
         authFiles: [fixture],
+        googleUltraAvailable: false,
+        useQuotaStore: { getState: () => ({ kimiQuota: {} }) },
         selectedVisibleAuthFiles: [fixture],
         selectedVisibleKeys: new Set(['fixture-key']),
         // noinspection JSUnusedGlobalSymbols
@@ -111,7 +113,7 @@ describe('credential mutation connection ownership', () => {
                     sourceCallback<(name: string) => void>(vendorFile, action, scope)(fixture.name)
                 }
                 current.generation.mockReturnValue(3)
-                expect(current.confirm()).rejects.toThrow('common.connection_changed')
+                await expect(current.confirm()).rejects.toThrow('common.connection_changed')
                 expect(request).not.toHaveBeenCalled()
                 expect(current.scope.completeMutation).not.toHaveBeenCalled()
                 expect(current.scope.showNotification).not.toHaveBeenCalled()
@@ -122,13 +124,13 @@ describe('credential mutation connection ownership', () => {
     }
 
     for (const action of confirmedActions) {
-        test(`${action} displays the current rejection without announcing a deletion`, () => {
+        test(`${action} displays the current rejection without announcing a deletion`, async () => {
             const current = context()
             const request = mock(async () => {
                 throw new Error('Synthetic delete rejected')
             })
             try {
-                expect(
+                await expect(
                     invoke(action, { ...current.scope, ...mutationScope(action, request) }, current.confirm)
                 ).rejects.toThrow('Synthetic delete rejected')
                 expect(current.scope.showNotification).toHaveBeenCalledWith('Synthetic delete rejected', 'error')

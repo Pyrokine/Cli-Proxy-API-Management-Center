@@ -151,6 +151,31 @@ describe('credentials data lifecycle', () => {
         })
     })
 
+    test('uses the Kimi binding key only with verified data and excludes disabled Google Ultra credentials', () => {
+        const files = [
+            { name: 'international.json', type: 'kimi-ai' },
+            { name: 'ultra.json', type: 'google-ultra' },
+            { name: 'disabled.json', type: 'google-ultra', status: 'disabled' },
+        ]
+        const selected = new Set(files.map(authFileSelectionKey))
+        expect(authFileRefreshIdentifiers(files, selected)).toEqual({
+            identifiers: [],
+            skippedDisabled: 1,
+            skippedUnsupported: 2,
+            skippedAmbiguous: 0,
+        })
+        expect(
+            authFileRefreshIdentifiers(files, selected, true, {
+                'kimi::international.json': { status: 'success', rows: [{ id: 'month', used: 7, limit: 10 }] },
+            })
+        ).toEqual({
+            identifiers: ['kimi::international.json', 'google-ultra::ultra.json'],
+            skippedDisabled: 1,
+            skippedUnsupported: 0,
+            skippedAmbiguous: 0,
+        })
+    })
+
     test('keeps explicit plugin routes out of native batch refreshes', () => {
         const files = [
             { name: 'copilot.json', type: 'copilot', authIndex: 'index-1', quotaPluginId: 'fixture-copilot' },
@@ -225,6 +250,12 @@ describe('credentials data lifecycle', () => {
                 fields: { priority: 1 },
             })
         ).toEqual([])
+        expect(
+            authFileMutationQuotaKeys(files, {
+                kind: 'reload',
+                names: ['google-ultra-first.json', 'kimi-ai-second.json', 'unknown.json'],
+            })
+        ).toEqual(['google-ultra::google-ultra-first.json', 'kimi::kimi-ai-second.json'])
         expect(authFileMutationQuotaKeys(files, { kind: 'reload' })).toBeUndefined()
     })
 })

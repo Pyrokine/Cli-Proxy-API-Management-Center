@@ -1,5 +1,9 @@
 import { CredentialCard } from '@/components/credentials/CredentialCard'
-import { mapAntigravity, quotaMetadataFromEntry } from '@/components/credentials/hooks/useBackendQuotaRegistration'
+import {
+    mapAntigravity,
+    mapGoogleUltra,
+    quotaMetadataFromEntry,
+} from '@/components/credentials/hooks/useBackendQuotaRegistration'
 import { antigravityVerificationForDisplay, quotaErrorForDisplay, useCredentialQuota } from '@/hooks/useCredentialQuota'
 import i18n from '@/i18n'
 import { translations } from '@/i18n/locales'
@@ -796,4 +800,86 @@ describe('credential quota reset rendering contract', () => {
             useTimezoneStore.setState({ timezone: originalTimezone })
         }
     })
+})
+
+test('Google AI Ultra validates a single monthly allowance without turning unavailable data into zero', () => {
+    const reset = '2099-01-07T11:12:13.123456789+03:00'
+    const resetAtMs = Date.parse('2099-01-07T08:12:13.123Z')
+    expect(mapGoogleUltra({ remainingPercentage: 99.9, resetTime: reset, modelUsages: [{}] })).toEqual({
+        status: 'success',
+        remainingPercentage: 99.9,
+        resetAtMs,
+    })
+    expect(mapGoogleUltra({ remaining_percentage: 0 })).toMatchObject({ remainingPercentage: 0, resetAtMs: null })
+    expect(mapGoogleUltra({ reset_time: reset })).toMatchObject({ remainingPercentage: 0, resetAtMs })
+    const expired = mapGoogleUltra({ remaining_percentage: 42, reset_time: '2024-02-29T00:00:00Z' })
+    expect(projectQuotaProgress(expired.remainingPercentage, expired.resetAtMs, NOW).percent).toBeNull()
+    for (const data of [
+        null,
+        {},
+        { remainingPercentage: null },
+        { remainingPercentage: '0', resetTime: reset },
+        { remainingPercentage: NaN },
+        { remainingPercentage: -1 },
+        { remainingPercentage: 101 },
+        { resetTime: '2026-02-30T09:01:00Z' },
+        { resetTime: '2026' },
+        { resetTime: 'invalid', remainingPercentage: 9 },
+        { resetTime: '0001-01-01T00:00:00Z' },
+        { resetTime: reset, reset_time: reset },
+        { remainingPercentage: 3, remaining_percentage: 9 },
+    ]) {
+        expect(() => mapGoogleUltra(data)).toThrow()
+    }
+})
+
+test('Google AI Ultra cache drives the credential card and clears with the bound subject', async () => {
+    const fileName = 'google-ultra-monthly.json'
+    const key = `google-ultra::${fileName}`
+    const previous = useQuotaStore.getState()
+    const initial = useQuotaStore.getInitialState()
+    const saved = initial.googleUltraQuota
+    const locale = i18n.language
+    const claim = captureQuotaRequestClaim(17)
+    const payload = mapGoogleUltra({ remaining_percentage: 42.125 })
+    const entry: QuotaEntry = {
+        type: 'google-ultra',
+        file_name: fileName,
+        generation: 1,
+        state_revision: 1,
+        status: 'success',
+        freshness: 'fresh',
+        last_refresh: null,
+        next_refresh: null,
+        failure_count: 0,
+    }
+    const snapshot = {
+        key,
+        metadata: quotaMetadataFromEntry(fileName, entry),
+        payload: { provider: 'google-ultra' as const, value: payload },
+    }
+    const Card = () =>
+        createElement(CredentialCard, {
+            category: 'auth-file',
+            title: fileName,
+            controlLabel: fileName,
+            quotaItems: useCredentialQuota('google-ultra', fileName).items,
+        })
+    try {
+        expect(commitQuotaSnapshot(claim, 17, snapshot)).toBe('committed')
+        initial.googleUltraQuota = useQuotaStore.getState().googleUltraQuota
+        for (const language of ['en', 'zh-CN', 'zh-TW', 'ru']) {
+            await i18n.changeLanguage(language)
+            const html = renderToStaticMarkup(createElement(Card))
+            expect(html).toContain(i18n.t('credentials.quota_window_monthly'))
+            expect(html).toContain(i18n.t('credentials.quota_remaining_value', { percent: 42.13 }))
+        }
+        useQuotaStore.getState().clearQuotaSubjects([key])
+        expect(useQuotaStore.getState().googleUltraQuota[key]).toBeUndefined()
+        expect(commitQuotaSnapshot(claim, 17, snapshot)).toBe('stale_subject')
+    } finally {
+        initial.googleUltraQuota = saved
+        useQuotaStore.setState(previous, true)
+        await i18n.changeLanguage(locale)
+    }
 })

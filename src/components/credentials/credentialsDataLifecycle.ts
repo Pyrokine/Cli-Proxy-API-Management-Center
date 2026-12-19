@@ -1,7 +1,12 @@
-import { inferProviderFromAuthFileName } from '@/features/authFiles/constants'
+import {
+    authFileQuotaProvider,
+    inferProviderFromAuthFileName,
+    normalizeAuthFileProvider,
+} from '@/features/authFiles/constants'
 import { authFileSelectionKey, normalizeAuthFileNames } from '@/features/authFiles/identity'
 import type { AuthFileFieldsPatch } from '@/services/api/authFiles'
 import type { AuthFileItem } from '@/types/authFile'
+import type { KimiQuotaState } from '@/types/quota'
 import { getCredentialRetryValidationKey } from '@/utils/credentialOverrides'
 import { quotaCredentialKey } from '@/utils/quota/credentialKey'
 import { isPluginQuotaFile } from './pluginQuota'
@@ -184,20 +189,17 @@ export function applyAuthFileMutation(files: AuthFileItem[], mutation: AuthFileM
 export const authFileMutationNames = (mutation: AuthFileMutation): string[] | undefined =>
     mutation.kind === 'fields' ? [mutation.name] : mutation.names
 
-const quotaProviderForAuthFile = (file: AuthFileItem): string => {
-    const declaredProvider = file.type || file.provider
-    return String(declaredProvider || inferProviderFromAuthFileName(file.name) || '').trim()
-}
-
 export function authFileRefreshIdentifiers(
     files: AuthFileItem[],
-    selectedKeys: ReadonlySet<string>
+    selectedKeys: ReadonlySet<string>,
+    googleUltraAvailable = false,
+    kimiQuota: Readonly<Record<string, KimiQuotaState>> = {}
 ): { identifiers: string[]; skippedDisabled: number; skippedUnsupported: number; skippedAmbiguous: number } {
     const usesSelectedPlugin = (file: AuthFileItem) => Boolean(file.quotaPluginId) && isPluginQuotaFile(file)
     const outsideBatch = files.filter(file => !selectedKeys.has(authFileSelectionKey(file)) || usesSelectedPlugin(file))
     const identifiers = new Set<string>()
     const excludedQuotaKeys = new Set(
-        outsideBatch.map(file => quotaCredentialKey(quotaProviderForAuthFile(file), file.name, file.authIndex))
+        outsideBatch.map(file => quotaCredentialKey(authFileQuotaProvider(file), file.name, file.authIndex))
     )
     const excludedFileNames = new Set(outsideBatch.map(file => file.name))
     let skippedDisabled = 0
@@ -207,16 +209,23 @@ export function authFileRefreshIdentifiers(
         if (!selectedKeys.has(authFileSelectionKey(file))) {
             continue
         }
-        if (file.disabled) {
+        if (file.disabled || file.status?.trim().toLowerCase() === 'disabled') {
             skippedDisabled += 1
             continue
         }
-        const provider = quotaProviderForAuthFile(file)
-        if (usesSelectedPlugin(file) || ['meta', 'muse', 'kimi-ai'].includes(provider.toLowerCase())) {
+        const provider = authFileQuotaProvider(file)
+        const key = quotaCredentialKey(provider, file.name, file.authIndex)
+        const normalized = normalizeAuthFileProvider(provider)
+        if (
+            usesSelectedPlugin(file) ||
+            normalized === 'meta' ||
+            (['kimi-ai', 'kimi.ai'].includes(normalized) &&
+                (kimiQuota[key]?.status !== 'success' || !kimiQuota[key].rows.length)) ||
+            (normalized === 'google-ultra' && !googleUltraAvailable)
+        ) {
             skippedUnsupported += 1
             continue
         }
-        const key = quotaCredentialKey(provider, file.name, file.authIndex)
         if (provider ? excludedQuotaKeys.has(key) : excludedFileNames.has(file.name)) {
             skippedAmbiguous += 1
             continue
@@ -236,7 +245,7 @@ export const authFileStatusQuotaKeys = (
         new Set(
             files
                 .filter(file => names.has(file.name) && normalizeAuthIndex(file.authIndex) === authIndex)
-                .map(file => quotaCredentialKey(quotaProviderForAuthFile(file), file.name, file.authIndex))
+                .map(file => quotaCredentialKey(authFileQuotaProvider(file), file.name, file.authIndex))
         )
     )
 }
@@ -254,7 +263,7 @@ export const authFileMutationQuotaKeys = (files: AuthFileItem[], mutation: AuthF
         const matched = files.filter(file => file.name === name)
         if (matched.length > 0) {
             for (const file of matched) {
-                const provider = quotaProviderForAuthFile(file)
+                const provider = authFileQuotaProvider(file)
                 if (provider) {
                     keys.add(quotaCredentialKey(provider, name, file.authIndex))
                 }

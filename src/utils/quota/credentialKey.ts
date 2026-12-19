@@ -9,6 +9,12 @@ const normalizeQuotaCredentialProvider = (type: string | undefined): string => {
     if (normalized === 'cognition') {
         return 'devin'
     }
+    if (['kimi-ai', 'kimi_ai', 'kimi.ai', 'kimi.com'].includes(normalized)) {
+        return 'kimi'
+    }
+    if (normalized === 'google_ultra') {
+        return 'google-ultra'
+    }
     if (normalized === 'muse') {
         return 'meta'
     }

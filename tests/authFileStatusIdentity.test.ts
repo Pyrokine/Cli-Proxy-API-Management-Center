@@ -31,7 +31,7 @@ describe('credential status request identity', () => {
             expect(
                 useAuthFileStatusStore.getState().requests.has(authFileStatusRequestKey(1, 'shared.json', 'a'))
             ).toBe(true)
-            expect(authFilesApi.setStatus(' shared.json ', false, ' a ')).rejects.toThrow()
+            await expect(authFilesApi.setStatus(' shared.json ', false, ' a ')).rejects.toThrow()
             expect(request).toHaveBeenCalledTimes(1)
         } finally {
             response.resolve({ status: 'ok', disabled: true })
@@ -80,11 +80,11 @@ describe('credential status request identity', () => {
             .mockResolvedValueOnce({ status: 'ok', disabled: false })
             .mockResolvedValueOnce({ status: 'error', disabled: true })
         try {
-            expect(authFilesApi.setStatus('shared.json', true, 'a')).rejects.toThrow('timeout')
+            await expect(authFilesApi.setStatus('shared.json', true, 'a')).rejects.toThrow('timeout')
             expect(useAuthFileStatusStore.getState().requests.size).toBe(0)
-            expect(authFilesApi.setStatus('shared.json', true, 'a')).rejects.toThrow()
+            await expect(authFilesApi.setStatus('shared.json', true, 'a')).rejects.toThrow()
             expect(useAuthFileStatusStore.getState().requests.size).toBe(0)
-            expect(authFilesApi.setStatus('shared.json', true, 'a')).rejects.toThrow()
+            await expect(authFilesApi.setStatus('shared.json', true, 'a')).rejects.toThrow()
             expect(useAuthFileStatusStore.getState().requests.size).toBe(0)
         } finally {
             request.mockRestore()

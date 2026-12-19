@@ -91,7 +91,7 @@ describe('auth-file manual token refresh', () => {
         })
         const patch = spyOn(apiClient, 'patch').mockResolvedValue({})
         try {
-            expect(authFilesApi.requestManualRefresh(' shared.json ', ' devin-2 ')).resolves.toEqual({
+            await expect(authFilesApi.requestManualRefresh(' shared.json ', ' devin-2 ')).resolves.toEqual({
                 ...safeResult,
                 refreshed_at: '2026-09-16T00:00:00.000Z',
             })
@@ -124,7 +124,7 @@ describe('auth-file manual token refresh', () => {
             ],
         })
         try {
-            expect(authFilesApi.requestManualRefreshAll()).resolves.toEqual({
+            await expect(authFilesApi.requestManualRefreshAll()).resolves.toEqual({
                 results: [
                     {
                         ...safeResult,
@@ -188,7 +188,7 @@ describe('auth-file manual token refresh', () => {
     test('preserves an empty successful batch so the UI can report no eligible credentials', async () => {
         const post = spyOn(apiClient, 'post').mockResolvedValue({ results: [] })
         try {
-            expect(authFilesApi.requestManualRefreshAll()).resolves.toEqual({ results: [] })
+            await expect(authFilesApi.requestManualRefreshAll()).resolves.toEqual({ results: [] })
             expect(post).toHaveBeenCalledWith(
                 '/auth-files/refresh',
                 { all: true },
@@ -216,7 +216,7 @@ describe('auth-file manual token refresh', () => {
         const post = spyOn(apiClient, 'post').mockRejectedValue(error)
         const patch = spyOn(apiClient, 'patch').mockResolvedValue({})
         try {
-            expect(authFilesApi.requestManualRefresh('shared.json', 'devin-2')).rejects.toBe(error)
+            await expect(authFilesApi.requestManualRefresh('shared.json', 'devin-2')).rejects.toBe(error)
             expect(post).toHaveBeenCalledTimes(1)
             expect(patch).not.toHaveBeenCalled()
         } finally {
@@ -469,7 +469,7 @@ for (const response of [
     test(`rejects malformed bulk refresh response ${JSON.stringify(response)}`, async () => {
         const post = spyOn(apiClient, 'post').mockResolvedValue(response)
         try {
-            expect(authFilesApi.requestManualRefreshAll()).rejects.toThrow('auth_files.refresh_invalid_response')
+            await expect(authFilesApi.requestManualRefreshAll()).rejects.toThrow('auth_files.refresh_invalid_response')
             expect(post).toHaveBeenCalledTimes(1)
             expect(useAuthFileRefreshStore.getState().request).toBeNull()
         } finally {
@@ -639,22 +639,22 @@ for (const kind of ['single', 'all'] as const) {
                               },
                 })
                 const busyMessage = i18n.t('credentials.manual_token_refresh_in_progress')
-                expect(authFilesApi.requestManualRefresh('other.json', 'other-auth')).rejects.toThrow(busyMessage)
-                expect(authFilesApi.requestManualRefreshAll()).rejects.toThrow(busyMessage)
+                await expect(authFilesApi.requestManualRefresh('other.json', 'other-auth')).rejects.toThrow(busyMessage)
+                await expect(authFilesApi.requestManualRefreshAll()).rejects.toThrow(busyMessage)
                 expect(post).toHaveBeenCalledTimes(1)
                 if (outcome === 'failure' || outcome === 'timeout') {
                     pending.reject(error)
-                    expect(work).rejects.toBe(error)
+                    await expect(work).rejects.toBe(error)
                 } else if (outcome === 'invalid response') {
                     pending.resolve({})
-                    expect(work).rejects.toThrow('auth_files.refresh_invalid_response')
+                    await expect(work).rejects.toThrow('auth_files.refresh_invalid_response')
                 } else {
                     pending.resolve(kind === 'all' ? { results: [] } : safeResult)
                     await work
                 }
                 expect(useAuthFileRefreshStore.getState().request).toBeNull()
                 post.mockResolvedValue({ results: [] })
-                expect(authFilesApi.requestManualRefreshAll()).resolves.toEqual({ results: [] })
+                await expect(authFilesApi.requestManualRefreshAll()).resolves.toEqual({ results: [] })
                 expect(post).toHaveBeenCalledTimes(2)
             } finally {
                 post.mockRestore()
@@ -685,7 +685,7 @@ for (const outcome of ['success', 'failure'] as const) {
             } else {
                 const error = new Error('fixture old request failed')
                 oldRequest.reject(error)
-                expect(oldWork).rejects.toBe(error)
+                await expect(oldWork).rejects.toBe(error)
             }
             expect(useAuthFileRefreshStore.getState().request).toBe(current)
             newRequest.resolve(safeResult)
@@ -838,7 +838,7 @@ for (const kind of ['single', 'all'] as const) {
                               }
                           )
                 if (kind === 'all' && outcome !== 'success') {
-                    expect(handle()).rejects.toBe(error)
+                    await expect(handle()).rejects.toBe(error)
                 } else {
                     await handle()
                 }

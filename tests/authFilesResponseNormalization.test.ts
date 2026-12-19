@@ -9,7 +9,7 @@ describe('auth-files response normalization', () => {
         expect(() => normalizeAuthFilesResponse({ files: [{ name: 1 }] })).toThrow('Invalid credential list entry')
     })
 
-    test('requires an upload or delete receipt to account for every requested name', () => {
+    test('requires an upload or delete receipt to account for every requested name', async () => {
         const upload = spyOn(apiClient, 'postForm')
         const remove = spyOn(apiClient, 'delete')
         try {
@@ -23,23 +23,23 @@ describe('auth-files response normalization', () => {
             })
             const a = new File(['{}'], 'a.json')
             const b = new File(['{}'], 'b.json')
-            expect(authFilesApi.upload(a)).rejects.toThrow()
-            expect(authFilesApi.upload(a)).resolves.toMatchObject({ files: ['a.json'], uploaded: 1 })
-            expect(authFilesApi.uploadFiles([a, b])).rejects.toThrow()
-            expect(authFilesApi.uploadFiles([a, b])).resolves.toMatchObject({
+            await expect(authFilesApi.upload(a)).rejects.toThrow()
+            await expect(authFilesApi.upload(a)).resolves.toMatchObject({ files: ['a.json'], uploaded: 1 })
+            await expect(authFilesApi.uploadFiles([a, b])).rejects.toThrow()
+            await expect(authFilesApi.uploadFiles([a, b])).resolves.toMatchObject({
                 files: ['a.json'],
                 uploaded: 1,
                 failed: [{ name: 'b.json' }],
             })
             remove.mockResolvedValueOnce({ status: 'ok', deleted: 2, files: ['a.json', 'a.json'] })
-            expect(authFilesApi.deleteFiles(['a.json', 'b.json'])).rejects.toThrow()
+            await expect(authFilesApi.deleteFiles(['a.json', 'b.json'])).rejects.toThrow()
         } finally {
             upload.mockRestore()
             remove.mockRestore()
         }
     })
 
-    test('preserves display and routing metadata and rejects an absent model list', () => {
+    test('preserves display and routing metadata and rejects an absent model list', async () => {
         const get = spyOn(apiClient, 'get')
             .mockResolvedValueOnce({
                 'oauth-model-alias': {
@@ -55,7 +55,7 @@ describe('auth-files response normalization', () => {
             })
             .mockResolvedValueOnce({ status: 'ok' })
         try {
-            expect(authFilesApi.getOauthModelAlias()).resolves.toEqual({
+            await expect(authFilesApi.getOauthModelAlias()).resolves.toEqual({
                 vertex: [
                     {
                         name: 'synthetic-model',
@@ -65,7 +65,7 @@ describe('auth-files response normalization', () => {
                     },
                 ],
             })
-            expect(authFilesApi.getModelsForAuthFile('synthetic.json')).rejects.toThrow(
+            await expect(authFilesApi.getModelsForAuthFile('synthetic.json')).rejects.toThrow(
                 'Invalid credential model list response'
             )
         } finally {

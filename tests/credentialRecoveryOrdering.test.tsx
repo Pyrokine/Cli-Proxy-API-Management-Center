@@ -47,6 +47,7 @@ const emptyState = (): ReturnType<typeof useQuotaStore.getState> => ({
     devinQuota: {},
     antigravityQuota: {},
     geminiCliQuota: {},
+    googleUltraQuota: {},
     kimiQuota: {},
     xaiQuota: {},
     metaQuota: {},
@@ -134,6 +135,19 @@ describe('credential recovery ordering in the consolidated page', () => {
             'other',
         ])
         expect(entries).toEqual(original)
+    })
+
+    test('orders Google Ultra by its actual reset and ignores expired and disabled monthly allowances', () => {
+        const state = emptyState()
+        const entries = ['other', 'disabled', 'expired', 'ready'].map(id => ({
+            name: `${id}.json`,
+            type: 'google-ultra',
+            disabled: id === 'disabled',
+        }))
+        for (const [index, resetAtMs] of [null, now + 1000, now - 1, now + 3000].entries()) {
+            state.googleUltraQuota[key(entries[index])] = { status: 'success', remainingPercentage: 19, resetAtMs }
+        }
+        expect(sortAuthFilesByRecovery(entries, state, now, 1)).toEqual([entries[3], ...entries.slice(0, 3)])
     })
 
     test('ignores invalid, expired, loading and error quotas, subscription expiry and billing rollover', () => {
@@ -304,6 +318,7 @@ describe('credential recovery ordering in the consolidated page', () => {
                 AuthFileCardWithQuota,
                 authFileSelectionKey,
                 quotaScheduler: scheduler,
+                quotaViewport: { viewportProps: {}, rememberPage: () => operations.push(['remember']) },
                 safeQuotaPage: 2,
                 quotaPageSize: 2,
                 disableFileControls: false,
@@ -371,10 +386,72 @@ describe('credential recovery ordering in the consolidated page', () => {
         ;(pager.props.onPageSizeChange as (size: number) => void)(48)
         expect(sizes).toEqual([48])
         expect(pages).toEqual([1])
+        ;(pager.props.onPageChange as (page: number) => void)(2)
+        expect(operations[operations.length - 1]).toEqual(['remember'])
+        expect(pages).toEqual([1, 2])
         const html = renderToStaticMarkup(fragment)
         expect(html).toContain('quota-grid')
         expect(html).toContain('codex')
         expect(html).toContain('claude')
+    })
+
+    test('gates Ultra actions by availability and Kimi international refresh by quota data', async () => {
+        const auth = useAuthStore.getInitialState()
+        const quota = useQuotaStore.getInitialState()
+        const originalFeatures = auth.serverFeatures
+        const originalKimi = quota.kimiQuota
+        const messages = translations.en
+        const i18n = createInstance()
+        await i18n.init({ lng: 'en', resources: { en: { translation: messages } } })
+        const noAction = async () => {}
+        const render = (entry: AuthFileItem, googleUltraAvailable = false) =>
+            renderToStaticMarkup(
+                <I18nextProvider i18n={i18n}>
+                    <AuthFileCardWithQuota
+                        file={entry}
+                        position={1}
+                        scheduler={{ ...scheduler, googleUltraAvailable }}
+                        disableControls={false}
+                        onToggle={noAction}
+                        onRefresh={noAction}
+                        onEdit={noAction}
+                        onDelete={noAction}
+                        onDownload={noAction}
+                    />
+                </I18nextProvider>
+            )
+        const refresh = `aria-label="${messages.auth_files.quota_refresh_hint}"`
+        const relogin = `title="${messages.auth_login.relogin_button}"`
+        const ultra = file('google-ultra')
+        const international = file('kimi-ai')
+        try {
+            auth.serverFeatures = { oauth_targeted_relogin: true, oauth_targeted_relogin_providers: ['google-ultra'] }
+            const active = render(ultra, true)
+            expect(active).toContain(refresh)
+            expect(active).toContain(relogin)
+            for (const html of [
+                render(ultra),
+                render({ ...ultra, disabled: true }, true),
+                render({ ...ultra, status: 'disabled' }, true),
+                render({ ...ultra, type: undefined, provider: 'google-ultra', name: 'claude-legacy.json' }),
+                render({ ...ultra, type: undefined, supportsQuota: true }),
+            ]) {
+                expect(html).not.toContain(refresh)
+                expect(html).not.toContain(relogin)
+            }
+            quota.kimiQuota = {}
+            expect(render(international)).toContain(messages.credentials.kimi_ai_quota_unavailable)
+            expect(render(international)).not.toContain(refresh)
+            quota.kimiQuota = {
+                [key(international)]: { status: 'success', rows: [{ id: 'month', used: 7, limit: 10 }] },
+            }
+            const available = render(international)
+            expect(available).toContain(refresh)
+            expect(available).not.toContain(messages.credentials.kimi_ai_quota_unavailable)
+        } finally {
+            auth.serverFeatures = originalFeatures
+            quota.kimiQuota = originalKimi
+        }
     })
 
     test('shows the server-reported SIWC state and expiry in the credential card', async () => {

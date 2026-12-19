@@ -79,7 +79,8 @@ export function createVendorRegistry(
         Devin: ComponentType<{ size?: number }>
         Generic: ComponentType<{ size?: number }>
     },
-    copilotIcon?: ComponentType<{ size?: number }>
+    copilotIcon?: ComponentType<{ size?: number }>,
+    googleUltraAvailable = false
 ): VendorDefinition[] {
     return [
         {
@@ -96,6 +97,22 @@ export function createVendorRegistry(
             supportsJsonImport: false,
             supportsCookieAuth: false,
         },
+        ...(googleUltraAvailable
+            ? [
+                  {
+                      id: 'google-ultra',
+                      label: 'Google AI Ultra',
+                      labelKey: 'credentials.vendor_google_ultra',
+                      icon: icons.Gemini,
+                      authFileTypes: ['google-ultra'],
+                      oauthProviders: ['google-ultra'],
+                      supportsFileUpload: true,
+                      supportsJsonImport: false,
+                      supportsCookieAuth: false,
+                      quotaConfig: { provider: 'google-ultra', label: 'Google AI Ultra' },
+                  },
+              ]
+            : []),
         {
             id: 'interactions',
             label: 'Interactions',

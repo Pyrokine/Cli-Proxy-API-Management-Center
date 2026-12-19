@@ -1,7 +1,7 @@
 import {
+    authFileQuotaProvider,
     fileNeedsRecoverySignIn,
     formatAuthFileDisplayName,
-    inferProviderFromAuthFileName,
 } from '@/features/authFiles/constants'
 import { authFileIdentitySearchTokens, deriveAuthFileIdentity } from '@/features/authFiles/identity'
 import type { useQuotaStore } from '@/stores/useQuotaStore'
@@ -25,20 +25,15 @@ export const buildAuthFileWildcardSearch = (term: string): RegExp | null => {
 export function matchesAuthFileSearch(
     file: AuthFileItem,
     term: string,
-    wildcard = buildAuthFileWildcardSearch(term)
+    wildcard = buildAuthFileWildcardSearch(term),
+    query = term.trim().toLowerCase()
 ): boolean {
-    const query = term.trim().toLowerCase()
-    if (!query) {
-        return true
-    }
-    return authFileIdentitySearchTokens(file).some(token =>
-        wildcard ? wildcard.test(token) : token.toLowerCase().includes(query)
+    return (
+        !query ||
+        authFileIdentitySearchTokens(file).some(token =>
+            wildcard ? wildcard.test(token) : token.toLowerCase().includes(query)
+        )
     )
-}
-
-function quotaProviderForAuthFile(file: AuthFileItem): string {
-    const typeOrInferredProvider = file.type || inferProviderFromAuthFileName(file.name)
-    return String(typeOrInferredProvider || file.provider || '').trim()
 }
 
 export function filterAuthFiles(
@@ -59,9 +54,9 @@ export function filterAuthFiles(
     const query = options.searchQuery.trim().toLowerCase()
     const wildcard = buildAuthFileWildcardSearch(query)
     return files.filter(file => {
-        const quotaProvider = quotaProviderForAuthFile(file)
+        const quotaProvider = authFileQuotaProvider(file)
         const quotaStatus = options.quotaStatusMap[quotaCredentialKey(quotaProvider, file.name, file.authIndex)]
-        if (query && !matchesAuthFileSearch(file, options.searchQuery, wildcard)) {
+        if (!matchesAuthFileSearch(file, options.searchQuery, wildcard, query)) {
             const provider = file.provider ? String(file.provider).trim() : quotaProvider
             const searchable = [
                 options.vendorLabel,
@@ -122,7 +117,7 @@ export function sortAuthFilesByRecovery(
 ): AuthFileItem[] {
     return files
         .map((file, index) => {
-            const provider = quotaProviderForAuthFile(file)
+            const provider = authFileQuotaProvider(file)
             const key = quotaCredentialKey(provider, file.name, file.authIndex)
             const isPluginQuota = isPluginQuotaFile(file)
             let atMs: number | null = null
@@ -143,10 +138,14 @@ export function sortAuthFilesByRecovery(
                       state.codexQuota[key],
                       state.devinQuota[key],
                       state.geminiCliQuota[key],
+                      state.googleUltraQuota[key],
                       state.kimiQuota[key],
                       state.xaiQuota[key],
                   ].find(value => value != null)
             if (quota?.status === 'success') {
+                if ('resetAtMs' in quota && !file.disabled && file.status?.trim().toLowerCase() !== 'disabled') {
+                    observe(quota.resetAtMs)
+                }
                 if ('windows' in quota) {
                     quota.windows.forEach(window => observe(window.resetAtMs))
                 }
@@ -199,11 +198,12 @@ export function sortAuthFilesByRecovery(
         .map(({ file }) => file)
 }
 
-export const compareAuthFilesBySafeIdentity = (left: AuthFileItem, right: AuthFileItem): number => {
-    const leftIdentity = deriveAuthFileIdentity(left)
-    const rightIdentity = deriveAuthFileIdentity(right)
-    return (
-        leftIdentity.primary.localeCompare(rightIdentity.primary, undefined, { sensitivity: 'base' }) ||
-        left.name.localeCompare(right.name)
-    )
+export function compareAuthFilesBySafeIdentity(
+    left: AuthFileItem,
+    right: AuthFileItem,
+    names?: ReadonlyMap<AuthFileItem, string>
+): number {
+    const a = names?.get(left) ?? deriveAuthFileIdentity(left).primary
+    const b = names?.get(right) ?? deriveAuthFileIdentity(right).primary
+    return a.localeCompare(b, undefined, { sensitivity: 'base' }) || left.name.localeCompare(right.name)
 }

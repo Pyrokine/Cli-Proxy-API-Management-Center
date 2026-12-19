@@ -10,6 +10,7 @@ import type {
     CopilotQuotaState,
     DevinQuotaState,
     GeminiCliQuotaState,
+    GoogleUltraQuotaState,
     KimiQuotaState,
     MetaQuotaState,
     QuotaCacheMetadata,
@@ -47,6 +48,7 @@ export type QuotaCachePayload =
     | { provider: 'codex'; value: CodexQuotaState }
     | { provider: 'copilot'; value: CopilotQuotaState }
     | { provider: 'devin'; value: DevinQuotaState }
+    | { provider: 'google-ultra'; value: GoogleUltraQuotaState }
     | { provider: 'gemini-cli'; value: GeminiCliQuotaState }
     | { provider: 'kimi'; value: KimiQuotaState }
     | { provider: 'meta'; value: MetaQuotaState }
@@ -69,6 +71,7 @@ interface QuotaStoreState {
     codexQuota: Record<string, CodexQuotaState>
     copilotQuota: Record<string, CopilotQuotaState>
     devinQuota: Record<string, DevinQuotaState>
+    googleUltraQuota: Record<string, GoogleUltraQuotaState>
     geminiCliQuota: Record<string, GeminiCliQuotaState>
     kimiQuota: Record<string, KimiQuotaState>
     metaQuota: Record<string, MetaQuotaState>
@@ -108,6 +111,7 @@ const quotaDataKeys = (state: QuotaStoreState): Set<string> =>
         ...Object.keys(state.codexQuota),
         ...Object.keys(state.copilotQuota),
         ...Object.keys(state.devinQuota),
+        ...Object.keys(state.googleUltraQuota),
         ...Object.keys(state.geminiCliQuota),
         ...Object.keys(state.kimiQuota),
         ...Object.keys(state.metaQuota),
@@ -136,6 +140,7 @@ const invalidateQuotaSubjects = (state: QuotaStoreState, keys: Set<string>): Par
         codexQuota: withoutKeys(state.codexQuota, keys),
         copilotQuota: withoutKeys(state.copilotQuota, keys),
         devinQuota: withoutKeys(state.devinQuota, keys),
+        googleUltraQuota: withoutKeys(state.googleUltraQuota, keys),
         geminiCliQuota: withoutKeys(state.geminiCliQuota, keys),
         kimiQuota: withoutKeys(state.kimiQuota, keys),
         metaQuota: withoutKeys(state.metaQuota, keys),
@@ -153,6 +158,7 @@ export const useQuotaStore = create<QuotaStoreState>(set => ({
     codexQuota: {},
     copilotQuota: {},
     devinQuota: {},
+    googleUltraQuota: {},
     geminiCliQuota: {},
     kimiQuota: {},
     metaQuota: {},
@@ -189,6 +195,7 @@ export const useQuotaStore = create<QuotaStoreState>(set => ({
             codexQuota: {},
             copilotQuota: {},
             devinQuota: {},
+            googleUltraQuota: {},
             geminiCliQuota: {},
             kimiQuota: {},
             metaQuota: {},
@@ -240,6 +247,7 @@ const hasQuotaData = (state: QuotaStoreState, key: string): boolean =>
         state.codexQuota,
         state.copilotQuota,
         state.devinQuota,
+        state.googleUltraQuota,
         state.geminiCliQuota,
         state.kimiQuota,
         state.metaQuota,
@@ -310,6 +318,7 @@ export const commitQuotaSnapshot = (
         let codexQuota = replaceData ? withoutKeys(state.codexQuota, keys) : state.codexQuota
         let copilotQuota = replaceData ? withoutKeys(state.copilotQuota, keys) : state.copilotQuota
         let devinQuota = replaceData ? withoutKeys(state.devinQuota, keys) : state.devinQuota
+        let googleUltraQuota = replaceData ? withoutKeys(state.googleUltraQuota, keys) : state.googleUltraQuota
         let geminiCliQuota = replaceData ? withoutKeys(state.geminiCliQuota, keys) : state.geminiCliQuota
         let kimiQuota = replaceData ? withoutKeys(state.kimiQuota, keys) : state.kimiQuota
         let metaQuota = replaceData ? withoutKeys(state.metaQuota, keys) : state.metaQuota
@@ -330,6 +339,9 @@ export const commitQuotaSnapshot = (
                 break
             case 'devin':
                 devinQuota = { ...devinQuota, [snapshot.key]: snapshot.payload.value }
+                break
+            case 'google-ultra':
+                googleUltraQuota = { ...googleUltraQuota, [snapshot.key]: snapshot.payload.value }
                 break
             case 'gemini-cli':
                 geminiCliQuota = { ...geminiCliQuota, [snapshot.key]: snapshot.payload.value }
@@ -363,6 +375,7 @@ export const commitQuotaSnapshot = (
             codexQuota,
             copilotQuota,
             devinQuota,
+            googleUltraQuota,
             geminiCliQuota,
             kimiQuota,
             metaQuota,

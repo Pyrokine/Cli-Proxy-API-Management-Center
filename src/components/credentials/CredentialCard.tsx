@@ -27,6 +27,7 @@ export interface QuotaItem {
     model: string
     /** Remaining percentage 0-100; null when usage is unavailable */
     percent: number | null
+    percentDigits?: number
     /** Additional quota details, such as remaining credits */
     detail?: string
     /** Human-readable absolute reset label */
@@ -1259,7 +1260,9 @@ export function CredentialCard({
                                                     {displayPercent !== null && (
                                                         <span className={styles.quotaPercent}>
                                                             {t('credentials.quota_remaining_value', {
-                                                                percent: Math.round(displayPercent),
+                                                                percent: Number(
+                                                                    displayPercent.toFixed(item.percentDigits ?? 0)
+                                                                ),
                                                                 defaultValue: '{{percent}}% remaining',
                                                             })}
                                                         </span>

@@ -1,4 +1,5 @@
 import { CredentialCard } from '@/components/credentials/CredentialCard'
+import { Select } from '@/components/ui/Select'
 import i18n from '@/i18n'
 import { authFilesApi } from '@/services/api/authFiles'
 import { apiClient } from '@/services/api/client'
@@ -17,7 +18,6 @@ import { quotaCredentialKey } from '@/utils/quota/credentialKey'
 import { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import React, { createElement, type ReactElement } from 'react'
-import { Select } from '@/components/ui/Select'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
@@ -186,19 +186,19 @@ const confirmation = () => {
 
 describe('explicit Codex quota reset', () => {
     test('sends one exact identity and rejects a mismatched result without retrying', async () => {
-        expect(quotaApi.reset(' fixture-index ')).resolves.toBeUndefined()
+        await expect(quotaApi.reset(' fixture-index ')).resolves.toBeUndefined()
         expect(consumes()[0]).toEqual([
             '/reset-quota',
             { auth_index: 'fixture-index' },
             { signal: undefined, mutationReadback: expect.any(Function) },
         ])
         submitReset = async () => ({ status: 'ok', auth_index: 'other-index' })
-        expect(quotaApi.reset('fixture-index')).rejects.toThrow(i18n.t('auth_files.quota_reset_invalid_response'))
+        await expect(quotaApi.reset('fixture-index')).rejects.toThrow(i18n.t('auth_files.quota_reset_invalid_response'))
         expect(consumes()).toHaveLength(2)
     })
 
     test('rejects an empty identity before making a request', async () => {
-        expect(quotaApi.reset(' ')).rejects.toThrow(i18n.t('auth_files.quota_reset_manual_missing_auth_index'))
+        await expect(quotaApi.reset(' ')).rejects.toThrow(i18n.t('auth_files.quota_reset_manual_missing_auth_index'))
         expect(post).not.toHaveBeenCalled()
     })
 
@@ -327,7 +327,7 @@ describe('explicit Codex quota reset', () => {
             expect(fixture.refreshNow).toHaveBeenCalledWith(key)
             expect(fixture.onRefresh).toHaveBeenCalledTimes(1)
             expect(useQuotaStore.getState().codexQuota[key]?.rateLimitResetCreditsAvailableCount).toBeUndefined()
-            expect(options.onConfirm()).rejects.toThrow()
+            await expect(options.onConfirm()).rejects.toThrow()
             expect(consumes()).toHaveLength(1)
         })
     }
@@ -338,7 +338,7 @@ describe('explicit Codex quota reset', () => {
         const options = confirmation()
         options.onCancel?.()
         useNotificationStore.getState().hideConfirmation()
-        expect(options.onConfirm()).rejects.toThrow()
+        await expect(options.onConfirm()).rejects.toThrow()
         expect(consumes()).toHaveLength(0)
         expect(useQuotaStore.getState().codexQuota[key]?.rateLimitResetCreditsAvailableCount).toEqual(known(1))
         expect(fixture.controller.current).toBeNull()
@@ -372,7 +372,7 @@ describe('explicit Codex quota reset', () => {
             await fixture.handle()
             const options = confirmation()
             currentProbe = response
-            expect(options.onConfirm()).rejects.toThrow()
+            await expect(options.onConfirm()).rejects.toThrow()
             expect(reads()).toHaveLength(2)
             expect(consumes()).toHaveLength(0)
             expect(useQuotaStore.getState().codexQuota[key]?.rateLimitResetCreditsAvailableCount).toEqual(known(1))
@@ -453,7 +453,7 @@ describe('explicit Codex quota reset', () => {
         const other = { message: 'another action after reset', onConfirm: mock() }
         useNotificationStore.getState().showConfirmation(other)
         refreshed.resolve()
-        expect(action).rejects.toThrow()
+        await expect(action).rejects.toThrow()
         expect(confirmation()).toBe(other)
         expect(consumes()).toHaveLength(1)
         expect(fixture.onRefresh).not.toHaveBeenCalled()
@@ -479,7 +479,7 @@ describe('explicit Codex quota reset', () => {
         const pending = deferred<unknown>()
         readProbe = () => pending.promise
         const first = options.onConfirm()
-        expect(options.onConfirm()).rejects.toThrow()
+        await expect(options.onConfirm()).rejects.toThrow()
         pending.resolve(probeResponse())
         await first
         expect(consumes()).toHaveLength(1)
@@ -546,7 +546,7 @@ describe('explicit Codex quota reset', () => {
                         ]),
                     })
                 }
-                expect(options.onConfirm()).rejects.toThrow()
+                await expect(options.onConfirm()).rejects.toThrow()
                 expect(consumes()).toHaveLength(0)
             } finally {
                 generation?.mockRestore()
@@ -559,7 +559,7 @@ describe('explicit Codex quota reset', () => {
         await fixture.handle()
         const options = confirmation()
         currentProbe = { ...probeResponse(), generation: 2 }
-        expect(options.onConfirm()).rejects.toThrow()
+        await expect(options.onConfirm()).rejects.toThrow()
         expect(consumes()).toHaveLength(0)
     })
 
@@ -573,7 +573,7 @@ describe('explicit Codex quota reset', () => {
         const other = { message: 'other operation', onConfirm: mock() }
         useNotificationStore.getState().showConfirmation(other)
         pending.resolve(probeResponse())
-        expect(action).rejects.toThrow()
+        await expect(action).rejects.toThrow()
         expect(confirmation()).toBe(other)
         expect(consumes()).toHaveLength(0)
     })
@@ -596,7 +596,7 @@ describe('explicit Codex quota reset', () => {
         const fixture = prepare()
         fixture.refreshNow.mockRejectedValue(new Error('fixture usage read failure'))
         await fixture.handle()
-        expect(confirmation().onConfirm()).resolves.toBeUndefined()
+        await expect(confirmation().onConfirm()).resolves.toBeUndefined()
         expect(consumes()).toHaveLength(1)
         expect(fixture.showNotification.mock.calls.map(call => call[1])).toEqual(['success', 'warning'])
         expect(fixture.onRefresh).not.toHaveBeenCalled()
@@ -610,12 +610,12 @@ describe('explicit Codex quota reset', () => {
         const fixture = prepare()
         await fixture.handle()
         const options = confirmation()
-        expect(options.onConfirm()).rejects.toBe(error)
+        await expect(options.onConfirm()).rejects.toBe(error)
         expect(confirmation().confirmDisabled).toBe(true)
         expect(fixture.showNotification.mock.calls[0]?.[1]).toBe('error')
         expect(fixture.refreshNow).not.toHaveBeenCalled()
         expect(useQuotaStore.getState().codexQuota[key]?.rateLimitResetCreditsAvailableCount).toEqual(known(3))
-        expect(options.onConfirm()).rejects.toThrow()
+        await expect(options.onConfirm()).rejects.toThrow()
         expect(consumes()).toHaveLength(1)
     })
 
@@ -662,7 +662,7 @@ test(
         }
         const fixture = prepare()
         await fixture.handle()
-        expect(confirmation().onConfirm()).rejects.toBe(failure)
+        await expect(confirmation().onConfirm()).rejects.toBe(failure)
         expect(fixture.setCleanup).toHaveBeenCalledWith('fixture-identity')
         expect(useQuotaStore.getState().codexQuota[key]?.rateLimitResetCreditsAvailableCount).toBeUndefined()
         useNotificationStore.getState().hideConfirmation()
@@ -691,7 +691,7 @@ for (const data of [
         }
         const fixture = prepare()
         await fixture.handle()
-        expect(confirmation().onConfirm()).rejects.toBe(failure)
+        await expect(confirmation().onConfirm()).rejects.toBe(failure)
         expect(fixture.setCleanup).not.toHaveBeenCalled()
         expect(useQuotaStore.getState().codexQuota[key]?.rateLimitResetCreditsAvailableCount).toEqual(known(3))
     })
@@ -702,7 +702,7 @@ test('cleanup recovery rejects a changed original identity and does not invoke e
     await fixture.handle(true)
     const recovery = confirmation()
     fixture.scope.pluginQuotaIdentityRef.current = 'replacement'
-    expect(recovery.onConfirm()).rejects.toThrow()
+    await expect(recovery.onConfirm()).rejects.toThrow()
     expect(post).not.toHaveBeenCalled()
 })
 
@@ -895,7 +895,7 @@ test('the panel uses the quota read itself to confirm current Codex eligibility'
         await fixture.handle()
         expect(fixture.showNotification).not.toHaveBeenCalled()
         expect(calls).toEqual(['/quota/fetch'])
-        expect(confirmation().onConfirm()).rejects.toMatchObject({ message, status: 502 })
+        await expect(confirmation().onConfirm()).rejects.toMatchObject({ message, status: 502 })
         expect(useNotificationStore.getState().confirmation.options?.confirmDisabled).toBe(true)
         expect(fixture.showNotification).toHaveBeenCalledWith(
             t('auth_files.quota_reset_codex_check_failed', { name: 'fixture.json', message }),

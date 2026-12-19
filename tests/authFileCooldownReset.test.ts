@@ -13,7 +13,7 @@ describe('local credential cooldown reset', () => {
     test('sends only the exact auth index to the local routing endpoint', async () => {
         const post = spyOn(apiClient, 'post').mockResolvedValue({ status: 'ok', auth_index: 'codex:one', models: [] })
         try {
-            expect(authFilesApi.clearLocalCooldown(' codex:one ')).resolves.toBeUndefined()
+            await expect(authFilesApi.clearLocalCooldown(' codex:one ')).resolves.toBeUndefined()
             expect(post).toHaveBeenCalledTimes(1)
             expect(post).toHaveBeenCalledWith(
                 '/routing/cooldown/reset',
@@ -28,7 +28,9 @@ describe('local credential cooldown reset', () => {
     test('rejects a missing identity before sending a request', async () => {
         const post = spyOn(apiClient, 'post').mockResolvedValue({ status: 'ok' })
         try {
-            expect(authFilesApi.clearLocalCooldown('   ')).rejects.toThrow('auth_files.cooldown_identity_required')
+            await expect(authFilesApi.clearLocalCooldown('   ')).rejects.toThrow(
+                'auth_files.cooldown_identity_required'
+            )
             expect(post).not.toHaveBeenCalled()
         } finally {
             post.mockRestore()
@@ -41,7 +43,7 @@ describe('local credential cooldown reset', () => {
     ])('rejects a cooldown response with %s', async (_scenario, response) => {
         const post = spyOn(apiClient, 'post').mockResolvedValue(response)
         try {
-            expect(authFilesApi.clearLocalCooldown('codex:one')).rejects.toThrow(
+            await expect(authFilesApi.clearLocalCooldown('codex:one')).rejects.toThrow(
                 'auth_files.cooldown_reset_invalid_response'
             )
             expect(post).toHaveBeenCalledTimes(1)
@@ -146,7 +148,7 @@ describe('local credential cooldown reset', () => {
         const error = new Error('local management endpoint unavailable')
         const post = spyOn(apiClient, 'post').mockRejectedValue(error)
         try {
-            expect(authFilesApi.clearLocalCooldown('codex:one')).rejects.toBe(error)
+            await expect(authFilesApi.clearLocalCooldown('codex:one')).rejects.toBe(error)
             expect(post).toHaveBeenCalledTimes(1)
             expect(post).toHaveBeenCalledWith(
                 '/routing/cooldown/reset',

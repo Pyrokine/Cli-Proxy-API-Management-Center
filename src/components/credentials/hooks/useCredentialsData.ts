@@ -45,26 +45,29 @@ const createEmptyVendorData = (): VendorData => ({
     authFiles: [],
 })
 
-const authFileSupplierTokens = (file: AuthFileItem): string[] => {
-    const provider = [file.provider, file.type, inferProviderFromAuthFileName(file.name)].find(
-        (item): item is string => typeof item === 'string' && item.trim() !== ''
-    )
-    return provider ? [normalizeAuthFileProvider(provider)] : []
-}
-
-const authFileBelongsToVendor = (file: AuthFileItem, vendor: VendorDefinition): boolean => {
-    const vendorTypes = new Set([...vendor.authFileTypes, ...vendor.oauthProviders].map(item => item.toLowerCase()))
-    return authFileSupplierTokens(file).some(token => vendorTypes.has(token))
-}
-
 export function groupVendorAuthFiles(
     vendors: VendorDefinition[],
     authFiles: AuthFileItem[]
 ): Map<string, AuthFileItem[]> {
     const groups = new Map<string, AuthFileItem[]>(vendors.map(vendor => [vendor.id, []]))
+    const vendorByType = new Map<string, string>()
+    for (const vendor of vendors) {
+        if (vendor.id === 'other') {
+            continue
+        }
+        for (const type of [...vendor.authFileTypes, ...vendor.oauthProviders]) {
+            const key = normalizeAuthFileProvider(type)
+            if (!vendorByType.has(key)) {
+                vendorByType.set(key, vendor.id)
+            }
+        }
+    }
     for (const file of authFiles) {
-        const vendor = vendors.find(item => item.id !== 'other' && authFileBelongsToVendor(file, item))
-        groups.get(vendor?.id ?? 'other')?.push(file)
+        const type =
+            normalizeAuthFileProvider(file.provider) ||
+            normalizeAuthFileProvider(file.type) ||
+            inferProviderFromAuthFileName(file.name)
+        groups.get(vendorByType.get(type) ?? 'other')?.push(file)
     }
     return groups
 }
