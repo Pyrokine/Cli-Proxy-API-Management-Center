@@ -57,6 +57,7 @@ export function buildChartOptions({
                 backgroundColor: tooltipBg,
                 titleColor: tooltipTitle,
                 bodyColor: tooltipBody,
+                footerColor: tooltipTitle,
                 borderColor: tooltipBorder,
                 borderWidth: 1,
                 padding: 10,

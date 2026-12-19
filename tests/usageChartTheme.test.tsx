@@ -224,6 +224,7 @@ function expectTheme(chart: Element, colors: Record<string, string>) {
             backgroundColor: colors['--chart-tooltip-bg'],
             titleColor: colors['--chart-tooltip-title'],
             bodyColor: colors['--chart-tooltip-body'],
+            footerColor: colors['--chart-tooltip-title'],
             borderColor: colors['--chart-tooltip-border'],
         },
     })

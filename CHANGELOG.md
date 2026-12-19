@@ -16,6 +16,8 @@
 
 1. If a page fails to load in Request Details or Account Inspection results, select it again to retry.
    The current rows stay visible until the new page loads. Repeated clicks while waiting send no extra requests.
+2. The last line of chart tooltips now follows the theme, so success rates, cache hit rates, totals and sample counts
+   remain readable on light and white backgrounds.
 
 #### Compatibility and installation
 
@@ -28,6 +30,7 @@
 
 1. 请求明细或账号巡检结果翻页失败后，再次选择同一页即可重试
    新页面加载完成前保留当前记录，等待期间重复点击同一页不会重复请求
+2. 图表悬停提示的末行文字颜色跟随主题，浅色和纯白背景下也能看清成功率、缓存命中率、合计值和样本数
 
 #### 兼容性与安装
 
