@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button'
+import { IconCopy } from '@/components/ui/icons'
 import { translations } from '@/i18n/locales'
 import {
     type ModelCatalogRefreshMeta,
@@ -8,6 +9,7 @@ import {
 } from '@/services/api/modelCatalog'
 import { getErrorMessage } from '@/utils/helpers'
 import { compareLooseSemver, parseLooseSemver } from '@/utils/looseSemver'
+import { filterProviderDiscoveryModels } from '@/utils/providerModels'
 import { redactSensitiveText } from '@/utils/redaction'
 import { safeExternalUrl } from '@/utils/validation'
 import { describe, expect, mock, test } from 'bun:test'
@@ -691,4 +693,53 @@ test('R-621 subgroup names retain priority over counts in the actual row and com
     ]) {
         expect(declarations(selector)['font-weight']).toBe('600')
     }
+})
+
+test('system model search stays local and copying an alias writes the actual model ID', async () => {
+    const displayedModels = [
+        { name: 'gpt-example', alias: 'Writer' },
+        { name: 'claude-example', displayName: 'Reader' },
+    ]
+    const search = (modelSearch: string) =>
+        sourceCallback<() => typeof displayedModels>(file, 'filteredModels', {
+            displayedModels,
+            modelSearch,
+            filterProviderDiscoveryModels,
+        })()
+    expect(search('  WRITER ')).toEqual([displayedModels[0]])
+    expect(search('read')).toEqual([displayedModels[1]])
+    expect(search('GPT-')).toEqual([displayedModels[0]])
+    expect(search('absent')).toEqual([])
+    expect(search('')).toBe(displayedModels)
+    const copyToClipboard = mock(async (_value: string) => true)
+    const showNotification = mock()
+    const copyValue = sourceInitializer<(value: string) => Promise<void>>(file, 'copyValue', {
+        apiClient: { getAuthGeneration: () => 1 },
+        authGeneration: 1,
+        copyToClipboard,
+        showNotification,
+        t: (key: string) => key,
+    })
+    const item = sourceExpression<ReactElement<{ onClick: () => void }>>(
+        file,
+        (node, tree) =>
+            ts.isJsxElement(node) &&
+            node.openingElement.tagName.getText(tree) === 'button' &&
+            node.openingElement.getText(tree).includes('copyValue(model.name)'),
+        { React, IconCopy, styles: {}, copyValue, model: displayedModels[0], t: (key: string) => key }
+    )
+    expect(renderToStaticMarkup(item)).toContain('Writer')
+    item.props.onClick()
+    await Promise.resolve()
+    expect(copyToClipboard).toHaveBeenCalledWith('gpt-example')
+    expect(showNotification).toHaveBeenLastCalledWith('common.copied', 'success')
+    copyToClipboard.mockResolvedValue(false)
+    await copyValue('claude-example')
+    expect(showNotification).toHaveBeenLastCalledWith('notification.copy_failed', 'error')
+    const address = sourceCallback<() => string>(file, 'connectionAddress', {
+        safeExternalUrl,
+        redactSensitiveText,
+        auth: { apiBase: 'https://example.invalid/root/?key=fixture#private' },
+    })()
+    expect(address).toBe('https://example.invalid/root')
 })

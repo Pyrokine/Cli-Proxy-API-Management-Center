@@ -198,8 +198,17 @@
 }
 
 .tileSub {
+    display: inline-flex;
+    align-items: center;
+    gap: $spacing-xs;
+    align-self: flex-start;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    overflow-wrap: anywhere;
+    text-align: start;
     font-size: $font-size-xs;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
     line-height: 1.4;
 }
 
@@ -287,6 +296,43 @@
     align-items: center;
 }
 
+.modelSearch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-sm;
+    align-items: center;
+    margin-block: $spacing-md;
+    color: var(--text-secondary);
+    font-size: $font-size-sm;
+
+    > :first-child {
+        flex: 1 1 16rem;
+        min-width: 0;
+        margin: 0;
+    }
+}
+
+.tileSub,
+.modelTag {
+    max-width: 100%;
+    cursor: pointer;
+
+    svg {
+        flex-shrink: 0;
+    }
+
+    &:hover,
+    &:focus-visible {
+        color: var(--primary-color);
+        background: var(--bg-hover);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--primary-color);
+        outline-offset: 2px;
+    }
+}
+
 .modelTags {
     display: flex;
     flex-wrap: wrap;
@@ -309,6 +355,7 @@
 }
 
 .modelTag {
+    color: var(--text-secondary);
     display: inline-flex;
     align-items: center;
     gap: $spacing-xs;

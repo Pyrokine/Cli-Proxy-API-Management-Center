@@ -17,7 +17,8 @@ import { Sheet, type SheetColumn } from '@/components/common/Sheet'
 import { VersionHistoryModal } from '@/components/system/VersionHistoryModal'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { IconBookOpen, IconCode, IconExternalLink, IconGithub } from '@/components/ui/icons'
+import { IconBookOpen, IconCode, IconCopy, IconExternalLink, IconGithub, IconSearch } from '@/components/ui/icons'
+import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
 import { versionApi } from '@/services/api'
@@ -40,10 +41,12 @@ import {
 import { type Release, releasesApi } from '@/services/api/releases'
 import { useAuthStore, useConfigStore, useModelsStore, useNotificationStore, useThemeStore } from '@/stores'
 import type { ApiError } from '@/types/api'
+import { copyToClipboard } from '@/utils/clipboard'
 import { formatDateTime } from '@/utils/format'
 import { getErrorMessage } from '@/utils/helpers'
 import { compareLooseSemver, parseLooseSemver } from '@/utils/looseSemver'
 import { classifyModels, getLocalizedOtherLabel } from '@/utils/models'
+import { filterProviderDiscoveryModels } from '@/utils/providerModels'
 import { redactSensitiveText } from '@/utils/redaction'
 import { safeExternalUrl } from '@/utils/validation'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
@@ -96,7 +99,8 @@ const compareVersions = (latest?: string | null, current?: string | null) => {
 export function SystemPage() {
     const { t, i18n } = useTranslation()
 
-    const { showNotification, showConfirmation } = useNotificationStore()
+    const showNotification = useNotificationStore(state => state.showNotification)
+    const showConfirmation = useNotificationStore(state => state.showConfirmation)
 
     const addPersistentNotification = useNotificationStore(s => s.addPersistentNotification)
 
@@ -106,9 +110,17 @@ export function SystemPage() {
 
     const pageLayerStatus = transitionLayer?.status ?? 'current'
 
-    const auth = useAuthStore()
-    const { refreshServerVersion } = auth
-    const authGeneration = apiClient.getAuthGeneration()
+    const auth = {
+        apiBase: useAuthStore(state => state.apiBase),
+        connectionStatus: useAuthStore(state => state.connectionStatus),
+        serverVersion: useAuthStore(state => state.serverVersion),
+        serverMinPanelVersion: useAuthStore(state => state.serverMinPanelVersion),
+        serverBuildDate: useAuthStore(state => state.serverBuildDate),
+        serverFeatures: useAuthStore(state => state.serverFeatures),
+        logout: useAuthStore(state => state.logout),
+    }
+    const refreshServerVersion = useAuthStore(state => state.refreshServerVersion)
+    const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const pageReadScope = useRef<AbortController | null>(null)
 
     const config = useConfigStore(state => state.config)
@@ -232,10 +244,29 @@ export function SystemPage() {
 
     const otherLabel = useMemo(() => getLocalizedOtherLabel(t), [t])
 
-    const groupedModels = useMemo(
-        () => classifyModels(displayedModels, { otherLabel, t }),
-        [displayedModels, otherLabel, t]
+    const [modelSearch, setModelSearch] = useState('')
+    const filteredModels = useMemo(
+        () => filterProviderDiscoveryModels(displayedModels, modelSearch),
+        [displayedModels, modelSearch]
     )
+    const groupedModels = useMemo(
+        () => classifyModels(filteredModels, { otherLabel, t }),
+        [filteredModels, otherLabel, t]
+    )
+    const connectionAddress = useMemo(() => {
+        const address = safeExternalUrl(auth.apiBase)
+        if (!address) {
+            return ''
+        }
+        const url = new URL(address)
+        return redactSensitiveText(`${url.origin}${url.pathname}`).replace(/\/$/, '')
+    }, [auth.apiBase])
+    const copyValue = async (value: string) => {
+        const copied = await copyToClipboard(value)
+        if (authGeneration === apiClient.getAuthGeneration()) {
+            showNotification(t(copied ? 'common.copied' : 'notification.copy_failed'), copied ? 'success' : 'error')
+        }
+    }
 
     const catalogSources = useMemo(() => {
         if (!catalogMeta) {
@@ -1224,7 +1255,19 @@ export function SystemPage() {
                         <div className={styles.infoTile}>
                             <div className={styles.tileLabel}>{t('connection.status')}</div>
                             <div className={styles.tileValue}>{t(`common.${auth.connectionStatus}_status`)}</div>
-                            <div className={styles.tileSub}>{auth.apiBase || '-'}</div>
+                            {connectionAddress ? (
+                                <button
+                                    type="button"
+                                    className={styles.tileSub}
+                                    aria-label={t('system_info.copy_value', { value: connectionAddress })}
+                                    onClick={() => void copyValue(connectionAddress)}
+                                >
+                                    {connectionAddress}
+                                    <IconCopy size={14} />
+                                </button>
+                            ) : (
+                                '-'
+                            )}
                         </div>
                     </div>
 
@@ -1422,7 +1465,22 @@ export function SystemPage() {
                             })}
                         </div>
                     )}
-                    {modelStatus && <div className={`status-badge ${modelStatus.type}`}>{modelStatus.message}</div>}
+                    {displayedModels.length > 0 && (
+                        <div className={styles.modelSearch}>
+                            <Input
+                                type="search"
+                                value={modelSearch}
+                                placeholder={t('system_info.models_search')}
+                                aria-label={t('system_info.models_search')}
+                                leftElement={<IconSearch size={16} />}
+                                onChange={event => setModelSearch(event.target.value)}
+                            />
+                            <span role="status">{t('system_info.models_count', { count: filteredModels.length })}</span>
+                        </div>
+                    )}
+                    {modelStatus && modelStatus.type !== 'success' && (
+                        <div className={`status-badge ${modelStatus.type}`}>{modelStatus.message}</div>
+                    )}
                     {!modelRequestLoading && !modelsLoading && modelsError && (
                         <div className="error-box" role="alert">
                             {redactSensitiveText(modelsError)}
@@ -1437,6 +1495,10 @@ export function SystemPage() {
                             <Link to="/models" className={styles.inlineActionLink}>
                                 {t('credentials.model_management_manage', { defaultValue: '前往模型管理' })}
                             </Link>
+                        </div>
+                    ) : filteredModels.length === 0 ? (
+                        <div className={styles.emptyStatePanel} role="status">
+                            {t('system_info.models_no_matches')}
                         </div>
                     ) : (
                         <div className="item-list">
@@ -1494,9 +1556,12 @@ export function SystemPage() {
                                         </div>
                                         <div className={styles.modelTags}>
                                             {group.items.map(model => (
-                                                <span
+                                                <button
+                                                    type="button"
                                                     key={model.name}
                                                     className={styles.modelTag}
+                                                    aria-label={t('system_info.copy_value', { value: model.name })}
+                                                    onClick={() => void copyValue(model.name)}
                                                     title={[model.name, model.description].filter(Boolean).join(' · ')}
                                                 >
                                                     <span className={styles.modelName}>
@@ -1505,7 +1570,8 @@ export function SystemPage() {
                                                     {(model.alias || model.displayName) && (
                                                         <span className={styles.modelAlias}>{model.name}</span>
                                                     )}
-                                                </span>
+                                                    <IconCopy size={13} />
+                                                </button>
                                             ))}
                                         </div>
                                     </div>

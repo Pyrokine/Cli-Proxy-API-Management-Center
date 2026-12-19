@@ -89,7 +89,7 @@ describe('dashboard runtime model inventory', () => {
         const request = harness.fetchModels(true)
         expect(harness.calls).toEqual([['https://management.example.invalid', true]])
         harness.fail()
-        expect(request).rejects.toThrow('synthetic model failure')
+        await expect(request).rejects.toThrow('synthetic model failure')
         expect(harness.loading).toEqual([true, false])
         expect(harness.resolveApiKeys).not.toHaveBeenCalled()
     })
