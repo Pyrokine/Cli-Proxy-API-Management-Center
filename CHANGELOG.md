@@ -1,5 +1,41 @@
 # Changelog
 
+## v1.29.8-aug.2
+
+- Required server: CLIProxyAPI v8.0.23-aug.7
+
+### Release basis
+
+- Previous fork release: v1.29.8-aug.1 (`8c6c5cdf6d10ee6062361d7a8856b3b8848d0f13`)
+- Upstream base: v1.29.8 (`dab02725b6e834b3a4a7235e40255c24fffc3550`); this patch contains a fork fix
+- Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
+
+### English
+
+#### Bug Fixes
+
+1. Version History now offers Install when the current panel has a Git build suffix such as `-1-g8ea1f757`.
+   The confirmation shows the development version without guessing an upgrade or downgrade direction.
+
+#### Compatibility and installation
+
+1. Choose a release tag and confirm installation after the server version check. Git builds are not install targets.
+2. The minimum remains CPA v8.0.23-aug.7. If an older build has no Install button, use this release's `management.html`.
+   GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+
+### 简体中文
+
+#### 修复
+
+1. 当前面板版本带有 `-1-g8ea1f757` 这类 Git 构建后缀时，版本历史会显示“安装”按钮
+   确认框显示当前开发版本，省略升降级方向
+
+#### 兼容性与安装
+
+1. 请选择发行标签，检查服务端版本后确认安装；Git 开发构建不作为安装目标
+2. 最低后端版本仍为 CPA v8.0.23-aug.7，旧面板缺少“安装”按钮时可使用本版的 `management.html`
+   GitHub Latest 保留 v1.26.0-aug.6，供旧版更新器使用
+
 ## v1.29.8-aug.1
 
 - Required server: CLIProxyAPI v8.0.23-aug.7
