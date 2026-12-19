@@ -1,3 +1,7 @@
+const modelsCatalogSourceHint =
+    'Use an HTTP(S) URL or an absolute server file path. Leave empty for the default source. ' +
+    'URLs remain subject to the server public-target checks.'
+
 export default {
     common: {
         mutation_target_reached: 'The panel is already at the target version {{version}}',
@@ -1414,6 +1418,9 @@ export default {
         antigravity_oauth_status_error: 'Authentication failed:',
         antigravity_oauth_start_error: 'Failed to start Antigravity OAuth:',
         antigravity_oauth_polling_error: 'Failed to check authentication status:',
+        google_ultra_oauth_title: 'Google AI Ultra OAuth',
+        google_ultra_configure: 'Configure Google AI Ultra',
+        google_ultra_config_required: 'Set the Google AI Ultra client ID, secret and version before signing in.',
         gemini_cli_oauth_title: 'Gemini CLI OAuth',
         gemini_cli_oauth_button: 'Start Gemini CLI Login',
         gemini_cli_oauth_hint:
@@ -1678,6 +1685,8 @@ export default {
         saved_prices: 'Saved Prices',
         requests_trend: 'Request Trends',
         tokens_trend: 'Token Usage Trends',
+        cache_read_tokens: 'Cache read tokens',
+        cache_hit_rate: 'Cache hit rate',
         api_details: 'API Details',
         by_hour: 'By Hour',
         by_day: 'By Day',
@@ -1748,6 +1757,7 @@ export default {
         unified_total_label: 'total',
         unified_latest_label: 'last 1h',
         performance_title: 'Request performance',
+        performance_filtered_summary: 'Filtered summary',
         performance_throughput: 'Response throughput',
         performance_ttft: 'Time to first token',
         performance_duration: 'Request duration',
@@ -1758,6 +1768,7 @@ export default {
         performance_samples: 'Samples {{count}}',
         performance_empty: 'No performance data',
         performance_unavailable: 'The server does not provide per-request performance data',
+        performance_grouping_unavailable: 'This server does not provide performance trends by group',
         data_starts_at: 'Starts {{date}}',
         cost_by_model: 'Cost by Model',
         cost_share: 'Share',
@@ -2270,18 +2281,15 @@ export default {
             models_catalog_source_label: 'Main model catalog source',
             codex_models_catalog_source_label: 'Codex model catalog source',
             devin_models_catalog_source_label: 'Devin model catalog source',
-            models_catalog_source_hint:
-                'Use an HTTP(S) URL or an absolute server file path. Leave empty for the default source. URLs remain subject to the server public-target checks.',
+            models_catalog_source_hint: modelsCatalogSourceHint,
             claude_cloak_cache_ttl_label: 'Claude automatic cache duration',
             claude_cloak_cache_ttl_: 'Default duration',
             claude_cloak_cache_ttl_5m: '5 minutes',
             claude_cloak_cache_ttl_1h: '1 hour',
             claude_cloak_cache_ttl_hint:
                 'Applies to cache markers created by this service. Leave empty to use the default duration.',
-            codex_models_catalog_source_hint:
-                'Use an HTTP(S) URL or an absolute server file path. Leave empty for the default source. URLs remain subject to the server public-target checks.',
-            devin_models_catalog_source_hint:
-                'Use an HTTP(S) URL or an absolute server file path. Leave empty for the default source. URLs remain subject to the server public-target checks.',
+            codex_models_catalog_source_hint: modelsCatalogSourceHint,
+            devin_models_catalog_source_hint: modelsCatalogSourceHint,
             deployment_settings: 'Deployment and compatibility',
             request_body_limit_label: 'Request body limit (bytes)',
             request_body_limit_hint:
@@ -2356,6 +2364,13 @@ export default {
                 'Leave empty or enter 0 for 24h.',
             web_search_replay_limit_label: 'Maximum cached web search results',
             web_search_replay_limit_hint: 'Accepts 1 to 1024 results. Leave empty or enter 0 for 1024.',
+            google_ultra_client_id_label: 'Google AI Ultra client ID',
+            google_ultra_client_id_hint: 'Enter your OAuth client ID. Leave blank to keep the current ID.',
+            google_ultra_client_secret_label: 'Google AI Ultra client secret',
+            google_ultra_client_secret_hint:
+                'Leave blank to keep the current secret. Replace hidden values in the YAML editor.',
+            google_ultra_client_version_label: 'Google AI Ultra client version',
+            google_ultra_client_version_hint: 'Enter the version of your registered client.',
             siwc_client_id_label: 'Sign in with ChatGPT application ID',
             siwc_client_id_hint:
                 'Use a provider-issued oaiapp_ ID to offer optional binding for local Codex OAuth files. ' +
@@ -3305,6 +3320,9 @@ export default {
         models_desc: 'Shows the runtime models registered by the current service through the Management API.',
         models_loading: 'Loading available models...',
         models_empty: 'No models to show yet',
+        models_search: 'Search models or aliases',
+        models_no_matches: 'No matching models',
+        copy_value: 'Copy {{value}}',
         models_empty_reason:
             'The current service has no registered runtime models. Check the provider or credential ' +
             'configuration, or review Model Management.',
@@ -3663,6 +3681,7 @@ export default {
         oauth_publishing_file: 'Publishing the credential file',
         oauth_publishing_auth: 'Activating the credential',
         page_title: 'Credentials',
+        vendor_google_ultra: 'Google AI Ultra',
         vendor_gemini: 'Gemini',
         vendor_interactions: 'Interactions',
         vendor_claude_compatible: 'Claude Compatible',

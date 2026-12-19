@@ -11,23 +11,27 @@ const resources = Object.fromEntries(
     Object.entries(translations).map(([language, translation]) => [language, { translation }])
 )
 
-i18n.use(initReactI18next).init(
-    {
-        resources,
-        lng: getInitialLanguage(),
-        fallbackLng: 'zh-CN',
-        interpolation: {
-            escapeValue: false, // React 已经转义
-        },
-        react: {
-            useSuspense: false,
-        },
-    },
-    error => {
-        if (error) {
-            console.error('Failed to load translations:', error)
-        }
+function reportTranslationError(error: unknown) {
+    if (error) {
+        console.error('Failed to load translations:', error)
     }
-)
+}
+
+i18n.use(initReactI18next)
+    .init(
+        {
+            resources,
+            lng: getInitialLanguage(),
+            fallbackLng: 'zh-CN',
+            interpolation: {
+                escapeValue: false, // React 已经转义
+            },
+            react: {
+                useSuspense: false,
+            },
+        },
+        reportTranslationError
+    )
+    .catch(reportTranslationError)
 
 export default i18n

@@ -1,3 +1,7 @@
+const modelsCatalogSourceHint =
+    'URL HTTP(S) или абсолютный путь к файлу на сервере. Пустое поле включает источник по умолчанию. ' +
+    'Для URL действуют проверки публичных адресов сервера.'
+
 export default {
     common: {
         mutation_target_reached: 'Панель уже соответствует целевой версии {{version}}',
@@ -1448,6 +1452,9 @@ export default {
         antigravity_oauth_status_error: 'Ошибка аутентификации:',
         antigravity_oauth_start_error: 'Не удалось запустить Antigravity OAuth:',
         antigravity_oauth_polling_error: 'Не удалось проверить статус аутентификации:',
+        google_ultra_oauth_title: 'Войти через Google AI Ultra',
+        google_ultra_configure: 'Настроить Google AI Ultra',
+        google_ultra_config_required: 'Перед входом укажите ID, секрет и версию клиента Google AI Ultra.',
         gemini_cli_oauth_title: 'Gemini CLI OAuth',
         gemini_cli_oauth_button: 'Начать вход Gemini CLI',
         gemini_cli_oauth_hint:
@@ -1713,6 +1720,8 @@ export default {
         saved_prices: 'Сохранённые цены',
         requests_trend: 'Динамика запросов',
         tokens_trend: 'Динамика токенов',
+        cache_read_tokens: 'Токены из кэша',
+        cache_hit_rate: 'Доля попаданий в кэш',
         api_details: 'Детали API',
         by_hour: 'По часам',
         by_day: 'По дням',
@@ -1783,6 +1792,7 @@ export default {
         unified_total_label: 'итого',
         unified_latest_label: 'за 1 ч',
         performance_title: 'Производительность запросов',
+        performance_filtered_summary: 'Сводка по текущему фильтру',
         performance_throughput: 'Пропускная способность ответа',
         performance_ttft: 'Время до первого токена',
         performance_duration: 'Длительность запроса',
@@ -1793,6 +1803,7 @@ export default {
         performance_samples: 'Выборка {{count}}',
         performance_empty: 'Нет данных о производительности',
         performance_unavailable: 'Сервер не предоставляет данные о производительности отдельных запросов',
+        performance_grouping_unavailable: 'Сервер не предоставляет графики производительности по группам',
         data_starts_at: 'Данные с {{date}}',
         cost_by_model: 'Стоимость по моделям',
         cost_share: 'Доля',
@@ -2313,22 +2324,20 @@ export default {
         yaml_fields: {
             session_affinity_rebind_on_models_label: 'Модели с неизменной привязкой',
             session_affinity_rebind_on_models_hint:
-                'Совпавшие модели сохраняют текущую привязку к учётным данным; остальные используют политику перепривязки.',
+                'Совпавшие модели сохраняют текущую привязку к учётным данным; ' +
+                'остальные используют политику перепривязки.',
             models_catalog_source_label: 'Источник основного каталога моделей',
             codex_models_catalog_source_label: 'Источник каталога моделей Codex',
             devin_models_catalog_source_label: 'Источник каталога моделей Devin',
-            models_catalog_source_hint:
-                'URL HTTP(S) или абсолютный путь к файлу на сервере. Пустое поле включает источник по умолчанию. Для URL действуют проверки публичных адресов сервера.',
+            models_catalog_source_hint: modelsCatalogSourceHint,
             claude_cloak_cache_ttl_label: 'Срок автоматического кеша Claude',
             claude_cloak_cache_ttl_: 'Срок по умолчанию',
             claude_cloak_cache_ttl_5m: '5 минут',
             claude_cloak_cache_ttl_1h: '1 час',
             claude_cloak_cache_ttl_hint:
                 'Применяется к меткам кеша, созданным этим сервисом. Пустое поле использует срок по умолчанию.',
-            codex_models_catalog_source_hint:
-                'URL HTTP(S) или абсолютный путь к файлу на сервере. Пустое поле включает источник по умолчанию. Для URL действуют проверки публичных адресов сервера.',
-            devin_models_catalog_source_hint:
-                'URL HTTP(S) или абсолютный путь к файлу на сервере. Пустое поле включает источник по умолчанию. Для URL действуют проверки публичных адресов сервера.',
+            codex_models_catalog_source_hint: modelsCatalogSourceHint,
+            devin_models_catalog_source_hint: modelsCatalogSourceHint,
             deployment_settings: 'Развёртывание и совместимость',
             request_body_limit_label: 'Предел размера тела запроса (байты)',
             request_body_limit_hint:
@@ -2407,6 +2416,14 @@ export default {
                 'Пустое поле или 0 означает 24 часа.',
             web_search_replay_limit_label: 'Предел числа результатов веб-поиска в кэше',
             web_search_replay_limit_hint: 'Укажите число от 1 до 1024. Пустое поле или 0 означает 1024.',
+            google_ultra_client_id_label: 'ID клиента Google AI Ultra',
+            google_ultra_client_id_hint:
+                'Введите ID своего клиента OAuth. Оставьте поле пустым, чтобы сохранить текущий ID.',
+            google_ultra_client_secret_label: 'Секрет клиента Google AI Ultra',
+            google_ultra_client_secret_hint:
+                'Оставьте поле пустым, чтобы сохранить секрет. Скрытые значения можно заменить в редакторе YAML.',
+            google_ultra_client_version_label: 'Версия клиента Google AI Ultra',
+            google_ultra_client_version_hint: 'Укажите версию зарегистрированного клиента.',
             siwc_client_id_label: 'ID приложения для входа через ChatGPT',
             siwc_client_id_hint:
                 'Укажите выданный провайдером ID oaiapp_ для дополнительной привязки локальных файлов Codex ' +
@@ -3382,6 +3399,9 @@ export default {
         models_desc: 'Показывает модели среды выполнения, зарегистрированные текущим сервисом, через Management API.',
         models_loading: 'Загрузка доступных моделей...',
         models_empty: 'Пока нет моделей для показа',
+        models_search: 'Поиск по модели или псевдониму',
+        models_no_matches: 'Совпадений нет',
+        copy_value: 'Копировать {{value}}',
         models_empty_reason:
             'В текущем сервисе нет зарегистрированных моделей среды выполнения. ' +
             'Проверьте настройки provider или credential либо откройте управление моделями.',
@@ -3769,6 +3789,7 @@ export default {
         oauth_publishing_file: 'Публикация файла учётных данных',
         oauth_publishing_auth: 'Активация учётных данных',
         page_title: 'Учётные данные',
+        vendor_google_ultra: 'Аккаунты Google AI Ultra',
         vendor_gemini: 'Gemini',
         vendor_interactions: 'Interactions',
         vendor_claude_compatible: 'Совместимые с Claude',
