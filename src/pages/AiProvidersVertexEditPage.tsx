@@ -49,6 +49,7 @@ const buildSignature = (form: VertexFormState) =>
 export function AiProvidersVertexEditPage() {
     const { t } = useTranslation()
     const vertexOpenAPIAvailable = useAuthStore(state => state.serverFeatures.vertex_openapi === true)
+    const vertexContextAvailable = useAuthStore(state => state.serverFeatures.vertex_max_context_length === true)
 
     const editOptions: ProviderEditFormConfig<VertexFormState, ProviderKeyConfig> = {
         configKey: 'vertex-api-key',
@@ -199,6 +200,7 @@ export function AiProvidersVertexEditPage() {
                     disabled={disabled}
                     metadataEditing
                     vertexOpenAPIAvailable={vertexOpenAPIAvailable}
+                    vertexContextAvailable={vertexContextAvailable}
                     provider="vertex"
                 />
                 <div className="hint">{t('ai_providers.vertex_models_hint')}</div>

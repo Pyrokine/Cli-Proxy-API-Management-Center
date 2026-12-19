@@ -317,7 +317,7 @@ test('deleting one OpenAI key waits for confirmation then patches only that orig
     })
     remove('Zulu', 'https://z.invalid', item)
     generation = 2
-    expect(actions[1].onConfirm()).rejects.toThrow('common.connection_changed')
+    await expect(actions[1].onConfirm()).rejects.toThrow('common.connection_changed')
     expect(patches).toHaveLength(1)
 })
 

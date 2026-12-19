@@ -102,13 +102,14 @@ describe('provider model metadata', () => {
     })
 
     test('shows only model options supported by each provider backend', () => {
-        const render = (provider: ModelProvider, vertexOpenAPIAvailable = false) =>
+        const render = (provider: ModelProvider, vertexOpenAPIAvailable = false, vertexContextAvailable = false) =>
             renderToStaticMarkup(
                 createElement(ModelInputList, {
                     entries: [{ name: 'upstream-model', alias: 'public-model' }],
                     onChange: () => undefined,
                     metadataEditing: true,
                     vertexOpenAPIAvailable,
+                    vertexContextAvailable,
                     provider,
                 })
             )
@@ -143,6 +144,8 @@ describe('provider model metadata', () => {
             expect(markup).not.toContain(i18n.t('ai_providers.vertex_openapi_label'))
         }
         expect(render('vertex', true)).toContain(i18n.t('ai_providers.vertex_openapi_label'))
+        expect(render('vertex', true)).not.toContain(labels.context)
+        expect(render('vertex', false, true)).toContain(labels.context)
         expect(render('gemini', true)).not.toContain(i18n.t('ai_providers.vertex_openapi_label'))
     })
 
@@ -508,7 +511,7 @@ describe('provider model metadata', () => {
         }
     })
 
-    test('keeps Vertex thinking metadata but never sends max-context-length', () => {
+    test('keeps Vertex thinking metadata and the configured context limit', () => {
         const request = buildVertexConfigPatchRequest(
             0,
             { apiKey: 'key', models: [{ name: 'model-a', alias: 'alias-a', ...MODEL_METADATA }] },
@@ -519,6 +522,7 @@ describe('provider model metadata', () => {
             {
                 name: 'model-a',
                 alias: 'alias-a',
+                'max-context-length': MODEL_METADATA.maxContextLength,
                 thinking: {
                     min: 0,
                     max: 0,

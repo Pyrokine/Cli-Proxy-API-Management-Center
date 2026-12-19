@@ -75,13 +75,13 @@ describe('Provider probe proxy', () => {
             get.mockResolvedValue({ 'proxy-url': '' })
             expect(await resolveProviderProbeProxy(' ', 'https://old.invalid')).toBe('direct')
             get.mockResolvedValue({})
-            expect(resolveProviderProbeProxy(' ', 'https://old.invalid')).rejects.toThrow()
+            await expect(resolveProviderProbeProxy(' ', 'https://old.invalid')).rejects.toThrow()
         } finally {
             get.mockRestore()
         }
     })
 
-    test('rejects global proxy readback after switching the management connection', () => {
+    test('rejects global proxy readback after switching the management connection', async () => {
         const pending = deferred<{ 'proxy-url': string }>()
         const get = spyOn(apiClient, 'get').mockReturnValue(pending.promise)
         const generation = spyOn(apiClient, 'getAuthGeneration').mockReturnValue(1)
@@ -89,7 +89,7 @@ describe('Provider probe proxy', () => {
             const resolving = resolveProviderProbeProxy('', 'https://old.invalid')
             generation.mockReturnValue(2)
             pending.resolve({ 'proxy-url': 'https://late.invalid' })
-            expect(resolving).rejects.toThrow()
+            await expect(resolving).rejects.toThrow()
         } finally {
             get.mockRestore()
             generation.mockRestore()

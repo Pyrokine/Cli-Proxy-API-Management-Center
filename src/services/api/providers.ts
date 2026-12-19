@@ -384,6 +384,7 @@ const serializeVertexModelAliases = (models?: ModelAlias[]) => {
                 ...(alias && alias !== name ? { alias } : {}),
                 ...(model.displayName ? { 'display-name': model.displayName } : {}),
                 ...getUnknownModelMetadata(model),
+                ...(model.maxContextLength !== undefined && { 'max-context-length': model.maxContextLength }),
                 ...(model.forceMapping !== undefined && { 'force-mapping': model.forceMapping }),
                 ...serializeModelThinkingForManagement(model.thinking),
             },

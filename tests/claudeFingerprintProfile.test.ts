@@ -113,7 +113,7 @@ describe('Claude fingerprint profile transport', () => {
     test('propagates backend validation errors without reporting success', async () => {
         spyOn(providersApi, 'getClaudeConfigs').mockResolvedValue([original])
         spyOn(apiClient, 'patch').mockRejectedValue(new Error('Unsupported fingerprint-profile'))
-        expect(
+        await expect(
             providersApi.patchClaudeConfig(0, { ...original, fingerprintProfile: 'unknown' }, original)
         ).rejects.toThrow('Unsupported fingerprint-profile')
     })

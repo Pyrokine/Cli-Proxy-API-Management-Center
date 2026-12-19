@@ -332,7 +332,7 @@ for (const provider of ['Claude', 'Gemini'] as const) {
                 bodyText: '',
                 body: { data: [{ id: 'second-model' }] },
             })
-            expect(first).rejects.toThrow()
+            await expect(first).rejects.toThrow()
             expect((await second).map(model => model.name)).toEqual(['second-model'])
         } finally {
             firstResponse.resolve({ statusCode: 200, header: {}, bodyText: '', body: { data: [] } })

@@ -11,10 +11,10 @@
 
 import type { ModelEntry } from '@/components/providers/types'
 import type { ModelInputListViewState } from '@/components/ui/ModelInputList'
-import type { ProviderModelsViewState } from '@/pages/ProviderModelsPage'
 import { resolveProviderDraftInitAction } from '@/hooks/providerEditLayoutState'
 import { useProviderEditorCurrent } from '@/hooks/useProviderEditForm'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
+import type { ProviderModelsViewState } from '@/pages/ProviderModelsPage'
 import { apiClient } from '@/services/api/client'
 import { useAuthStore, useNotificationStore } from '@/stores'
 import type { BaseDraft, DraftSliceState } from '@/stores/createDraftSlice'
@@ -142,7 +142,7 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
     const { t } = useTranslation()
     const navigate = useNavigate()
     const location = useLocation()
-    const { showNotification } = useNotificationStore()
+    const showNotification = useNotificationStore(state => state.showNotification)
 
     /* ---- Index parsing ---- */
     const params = useParams<{ index?: string }>()

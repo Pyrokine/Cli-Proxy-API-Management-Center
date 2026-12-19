@@ -106,7 +106,7 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
     discoveryConfig: ModelDiscoveryConfig
 ): ModelDiscoveryReturn {
     const { t } = useTranslation()
-    const { showNotification } = useNotificationStore()
+    const showNotification = useNotificationStore(state => state.showNotification)
     const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const [discoveryGeneration, setDiscoveryGeneration] = useState(authGeneration)
     const sourceLoaded = discoveryGeneration === authGeneration

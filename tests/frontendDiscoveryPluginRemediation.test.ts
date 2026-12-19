@@ -38,7 +38,7 @@ describe('frontend discovery and plugin remediation', () => {
                 anonymous: false,
             }
         )
-        expect(fetchModels(new AbortController().signal)).rejects.toThrow('denied')
+        await expect(fetchModels(new AbortController().signal)).rejects.toThrow('denied')
         expect(calls).toHaveLength(2)
         for (const args of calls) {
             expect(args.slice(1, 5)).toEqual(['synthetic', { 'X-Custom': 'keep' }, 'http://proxy.invalid', 'entry'])
@@ -54,7 +54,9 @@ describe('frontend discovery and plugin remediation', () => {
                 { data: [{}] },
             ]) {
                 request.mockResolvedValue({ statusCode: 200, header: {}, bodyText: '', body })
-                expect(modelsApi.fetchV1ModelsViaApiCall('https://fixture.invalid', 'synthetic')).rejects.toThrow()
+                await expect(
+                    modelsApi.fetchV1ModelsViaApiCall('https://fixture.invalid', 'synthetic')
+                ).rejects.toThrow()
             }
             request.mockResolvedValue({ statusCode: 200, header: {}, bodyText: '', body: { data: [] } })
             expect(await modelsApi.fetchV1ModelsViaApiCall('https://fixture.invalid', 'synthetic')).toEqual([])
@@ -72,7 +74,9 @@ describe('frontend discovery and plugin remediation', () => {
             body: { models: [{ name: `models/model-${++page}` }], nextPageToken: `next-${page}` },
         }))
         try {
-            expect(modelsApi.fetchGeminiModelsViaApiCall('https://fixture.invalid', 'synthetic')).rejects.toThrow()
+            await expect(
+                modelsApi.fetchGeminiModelsViaApiCall('https://fixture.invalid', 'synthetic')
+            ).rejects.toThrow()
             expect(request).toHaveBeenCalledTimes(20)
         } finally {
             request.mockRestore()

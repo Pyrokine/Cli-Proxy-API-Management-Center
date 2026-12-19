@@ -22,7 +22,7 @@ describe('provider edits with concurrent changes', () => {
         const patch = spyOn(apiClient, 'patch').mockResolvedValue({ status: 'ok' })
         try {
             const [loaded] = await providersApi.getXAIConfigs()
-            expect(providersApi.patchXAIConfig(0, { ...loaded, priority: 2 }, loaded)).rejects.toThrow(
+            await expect(providersApi.patchXAIConfig(0, { ...loaded, priority: 2 }, loaded)).rejects.toThrow(
                 i18n.t('ai_providers.provider_changed')
             )
             expect(patch).not.toHaveBeenCalled()
@@ -98,22 +98,24 @@ for (const operation of ['create', 'edit', 'failed readback', 'connection change
             return reply({ 'codex-api-key': [written ? savedConfig : original] })
         }
         try {
-            const work = editing
-                ? providersApi.patchCodexConfig(
-                      0,
-                      { apiKey: savedConfig['api-key'], priority: 2 },
-                      { apiKey: original['api-key'], authIndex: original['auth-index'], priority: original.priority }
-                  )
-                : providersApi.createCodexConfig({ apiKey: savedConfig['api-key'], priority: 2 })
+            const config = { apiKey: savedConfig['api-key'], priority: savedConfig.priority }
+            const save = () =>
+                editing
+                    ? providersApi.patchCodexConfig(0, config, {
+                          apiKey: original['api-key'],
+                          authIndex: original['auth-index'],
+                          priority: original.priority,
+                      })
+                    : providersApi.createCodexConfig(config)
             if (operation === 'failed readback') {
-                expect(work).rejects.toMatchObject({
+                await expect(save()).rejects.toMatchObject({
                     message: expect.stringContaining('synthetic readback failure'),
                     mutation: { request_id: 'fixture-request', result: { outcome: 'succeeded' } },
                 })
             } else if (operation === 'connection change') {
-                expect(work).rejects.toThrow(i18n.t('common.connection_changed'))
+                await expect(save()).rejects.toThrow(i18n.t('common.connection_changed'))
             } else {
-                expect(await work).toMatchObject([{ authIndex: 'saved-index', priority: 2 }])
+                expect(await save()).toMatchObject([{ authIndex: 'saved-index', priority: 2 }])
             }
             expect(calls).toEqual(
                 editing

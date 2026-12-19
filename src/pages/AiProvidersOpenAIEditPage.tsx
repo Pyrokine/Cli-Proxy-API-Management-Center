@@ -46,7 +46,8 @@ export function AiProvidersOpenAIEditPage() {
     const navigate = useNavigate()
     const location = useLocation()
     const modalPresentation = resolveProviderEditModalState(location.state, location.pathname)
-    const { showNotification, showConfirmation } = useNotificationStore()
+    const showNotification = useNotificationStore(state => state.showNotification)
+    const showConfirmation = useNotificationStore(state => state.showConfirmation)
     const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const {
         hasIndexParam,

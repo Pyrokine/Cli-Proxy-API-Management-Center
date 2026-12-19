@@ -135,7 +135,7 @@ test('xAI discovery keeps identity, headers, proxy and cancellation without a ch
     expect(config.buildEndpoint('https://api.x.ai/v1')).toBe('https://api.x.ai/v1/models')
     const signal = new AbortController().signal
     const headers = { 'X-Fixture': 'keep' }
-    expect(
+    await expect(
         config.fetchModels(current.form.baseUrl, current.form.apiKey, headers, current.form.proxyUrl, signal)
     ).resolves.toEqual([{ name: 'grok-fixture' }])
     expect(current.request).toHaveBeenCalledWith(

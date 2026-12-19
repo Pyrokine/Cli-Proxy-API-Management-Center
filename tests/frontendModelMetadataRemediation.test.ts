@@ -96,7 +96,7 @@ test('clearing the final typed thinking budget retains an override until inherit
     expect(serializeModelMetadataForManagement(entriesToModels([cleared])[0]).thinking).toEqual({})
 })
 
-test('Vertex keeps unknown metadata and empty thinking without emitting another protocol’s context fields', () => {
+test('Vertex keeps the context limit, unknown metadata and empty thinking when an alias changes', () => {
     const provider = normalizeProviderKeyConfig({
         'api-key': 'synthetic-key',
         models: [
@@ -117,6 +117,7 @@ test('Vertex keeps unknown metadata and empty thinking without emitting another 
         {
             name: 'Model-A',
             alias: 'Public',
+            'max-context-length': 1024,
             thinking: {},
             'future-model': { keep: true },
         },

@@ -848,7 +848,7 @@ test.each(flatPoolProviders)(
             await providersApi[create]({ ...previous, connectionPool: undefined })
             expect(post.mock.calls[0]?.[1]).toHaveProperty('connection-pool', {})
             expect(post.mock.calls[1]?.[1]).not.toHaveProperty('connection-pool')
-            expect(
+            await expect(
                 providersApi[patchProvider](
                     0,
                     {

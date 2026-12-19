@@ -74,7 +74,7 @@ export function useProviderConnectivityTestModel(
 export function useProviderConnectivityTestState(input: ProviderConnectivityTestSignatureInput) {
     const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const configSignature = JSON.stringify([authGeneration, buildProviderConnectivityTestSignature(input)])
-    const { showNotification } = useNotificationStore()
+    const showNotification = useNotificationStore(state => state.showNotification)
     const [testStatus, setTestStatus] = useState<ProviderConnectivityTestStatus>('idle')
     const [testMessage, setTestMessage] = useState('')
     const [isTesting, setIsTesting] = useState(false)

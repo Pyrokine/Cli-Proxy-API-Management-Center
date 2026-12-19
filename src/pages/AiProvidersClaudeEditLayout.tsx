@@ -1,7 +1,7 @@
 import type { ProviderFormState } from '@/components/providers/types'
 import { excludedModelsToText, parseTextList } from '@/components/providers/utils'
-import { entriesToModels, getModelEntriesValidationKey, modelsToEntries } from '@/components/ui/modelInputListUtils'
 import type { ModelInputListViewState } from '@/components/ui/ModelInputList'
+import { entriesToModels, getModelEntriesValidationKey, modelsToEntries } from '@/components/ui/modelInputListUtils'
 import { normalizeModelEntriesForSignature } from '@/hooks/useProviderEditForm'
 import { useProviderEditLayout } from '@/hooks/useProviderEditLayout'
 import { findProviderConfigIndexByAuthIndex, providersApi } from '@/services/api'
@@ -121,7 +121,7 @@ const buildEmptyForm = (): ProviderFormState => ({
 
 export function AiProvidersClaudeEditLayout() {
     const { t } = useTranslation()
-    const { showNotification } = useNotificationStore()
+    const showNotification = useNotificationStore(state => state.showNotification)
     const updateConfigValue = useConfigStore(state => state.updateConfigValue)
     const nativeToolSearchAvailable = useAuthStore(
         state => state.serverFeatures.claude_native_tool_search_override === true

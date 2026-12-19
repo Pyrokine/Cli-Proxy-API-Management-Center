@@ -1,7 +1,7 @@
 import type { OpenAIFormState } from '@/components/providers/types'
 import { buildApiKeyEntry } from '@/components/providers/utils'
-import { entriesToModels, getModelEntriesValidationKey, modelsToEntries } from '@/components/ui/modelInputListUtils'
 import type { ModelInputListViewState } from '@/components/ui/ModelInputList'
+import { entriesToModels, getModelEntriesValidationKey, modelsToEntries } from '@/components/ui/modelInputListUtils'
 import { normalizeModelEntriesForSignature } from '@/hooks/useProviderEditForm'
 import { useProviderEditLayout } from '@/hooks/useProviderEditLayout'
 import { providersApi } from '@/services/api'
@@ -137,7 +137,7 @@ const buildEmptyForm = (): OpenAIFormState => ({
 
 export function AiProvidersOpenAIEditLayout() {
     const { t } = useTranslation()
-    const { showNotification } = useNotificationStore()
+    const showNotification = useNotificationStore(state => state.showNotification)
     const updateConfigValue = useConfigStore(state => state.updateConfigValue)
 
     /* ---- OpenAI-specific draft store selectors (keyTestStatuses) ---- */

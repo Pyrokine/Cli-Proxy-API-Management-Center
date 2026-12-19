@@ -99,7 +99,7 @@ for (const method of ['get', 'post', 'put', 'patch', 'delete', 'getRaw', 'postFo
                       ? apiClient.postForm('/fixture', new FormData())
                       : apiClient[method]('/fixture', {})
             apiClient.setConfig({ apiBase: 'https://fixture-b.invalid', sessionToken: 'fixture-key-b' })
-            expect(work).rejects.toThrow()
+            await expect(work).rejects.toThrow()
             expect(dispatched).toBe(0)
         } finally {
             instance.defaults.adapter = originalAdapter
@@ -146,7 +146,7 @@ for (const family of families) {
                 try {
                     const save = await family.load()
                     switchConnection = true
-                    expect(save()).rejects.toThrow()
+                    await expect(save()).rejects.toThrow()
                     expect(requests).toHaveLength(2)
                     expect(
                         requests.every(

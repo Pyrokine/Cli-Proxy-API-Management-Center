@@ -176,7 +176,7 @@ export function useProviderEditForm<TForm extends BaseFormState, TConfig extends
     const { t } = useTranslation()
     const params = useParams<{ index?: string }>()
 
-    const { showNotification } = useNotificationStore()
+    const showNotification = useNotificationStore(state => state.showNotification)
     const connectionStatus = useAuthStore(state => state.connectionStatus)
     const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const ownsEditor = useProviderEditorCurrent()

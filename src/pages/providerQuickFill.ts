@@ -19,6 +19,7 @@ export const applyProviderQuickFill = <T extends { baseUrl: string }>(
     preset: Pick<ProviderQuickFillPreset, 'baseUrl'>
 ): T => ({ ...value, baseUrl: preset.baseUrl })
 
+const MODEL_GO_URL = 'https://api.modelgo.ai'
 const FENNO_AI_NAME = 'Fenno'
 const FENNO_AI_BASE_URL = 'https://api.fenno.ai'
 const QINIU_CLOUD_DOMESTIC_NAME = '七牛云国内'
@@ -33,6 +34,7 @@ const DEEPSEEK_MODELS_URL = 'https://api.deepseek.com/models'
 const openAICompatibleBaseURL = (baseUrl: string) => `${baseUrl}/v1`
 
 export const OPENAI_QUICK_FILL_PRESETS: ProviderQuickFillPreset[] = [
+    { id: 'modelgo-openai', label: 'ModelGo', name: 'modelgo', baseUrl: openAICompatibleBaseURL(MODEL_GO_URL) },
     {
         id: 'fenno-ai-openai',
         label: FENNO_AI_NAME,
@@ -56,6 +58,7 @@ export const OPENAI_QUICK_FILL_PRESETS: ProviderQuickFillPreset[] = [
 ]
 
 export const CODEX_QUICK_FILL_PRESETS: ProviderQuickFillPreset[] = [
+    { id: 'modelgo-codex', label: 'ModelGo', baseUrl: openAICompatibleBaseURL(MODEL_GO_URL) },
     {
         id: 'fenno-ai-codex',
         label: FENNO_AI_NAME,
@@ -76,6 +79,7 @@ export const CODEX_QUICK_FILL_PRESETS: ProviderQuickFillPreset[] = [
 ]
 
 export const CLAUDE_QUICK_FILL_PRESETS: ProviderQuickFillPreset[] = [
+    { id: 'modelgo-claude', label: 'ModelGo', baseUrl: MODEL_GO_URL },
     {
         id: 'deepseek-claude',
         label: DEEPSEEK_NAME,

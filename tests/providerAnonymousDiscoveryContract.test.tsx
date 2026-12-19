@@ -155,7 +155,7 @@ test('default discovery preserves the stored identity and anonymous fallback pre
     const request = spyOn(apiCallApi, 'request').mockRejectedValue(first)
     try {
         const { page, control } = mount()
-        expect(page().props.fetchModels(new AbortController().signal)).rejects.toBe(first)
+        await expect(page().props.fetchModels(new AbortController().signal)).rejects.toBe(first)
         expect(request).toHaveBeenCalledTimes(2)
         for (const [value] of request.mock.calls) {
             expect(value.authIndex).toBe('entry-index')
@@ -166,7 +166,7 @@ test('default discovery preserves the stored identity and anonymous fallback pre
         const second = new Error('synthetic second failure')
         request.mockRejectedValueOnce(first).mockRejectedValueOnce(second)
         control().props.onChange(true)
-        expect(page().props.fetchModels(new AbortController().signal)).rejects.toBe(first)
+        await expect(page().props.fetchModels(new AbortController().signal)).rejects.toBe(first)
         expect(request).toHaveBeenCalledTimes(2)
         expect(request.mock.calls[0][0].url).toEndWith('/v1/models')
         expect(request.mock.calls[1][0].url).toEndWith('/models')
@@ -191,7 +191,7 @@ test('an empty credential form requests explicit anonymous selection before send
     })
     try {
         const { page, control } = mount(false)
-        expect(page().props.fetchModels(new AbortController().signal)).rejects.toThrow(
+        await expect(page().props.fetchModels(new AbortController().signal)).rejects.toThrow(
             'ai_providers.openai_models_auth_required'
         )
         expect(request).not.toHaveBeenCalled()
@@ -214,7 +214,7 @@ test('anonymous endpoint recovery stops when the management connection changes',
     try {
         const { page, control } = mount()
         control().props.onChange(true)
-        expect(page().props.fetchModels(new AbortController().signal)).rejects.toBe(first)
+        await expect(page().props.fetchModels(new AbortController().signal)).rejects.toBe(first)
         expect(request).toHaveBeenCalledTimes(1)
     } finally {
         request.mockRestore()
@@ -233,7 +233,7 @@ test('anonymous discovery rejects invalid successful responses and has labels in
     try {
         const { page, control } = mount()
         control().props.onChange(true)
-        expect(page().props.fetchModels(new AbortController().signal)).rejects.toThrow()
+        await expect(page().props.fetchModels(new AbortController().signal)).rejects.toThrow()
         expect(request).toHaveBeenCalledTimes(2)
     } finally {
         request.mockRestore()

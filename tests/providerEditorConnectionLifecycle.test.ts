@@ -209,10 +209,10 @@ describe('provider editor connection lifecycle', () => {
         const work = helpers.fetchConfig('codex-api-key')
         generation = 2
         pending.resolve([{ authIndex: 'old-source' }])
-        expect(work).rejects.toThrow('common.connection_changed')
+        await expect(work).rejects.toThrow('common.connection_changed')
         expect(() => helpers.updateConfigValue('codex-api-key', [])).toThrow('common.connection_changed')
         expect(() => helpers.clearCache('codex-api-key')).toThrow('common.connection_changed')
-        expect(helpers.fetchConfig('codex-api-key')).rejects.toThrow('common.connection_changed')
+        await expect(helpers.fetchConfig('codex-api-key')).rejects.toThrow('common.connection_changed')
         expect(fetchConfig).toHaveBeenCalledTimes(1)
         expect(updateConfigValue).not.toHaveBeenCalled()
         expect(clearCache).not.toHaveBeenCalled()
@@ -574,7 +574,7 @@ describe('credential quota and cooldown connection lifecycle', () => {
             }
             generation = 2
             pending.resolve()
-            expect(work).rejects.toThrow('common.connection_changed')
+            await expect(work).rejects.toThrow('common.connection_changed')
             expect(clearLocalCooldown).toHaveBeenCalledTimes(phase === 'before confirmation' ? 0 : 1)
             expect(onRefresh).toHaveBeenCalledTimes(phase === 'refresh' ? 1 : 0)
             expect(showNotification).not.toHaveBeenCalled()

@@ -35,7 +35,7 @@ export function AiProvidersClaudeEditPage() {
     const navigate = useNavigate()
     const location = useLocation()
     const modalPresentation = resolveProviderEditModalState(location.state, location.pathname)
-    const { showNotification } = useNotificationStore()
+    const showNotification = useNotificationStore(state => state.showNotification)
     const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const {
         hasIndexParam,
