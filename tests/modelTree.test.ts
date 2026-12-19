@@ -1,4 +1,4 @@
-import { buildModelTree, getModelMetadata, getModelProviderChannels } from '@/utils/modelTree'
+import { buildModelTree, getCatalogModelGrouping, getModelMetadata, getModelProviderChannels } from '@/utils/modelTree'
 import { describe, expect, test } from 'bun:test'
 
 describe('model tree metadata', () => {
@@ -124,5 +124,130 @@ describe('model tree metadata', () => {
         expect(getModelProviderChannels('Kimi')).toContain('iflow')
         expect(getModelProviderChannels('GLM')).toContain('iflow')
         expect(getModelProviderChannels('MiniMax')).toContain('iflow')
+    })
+})
+
+describe('model management catalog grouping', () => {
+    test('splits the automatic GPT major group and merges equivalent persisted labels', () => {
+        const entries = [
+            { name: 'gpt-6.1-sol', group: 'GPT 6' },
+            { name: 'gpt-6.2-sol', group: 'GPT 6' },
+            { name: 'gpt-6.3-astra', group: 'GPT 6' },
+            { name: 'gpt-6.3-sol', group: 'GPT-6.3' },
+            { name: 'gpt-6.3-mini', group: 'GPT 6.3' },
+        ]
+        const [gpt] = buildModelTree(entries.map(entry => ({ model: entry.name, ...getCatalogModelGrouping(entry) })))
+
+        expect(gpt?.label).toBe('GPT')
+        expect(gpt?.children?.map(group => [group.label, group.children?.map(model => model.id)])).toEqual([
+            ['GPT-6.1', ['gpt-6.1-sol']],
+            ['GPT-6.2', ['gpt-6.2-sol']],
+            ['GPT-6.3', ['gpt-6.3-astra', 'gpt-6.3-mini', 'gpt-6.3-sol']],
+        ])
+    })
+
+    test.each([
+        ['claude-opus-4-6', 'Opus', 'Claude 4.6'],
+        ['claude-sonnet-4.6', 'Sonnet', 'Claude 4.6'],
+        ['devin/claude-opus-4-7[1m]', 'Opus', 'Claude 4.7'],
+        ['claude-haiku-4-5-20251001', 'Haiku', 'Claude 4.5'],
+        ['claude-fable-5', 'Fable', 'Claude 5'],
+        ['claude-fable-5-1', 'Fable', 'Claude 5.1'],
+        ['claude-3-7-sonnet-20250219', 'Sonnet', 'Claude 3.7'],
+        ['claude-3-opus-20240229', 'Opus', 'Claude 3'],
+        ['claude-sonnet-4-2025-05-14', 'Sonnet', 'Claude 4'],
+        ['claude-opus-latest-20250514', 'Opus', 'Claude Other'],
+    ])('groups %s by release, not SKU (%s)', (name, group, expected) => {
+        expect(getCatalogModelGrouping({ name, provider: 'Claude', group })).toEqual({
+            provider: 'Claude',
+            group: expected,
+        })
+    })
+
+    test('uses the upstream model of a runtime alias and keeps the original request ID', () => {
+        const alias = Object.freeze({
+            name: 'kenari-ds1017',
+            display_name: 'deepseek-v4-1-flash',
+            provider: 'Claude',
+            group: 'Claude',
+            channel: 'claude',
+            runtime_only: true,
+            speed: 'fast',
+        })
+        const entries = [
+            alias,
+            { name: 'deepseek-flash', display_name: 'DeepSeek V4.1 Flash', provider: 'DeepSeek', group: 'V4.1' },
+            { name: 'devin/deepseek-v4-1-flash-1017', provider: 'DeepSeek', group: 'DeepSeek Other' },
+            { name: 'deepseek-v4-1-flash', provider: 'DeepSeek', group: 'V4' },
+        ]
+        const [deepseek] = buildModelTree(
+            entries.map(entry => ({ model: entry.name, ...getCatalogModelGrouping(entry) }))
+        )
+
+        expect(deepseek?.label).toBe('DeepSeek')
+        expect(deepseek?.children?.map(group => [group.label, group.children?.map(model => model.id)])).toEqual([
+            ['V4.1', ['deepseek-flash', 'deepseek-v4-1-flash', 'devin/deepseek-v4-1-flash-1017', 'kenari-ds1017']],
+        ])
+        expect(alias.channel).toBe('claude')
+        expect(alias.speed).toBe('fast')
+        expect(alias.group).toBe('Claude')
+    })
+
+    test.each([
+        ['devin/grok-4-6', 'Grok Other', 'Grok 4.6'],
+        ['grok-4-7', 'Grok 4', 'Grok 4.7'],
+    ])('recognizes the minor release in %s with stored group %s', (name, group, expected) => {
+        expect(getCatalogModelGrouping({ name, provider: 'Grok', group })).toEqual({
+            provider: 'Grok',
+            group: expected,
+        })
+    })
+
+    test('keeps the request model identity when a display label names a different publisher', () => {
+        expect(
+            getCatalogModelGrouping({
+                name: 'grok-4.7',
+                display_name: 'Claude Opus 4.6',
+                provider: 'GPT',
+                group: 'GPT Other',
+                channel: 'openai',
+            })
+        ).toEqual({ provider: 'Grok', group: 'Grok 4.7' })
+    })
+
+    test('uses an explicit unknown group for an opaque identity on a compatible protocol', () => {
+        expect(
+            getCatalogModelGrouping({
+                name: 'proxy/private-model',
+                provider: 'Claude',
+                group: 'Claude',
+                channel: 'claude',
+                runtime_only: true,
+            })
+        ).toEqual({ provider: 'Other', group: 'Other Models' })
+        expect(
+            getCatalogModelGrouping({
+                name: 'openai/private-model',
+                display_name: 'OpenAI Compatible',
+                channel: 'openai-compatibility',
+            })
+        ).toEqual({ provider: 'Other', group: 'Other Models' })
+    })
+
+    test.each([
+        ['grok-4.6', 'Grok', 'Grok 4.6'],
+        ['grok-4.7', 'Grok', 'Grok 4.7'],
+        ['MiniMax-M3.1-Flash', 'MiniMax', 'MiniMax M3.1'],
+        ['claude-opus-4-6', 'Claude', 'Approved candidates'],
+        ['gpt-6.3-astra', 'GPT', 'GPT 6 Evaluation'],
+        ['private-model', 'Internal Lab', 'Experimental'],
+    ])('preserves %s with configured group %s / %s', (name, provider, group) => {
+        expect(getCatalogModelGrouping({ name, provider, group })).toEqual({ provider, group })
+    })
+
+    test('keeps a configured brand for an opaque ID without duplicating its tree label', () => {
+        expect(
+            getCatalogModelGrouping({ name: 'private-model', provider: 'Internal Lab', group: 'Internal Lab' })
+        ).toEqual({ provider: 'Internal Lab', group: 'Internal Lab Other' })
     })
 })

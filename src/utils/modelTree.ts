@@ -305,6 +305,87 @@ export function getModelMetadata(model: string): ModelMetadata {
     return { provider, generation: provider, family: provider === 'Other' ? titleCase(model) || 'Other' : provider }
 }
 
+function catalogModelName(label: string): string {
+    return label
+        .trim()
+        .toLowerCase()
+        .replace(/^.*\//, '')
+        .replace(/[\s_]+/g, '-')
+        .replace(/^openai(?:-|$)/, '')
+}
+
+const dashedCatalogVersion = /^(?<prefix>gpt-|gemini-|grok-|deepseek-v)(?<major>\d{1,2})-(?<minor>\d{1,2})(?=-|\[|$)/
+
+function catalogModelMetadata(name: string): ModelMetadata {
+    const metadata = getModelMetadata(name.replace(dashedCatalogVersion, '$<prefix>$<major>.$<minor>'))
+    if (metadata.provider === 'Claude') {
+        const version = name.match(/^claude-(?:[a-z]+-)?(?<version>\d{1,2}(?:[.-]\d{1,2})?)(?=-|\[|$)/)?.groups?.version
+        return { ...metadata, generation: version ? `Claude ${version.replace('-', '.')}` : 'Claude' }
+    }
+    if (metadata.provider === 'DeepSeek' || metadata.provider === 'MiniMax') {
+        return { ...metadata, generation: metadata.family }
+    }
+    return metadata
+}
+
+export function getCatalogModelGrouping(entry: {
+    name: string
+    display_name?: string
+    provider?: string
+    group?: string
+    channel?: string
+    runtime_only?: boolean
+}): { provider: string; group: string } {
+    const name = catalogModelName(entry.name)
+    const byName = catalogModelMetadata(name)
+    const byDisplayName = catalogModelMetadata(catalogModelName(entry.display_name ?? ''))
+    const {
+        provider: inferredProvider,
+        generation,
+        family,
+    } = (byName.generation === byName.provider || byName.generation === `${byName.provider} Other`) &&
+    (byName.provider === 'Other' || byName.provider === byDisplayName.provider)
+        ? byDisplayName
+        : byName
+    const storedProvider = entry.provider?.trim() ?? ''
+    const configuredProvider =
+        modelProviderOrder.find(item => item.toLowerCase() === storedProvider.toLowerCase()) ?? storedProvider
+    // A runtime-only provider can be derived solely from the protocol channel.
+    const knownRuntimeProvider = entry.runtime_only && modelProviderOrder.includes(configuredProvider)
+    const provider =
+        inferredProvider !== 'Other' ? inferredProvider : knownRuntimeProvider ? 'Other' : configuredProvider || 'Other'
+    const storedGroup = entry.group?.trim() ?? ''
+    const groupKey = storedGroup.toLowerCase()
+    const groupProvider = (configuredProvider || provider).toLowerCase()
+    const gptVersion =
+        provider === 'GPT' ? groupKey.match(/^gpt[- ](?<version>\d+(?:\.\d+)?)$/)?.groups?.version : undefined
+    const claudeFamilyGroup =
+        (inferredProvider === 'Claude' && groupKey === family.toLowerCase()) ||
+        (groupProvider === 'claude' && groupKey === claudeFamily(name)?.toLowerCase())
+    const dashedMajor = name.match(dashedCatalogVersion)?.groups?.major
+    const dashedMajorGroup = dashedMajor
+        ? inferredProvider === 'DeepSeek'
+            ? `v${dashedMajor}`
+            : `${inferredProvider.toLowerCase()} ${dashedMajor}`
+        : undefined
+
+    if (
+        storedGroup &&
+        groupKey !== provider.toLowerCase() &&
+        groupKey !== groupProvider &&
+        groupKey !== `${groupProvider} other` &&
+        !claudeFamilyGroup &&
+        !(gptVersion && generation.startsWith(`GPT-${gptVersion}.`)) &&
+        groupKey !== dashedMajorGroup
+    ) {
+        return { provider, group: gptVersion ? `GPT-${gptVersion}` : storedGroup }
+    }
+
+    const group =
+        generation !== inferredProvider ? generation : provider === 'Other' ? 'Other Models' : `${provider} Other`
+    return { provider, group }
+}
+
 export function getModelProviderChannels(provider: string): string[] {
     return providerChannels[provider] ?? []
 }
