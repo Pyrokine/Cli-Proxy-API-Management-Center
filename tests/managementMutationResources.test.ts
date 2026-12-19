@@ -351,13 +351,13 @@ test.each([
     if ('accepts' in options) {
         expect(await deletion).toEqual(body)
     } else {
-        expect(deletion).rejects.toMatchObject({
+        await expect(deletion).rejects.toMatchObject({
             status: options.status,
             data: body,
             mutation: { result: { outcome } },
         })
         if ('readbackFails' in options) {
-            expect(deletion).rejects.toThrow('synthetic list readback failed')
+            await expect(deletion).rejects.toThrow('synthetic list readback failed')
         }
     }
     expect(calls).toEqual([
@@ -388,7 +388,7 @@ test('a legacy status-only single credential deletion confirms the requested nam
     expect(calls).toEqual(['delete /auth-files', 'get /auth-files'])
 })
 
-test('an empty-message readback failure remains a visible failed confirmation', () => {
+test('an empty-message readback failure remains a visible failed confirmation', async () => {
     instance.defaults.adapter = async config => {
         if (config.method === 'get') {
             throw new Error('')
@@ -416,7 +416,7 @@ test('an empty-message readback failure remains a visible failed confirmation', 
             statusText: 'OK',
         }
     }
-    expect(configApi.updateDebug(true)).rejects.toHaveProperty('mutation.result.outcome', 'succeeded')
+    await expect(configApi.updateDebug(true)).rejects.toHaveProperty('mutation.result.outcome', 'succeeded')
 })
 
 test('reading quota returns the query result without checking for a confirmed write', async () => {
@@ -585,7 +585,7 @@ test('a confirmed receipt preserves the native reset identity validation', async
             statusText: 'OK',
         }
     }
-    expect(quotaApi.reset('synthetic-index')).rejects.toThrow()
+    await expect(quotaApi.reset('synthetic-index')).rejects.toThrow()
 })
 
 for (const [field, matches] of [
@@ -640,7 +640,7 @@ for (const [field, matches] of [
             expect(current.mutation?.mutation_id).toBe(id)
             expect(current.mutation?.request_id).toBe('synthetic-panel-request')
         } else {
-            expect(updateApi.panelUpdate('v0.0.0-synthetic')).rejects.toHaveProperty(
+            await expect(updateApi.panelUpdate('v0.0.0-synthetic')).rejects.toHaveProperty(
                 'mutation.result.outcome',
                 'uncertain'
             )
@@ -745,7 +745,10 @@ for (const state of [
                 statusText: 'OK',
             }
         }
-        expect(updateApi.panelUpdate('v0.0.0-synthetic')).rejects.toHaveProperty('mutation.result.outcome', 'uncertain')
+        await expect(updateApi.panelUpdate('v0.0.0-synthetic')).rejects.toHaveProperty(
+            'mutation.result.outcome',
+            'uncertain'
+        )
         expect(writes).toBe(1)
     })
 }

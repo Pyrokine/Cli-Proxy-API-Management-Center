@@ -8,6 +8,7 @@ export type AuthFileType =
     | 'kimi'
     | 'gemini'
     | 'gemini-cli'
+    | 'google-ultra'
     | 'aistudio'
     | 'claude'
     | 'codex'

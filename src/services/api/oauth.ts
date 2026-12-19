@@ -103,7 +103,15 @@ interface IFlowCookieAuthResponse {
     type?: string
 }
 
-const WEBUI_SUPPORTED: OAuthProvider[] = ['codex', 'anthropic', 'antigravity', 'gemini-cli', 'xai', 'devin']
+export const WEBUI_SUPPORTED: OAuthProvider[] = [
+    'codex',
+    'anthropic',
+    'antigravity',
+    'gemini-cli',
+    'google-ultra',
+    'xai',
+    'devin',
+]
 const CALLBACK_PROVIDER_MAP: Partial<Record<OAuthProvider, string>> = {
     'gemini-cli': 'gemini',
 }

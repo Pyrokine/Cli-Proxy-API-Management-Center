@@ -33,6 +33,7 @@ const OAUTH_CREATION_PATHS = new Set([
     '/anthropic-auth-url',
     '/codex-auth-url',
     '/gemini-cli-auth-url',
+    '/google-ultra-auth-url',
     '/antigravity-auth-url',
     '/qwen-auth-url',
     '/kimi-auth-url',

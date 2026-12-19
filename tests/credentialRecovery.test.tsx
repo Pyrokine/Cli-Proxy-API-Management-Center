@@ -98,7 +98,6 @@ test('every targeted callback is bound to this attempt state after provider conv
             nonceRef: { current: 'synthetic-nonce' },
             resolveCallbackUrl: (_provider: string, value: string) => value,
             isSiwcCallbackForState,
-            validateDevinCallback: () => undefined,
             t,
             oauthApi: { submitCallback: submit },
             setError,

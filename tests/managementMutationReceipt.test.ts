@@ -239,7 +239,7 @@ describe('real configuration and credential receipt consumers', () => {
                         })
                     }
                 }
-                expect(configFileApi.saveConfigYaml('debug: true\n', '"synthetic-etag"')).rejects.toHaveProperty(
+                await expect(configFileApi.saveConfigYaml('debug: true\n', '"synthetic-etag"')).rejects.toHaveProperty(
                     'mutation'
                 )
             }
@@ -304,12 +304,14 @@ describe('real configuration and credential receipt consumers', () => {
                 )
             }
             if (outcome === 'succeeded') {
-                expect(authFilesApi.setStatus('', true, 'synthetic-auth-index')).resolves.toEqual({
+                await expect(authFilesApi.setStatus('', true, 'synthetic-auth-index')).resolves.toEqual({
                     status: 'ok',
                     disabled: true,
                 })
             } else {
-                expect(authFilesApi.setStatus('', true, 'synthetic-auth-index')).rejects.toHaveProperty('mutation')
+                await expect(authFilesApi.setStatus('', true, 'synthetic-auth-index')).rejects.toHaveProperty(
+                    'mutation'
+                )
             }
             expect(patches).toBe(1)
             expect(useAuthFileStatusStore.getState().requests.size).toBe(0)

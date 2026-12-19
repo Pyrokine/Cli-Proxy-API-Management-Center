@@ -86,7 +86,7 @@ describe('OAuth transport ownership', () => {
                 const current = attempts.begin('devin')
                 transport.deliver()
 
-                expect(request).rejects.toHaveProperty('code', 'ERR_CANCELED')
+                await expect(request).rejects.toHaveProperty('code', 'ERR_CANCELED')
                 expect(events).toEqual([])
                 expect(attempt.signal.aborted).toBe(true)
                 expect(current.isCurrent()).toBe(true)
@@ -110,9 +110,9 @@ describe('OAuth transport ownership', () => {
                 transport.deliver()
 
                 if (status === 401) {
-                    expect(request).rejects.toMatchObject({ status: 401 })
+                    await expect(request).rejects.toMatchObject({ status: 401 })
                 } else {
-                    expect(request).resolves.toEqual({ status: 'ok' })
+                    await expect(request).resolves.toEqual({ status: 'ok' })
                 }
                 expect(events).toEqual([])
                 expect(attempt.isCurrent()).toBe(false)

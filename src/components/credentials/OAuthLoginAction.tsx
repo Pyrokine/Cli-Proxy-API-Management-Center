@@ -11,8 +11,10 @@ import {
     type OAuthCredentialTarget,
     type OAuthProvider,
     type SiwcStatus,
+    WEBUI_SUPPORTED as CALLBACK_SUPPORTED,
 } from '@/services/api/oauth'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { useConfigStore } from '@/stores/useConfigStore'
 import { useNotificationStore } from '@/stores/useNotificationStore'
 import { copyToClipboard } from '@/utils/clipboard'
 import { safeExternalUrl } from '@/utils/validation'
@@ -23,7 +25,6 @@ import { createOAuthAttempts, type OAuthAttempt, shouldFinalizeOAuthAttempt } fr
 import styles from './OAuthLoginAction.module.scss'
 
 const POLL_INTERVAL = 3000
-const CALLBACK_SUPPORTED: OAuthProvider[] = ['codex', 'anthropic', 'antigravity', 'gemini-cli', 'xai', 'devin']
 const XAI_CALLBACK_URL = 'http://127.0.0.1:56121/callback'
 
 function generateNonce(): string {
@@ -403,6 +404,16 @@ export function OAuthLoginAction({
                 setError(!proxyUrl && message !== undefined ? message : t('credentials.oauth_error'))
             }
             try {
+                if (!plugin && provider === 'google-ultra') {
+                    const { googleUltra } = await useConfigStore.getState().fetchConfig(undefined, true)
+                    if (!attempt.isCurrent()) {
+                        return
+                    }
+                    if (!googleUltra?.configured) {
+                        failStart(t('auth_login.google_ultra_config_required'))
+                        return
+                    }
+                }
                 if (options?.target && !(await verifyCredentialTarget(options.target, attempt.signal, options.siwc))) {
                     failStart(t('auth_login.credential_target_changed'))
                     return
@@ -499,7 +510,7 @@ export function OAuthLoginAction({
                         ? Date.now() + lifetime * 1000
                         : undefined
                 const session: OAuthSessionDetails | undefined =
-                    options?.target || proxyMode !== undefined || copilot
+                    options?.target || proxyMode !== undefined || copilot || (!plugin && provider === 'google-ultra')
                         ? { target: options?.target, siwc: options?.siwc, proxyMode, expiresAt }
                         : undefined
                 if (session) {

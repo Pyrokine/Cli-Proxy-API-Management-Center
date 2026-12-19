@@ -31,6 +31,7 @@ const providers = [
     'anthropic',
     'codex',
     'gemini-cli',
+    'google-ultra',
     'antigravity',
     'qwen',
     'kimi',
@@ -197,7 +198,10 @@ for (const resource of [
 ]) {
     test(`ordinary or unavailable task data cannot confirm creation: ${JSON.stringify(resource)}`, async () => {
         const wire = transport('uncertain', { resource })
-        expect(oauthApi.startAuth('codex', { nonce })).rejects.toHaveProperty('mutation.result.outcome', 'uncertain')
+        await expect(oauthApi.startAuth('codex', { nonce })).rejects.toHaveProperty(
+            'mutation.result.outcome',
+            'uncertain'
+        )
         expect(wire.calls.filter(c => c.url === '/codex-auth-url')).toHaveLength(1)
     })
 }
@@ -205,7 +209,7 @@ for (const resource of [
 for (const outcome of ['rejected', 'partial'] as const) {
     test(`${outcome} task creation does not become successful after a normal status GET`, async () => {
         const wire = transport(outcome)
-        expect(oauthApi.startAuth('codex', { nonce })).rejects.toHaveProperty('mutation.result.outcome', outcome)
+        await expect(oauthApi.startAuth('codex', { nonce })).rejects.toHaveProperty('mutation.result.outcome', outcome)
         expect(wire.calls.filter(c => c.url === '/codex-auth-url')).toHaveLength(1)
     })
 }
@@ -234,7 +238,7 @@ test('a false cancellation with no effect remains uncertain and is never replaye
         body: { status: 'ok', cancelled: false },
         resource: { status: 'error', phase: 'expired' },
     })
-    expect(oauthApi.cancelSession(state, nonce)).rejects.toHaveProperty('mutation.result.outcome', 'uncertain')
+    await expect(oauthApi.cancelSession(state, nonce)).rejects.toHaveProperty('mutation.result.outcome', 'uncertain')
     expect(wire.calls.filter(c => c.method === 'delete')).toHaveLength(1)
 })
 
@@ -248,51 +252,75 @@ test('true cancellation consumes only the acknowledged runtime task effect', asy
     expect(wire.calls.filter(c => c.method === 'delete')).toHaveLength(1)
 })
 
-test('actual OAuth start callback waits after task.created and does not announce credential success', async () => {
-    transport('succeeded')
-    const attempts = createOAuthAttempts({
-        getGeneration: () => apiClient.getAuthGeneration(),
-        setTimeout: () => 0,
-        clearTimeout: () => {},
-    })
-    const statuses: string[] = []
-    const startPolling = mock(() => {})
-    const onSuccess = mock(() => {})
-    const start = sourceInitializer<() => Promise<void>>('components/credentials/OAuthLoginAction.tsx', 'startAuth', {
-        useCallback: (value: unknown) => value,
-        apiClient,
-        showNotification: mock(),
-        attemptsRef: { current: attempts },
-        provider: 'codex',
-        plugin: false,
-        disableControls: false,
-        projectId: '',
-        needsProjectId: false,
-        generateNonce: () => nonce,
-        nonceRef: { current: '' },
-        oauthApi,
-        safeExternalUrl,
-        setCallbackAccepted: mock(),
-        setPhase: mock(),
-        setCancelSubmitting: mock(),
-        setOauthState: mock(),
-        setUserCode: mock(),
-        setStatus: (value: string) => statuses.push(value),
-        setError: mock(),
-        setUrl: mock(),
-        window: { open: mock() },
-        startPolling,
-        onSuccess,
-        t: (key: string) => key,
-    })
-    await start()
-    expect(statuses).toEqual(['starting', 'waiting'])
-    expect(startPolling).toHaveBeenCalledTimes(1)
-    expect(onSuccess).not.toHaveBeenCalled()
-    attempts.invalidateAll()
-})
+test.each(['codex', 'google-ultra', 'google-ultra-unconfigured'])(
+    '%s verifies configuration before creating a task and waits for confirmed authorization',
+    async scenario => {
+        const wire = transport('succeeded')
+        const configured = scenario !== 'google-ultra-unconfigured'
+        const provider = configured ? scenario : 'google-ultra'
+        const fetchConfig = mock(async () => ({ googleUltra: { configured } }))
+        const attempts = createOAuthAttempts({
+            getGeneration: () => apiClient.getAuthGeneration(),
+            setTimeout: () => 0,
+            clearTimeout: () => {},
+        })
+        const statuses: string[] = []
+        const startPolling = mock(() => {})
+        const onSuccess = mock(() => {})
+        const start = sourceInitializer<() => Promise<void>>(
+            'components/credentials/OAuthLoginAction.tsx',
+            'startAuth',
+            {
+                useCallback: (value: unknown) => value,
+                apiClient,
+                showNotification: mock(),
+                attemptsRef: { current: attempts },
+                provider,
+                useConfigStore: { getState: () => ({ fetchConfig }) },
+                setSessionDetails: mock(),
+                scopedSession: { current: null },
+                plugin: false,
+                disableControls: false,
+                projectId: '',
+                needsProjectId: false,
+                generateNonce: () => nonce,
+                nonceRef: { current: '' },
+                oauthApi,
+                safeExternalUrl,
+                setCallbackAccepted: mock(),
+                setPhase: mock(),
+                setCancelSubmitting: mock(),
+                setOauthState: mock(),
+                setUserCode: mock(),
+                setStatus: (value: string) => statuses.push(value),
+                setError: mock(),
+                setUrl: mock(),
+                window: { open: mock() },
+                startPolling,
+                onSuccess,
+                t: (key: string) => key,
+            }
+        )
+        await start()
+        if (provider === 'google-ultra') {
+            expect(fetchConfig).toHaveBeenCalledWith(undefined, true)
+        }
+        if (configured) {
+            expect(wire.calls[0].params).toEqual({ is_webui: true })
+            expect(wire.calls[0].url).toBe(`/${provider}-auth-url`)
+            expect(statuses).toEqual(['starting', 'waiting'])
+            expect(startPolling).toHaveBeenCalledTimes(1)
+        } else {
+            expect(wire.calls).toHaveLength(0)
+            expect(statuses).toEqual(['starting', 'error'])
+            expect(startPolling).not.toHaveBeenCalled()
+        }
+        expect(onSuccess).not.toHaveBeenCalled()
+        attempts.invalidateAll()
+    }
+)
 
-for (const callbackProvider of ['codex', 'synthetic-plugin']) {
+for (const callbackProvider of ['codex', 'synthetic-plugin', 'google-ultra']) {
     test(`${callbackProvider} callback accepts task.persisted without announcing authorization`, async () => {
         const wire = transport('succeeded', {
             body: { status: 'ok' },
@@ -316,7 +344,12 @@ for (const callbackProvider of ['codex', 'synthetic-plugin']) {
                     },
                 },
                 provider: callbackProvider,
-                plugin: true,
+                plugin: callbackProvider !== 'google-ultra',
+                resolveCallbackUrl: sourceCallback(
+                    'components/credentials/OAuthLoginAction.tsx',
+                    'resolveCallbackUrl',
+                    {}
+                ),
                 callbackUrl: `http://127.0.0.1/callback?code=synthetic&state=${state}`,
                 oauthState: state,
                 nonceRef: { current: nonce },
@@ -439,7 +472,7 @@ test('actual configuration validation preserves rejected HTTP 200 field feedback
 
 test('ordinary settings keep uncertain runtime receipt despite a matching config object', async () => {
     const wire = transport('uncertain', { body: { status: 'ok' }, resource: { debug: true } })
-    expect(configApi.updateDebug(true)).rejects.toHaveProperty('mutation.result.outcome', 'uncertain')
+    await expect(configApi.updateDebug(true)).rejects.toHaveProperty('mutation.result.outcome', 'uncertain')
     expect(wire.calls.filter(c => c.method === 'put')).toHaveLength(1)
 })
 
@@ -483,7 +516,7 @@ test('unknown plugin GET without an operation callback stays read-only', async (
 for (const outcome of ['rejected', 'partial', 'uncertain'] as const) {
     test(`direct OAuth creation GET consumes ${outcome} even without an SDK resource callback`, async () => {
         const wire = transport(outcome)
-        expect(apiClient.get('/codex-auth-url')).rejects.toHaveProperty('mutation.result.outcome', outcome)
+        await expect(apiClient.get('/codex-auth-url')).rejects.toHaveProperty('mutation.result.outcome', outcome)
         expect(wire.calls.filter(c => c.url === '/codex-auth-url')).toHaveLength(1)
     })
 }
@@ -491,7 +524,7 @@ for (const outcome of ['rejected', 'partial', 'uncertain'] as const) {
 for (const outcome of ['rejected', 'partial', 'uncertain'] as const) {
     test(`dynamic plugin creation explicitly consumes ${outcome} and never replays its GET`, async () => {
         const wire = transport(outcome, { resource: {} })
-        expect(oauthApi.startAuth('synthetic-plugin', { plugin: true, nonce })).rejects.toHaveProperty(
+        await expect(oauthApi.startAuth('synthetic-plugin', { plugin: true, nonce })).rejects.toHaveProperty(
             'mutation.result.outcome',
             outcome
         )
