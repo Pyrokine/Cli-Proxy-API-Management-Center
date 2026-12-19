@@ -1,5 +1,129 @@
 # Changelog
 
+## v1.29.8-aug.1
+
+- Required server: CLIProxyAPI v8.0.23-aug.7
+
+### Release basis
+
+- Previous fork release: v1.29.5-aug.2 (`935e45dfe3a9fc25409985bab1d4bee05e62b066`)
+- Upstream comparison: v1.29.5..v1.29.8 (8 commits through `dab02725b6e834b3a4a7235e40255c24fffc3550`)
+- Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
+- Commit attribution: adapted upstream changes to Google AI Ultra, Kimi quotas, ModelGo, search, logs and navigation.
+- Fork changes: protected OAuth edits, Vertex limits, trend comparisons, model grouping, pagination and dependencies.
+
+### English
+
+#### Features
+
+1. Configure Google AI Ultra with your OAuth client ID, secret and version. Search for SIWG to find these settings.
+2. Ultra has its own section apart from Gemini CLI. Open setup from Credentials, sign in, upload a credential file
+   or reauthorize a specific account.
+3. See each Ultra account's remaining monthly quota (up to two decimal places) and sort accounts by next reset time.
+4. On the System page, search by model ID, display name, alias or description and see the number of matches.
+5. Copy the model ID behind an alias or copy the server address without query parameters or URL fragments.
+6. Choose a ModelGo endpoint for OpenAI, Claude or Codex without changing the other fields in your draft.
+7. Set context limits per Vertex model. YAML recognizes the option to stream function arguments per credential.
+8. Six charts share multi-select filters. Compare requests with successes and total tokens with cache reads.
+   Toggle individual lines in the legend.
+9. Hover over an hour or day in the request or token chart to see each group's success rate or cache hit rate.
+10. Compare throughput, time to first token and request duration by model, API key or credential, with sample counts.
+11. When filters overlap, usage and performance charts group by model first, then API key, then credential.
+12. View group means, P50, P95 or P99 alongside the filtered summaries for the selected period and the last hour.
+
+#### Bug Fixes
+
+1. Configuration previews mask client IDs and secrets. Leaving either field blank keeps its saved value.
+2. A stale form can no longer overwrite newer Google AI Ultra client settings. Sign-in checks the saved configuration.
+3. Batch refresh skips disabled accounts for all providers. Disabled Ultra accounts also skip reauthorization.
+   Expired quota data no longer affects recovery order.
+4. Kimi international accounts with quota data allow refresh. Others show an unavailable notice and skip batch refresh.
+5. Editing a Vertex model alias preserves its context limit, thinking settings and other model metadata.
+6. Model Management groups variants by publisher and release, merges equivalent labels and keeps custom groups.
+7. Runtime aliases keep the IDs used in requests. The protocol alone no longer determines the model's publisher.
+8. The model tree repeats parent groups across pages and shows the channel when speed selection is unavailable.
+9. Missing trend samples leave gaps. Isolated points stay visible, and unreported cache reads stay distinct from zero.
+10. API keys and credentials with matching labels keep separate curves. Group colors stay consistent as filters change.
+11. Within the same date range, changing model, API key or credential filters keeps both rows of charts visible.
+    A failed refresh marks the displayed data as previous results.
+12. Request Details lets you clear filters while loading and hides unrelated rows if a new query fails.
+13. If a page fails to load, Request Details and Account Inspection identify the requested page and the one still shown.
+14. Tables, credentials, API keys, models, logs, notifications and Version History restore each page's scroll position.
+15. Changing the page size keeps Notifications open. Long release notes wrap and scroll inside Version History.
+16. Credential cards fit narrow screens. Extra space below page content makes the last controls easier to reach.
+17. Logs reuse search text and filter counts. You can deselect a path even after its last entry leaves the log window.
+18. Replacing log history clears old scroll positions. On short screens you can scroll to the toolbar and page controls.
+19. Page transitions and notifications trigger fewer redraws of open pages and provider forms.
+20. The browser console now reports asynchronous errors when loading translations.
+21. Version History separates languages and categories and keeps wrapped lines under the same numbered item.
+
+#### Dependencies
+
+1. Update 17 direct dependencies, including Chart.js 4.6.3, React Router 8.5.5, i18next 27.2.15 and Motion 15.0.3.
+2. Builds use Bun 1.5.0, Node.js 26.15.1, Vite 8.4.4 and native TypeScript 7.1.2. Tests keep the TypeScript 6 API.
+
+#### Compatibility and installation
+
+1. The minimum server version remains CPA v8.0.23-aug.7. For the paired release, install CPA v8.1.31-aug.1 first.
+2. The panel hides Google AI Ultra setup and Vertex context limits when the server lacks the corresponding feature.
+3. If CPA returns only aggregate performance, the panel shows a notice and the filtered summary without group curves.
+4. Install CPAM v1.29.8-aug.1 from Version History or download `management.html` from this release.
+5. GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+
+### 简体中文
+
+#### 功能
+
+1. 使用自己的 OAuth 客户端 ID、密钥和版本配置 Google AI Ultra，在配置页搜索 SIWG 即可找到这三项设置
+2. Google AI Ultra 与 Gemini CLI 分开管理，可从凭证页前往配置，在 Ultra 分组登录、上传凭证文件或为指定账号重新授权
+3. 可查看各个 Ultra 账号的月度剩余额度，百分比最多显示两位小数，并可按下次恢复时间排序
+4. 系统页可按模型 ID、显示名、别名或描述搜索，并显示匹配数量
+5. 可复制别名对应的模型 ID，也可复制已去除查询参数和 URL 片段的服务器地址
+6. 可为 OpenAI、Claude 和 Codex 选用 ModelGo 地址预设，保留草稿中的其他字段
+7. 可为每个 Vertex 模型设置上下文上限；YAML 编辑器也能识别按凭证设置的函数参数流式传输选项
+8. 六张趋势图共用多选筛选条件；请求图对比总请求数与成功数，Token 图对比总量与缓存读取量，点击图例可显示或隐藏曲线
+9. 在请求或 Token 趋势图上悬停，可查看各组在对应小时或当天的成功率或缓存命中率
+10. 可按模型、API Key 或凭证比较响应吞吐、首字耗时和请求总耗时，并查看各组样本数
+11. 多种筛选条件同时生效时，用量和性能图优先按模型分组，其次是 API Key，最后是凭证
+12. 查看各组均值、P50、P95 或 P99 时，可对照相同筛选条件下所选时段和最近 1 小时的汇总值
+
+#### 修复
+
+1. 配置差异预览隐藏客户端 ID 和密钥，表单中任一项留空都会保留该项原值
+2. 旧表单不会覆盖服务器上已更新的 Google AI Ultra 客户端设置，登录前会检查已保存的配置
+3. 批量刷新会跳过所有供应商的停用账号，停用的 Ultra 账号还会跳过重新授权；过期额度不再影响恢复顺序
+4. Kimi 国际站账号有额度数据时可刷新；缺少数据时显示暂不可用，批量刷新会跳过该账号
+5. 修改 Vertex 模型别名时保留上下文上限、思考设置和其他模型信息
+6. 模型管理按厂商和版本归类不同变体，合并写法不同的同一分组，保留自定义分组
+7. 运行时别名保留调用时使用的模型 ID，面板不再单凭协议类型判断模型厂商
+8. 模型树跨页时会显示所属的上级分组，不支持选择速度时会标明渠道
+9. 趋势图在缺少样本的时段断开曲线，单个数据点仍可见，未上报的缓存读取量与零值分开显示
+10. 显示名相同的 API Key 和凭证各自保留独立曲线，更改筛选条件后各组颜色保持不变
+11. 日期范围不变时，更改模型、API Key 或凭证筛选会保留两排图表；加载失败时会标明当前显示的是上次结果
+12. 请求明细在加载期间也能清空筛选条件，新查询失败时会隐藏与当前条件无关的记录
+13. 翻页失败时，请求明细和账号巡检会同时标明请求的页码和仍在显示的页码
+14. 分页表格、凭证、API Key、模型列表、日志、通知和版本历史会分别记住每页的阅读位置
+15. 调整每页条数时通知面板保持打开，较长的发布说明可在版本历史中换行和滚动查看
+16. 窄屏下凭证卡片适应页面宽度，页面底部增加留白，方便操作末尾的按钮
+17. 日志页复用搜索文本和筛选计数，已选路径离开当前日志范围后仍可取消选择
+18. 服务器替换整段日志历史后，面板会清除旧的滚动位置；小屏幕上可滚动查看工具栏和分页按钮
+19. 页面跳转和收到通知时，当前页面和供应商表单减少了不必要的重绘
+20. 异步加载翻译失败时，浏览器控制台会显示错误
+21. 版本历史按语言和类别区分编号列表，换行后的内容与原条目一起显示
+
+#### 依赖
+
+1. 更新 17 项直接依赖，包括 Chart.js 4.6.3、React Router 8.5.5、i18next 27.2.15 和 Motion 15.0.3
+2. 构建使用 Bun 1.5.0、Node.js 26.15.1、Vite 8.4.4 和原生 TypeScript 7.1.2，测试继续使用 TypeScript 6 API
+
+#### 兼容性与安装
+
+1. 最低后端版本仍为 CPA v8.0.23-aug.7，配套升级时先安装 CPA v8.1.31-aug.1
+2. 后端缺少对应能力时，面板隐藏 Google AI Ultra 设置或 Vertex 上下文上限输入框
+3. CPA 仅返回汇总性能数据时，面板会提示不支持分组，显示筛选后的汇总值，隐藏分组曲线
+4. 从版本历史安装 CPAM v1.29.8-aug.1，或下载本版的 `management.html`
+5. GitHub Latest 保留 v1.26.0-aug.6，供旧版更新器使用
+
 ## v1.29.5-aug.2
 
 - Required server: CLIProxyAPI v8.0.23-aug.7
@@ -14,12 +138,15 @@
 
 #### Bug Fixes
 
-1. Usage charts update axis labels, grid lines, and tooltips when switching between dark, light, white, and automatic themes. The displayed data and selected performance statistic stay unchanged.
-2. Claude automatic cache duration shows readable default, five-minute, and one-hour options in English, Russian, Simplified Chinese, and Traditional Chinese.
+1. Usage charts update axis labels, grid lines, and tooltips when switching between dark, light, white, and automatic
+   themes. The displayed data and selected performance statistic stay unchanged.
+2. Claude automatic cache duration shows readable default, five-minute, and one-hour options in English, Russian,
+   Simplified Chinese, and Traditional Chinese.
 
 #### Compatibility and installation
 
-1. Install this panel from Version History or download `management.html`. The minimum CPA version stays unchanged; GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+1. Install this panel from Version History or download `management.html`. The minimum CPA version stays unchanged;
+   GitHub Latest stays on v1.26.0-aug.6 for older updaters.
 
 ### 简体中文
 
@@ -39,37 +166,56 @@
 ### Release basis
 
 - Previous fork release: v1.29.3-aug.1 (`4dd35b87b88fb29713be7ac1365d3e8b2ef4f618`)
-- Upstream comparison: [v1.29.3 through v1.29.5](https://github.com/router-for-me/Cli-Proxy-API-Management-Center/compare/v1.29.3...v1.29.5)
+- Upstream comparison:
+  [v1.29.3 through v1.29.5](https://github.com/router-for-me/Cli-Proxy-API-Management-Center/compare/v1.29.3...v1.29.5)
 - Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
-- Commit attribution: selected upstream configuration, credential, reset-credit, and theme behavior was adapted to the fork's v0 management API. Login recovery, credential-bound discovery, view restoration, request performance and requested-tier filtering, and the dependency refresh include fork changes.
+- Commit attribution: selected upstream configuration, credential, reset-credit, and theme behavior was adapted to the
+  fork's v0 management API. Login recovery, credential-bound discovery, view restoration, request performance and
+  requested-tier filtering, and the dependency refresh include fork changes.
 
 ### English
 
 #### Features
 
-1. When supported by the server, configure model-specific credential-binding exceptions, the three model catalog sources, and the duration of automatically created Claude cache markers. System links to catalog source settings.
-2. Codex quota reset can select an eligible credit when the server supports credit selection. Confirmation uses the selected credit and operation ID; changed eligibility requires confirmation again. Read-only checks retain the existing quota display on failure.
-3. Usage adds response-throughput, time-to-first-token, and request-duration trends with mean and percentile summaries. The server must provide per-request performance data; unsupported responses remain visible. Failed refreshes retain the last loaded trends with an error notice; last-hour values show loading or failure until a successful read.
-4. Request Details filters requested tiers separately from actual processing modes and retains reference-speed evidence in expanded details. Lists and exports require the server to confirm the selected filter.
+1. When supported by the server, configure model-specific credential-binding exceptions, the three model catalog
+   sources, and the duration of automatically created Claude cache markers. System links to catalog source settings.
+2. Codex quota reset can select an eligible credit when the server supports credit selection.
+   Confirmation uses the selected credit and operation ID; changed eligibility requires confirmation again.
+   Read-only checks retain the existing quota display on failure.
+3. Usage adds response-throughput, time-to-first-token, and request-duration trends with mean and percentile summaries.
+   The server must provide per-request performance data; unsupported responses remain visible.
+   Failed refreshes retain the last loaded trends with an error notice; last-hour values show loading or failure until a
+   successful read.
+4. Request Details filters requested tiers separately from actual processing modes and retains reference-speed evidence
+   in expanded details. Lists and exports require the server to confirm the selected filter.
 
 #### Bug Fixes
 
-1. Preserve YAML encoding, BOM, mixed line endings, and archived documents when editing configuration. Validate the full stream and retain concurrent-save checks and the latest server diff.
+1. Preserve YAML encoding, BOM, mixed line endings, and archived documents when editing configuration.
+   Validate the full stream and retain concurrent-save checks and the latest server diff.
 2. Provider edits retain hidden Claude settings and Vertex request-level error rules.
-3. Credential cards identify credentials that require sign-in again. Reauthorization verifies the callback and target credential, then waits for the server's saved and adopted result before reporting completion.
-4. Login recovery uses the server's retry interval for the countdown, allowing another sign-in attempt when the recovery wait ends.
-5. Provider model discovery uses the selected credential, including providers with no API key. Switching credentials keeps their results and selections separate; late responses stay with the request that started them.
-6. Returning from model discovery restores the editor's search, page, expanded rows, and scroll position. Provider dialogs and mobile page transitions restore the active scroll area and focus.
+3. Credential cards identify credentials that require sign-in again. Reauthorization verifies the callback and target
+   credential, then waits for the server's saved and adopted result before reporting completion.
+4. Login recovery uses the server's retry interval for the countdown, allowing another sign-in attempt when the recovery
+   wait ends.
+5. Provider model discovery uses the selected credential, including providers with no API key.
+   Switching credentials keeps their results and selections separate; late responses stay with the request that started
+   them.
+6. Returning from model discovery restores the editor's search, page, expanded rows, and scroll position.
+   Provider dialogs and mobile page transitions restore the active scroll area and focus.
 7. Relative time ranges advance on refresh while custom dates retain the selected bounds.
-8. Danger, focus, and selected states follow the current theme. Model table headings and actions wrap within their columns.
+8. Danger, focus, and selected states follow the current theme. Model table headings and actions wrap within their
+   columns.
 
 #### Dependencies
 
-1. Refresh frontend dependencies while retaining the native TypeScript CLI and the TypeScript compiler API used by the tests.
+1. Refresh frontend dependencies while retaining the native TypeScript CLI and the TypeScript compiler API used by the
+   tests.
 
 #### Compatibility and installation
 
-1. Upgrade CPA to use the new server capabilities. Install this panel from Version History or download `management.html`; GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+1. Upgrade CPA to use the new server capabilities. Install this panel from Version History or download
+   `management.html`; GitHub Latest stays on v1.26.0-aug.6 for older updaters.
 
 ### 简体中文
 
@@ -77,7 +223,8 @@
 
 1. 后端支持时，可配置指定模型的凭证绑定例外、三个模型目录来源和自动添加的 Claude 缓存标记有效期；系统页提供目录来源设置入口
 2. 后端支持重置券选择时，Codex 配额重置可选择有效券；确认时使用选中券和操作 ID，资格变化后需重新确认；只读查询失败时保留原额度显示
-3. 用量新增响应吞吐、首 Token 耗时和请求耗时趋势，可查看均值与分位数；需要后端提供逐请求性能数据，不支持或读取失败时显示对应提示；刷新失败时保留上次趋势并标明错误，近 1h 数值在读取期间和失败时显示对应状态，读取成功后恢复正常显示
+3. 用量新增响应吞吐、首 Token 耗时和请求耗时趋势，可查看均值与分位数；需要后端提供逐请求性能数据，不支持或读取失败时显示对应提示；刷新失败时保留上次趋势并标明错误，近 1h
+   数值在读取期间和失败时显示对应状态，读取成功后恢复正常显示
 4. 请求明细分别筛选申请档位和实际处理模式，展开详情保留参考速度来源；列表与导出要求后端确认所选筛选
 
 #### 修复
@@ -106,16 +253,23 @@
 ### Release basis
 
 - Previous fork release: v1.29.2-aug.3 (`1cc86477dd7ee5cc9da8f08f8e9dab3e4883b98e`)
-- Upstream comparison: [v1.29.2 through v1.29.3](https://github.com/router-for-me/Cli-Proxy-API-Management-Center/compare/v1.29.2...v1.29.3), ending at `7e7f17f4953224cbd54953e0b6d1899f8a96bc0a`
+- Upstream comparison:
+  [v1.29.2 through v1.29.3](https://github.com/router-for-me/Cli-Proxy-API-Management-Center/compare/v1.29.2...v1.29.3),
+  ending at `7e7f17f4953224cbd54953e0b6d1899f8a96bc0a`
 - Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
-- Commit attribution: selected upstream configuration and session changes were adapted in this fork. The processing-mode filter, tier presentation, dependency refresh, and release preparation are fork changes.
+- Commit attribution: selected upstream configuration and session changes were adapted in this fork.
+  The processing-mode filter, tier presentation, dependency refresh, and release preparation are fork changes.
 
 ### English
 
-- Choose more than one processing mode in Request Details. Expanded rows distinguish the client request, the tier sent by CPA, and the tier returned by the upstream provider. Multi-mode filtering requires matching server support.
-- The YAML editor keeps the draft when the language changes and shows the new diff when the server's configuration changed before a save.
-- Credential screens refresh from the server's save result. When a management session expires, the panel clears that session's dialogs and notifications.
-- Install the panel from Version History or use `management.html`. GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+- Choose more than one processing mode in Request Details. Expanded rows distinguish the client request, the tier sent
+  by CPA, and the tier returned by the upstream provider. Multi-mode filtering requires matching server support.
+- The YAML editor keeps the draft when the language changes and shows the new diff when the server's configuration
+  changed before a save.
+- Credential screens refresh from the server's save result. When a management session expires, the panel clears that
+  session's dialogs and notifications.
+- Install the panel from Version History or use `management.html`. GitHub Latest stays on v1.26.0-aug.6 for older
+  updaters.
 
 ### 简体中文
 
@@ -138,7 +292,8 @@ This fix was made in this fork after v1.29.2-aug.2. The upstream base and minimu
 
 ### English
 
-- Request summaries show the requested-tier hint again when the tier sent upstream differs from the returned tier. Expanded details still show the client request, outbound tier, and returned tier separately.
+- Request summaries show the requested-tier hint again when the tier sent upstream differs from the returned tier.
+  Expanded details still show the client request, outbound tier, and returned tier separately.
 - Install from version history or use `management.html`. GitHub Latest stays on v1.26.0-aug.6 for older updaters.
 
 ### 简体中文
@@ -160,12 +315,18 @@ These fixes were made in this fork after v1.29.2-aug.1. The upstream version and
 
 ### English
 
-- Credential cards use icon buttons for reauthorization and ChatGPT binding. Tooltips identify both actions, and the card controls stay in view on narrow screens.
-- Configuration conflicts show the updated diff in the save dialog. Confirmation and cancellation stay visible, and a rejected save can be retried with the same draft.
-- Header menus and the mobile sidebar stay usable on narrow screens. System refresh reads the current configuration, models, and access limits; notifications stay with the page that started the refresh.
-- Time filters and expanded request details stay readable on narrow screens. Service health dates follow the panel language and time zone.
-- The model editor stays open while a save is pending. Model comparison labels and image endpoints remain readable on narrow screens. The plugin manager reports the last known state when its wait ends.
-- Install the panel from version history or use `management.html`. GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+- Credential cards use icon buttons for reauthorization and ChatGPT binding.
+  Tooltips identify both actions, and the card controls stay in view on narrow screens.
+- Configuration conflicts show the updated diff in the save dialog. Confirmation and cancellation stay visible, and a
+  rejected save can be retried with the same draft.
+- Header menus and the mobile sidebar stay usable on narrow screens. System refresh reads the current configuration,
+  models, and access limits; notifications stay with the page that started the refresh.
+- Time filters and expanded request details stay readable on narrow screens.
+  Service health dates follow the panel language and time zone.
+- The model editor stays open while a save is pending. Model comparison labels and image endpoints remain readable on
+  narrow screens. The plugin manager reports the last known state when its wait ends.
+- Install the panel from version history or use `management.html`. GitHub Latest stays on v1.26.0-aug.6 for older
+  updaters.
 
 ### 简体中文
 
@@ -190,17 +351,29 @@ The changes below were adapted for this fork. 以下为当前 fork 的融合与�
 
 ### English
 
-- Upgrade CPA before installing this panel to use the new server capabilities. Install from version history or download `management.html` from this release. If you stay on CPA v8.0.23-aug.7 with periodic panel updates enabled, set `remote-management.disable-auto-update-panel: true` before installing the panel manually to keep it installed.
-- GitHub Latest stays on CPAM v1.26.0-aug.6 for older updaters. With the paired CPA release, System shows the latest panel release and lists the highest compatible version if it differs. When no release qualifies, System says so. Version history shows the server requirement before installation.
-- Sign-in returns you to the page you were trying to open. The panel shows the account, plugin, and configuration options supported by the connected server, including the management session lifetime in Visual Editor when available.
-- Credential search, model filtering, and sorting use controls of the same height. The Codex eligibility check does not consume a reset credit. If the check fails, the last displayed count stays visible and confirmation is disabled.
-- Configuration drafts survive concurrent edits. Model and plugin operations show the saved result and keep the draft when the server reports a different value.
-- The credential editor validates priorities before saving. Batch deletion removes only confirmed items. Provider forms use the server's saved values and ignore results from a connection that has been left.
-- Visual configuration preserves inherited YAML values and rejects ordinary numeric input that would lose precision. Request log downloads follow the selected request and node. CSV exports retain the original fields and values.
+- Upgrade CPA before installing this panel to use the new server capabilities.
+  Install from version history or download `management.html` from this release.
+  If you stay on CPA v8.0.23-aug.7 with periodic panel updates enabled, set
+  `remote-management.disable-auto-update-panel: true` before installing the panel manually to keep it installed.
+- GitHub Latest stays on CPAM v1.26.0-aug.6 for older updaters. With the paired CPA release, System shows the latest
+  panel release and lists the highest compatible version if it differs. When no release qualifies, System says so.
+  Version history shows the server requirement before installation.
+- Sign-in returns you to the page you were trying to open. The panel shows the account, plugin, and configuration
+  options supported by the connected server, including the management session lifetime in Visual Editor when available.
+- Credential search, model filtering, and sorting use controls of the same height.
+  The Codex eligibility check does not consume a reset credit. If the check fails, the last displayed count stays
+  visible and confirmation is disabled.
+- Configuration drafts survive concurrent edits. Model and plugin operations show the saved result and keep the draft
+  when the server reports a different value.
+- The credential editor validates priorities before saving. Batch deletion removes only confirmed items.
+  Provider forms use the server's saved values and ignore results from a connection that has been left.
+- Visual configuration preserves inherited YAML values and rejects ordinary numeric input that would lose precision.
+  Request log downloads follow the selected request and node. CSV exports retain the original fields and values.
 
 ### 简体中文
 
-- 使用后端新增功能时，先升级 CPA，再从版本历史安装面板，或从本次 Release 下载 `management.html`；继续使用 CPA v8.0.23-aug.7 且开启定期面板更新时，手动安装前将 `remote-management.disable-auto-update-panel` 设为 `true`，保留所选版本
+- 使用后端新增功能时，先升级 CPA，再从版本历史安装面板，或从本次 Release 下载 `management.html`；继续使用 CPA v8.0.23-aug.7 且开启定期面板更新时，手动安装前将
+  `remote-management.disable-auto-update-panel` 设为 `true`，保留所选版本
 - GitHub Latest 保留 CPAM v1.26.0-aug.6，供旧版更新器使用；连接配套 CPA 时，系统页显示最新面板版本，最高兼容版与最新版不同时另行显示，查不到兼容版本时给出提示；从版本历史安装前会显示最低后端要求
 - 登录后回到原页面；账号、插件和配置入口按当前后端支持的功能显示，后端支持时可在可视化编辑中设置管理会话有效期
 - 凭证搜索、模型筛选和排序控件统一高度；Codex 资格查询不消耗重置次数，查询失败时保留上次显示的次数并禁用确认
@@ -222,11 +395,16 @@ The changes below belong to this fork and follow the previous fork release
 
 - Required server: CLIProxyAPI v8.0.23-aug.7
 - Upgrade CPA first, then select this panel version in version history or download `management.html` from this release.
-- GitHub Latest stays on v1.26.0-aug.6 for older servers. If periodic panel installation is enabled, set `disable-auto-update-panel: true` before installing aug.7 to keep the selected version.
-- Sign in through a revocable management session. The panel reuses the session on refresh, revokes it on sign-out, and encrypts remembered sessions in browser storage.
-- Show where configuration values come from and preserve unedited YAML, exact numeric values, and legacy settings on save. Target credential and model edits to the selected entries and check catalog revision conflicts.
-- Keep the last usable statistics when refresh fails, separate exact request matches from suggestions, and follow backend pagination limits. Report the results of backup, import, export, and retention operations.
-- Distinguish saved plugin settings from runtime changes, keep account inspection results, and check panel and server versions independently.
+- GitHub Latest stays on v1.26.0-aug.6 for older servers. If periodic panel installation is enabled, set
+  `disable-auto-update-panel: true` before installing aug.7 to keep the selected version.
+- Sign in through a revocable management session. The panel reuses the session on refresh, revokes it on sign-out, and
+  encrypts remembered sessions in browser storage.
+- Show where configuration values come from and preserve unedited YAML, exact numeric values, and legacy settings on
+  save. Target credential and model edits to the selected entries and check catalog revision conflicts.
+- Keep the last usable statistics when refresh fails, separate exact request matches from suggestions, and follow
+  backend pagination limits. Report the results of backup, import, export, and retention operations.
+- Distinguish saved plugin settings from runtime changes, keep account inspection results, and check panel and server
+  versions independently.
 
 ### 简体中文
 
