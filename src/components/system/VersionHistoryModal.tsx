@@ -442,7 +442,12 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                 return null
             }
             if (!currentParsed) {
-                return currentVersion.trim().toLowerCase() === 'dev' ? 'install' : null
+                const current = currentVersion.trim().toLowerCase()
+                if (current === 'dev') {
+                    return 'install'
+                }
+                const base = target === 'panel' && current.match(/^(?<tag>.+)-[1-9]\d*-g[0-9a-f]{4,64}$/)?.groups?.tag
+                return base && parseLooseSemver(base, 'tag') ? 'install' : null
             }
             const cmp = compareLooseSemver(currentParsed, parsed)
             if (cmp < 0) {
@@ -453,7 +458,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
             }
             return null
         },
-        [currentParsed, currentVersion]
+        [currentParsed, currentVersion, target]
     )
 
     const isNonOfficial = useMemo(() => {

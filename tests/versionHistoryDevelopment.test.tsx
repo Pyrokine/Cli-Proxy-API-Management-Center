@@ -846,15 +846,33 @@ describe('development build release installation', () => {
         expect(view.showNotification).toHaveBeenCalledWith('compatibility unavailable', 'error')
     })
 
-    test('updates a development panel through the existing panel endpoint', async () => {
-        const view = harness({ target: 'panel' })
-        const confirmation = await openInstall(view)
-        expect(view.compatibility).not.toHaveBeenCalled()
+    test.each(['dev', 'v1.29.5-aug.2-1-g8ea1f757', 'v1.29.5-7-gabc1234'])(
+        'installs a release from panel build %s after confirmation',
+        async currentVersion => {
+            const view = harness({ target: 'panel', currentVersion })
+            const confirmation = await openInstall(view)
+            expect(renderToStaticMarkup(createElement('div', null, confirmation.message))).toContain(currentVersion)
+            expect(view.action('升级')).toBeUndefined()
+            expect(view.action('降级')).toBeUndefined()
+            expect(view.compatibility).not.toHaveBeenCalled()
+            expect(view.panelUpdate).not.toHaveBeenCalled()
+            await confirmation.onConfirm()
+            expect(view.panelUpdate).toHaveBeenCalledTimes(1)
+            expect(view.panelUpdate).toHaveBeenCalledWith(view.targetVersion)
+            expect(view.trigger).not.toHaveBeenCalled()
+        }
+    )
+
+    test('limits Git build recognition to installed panels and keeps server requirements', async () => {
+        const currentVersion = 'v1.29.5-aug.2-1-g8ea1f757'
+        const view = harness({ target: 'panel', currentVersion, serverVersion: 'v7.3.2-aug.1' })
+        expect((await openInstall(view)).confirmDisabled).toBe(true)
         expect(view.panelUpdate).not.toHaveBeenCalled()
-        await confirmation.onConfirm()
-        expect(view.panelUpdate).toHaveBeenCalledTimes(1)
-        expect(view.panelUpdate).toHaveBeenCalledWith(view.targetVersion)
-        expect(view.trigger).not.toHaveBeenCalled()
+        expect(harness({ currentVersion }).action('安装')).toBeUndefined()
+        expect(harness({ target: 'panel', targetVersion: currentVersion }).action('安装')).toBeUndefined()
+        for (const invalid of ['main-1-g8ea1f757', 'v1.2.3-rc.bad-1-g8ea1f757', 'v1.2.3-1-gxyz']) {
+            expect(harness({ target: 'panel', currentVersion: invalid }).action('安装')).toBeUndefined()
+        }
     })
 
     test('keeps a development panel installation blocked by its backend requirement', async () => {
