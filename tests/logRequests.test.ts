@@ -148,7 +148,7 @@ describe('log API cancellation', () => {
 })
 
 describe('log API response handling', () => {
-    test('decodes a split UTF-8 preview and cancels once its response exceeds the byte limit', () => {
+    test('decodes a split UTF-8 preview and cancels once its response exceeds the byte limit', async () => {
         const bytes = new TextEncoder().encode(JSON.stringify({ content: '日', truncated: true, total_lines: 3 }))
         const split = bytes.indexOf(0xe6) + 1
         const first = new ReadableStream<Uint8Array>({
@@ -168,14 +168,16 @@ describe('log API response handling', () => {
         })
         const get = spyOn(apiClient, 'get').mockResolvedValueOnce(first).mockResolvedValueOnce(oversized)
         try {
-            expect(logsApi.previewErrorLog('error.log')).resolves.toEqual({
+            await expect(logsApi.previewErrorLog('error.log')).resolves.toEqual({
                 content: '日',
                 truncated: true,
                 total_lines: 3,
             })
-            expect(logsApi.previewRequestLogById('synthetic-id')).rejects.toThrow('Log preview exceeds 2 MiB')
+            await expect(logsApi.previewRequestLogById('synthetic-id')).rejects.toThrow('Log preview exceeds 2 MiB')
             expect(get.mock.calls[0]?.[1]).toMatchObject({ adapter: 'fetch', responseType: 'stream' })
             expect(cancel).toHaveBeenCalledTimes(1)
+            expect(first.locked).toBe(false)
+            expect(oversized.locked).toBe(false)
         } finally {
             get.mockRestore()
         }
@@ -188,8 +190,8 @@ describe('log API response handling', () => {
             .mockResolvedValueOnce({ files: [{ name: '', size: 4096, modified: 1720000000 }] })
             .mockResolvedValueOnce({ status: 'ok' })
         try {
-            expect(logsApi.fetchErrorLogs()).resolves.toEqual({ files: [] })
-            expect(logsApi.fetchErrorLogs()).resolves.toEqual({
+            await expect(logsApi.fetchErrorLogs()).resolves.toEqual({ files: [] })
+            await expect(logsApi.fetchErrorLogs()).resolves.toEqual({
                 files: [
                     {
                         name: 'error.log',
@@ -198,8 +200,8 @@ describe('log API response handling', () => {
                     },
                 ],
             })
-            expect(logsApi.fetchErrorLogs()).rejects.toThrow('Invalid error log file metadata')
-            expect(logsApi.fetchErrorLogs()).rejects.toThrow('Invalid error log list response')
+            await expect(logsApi.fetchErrorLogs()).rejects.toThrow('Invalid error log file metadata')
+            await expect(logsApi.fetchErrorLogs()).rejects.toThrow('Invalid error log list response')
             expect(get).toHaveBeenCalledTimes(4)
         } finally {
             get.mockRestore()
@@ -228,15 +230,15 @@ describe('log API response handling', () => {
             .mockRejectedValueOnce(malformed)
             .mockResolvedValueOnce(success)
         try {
-            expect(logsApi.downloadErrorLog('bad.log')).rejects.toBe(failure)
+            await expect(logsApi.downloadErrorLog('bad.log')).rejects.toBe(failure)
             expect(failure.message).toBe('Download denied')
             expect(failure.status).toBe(403)
             expect(failure.code).toBe('ERR_BAD_REQUEST')
             expect((failure as typeof failure & { backendCode?: string }).backendCode).toBe('access_denied')
-            expect(logsApi.downloadRequestLogById('request/id', '192.0.2.7')).rejects.toBe(malformed)
+            await expect(logsApi.downloadRequestLogById('request/id', '192.0.2.7')).rejects.toBe(malformed)
             expect(malformed.message).toBe('Request failed with status code 500')
             expect(malformed.status).toBe(500)
-            expect(logsApi.downloadErrorLog('plain.log')).resolves.toBe(success)
+            await expect(logsApi.downloadErrorLog('plain.log')).resolves.toBe(success)
             expect(await success.data.text()).toBe('{"error":"literal log content"}')
             expect(getRaw).toHaveBeenNthCalledWith(2, '/request-log-by-id/request%2Fid', {
                 params: { home_ip: '192.0.2.7' },

@@ -395,6 +395,11 @@
     touch-action: pan-y;
     overscroll-behavior: contain;
 
+    @media (width > $breakpoint-mobile) {
+        // 日志行在面板内滚动，行数不参与计算页面的最小高度
+        contain: size;
+    }
+
     @include tablet {
         min-height: 240px;
         max-height: calc(100vh - 300px);

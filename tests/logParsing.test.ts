@@ -1,6 +1,12 @@
 import { parseLogLine } from '@/pages/hooks/logParsing'
 import type { HttpMethod, StatusGroup } from '@/pages/hooks/logTypes'
-import { buildLogPathOptions, matchesLogFilters, normalizeLogPathFilters } from '@/pages/hooks/useLogFilters'
+import {
+    buildLogPathOptions,
+    countLogFilters,
+    matchesLogFilters,
+    normalizeLogPathFilters,
+    searchLogLines,
+} from '@/pages/hooks/useLogFilters'
 import { describe, expect, test } from 'bun:test'
 
 const prefix = '[2026-09-30 12:34:56] [a1b2c3d4] [info ] [gin_logger.go:110]'
@@ -151,11 +157,28 @@ describe('log path filter selection', () => {
             parseLogLine(`${prefix} 200 | 1ms | ::1 | GET "/path/${String(index).padStart(2, '0')}"`)
         )
         const selected = ['/path/13', '/missing', '/path/00']
-        const options = buildLogPathOptions(parsedLines, selected)
+        const counts = countLogFilters(parsedLines)
+        expect(counts.methodCounts).toEqual({ GET: 14 })
+        expect(counts.statusCounts).toEqual({ '2xx': 14 })
+        const options = buildLogPathOptions(counts, selected)
         expect(options).toHaveLength(14)
         expect(options).toContainEqual({ path: '/path/13', count: 1 })
         expect(options).toContainEqual({ path: '/missing', count: 0 })
         expect(options.filter(({ path }) => path === '/path/00')).toHaveLength(1)
-        expect(buildLogPathOptions([], ['/v1/models'])).toEqual([{ path: '/v1/models', count: 0 }])
+        expect(buildLogPathOptions(countLogFilters([]), ['/v1/models'])).toEqual([{ path: '/v1/models', count: 0 }])
     })
+})
+
+test('searches a retained log window without masking similarly named public routes', () => {
+    const lines = [
+        '/v0/management',
+        '/v0/management?k=x',
+        '/v0/management/logs',
+        '/v0/management-old',
+        '/v1/models',
+    ].map(path => parseLogLine(`${prefix} 200 | GET "${path}"`))
+    expect(searchLogLines(lines, true, '  MANAGe  ')).toEqual([lines[3]])
+    expect(searchLogLines(lines, false, 'manage')).toEqual(lines.slice(0, 4))
+    expect(searchLogLines(lines, true, '')).toEqual(lines.slice(3))
+    expect(searchLogLines(lines, false, '')).toBe(lines)
 })

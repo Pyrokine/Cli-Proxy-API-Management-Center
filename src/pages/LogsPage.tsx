@@ -28,6 +28,7 @@ import { Tabs } from '@/components/ui/Tabs'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
 import { useLocalStorage } from '@/hooks/useLocalStorage'
+import { usePageViewport } from '@/hooks/usePagination'
 import { apiClient } from '@/services/api/client'
 import { configApi } from '@/services/api/config'
 import { type ErrorLogFile, logsApi, type LogsQuery, PendingRequestLogError } from '@/services/api/logs'
@@ -62,7 +63,7 @@ import {
     STATUS_GROUPS,
 } from './hooks/logTypes'
 import type { RouteDecisionCooldown, RouteDecisionQuotaStatus } from './hooks/routeDecisionTrace'
-import { matchesLogFilters, useLogFilters } from './hooks/useLogFilters'
+import { matchesLogFilters, searchLogLines, useLogFilters } from './hooks/useLogFilters'
 import { isTraceableRequestPath, useTraceResolver } from './hooks/useTraceResolver'
 import styles from './LogsPage.module.scss'
 
@@ -248,7 +249,8 @@ export function LogsPage() {
     const rawLogsDescriptionId = useId()
     const transitionLayer = usePageTransitionLayer()
     const pageLayerStatus = transitionLayer?.status ?? 'current'
-    const { showNotification, showConfirmation } = useNotificationStore()
+    const showNotification = useNotificationStore(state => state.showNotification)
+    const showConfirmation = useNotificationStore(state => state.showConfirmation)
     const connectionStatus = useAuthStore(state => state.connectionStatus)
     const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const mountedRef = useRef(true)
@@ -449,7 +451,6 @@ export function LogsPage() {
         return parts.join(' · ')
     }
 
-    const logScrollerRef = useRef<HTMLDivElement | null>(null)
     const logViewportRef = useRef({
         page: 1,
         pageStart: 0,
@@ -490,8 +491,9 @@ export function LogsPage() {
     const clearDisabled = disableControls || clearingLogs
 
     // 分页状态
-    const [logPage, setLogPage] = useState(1)
+    const [requestedLogPage, setLogPage] = useState(1)
     const [logPageSize, setLogPageSize] = useLocalStorage('logsPage.pageSize', DEFAULT_LOG_PAGE_SIZE)
+    const [logViewportGeneration, setLogViewportGeneration] = useState(0)
     const [expandedLogId, setExpandedLogId] = useState<number | null>(null)
 
     const loadLogDiskSize = async () => {
@@ -584,6 +586,7 @@ export function LogsPage() {
                     setLogState(previous => replaceLogBuffer(previous, newLines, MAX_BUFFER_LINES))
                     pendingViewportRestoreRef.current = null
                     setHistoryEvicted(incremental)
+                    setLogViewportGeneration(generation => generation + 1)
                     setLogPage(1)
                 } else if (newLines.length > 0) {
                     preserveLogViewport()
@@ -984,7 +987,6 @@ export function LogsPage() {
     }, [activeTab, autoRefresh, connectionStatus, refreshInterval, authGeneration, pageLayerStatus])
 
     const trimmedSearchQuery = deferredSearchQuery.trim()
-    const isSearching = trimmedSearchQuery.length > 0
 
     const parsedLines = useMemo(() => parseCachedLogs(logState), [logState, parseCachedLogs])
     useEffect(() => {
@@ -1000,23 +1002,10 @@ export function LogsPage() {
         }
     }, [parsedLines])
 
-    const parsedSearchLines = useMemo(() => {
-        let working = parsedLines
-
-        if (hideManagementLogs) {
-            working = working.filter(line => {
-                const path = line.path?.split('?')[0]
-                return path !== MANAGEMENT_API_PREFIX && !path?.startsWith(`${MANAGEMENT_API_PREFIX}/`)
-            })
-        }
-
-        if (trimmedSearchQuery) {
-            const queryLowered = trimmedSearchQuery.toLowerCase()
-            working = working.filter(line => line.raw.toLowerCase().includes(queryLowered))
-        }
-
-        return working
-    }, [parsedLines, hideManagementLogs, trimmedSearchQuery])
+    const parsedSearchLines = useMemo(
+        () => searchLogLines(parsedLines, hideManagementLogs, trimmedSearchQuery),
+        [parsedLines, hideManagementLogs, trimmedSearchQuery]
+    )
 
     const filters = useLogFilters({
         parsedLines: parsedSearchLines,
@@ -1033,7 +1022,10 @@ export function LogsPage() {
             statusFilterSet: filters.statusFilterSet,
             pathFilterSet: filters.pathFilterSet,
         }
-        const filteredParsed = parsedSearchLines.filter(line => matchesLogFilters(line, levelFilter, activeFilters))
+        const filteredParsed =
+            levelFilter || filters.hasStructuredFilters
+                ? parsedSearchLines.filter(line => matchesLogFilters(line, levelFilter, activeFilters))
+                : parsedSearchLines
 
         return {
             filteredParsedLines: filteredParsed,
@@ -1041,6 +1033,7 @@ export function LogsPage() {
         }
     }, [
         logState.buffer.length,
+        filters.hasStructuredFilters,
         filters.methodFilterSet,
         filters.pathFilterSet,
         filters.statusFilterSet,
@@ -1051,6 +1044,26 @@ export function LogsPage() {
     // 日志逆序（新→旧），分页切片
     const reversedParsedLines = useMemo(() => [...filteredParsedLines].reverse(), [filteredParsedLines])
     const totalFilteredLines = reversedParsedLines.length
+    const totalLogPages = Math.max(1, Math.ceil(totalFilteredLines / logPageSize))
+    const logPage = Math.min(requestedLogPage, totalLogPages)
+    if (logPage !== requestedLogPage) {
+        setLogPage(logPage)
+    }
+    const logFilterScope = JSON.stringify([
+        trimmedSearchQuery,
+        levelFilter,
+        filters.methodFilters,
+        filters.statusFilters,
+        filters.pathFilters,
+        hideManagementLogs,
+    ])
+    const { viewportRef: logScrollerRef, rememberPage: rememberLogPage } = usePageViewport(
+        logPage,
+        logPageSize,
+        totalLogPages > 1,
+        JSON.stringify([traceScopeKey, activeTab, showRawLogs, wrapLogs, logViewportGeneration, logFilterScope]),
+        !loading && activeTab === 'logs'
+    )
 
     // 过滤/搜索条件变化时重置到第 1 页
     useEffect(() => {
@@ -1059,15 +1072,7 @@ export function LogsPage() {
         queueMicrotask(() => {
             setLogPage(1)
         })
-    }, [
-        isSearching,
-        trimmedSearchQuery,
-        levelFilter,
-        filters.methodFilters,
-        filters.statusFilters,
-        filters.pathFilters,
-        hideManagementLogs,
-    ])
+    }, [logFilterScope, logScrollerRef])
 
     const pageStart = (logPage - 1) * logPageSize
     const pageEnd = pageStart + logPageSize
@@ -1098,7 +1103,7 @@ export function LogsPage() {
             anchorId: anchor ? Number(anchor.dataset.logId) : (reversedParsedLines[pageStart]?.id ?? null),
             anchorOffset: anchorOrigin && top !== null ? anchorOrigin.getBoundingClientRect().top - top : null,
         }
-    }, [logPage, pageStart, reversedParsedLines])
+    }, [logPage, logScrollerRef, pageStart, reversedParsedLines])
 
     const preserveLogViewport = () => {
         const viewport = logViewportRef.current
@@ -1156,7 +1161,7 @@ export function LogsPage() {
             node?.scrollTo({ top })
             pendingViewportRestoreRef.current = null
         })
-    }, [logPage, logPageSize, logState.bufferStart, reversedParsedLines, showRawLogs, wrapLogs])
+    }, [logPage, logPageSize, logScrollerRef, logState.bufferStart, reversedParsedLines, showRawLogs, wrapLogs])
 
     const logSheetStatus: DataStatusValue = loading ? 'loading' : totalFilteredLines > 0 ? 'ready' : 'empty'
     const logSheetEmptyText = logState.buffer.length > 0 ? t('logs.search_empty_title') : t('logs.empty_title')
@@ -1965,6 +1970,8 @@ export function LogsPage() {
                                             variant="secondary"
                                             size="sm"
                                             onClick={() => {
+                                                pendingViewportRestoreRef.current = null
+                                                setLogViewportGeneration(generation => generation + 1)
                                                 setLogPage(1)
                                                 setHistoryEvicted(false)
                                                 logScrollerRef.current?.scrollTo({ top: 0 })
@@ -2058,16 +2065,19 @@ export function LogsPage() {
                                     total={totalFilteredLines}
                                     page={logPage}
                                     pageSize={logPageSize}
-                                    onPageChange={p => {
+                                    maxPage={totalLogPages}
+                                    onPageChange={page => {
+                                        if (page === logPage) {
+                                            return
+                                        }
                                         pendingViewportRestoreRef.current = null
-                                        setLogPage(p)
+                                        rememberLogPage()
+                                        setLogPage(page)
                                         setExpandedLogId(null)
-                                        logScrollerRef.current?.scrollTo({ top: 0 })
                                     }}
                                     onPageSizeChange={size => {
                                         pendingViewportRestoreRef.current = null
                                         setLogPageSize(size)
-                                        setLogPage(1)
                                         setExpandedLogId(null)
                                         logScrollerRef.current?.scrollTo({ top: 0 })
                                     }}

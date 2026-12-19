@@ -262,108 +262,74 @@ export const parseLogLine = (raw: string): ParsedLogLine => {
     let message = remaining
 
     if (remaining.includes('|')) {
-        const segments = splitLogSegments(remaining)
-        const consumed = new Set<number>()
-
-        const ginIndex = segments.findIndex(segment => GIN_TIMESTAMP_SEGMENT_REGEX.test(segment))
-        if (ginIndex >= 0) {
-            const match = segments[ginIndex].match(GIN_TIMESTAMP_SEGMENT_REGEX)
-            if (match?.groups) {
-                const { year, month, day, time } = match.groups
-                const ginTimestamp = `${year}-${month}-${day} ${time}`
+        const details: string[] = []
+        let seenGin = false
+        let seenId = false
+        let seenSource = false
+        for (let segment of splitLogSegments(remaining)) {
+            const gin = !seenGin && segment.startsWith('[GIN]') && segment.match(GIN_TIMESTAMP_SEGMENT_REGEX)?.groups
+            if (gin) {
+                seenGin = true
+                const ginTimestamp = `${gin.year}-${gin.month}-${gin.day} ${gin.time}`
                 timestamp ??= ginTimestamp
-                if (normalizeTimestampToSeconds(timestamp) === normalizeTimestampToSeconds(ginTimestamp)) {
-                    consumed.add(ginIndex)
+                if (normalizeTimestampToSeconds(timestamp) !== normalizeTimestampToSeconds(ginTimestamp)) {
+                    details.push(segment)
                 }
-            }
-        }
-
-        const requestIdIndex = segments.findIndex(
-            segment => LOG_REQUEST_ID_REGEX.test(segment) || segment.match(LOG_NAMED_REQUEST_ID_REGEX)?.index === 0
-        )
-        if (requestIdIndex >= 0) {
-            const segment = segments[requestIdIndex]
-            const namedId = extractNamedRequestId(segment)
-            if (namedId) {
-                requestId = namedId
-                if (/^request[_-]?id=\S+$/i.test(segment)) {
-                    consumed.add(requestIdIndex)
-                }
-            } else {
-                const id = segment.match(LOG_REQUEST_ID_REGEX)?.groups?.id
-                if (id && !/^-+$/.test(id)) {
-                    requestId = id
-                }
-                consumed.add(requestIdIndex)
-            }
-        }
-
-        // status code
-        const statusIndex = segments.findIndex(segment => /^\d{3}$/.test(segment))
-        if (statusIndex >= 0) {
-            const match = segments[statusIndex].match(/^(?<code>\d{3})$/)
-            if (match?.groups) {
-                const code = Number.parseInt(match.groups.code, 10)
-                if (code >= 100 && code <= 599) {
-                    statusCode = code
-                    consumed.add(statusIndex)
-                }
-            }
-        }
-
-        // latency
-        const latencyIndex = segments.findIndex(segment => LOG_LATENCY_REGEX.test(segment))
-        if (latencyIndex >= 0) {
-            const extracted = extractLatency(segments[latencyIndex])
-            if (extracted) {
-                latency = extracted
-                if (segments[latencyIndex].replace(/\s+/g, '') === extracted) {
-                    consumed.add(latencyIndex)
-                }
-            }
-        }
-
-        // ip
-        const ipIndex = segments.findIndex(segment => Boolean(extractIp(segment)))
-        if (ipIndex >= 0) {
-            const extracted = extractIp(segments[ipIndex])
-            if (extracted) {
-                ip = extracted
-                if (segments[ipIndex] === extracted) {
-                    consumed.add(ipIndex)
-                }
-            }
-        }
-
-        // method + path
-        for (const [index, segment] of segments.entries()) {
-            const parsed = extractHttpMethodAndPath(segment)
-            if (!parsed) {
                 continue
             }
-            method = parsed.method
-            path = parsed.path
-            segments[index] = parsed.remainder
-            if (!parsed.remainder) {
-                consumed.add(index)
-            }
-            break
-        }
-
-        // source (e.g. [gin_logger.go:94])
-        const sourceIndex = segments.findIndex(segment => LOG_SOURCE_REGEX.test(segment))
-        if (sourceIndex >= 0) {
-            const match = segments[sourceIndex].match(LOG_SOURCE_REGEX)
-            if (match?.groups) {
-                source = match.groups.source
-                segments[sourceIndex] = segments[sourceIndex].slice(match[0].length).trim()
-                if (!segments[sourceIndex]) {
-                    consumed.add(sourceIndex)
+            if (!seenId) {
+                const id = segment.match(LOG_REQUEST_ID_REGEX)?.groups?.id
+                if (id) {
+                    seenId = true
+                    if (id !== '--------') {
+                        requestId = id
+                    }
+                    continue
+                }
+                const namedId = segment.match(LOG_NAMED_REQUEST_ID_REGEX)
+                if (namedId?.index === 0) {
+                    seenId = true
+                    requestId = namedId.groups!.id
+                    if (/^request[_-]?id=\S+$/i.test(segment)) {
+                        continue
+                    }
                 }
             }
+            if (statusCode === undefined && /^[1-5]\d{2}$/.test(segment)) {
+                statusCode = Number(segment)
+                continue
+            }
+            if (!latency) {
+                latency = extractLatency(segment)
+                if (latency && latency === segment.replace(/\s+/g, '')) {
+                    continue
+                }
+            }
+            if (!ip) {
+                ip = extractIp(segment)
+                if (ip === segment) {
+                    continue
+                }
+            }
+            if (!method) {
+                const parsed = extractHttpMethodAndPath(segment)
+                if (parsed) {
+                    method = parsed.method
+                    path = parsed.path
+                    segment = parsed.remainder
+                }
+            }
+            const origin = !seenSource && segment.startsWith('[') && segment.match(LOG_SOURCE_REGEX)
+            if (origin) {
+                seenSource = true
+                source = origin.groups!.source
+                segment = segment.slice(origin[0].length).trim()
+            }
+            if (segment) {
+                details.push(segment)
+            }
         }
-
-        message = segments.filter((_, index) => !consumed.has(index)).join(' | ')
+        message = details.join(' | ')
     } else {
         statusCode = detectHttpStatusCode(remaining)
 

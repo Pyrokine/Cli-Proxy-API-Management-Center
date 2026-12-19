@@ -58,6 +58,7 @@ function fixture(showRawLogs: boolean, count: number, page: number, scrollTop = 
         logPage = value
     }
     const setHistoryEvicted = mock()
+    const setLogViewportGeneration = mock()
     const capture = () =>
         sourceCallback<() => void>(file, 'captureLogViewport', {
             logPage,
@@ -105,10 +106,9 @@ function fixture(showRawLogs: boolean, count: number, page: number, scrollTop = 
         pendingViewportRestoreRef,
         logViewportRef,
         preserveLogViewport,
-        // noinspection JSUnusedGlobalSymbols
-        appendLogBuffer: appendLogBuffer,
-        // noinspection JSUnusedGlobalSymbols
-        replaceLogBuffer: replaceLogBuffer,
+        appendLogBuffer,
+        replaceLogBuffer,
+        setLogViewportGeneration,
         shouldCatchUpLogPage,
         setLogState: (fn: (previous: typeof logState) => typeof logState) => {
             logState = fn(logState)
@@ -137,6 +137,7 @@ function fixture(showRawLogs: boolean, count: number, page: number, scrollTop = 
         scrollTo,
         logScrollerRef,
         setHistoryEvicted,
+        setLogViewportGeneration,
         capture,
         preserveLogViewport,
         getPage: () => logPage,
@@ -238,6 +239,28 @@ describe('log reading viewport', () => {
             expect(result.map(entry => entry.id)).toEqual(Array.from({ length: 50 }, (_, index) => 69 - index))
         })
     }
+
+    test('a reset cursor replaces the log history and discards the previous page anchor', async () => {
+        const view = fixture(true, 120, 2)
+        view.preserveLogViewport()
+        expect(view.pendingViewportRestoreRef.current).not.toBeNull()
+        const fetch = spyOn(logsApi, 'fetchLogs').mockResolvedValue({
+            lines: ['new history'],
+            lineCount: 1,
+            logBackendKind: 'file',
+            cursorReset: true,
+        })
+        try {
+            await view.loadLogs(true)
+            expect(view.getState().buffer).toEqual(['new history'])
+            expect(view.pendingViewportRestoreRef.current).toBeNull()
+            expect(view.getPage()).toBe(1)
+            expect(view.setHistoryEvicted).toHaveBeenCalledWith(true)
+            expect(view.setLogViewportGeneration).toHaveBeenCalledTimes(1)
+        } finally {
+            fetch.mockRestore()
+        }
+    })
 
     test('newest-page polling does not restore historical scroll positions', async () => {
         const view = fixture(true, 120, 1, 0)

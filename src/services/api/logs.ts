@@ -270,11 +270,13 @@ async function readPreviewJson(body: ReadableStream<Uint8Array>): Promise<unknow
     const decoder = new TextDecoder()
     let size = 0
     let json = ''
+    let complete = false
     try {
         while (true) {
             const { done, value } = await reader.read()
             if (done) {
-                return JSON.parse(json + decoder.decode()) as unknown
+                complete = true
+                break
             }
             size += value.byteLength
             if (size > maxPreviewBytes) {
@@ -282,12 +284,13 @@ async function readPreviewJson(body: ReadableStream<Uint8Array>): Promise<unknow
             }
             json += decoder.decode(value, { stream: true })
         }
-    } catch (error: unknown) {
-        void reader.cancel().catch(() => undefined)
-        throw error
     } finally {
+        if (!complete) {
+            void reader.cancel().catch(() => undefined)
+        }
         reader.releaseLock()
     }
+    return JSON.parse(json + decoder.decode()) as unknown
 }
 
 async function fetchLogPreview(

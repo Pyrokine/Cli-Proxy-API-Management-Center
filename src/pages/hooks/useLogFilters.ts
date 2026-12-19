@@ -1,3 +1,4 @@
+import { MANAGEMENT_API_PREFIX } from '@/utils/constants'
 import { useEffect, useMemo, useState } from 'react'
 import type { HttpMethod, ParsedLogLine, PersistedLogFilters, StatusGroup } from './logTypes'
 import { resolveStatusGroup } from './logTypes'
@@ -15,25 +16,57 @@ export const normalizeLogPathFilters = (paths: string[]): string[] => [
     ),
 ]
 
-export const buildLogPathOptions = (
-    parsedLines: ParsedLogLine[],
-    selectedPaths: string[]
-): Array<{ path: string; count: number }> => {
-    const counts = new Map<string, number>()
-    parsedLines.forEach(line => {
-        if (line.path) {
-            counts.set(line.path, (counts.get(line.path) ?? 0) + 1)
+const searchText = new WeakMap<ParsedLogLine, string>()
+
+export function searchLogLines<T extends ParsedLogLine>(lines: T[], hideManagement: boolean, query: string): T[] {
+    const needle = query.trim().toLowerCase()
+    if (!hideManagement && !needle) {
+        return lines
+    }
+    return lines.filter(line => {
+        if (hideManagement && line.path?.startsWith(MANAGEMENT_API_PREFIX)) {
+            const suffix = line.path[MANAGEMENT_API_PREFIX.length]
+            if (!suffix || suffix === '/' || suffix === '?') {
+                return false
+            }
         }
+        if (!needle) {
+            return true
+        }
+        let text = searchText.get(line)
+        if (text === undefined) {
+            text = line.raw.toLowerCase()
+            searchText.set(line, text)
+        }
+        return text.includes(needle)
     })
-    const popular = Array.from(counts.entries())
-        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+}
+
+export function countLogFilters(lines: ParsedLogLine[]) {
+    const methodCounts: UseLogFiltersReturn['methodCounts'] = {}
+    const statusCounts: UseLogFiltersReturn['statusCounts'] = {}
+    const paths = new Map<string, number>()
+    for (const { method, statusCode, path } of lines) {
+        if (method) {
+            methodCounts[method] = (methodCounts[method] ?? 0) + 1
+        }
+        const group = resolveStatusGroup(statusCode)
+        if (group) {
+            statusCounts[group] = (statusCounts[group] ?? 0) + 1
+        }
+        if (path) {
+            paths.set(path, (paths.get(path) ?? 0) + 1)
+        }
+    }
+    const popular = Array.from(paths)
+        .sort(([a, left], [b, right]) => right - left || a.localeCompare(b))
         .slice(0, PATH_FILTER_LIMIT)
         .map(([path]) => path)
-    return [...new Set([...popular, ...selectedPaths])].map(path => ({
-        path,
-        count: counts.get(path) ?? 0,
-    }))
+    return { methodCounts, statusCounts, paths, popular }
 }
+
+export const buildLogPathOptions = ({ paths, popular }: ReturnType<typeof countLogFilters>, selectedPaths: string[]) =>
+    Array.from(new Set([...popular, ...selectedPaths]), path => ({ path, count: paths.get(path) ?? 0 }))
 
 const areArraysEqual = <T>(left: T[], right: T[]) =>
     left.length === right.length && left.every((item, index) => item === right[index])
@@ -88,30 +121,9 @@ export function useLogFilters(options: UseLogFiltersOptions): UseLogFiltersRetur
         normalizeLogPathFilters(initialFilters?.pathFilters ?? [])
     )
 
-    const methodCounts = useMemo(() => {
-        const counts: Partial<Record<HttpMethod, number>> = {}
-        parsedLines.forEach(line => {
-            if (!line.method) {
-                return
-            }
-            counts[line.method] = (counts[line.method] ?? 0) + 1
-        })
-        return counts
-    }, [parsedLines])
-
-    const statusCounts = useMemo(() => {
-        const counts: Partial<Record<StatusGroup, number>> = {}
-        parsedLines.forEach(line => {
-            const statusGroup = resolveStatusGroup(line.statusCode)
-            if (!statusGroup) {
-                return
-            }
-            counts[statusGroup] = (counts[statusGroup] ?? 0) + 1
-        })
-        return counts
-    }, [parsedLines])
-
-    const pathOptions = useMemo(() => buildLogPathOptions(parsedLines, pathFilters), [parsedLines, pathFilters])
+    const counts = useMemo(() => countLogFilters(parsedLines), [parsedLines])
+    const { methodCounts, statusCounts } = counts
+    const pathOptions = useMemo(() => buildLogPathOptions(counts, pathFilters), [counts, pathFilters])
     const methodFilterSet = useMemo(() => new Set(methodFilters), [methodFilters])
     const statusFilterSet = useMemo(() => new Set(statusFilters), [statusFilters])
     const pathFilterSet = useMemo(() => new Set(pathFilters), [pathFilters])

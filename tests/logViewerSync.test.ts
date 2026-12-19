@@ -1,4 +1,5 @@
 import { translations } from '@/i18n/locales'
+import { searchLogLines } from '@/pages/hooks/useLogFilters'
 import { apiClient } from '@/services/api/client'
 import { logsApi } from '@/services/api/logs'
 import { describe, expect, spyOn, test } from 'bun:test'
@@ -66,10 +67,17 @@ describe('log cursor and display contract', () => {
     })
 
     test('filters management requests by parsed path, not unrelated message text', () => {
-        expect(pageSource).toContain("const path = line.path?.split('?')[0]")
-        expect(pageSource).toContain('path !== MANAGEMENT_API_PREFIX')
-        expect(pageSource).toContain('path?.startsWith(`${MANAGEMENT_API_PREFIX}/`)')
-        expect(pageSource).not.toContain('line.includes(MANAGEMENT_API_PREFIX)')
+        const lines = [
+            { raw: 'GET /v0/management/logs', path: '/v0/management/logs' },
+            { raw: 'message about /v0/management/logs' },
+        ]
+        const filter = sourceCallback<() => typeof lines>('pages/LogsPage.tsx', 'parsedSearchLines', {
+            searchLogLines,
+            parsedLines: lines,
+            hideManagementLogs: true,
+            trimmedSearchQuery: '',
+        })
+        expect(filter()).toEqual([lines[1]])
     })
 
     test('connects the log level selector to filtering and page reset', () => {

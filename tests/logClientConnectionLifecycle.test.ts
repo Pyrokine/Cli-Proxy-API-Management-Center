@@ -411,7 +411,7 @@ describe('log response validation', () => {
         async response => {
             const get = spyOn(apiClient, 'get').mockResolvedValue(response)
             try {
-                expect(logsApi.fetchLogs()).rejects.toThrow('Invalid logs response')
+                await expect(logsApi.fetchLogs()).rejects.toThrow('Invalid logs response')
             } finally {
                 get.mockRestore()
             }
@@ -423,7 +423,7 @@ describe('log response validation', () => {
             .mockResolvedValueOnce({ logs: [{ line: 'fixture', timestamp: 3 }], total: 3, offset: 0 })
             .mockResolvedValueOnce({ status: 'ok' })
         try {
-            expect(logsApi.fetchLogs({ limit: 3 })).rejects.toThrow('Invalid supplemental Home logs response')
+            await expect(logsApi.fetchLogs({ limit: 3 })).rejects.toThrow('Invalid supplemental Home logs response')
             expect(get).toHaveBeenCalledTimes(2)
         } finally {
             get.mockRestore()
@@ -461,7 +461,7 @@ describe('Home log supplemental-page connection ownership', () => {
                         total: 3,
                         offset: count - 1,
                     })
-                    expect(task).rejects.toMatchObject({ name: 'AbortError' })
+                    await expect(task).rejects.toMatchObject({ name: 'AbortError' })
                     expect(count).toBe(phase === 'first' ? 1 : 2)
                 } finally {
                     auth.mockRestore()
