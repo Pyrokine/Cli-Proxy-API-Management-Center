@@ -29,6 +29,7 @@ export type VisualConfigFieldPath =
     | 'codexLiveMediaRelayUDPPortMin'
     | 'codexLiveMediaRelayUDPPortMax'
     | 'codexLiveMediaRelayICEServers'
+    | 'quotaReservePercent'
     | 'requestRetry'
     | 'maxRetryCredentials'
     | 'maxRetryInterval'
@@ -311,6 +312,7 @@ export type VisualConfigValues = {
     codexLiveMediaRelayUDPPortMax: string
     codexLiveMediaRelayICEServers: CodexLiveICEServerDraft[]
     authAutoRefreshWorkers: string
+    quotaReservePercent: string
     requestRetry: string
     maxRetryCredentials: string
     maxRetryInterval: string
@@ -431,6 +433,7 @@ export const DEFAULT_VISUAL_VALUES: VisualConfigValues = {
     codexLiveMediaRelayUDPPortMax: '',
     codexLiveMediaRelayICEServers: [],
     authAutoRefreshWorkers: '',
+    quotaReservePercent: '',
     requestRetry: '',
     maxRetryCredentials: '',
     maxRetryInterval: '',

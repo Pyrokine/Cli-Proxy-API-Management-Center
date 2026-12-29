@@ -16,6 +16,7 @@ const FIELD_SECTIONS = {
     tlsHttpRedirectPort: 'connectivity',
     rmCheckInterval: 'connectivity',
     requestRetry: 'network',
+    quotaReservePercent: 'network',
     maxRetryCredentials: 'network',
     maxRetryInterval: 'network',
     authAutoRefreshWorkers: 'network',

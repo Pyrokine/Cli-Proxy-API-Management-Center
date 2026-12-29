@@ -18,6 +18,26 @@ function setInteger(values: VisualConfigValues, field: string, value: string): v
 }
 
 describe('visual configuration integer contracts', () => {
+    test('quota reserve affects only the selected routing field', () => {
+        const source = 'routing:\n  strategy: round-robin\n  session-affinity: true\n'
+        const { values, apiKeysStorage } = decodeVisualConfigYaml(source)
+        expect(values.quotaReservePercent).toBe('')
+        for (const quotaReservePercent of ['0', '5', '99']) {
+            const yaml = encodeVisualConfigYaml(source, { ...values, quotaReservePercent }, values, apiKeysStorage)
+            expect(parse(yaml).routing).toEqual({
+                'quota-reserve-percent': Number(quotaReservePercent),
+                'session-affinity': true,
+                strategy: 'round-robin',
+            })
+            expect(decodeVisualConfigYaml(yaml).values.quotaReservePercent).toBe(quotaReservePercent)
+        }
+        for (const quotaReservePercent of ['100', '-1', '5.5']) {
+            expect(
+                getVisualConfigValidationErrors({ ...values, quotaReservePercent }).quotaReservePercent
+            ).toBeDefined()
+        }
+    })
+
     test('int32 and nanosecond duration consumers cannot overflow from positive values', () => {
         const decoded = decodeVisualConfigYaml('debug: false\n')
         for (const [field, value] of Object.entries({

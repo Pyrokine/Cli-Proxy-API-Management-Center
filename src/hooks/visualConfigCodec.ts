@@ -1243,6 +1243,7 @@ const VISUAL_SCALAR_FIELDS = [
     'quotaRefreshEnabled',
     'quotaRefreshInterval',
     'quotaRefreshMaxInterval',
+    'quotaReservePercent',
     'routingStrategy',
     'routingSessionAffinity',
     'routingSessionAffinitySubagents',
@@ -2524,6 +2525,7 @@ export function decodeVisualConfigYaml(
         quotaRefreshInterval: String(quotaRefresh?.interval ?? ''),
         quotaRefreshMaxInterval: String(quotaRefresh?.['max-interval'] ?? ''),
 
+        quotaReservePercent: String(routing?.['quota-reserve-percent'] ?? ''),
         routingStrategy: parseRoutingStrategy(routing?.strategy),
         routingSessionAffinity:
             normalizeBoolean(
@@ -2630,6 +2632,7 @@ export const VISUAL_INTEGER_FIELDS: Record<string, { path: string[]; minimum: nu
     usageRetentionWarningThresholdPct: { path: ['usage-retention', 'warning-threshold-pct'], minimum: 0, maximum: 100 },
     autoRefreshInterval: { path: ['auto-refresh-interval'], minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
     modelRefreshInterval: { path: ['model-refresh-interval'], minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    quotaReservePercent: { path: ['routing', 'quota-reserve-percent'], minimum: 0, maximum: 99 },
     requestRetry: { path: ['request-retry'], minimum: 0, maximum: 2147483647 },
     maxRetryCredentials: { path: ['max-retry-credentials'], minimum: Number.MIN_SAFE_INTEGER, maximum: 2147483647 },
     maxRetryInterval: { path: ['max-retry-interval'], minimum: -9223372036, maximum: 9223372036 },

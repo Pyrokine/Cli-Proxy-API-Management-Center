@@ -266,6 +266,7 @@ const schema: YamlConfigSchema = {
     'auth-auto-refresh-workers': { kind: 'integer', defaultValue: '16' },
     routing: {
         fields: {
+            'quota-reserve-percent': { kind: 'integer', defaultValue: '0', target: 'quotaReservePercent' },
             strategy: { kind: 'string', defaultValue: 'round-robin' },
             'session-affinity': bool,
             'session-affinity-rebind-on': {

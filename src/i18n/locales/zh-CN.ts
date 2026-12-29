@@ -4303,4 +4303,9 @@ export default {
         unknown: '上游未返回',
         unlimited: '不限次数',
     },
+    speed_tools: {
+        reserve: '预留额度（%）',
+        reserve_hint: '填 5 时，可用额度不超过 5% 的账号暂停分配对应请求；仅依据有效的额度数据，填 0 关闭',
+        reserve_error: '请输入 0 到 99 的整数',
+    },
 }

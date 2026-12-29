@@ -4684,4 +4684,11 @@ export default {
         unknown: 'Not reported',
         unlimited: 'Unlimited',
     },
+    speed_tools: {
+        reserve: 'Quota reserve (%)',
+        reserve_hint:
+            'At 5, accounts with 5% or less remaining pause for affected requests. Only fresh readings count. ' +
+            'Set to 0 to disable.',
+        reserve_error: 'Enter an integer from 0 to 99.',
+    },
 }

@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { hasPayloadParamValidationErrors } from '@/hooks/useVisualConfig'
+import { VISUAL_INTEGER_FIELDS } from '@/hooks/visualConfigCodec'
 import {
     isYamlConfigFieldAvailable,
     REDIS_USAGE_QUEUE_RETENTION_SECONDS,
@@ -643,6 +644,7 @@ export function VisualConfigEditor({
                 description: sectionT('network.description'),
                 icon: IconTrendingUp,
                 errorCount: countErrors([
+                    'quotaReservePercent',
                     'requestRetry',
                     'maxRetryCredentials',
                     'maxRetryInterval',
@@ -1807,6 +1809,25 @@ export function VisualConfigEditor({
                                             ]
                                                 .filter(Boolean)
                                                 .join(' ')}
+                                        />
+                                    </FieldAnchor>
+                                    <FieldAnchor fieldId="quotaReservePercent">
+                                        <Input
+                                            type="number"
+                                            label={t('speed_tools.reserve')}
+                                            hint={t('speed_tools.reserve_hint')}
+                                            placeholder="0"
+                                            min={VISUAL_INTEGER_FIELDS.quotaReservePercent.minimum}
+                                            max={VISUAL_INTEGER_FIELDS.quotaReservePercent.maximum}
+                                            step={1}
+                                            value={values.quotaReservePercent}
+                                            onChange={e => onChange({ quotaReservePercent: e.target.value })}
+                                            error={
+                                                validationErrors?.quotaReservePercent
+                                                    ? t('speed_tools.reserve_error')
+                                                    : undefined
+                                            }
+                                            disabled={disabled}
                                         />
                                     </FieldAnchor>
                                     <FieldAnchor fieldId="routingStrategy">

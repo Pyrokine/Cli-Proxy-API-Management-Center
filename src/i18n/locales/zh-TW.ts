@@ -4309,4 +4309,9 @@ export default {
         unknown: '上游未回傳',
         unlimited: '不限次數',
     },
+    speed_tools: {
+        reserve: '預留額度（%）',
+        reserve_hint: '填 5 時，可用額度不超過 5% 的帳號暫停分配對應請求；僅依據有效的額度資料，填 0 關閉',
+        reserve_error: '請輸入 0 到 99 的整數',
+    },
 }

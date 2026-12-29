@@ -216,6 +216,13 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         yamlKeys: ['cors-allowed-origins'],
     },
     {
+        fieldId: 'quotaReservePercent',
+        sectionId: 'network',
+        labelKey: 'speed_tools.reserve',
+        hintKey: 'speed_tools.reserve_hint',
+        yamlKeys: ['routing', 'quota-reserve-percent'],
+    },
+    {
         fieldId: 'routingStrategy',
         sectionId: 'network',
         labelKey: L('sections.network.routing_strategy'),
