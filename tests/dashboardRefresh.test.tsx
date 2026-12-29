@@ -6,12 +6,19 @@ import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCal
 const file = 'pages/DashboardPage.tsx'
 const noop = () => {}
 
-function statistics({ connectionStatus = 'connected', pageLayerStatus = 'current', failing = false } = {}) {
+function statistics({
+    connectionStatus = 'connected',
+    pageLayerStatus = 'current',
+    failing = false,
+    deferred = false,
+} = {}) {
     let generation = 1
-    let wait = Promise.resolve()
     const gate = Promise.withResolvers<void>()
+    if (!deferred) {
+        gate.resolve()
+    }
     const request = mock(async () => {
-        await wait
+        await gate.promise
         return [{}]
     })
     const providersApi = {
@@ -55,10 +62,7 @@ function statistics({ connectionStatus = 'connected', pageLayerStatus = 'current
         scope,
         fetch,
         request,
-        defer: () => {
-            wait = gate.promise
-        },
-        complete: () => gate.resolve(),
+        complete: gate.resolve,
         change: () => {
             ++generation
         },
@@ -67,8 +71,7 @@ function statistics({ connectionStatus = 'connected', pageLayerStatus = 'current
 
 for (const cause of ['connection', 'new request', 'unmount']) {
     test(`statistics ignore a completed old request after ${cause}`, async () => {
-        const flow = statistics()
-        flow.defer()
+        const flow = statistics({ deferred: true })
         const pending = flow.fetch()
         flow.scope.setStats.mockClear()
         flow.scope.setProviderStats.mockClear()
@@ -115,6 +118,7 @@ test('counts actual OpenAI-compatible keys without counting anonymous providers'
     const flow = statistics()
     await flow.fetch()
     expect(flow.scope.setProviderStats.mock.calls[0]?.[0]).toMatchObject({ openai: 2 })
+    expect(flow.scope.setStats.mock.calls[1]?.[0]).toMatchObject({ services: 3, anonymous: 2 })
 })
 
 test('a failed provider keeps the visible credential total unknown and makes explicit refresh fail', async () => {
@@ -137,6 +141,7 @@ test('a failed provider keeps the visible credential total unknown and makes exp
         IconBot: () => null,
         // noinspection JSUnusedGlobalSymbols
         IconSatellite: () => null,
+        IconSidebarProviders: () => null,
         modelsRequestLoading: false,
         modelsLoading: false,
         modelsError: null,

@@ -7,6 +7,7 @@ import { normalizeConfigResponse } from '@/services/api/transformers'
 import { describe, expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
+import { sourceInitializer } from './sourceCallbacks'
 import { expectSourceToContain } from './sourceContractAssertions'
 
 const metaEditorSource = readFileSync(new URL('../src/pages/AiProvidersMetaEditPage.tsx', import.meta.url), 'utf8')
@@ -53,7 +54,15 @@ describe('Meta Muse provider contracts', () => {
 
     test('includes Meta keys in the dashboard credential total', () => {
         expect(dashboardSource).toContain('providersApi.getMetaConfigs()')
-        expect(dashboardSource).toContain("meta: metaRes.status === 'fulfilled' ? metaRes.value.length : null")
+        expect(dashboardSource).toContain('meta: count(metaRes)')
+        const count = sourceInitializer<(result: PromiseSettledResult<unknown[]>) => number | null>(
+            'pages/DashboardPage.tsx',
+            'count',
+            {}
+        )
+        expect(count({ status: 'fulfilled', value: [{}, {}] })).toBe(2)
+        expect(count({ status: 'fulfilled', value: [] })).toBe(0)
+        expect(count({ status: 'rejected', reason: 'unavailable' })).toBeNull()
         expectSourceToContain(dashboardSource, 'const providerCounts = Object.values(providerStats)')
         expect(dashboardSource).toContain('providerCounts.reduce((total, count) => total + (count ?? 0), 0)')
     })

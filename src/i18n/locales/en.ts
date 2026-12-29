@@ -4724,6 +4724,19 @@ export default {
         invalid_address:
             'Enter a reachable HTTP or HTTPS address. ' +
             'Keep the reverse proxy path and remove any username and password.',
+        compatible_services: 'OpenAI-compatible services',
+        service_keys: 'Keys: {{keys}} · Anonymous services: {{anonymous}}',
+        client_guide: 'Connect a client',
+        client_address: 'Service address reachable from the client',
+        client_address_hint:
+            'Enter the host or reverse proxy address your client can reach. ' +
+            'Keep the deployment path and omit /v1 or /v1beta. ' +
+            'In a container, localhost refers to the container itself. Changes here only affect the example.',
+        protocol: 'Client protocol',
+        copy_address: 'Copy base URL',
+        copy_endpoint: 'Copy endpoint URL',
+        copy_example: 'Copy configuration example',
+        credential_cards: 'Credential cards, including services without a key',
     },
     channels_tools: {
         provider: 'Limit to provider',

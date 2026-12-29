@@ -1,5 +1,5 @@
 import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer'
-import { IconBot, IconKey, IconSatellite } from '@/components/ui/icons'
+import { IconBot, IconKey, IconSatellite, IconSidebarProviders } from '@/components/ui/icons'
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
 import { apiClient, apiKeysApi, authFilesApi, providersApi } from '@/services/api'
 import { useAuthStore, useConfigStore, useModelsStore } from '@/stores'
@@ -9,6 +9,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import styles from './DashboardPage.module.scss'
+import { DashboardPageClientGuide } from './DashboardPageClientGuide'
 
 interface QuickStat {
     label: string
@@ -36,16 +37,17 @@ function getTimeOfDay(time: Date, timezone?: string): TimeOfDay {
     const hour = timezone
         ? Number(time.toLocaleTimeString('en-US', { timeZone: timezone, hour: 'numeric', hourCycle: 'h23' }))
         : time.getHours()
-    if (hour >= 5 && hour < 12) {
+    const morning = 5
+    const afternoon = 12
+    const evening = 17
+    const night = 21
+    if (!Number.isFinite(hour) || hour < morning || hour >= night) {
+        return 'night'
+    }
+    if (hour < afternoon) {
         return 'morning'
     }
-    if (hour >= 12 && hour < 17) {
-        return 'afternoon'
-    }
-    if (hour >= 17 && hour < 21) {
-        return 'evening'
-    }
-    return 'night'
+    return hour < evening ? 'afternoon' : 'evening'
 }
 
 export function DashboardPage() {
@@ -67,9 +69,13 @@ export function DashboardPage() {
     const [stats, setStats] = useState<{
         apiKeys: number | null
         authFiles: number | null
+        services: number | null
+        anonymous: number | null
     }>({
         apiKeys: null,
         authFiles: null,
+        services: null,
+        anonymous: null,
     })
 
     const [providerStats, setProviderStats] = useState<ProviderStats>({
@@ -148,7 +154,7 @@ export function DashboardPage() {
             const isCurrent = () =>
                 requestGeneration === statsRequestGeneration.current && authGeneration === apiClient.getAuthGeneration()
             setLoading(true)
-            setStats({ apiKeys: null, authFiles: null })
+            setStats({ apiKeys: null, authFiles: null, services: null, anonymous: null })
             try {
                 const results = await Promise.allSettled([
                     apiKeysApi.list(),
@@ -177,26 +183,35 @@ export function DashboardPage() {
                     vertexRes,
                     xaiRes,
                 ] = results
+                const count = (result: PromiseSettledResult<readonly unknown[]>) =>
+                    result.status === 'fulfilled' ? result.value.length : null
                 setStats({
-                    apiKeys: keysRes.status === 'fulfilled' ? keysRes.value.length : null,
+                    apiKeys: count(keysRes),
                     authFiles: filesRes.status === 'fulfilled' ? filesRes.value.files.length : null,
+                    services: count(openaiRes),
+                    anonymous:
+                        openaiRes.status === 'fulfilled'
+                            ? openaiRes.value.filter(provider =>
+                                  provider.apiKeyEntries.every(entry => !entry.apiKey.trim())
+                              ).length
+                            : null,
                 })
                 setProviderStats({
-                    gemini: geminiRes.status === 'fulfilled' ? geminiRes.value.length : null,
-                    codex: codexRes.status === 'fulfilled' ? codexRes.value.length : null,
-                    meta: metaRes.status === 'fulfilled' ? metaRes.value.length : null,
-                    claude: claudeRes.status === 'fulfilled' ? claudeRes.value.length : null,
+                    gemini: count(geminiRes),
+                    codex: count(codexRes),
+                    meta: count(metaRes),
+                    claude: count(claudeRes),
                     openai:
                         openaiRes.status === 'fulfilled'
                             ? openaiRes.value.reduce(
                                   (total, provider) =>
-                                      total + provider.apiKeyEntries.filter(entry => entry.apiKey).length,
+                                      total + provider.apiKeyEntries.filter(entry => entry.apiKey.trim()).length,
                                   0
                               )
                             : null,
-                    interactions: interactionsRes.status === 'fulfilled' ? interactionsRes.value.length : null,
-                    vertex: vertexRes.status === 'fulfilled' ? vertexRes.value.length : null,
-                    xai: xaiRes.status === 'fulfilled' ? xaiRes.value.length : null,
+                    interactions: count(interactionsRes),
+                    vertex: count(vertexRes),
+                    xai: count(xaiRes),
                 })
                 const failure = results.find(result => result.status === 'rejected')
                 if (forceRefresh && failure?.status === 'rejected') {
@@ -261,11 +276,22 @@ export function DashboardPage() {
             path: '/credentials',
             loading: loading,
             sublabel:
-                totalCredentials !== null
-                    ? t('dashboard.credentials_detail', {
+                totalCredentials === null
+                    ? statsReadFailed
+                    : t('dashboard.credentials_detail', {
                           apiKeys: totalProviderKeys,
                           authFiles: stats.authFiles ?? 0,
-                      })
+                      }),
+        },
+        {
+            label: t('daily_tools.compatible_services'),
+            value: stats.services ?? '-',
+            icon: <IconSidebarProviders size={24} />,
+            path: '/credentials',
+            loading,
+            sublabel:
+                stats.services !== null && stats.anonymous !== null && providerStats.openai !== null
+                    ? t('daily_tools.service_keys', { keys: providerStats.openai, anonymous: stats.anonymous })
                     : statsReadFailed,
         },
         {
@@ -296,7 +322,7 @@ export function DashboardPage() {
         connected: [styles.connected, 'common.connected'],
         connecting: [styles.connecting, 'common.connecting'],
         disconnected: [styles.disconnected, 'common.disconnected'],
-        error: [styles.disconnected, 'common.disconnected'],
+        error: [styles.disconnected, 'daily_tools.connection_error'],
     } as const
     const [connectionClass, connectionLabel] = connectionBadge[connectionStatus]
     const greetingKey = `dashboard.greeting_${timeOfDay}`
@@ -359,6 +385,10 @@ export function DashboardPage() {
                     </Link>
                 ))}
             </div>
+
+            {connectionStatus === 'connected' && apiBase && (
+                <DashboardPageClientGuide key={apiBase} apiBase={apiBase} />
+            )}
 
             {config && (
                 <div className={styles.section}>

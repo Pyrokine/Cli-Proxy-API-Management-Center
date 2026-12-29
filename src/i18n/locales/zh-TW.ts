@@ -4337,6 +4337,17 @@ export default {
         connection_error: '連線發生錯誤',
         custom_address_hint: '登入時優先使用手動輸入的位址，目前的面板位址為 {{address}}',
         invalid_address: '請填入可連線的 HTTP 或 HTTPS 服務位址，保留反向代理路徑，移除使用者名稱和密碼',
+        compatible_services: 'OpenAI 相容服務',
+        service_keys: '金鑰 {{keys}} 個，匿名服務 {{anonymous}} 個',
+        client_guide: '連接用戶端',
+        client_address: '用戶端可連線的服務位址',
+        client_address_hint:
+            '填入用戶端可連線的主機位址或反向代理位址，保留部署路徑，省略 /v1 或 /v1beta；容器內的 localhost 指向容器本身，此處的變更僅影響範例',
+        protocol: '用戶端通訊協定',
+        copy_address: '複製基礎位址',
+        copy_endpoint: '複製請求位址',
+        copy_example: '複製設定範例',
+        credential_cards: '憑證卡數量，含無金鑰服務',
     },
     channels_tools: {
         provider: '限定供應商',

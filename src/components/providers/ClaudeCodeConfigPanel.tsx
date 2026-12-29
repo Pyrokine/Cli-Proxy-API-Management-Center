@@ -66,7 +66,7 @@ export function ClaudeCodeConfigPanel({ models, disabled = false }: ClaudeCodeCo
                     </h3>
                     <p className={styles.hint}>{t('ai_providers.client_config_hint')}</p>
                 </div>
-                <Button variant="secondary" size="sm" onClick={() => void handleCopy()} disabled={!canCopy}>
+                <Button variant="secondary" size="sm" onClick={handleCopy} disabled={!canCopy}>
                     {t('ai_providers.client_config_copy')}
                 </Button>
             </div>

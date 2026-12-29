@@ -4331,6 +4331,17 @@ export default {
         connection_error: '连接出错',
         custom_address_hint: '登录时优先使用手填地址，当前面板地址为 {{address}}',
         invalid_address: '请填写可访问的 HTTP 或 HTTPS 服务地址，保留反向代理路径，移除用户名和密码',
+        compatible_services: 'OpenAI 兼容服务',
+        service_keys: '密钥 {{keys}} 个，匿名服务 {{anonymous}} 个',
+        client_guide: '接入客户端',
+        client_address: '客户端可访问的服务地址',
+        client_address_hint:
+            '填写客户端能访问的宿主机地址或反向代理地址，保留部署路径，省略 /v1 或 /v1beta；容器内的 localhost 指向容器自身，修改这里仅影响示例',
+        protocol: '客户端协议',
+        copy_address: '复制基础地址',
+        copy_endpoint: '复制请求地址',
+        copy_example: '复制配置示例',
+        credential_cards: '凭证卡数量，含无密钥服务',
     },
     channels_tools: {
         provider: '限定供应商',
