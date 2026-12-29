@@ -110,7 +110,7 @@ jobs:
 
             - name: Create Release
               # noinspection UndefinedAction
-              uses: softprops/action-gh-release@v3.0.6
+              uses: softprops/action-gh-release@v3.1.1
               with:
                   # noinspection UndefinedParamsPresent
                   files: dist/management.html
