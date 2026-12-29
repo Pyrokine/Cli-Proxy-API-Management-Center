@@ -77,21 +77,18 @@ function maskedConfigLines(source: string) {
     for (const document of parseAllDocuments(configYamlParseText(source))) {
         visit(document, {
             Pair(_, { key, value }) {
-                if (
-                    isScalar(key) &&
-                    (key.value === 'client-secret' || key.value === 'client-id') &&
-                    isNode(value) &&
-                    value.range
-                ) {
+                const hide = isScalar(key) && (key.value === 'client-secret' || key.value === 'client-id')
+                if (hide && isNode(value) && value.range) {
                     ranges.push([value.range[0], value.range[1]])
                 }
             },
         })
     }
+    let masked = source
     for (const [start, end] of ranges.reverse()) {
-        source = source.slice(0, start) + source.slice(start, end).replace(/[^\r\n]+/g, '••••') + source.slice(end)
+        masked = masked.slice(0, start) + masked.slice(start, end).replace(/[^\r\n]+/g, '••••') + masked.slice(end)
     }
-    return source.split('\n')
+    return masked.split('\n')
 }
 
 function computeUnifiedDiff(original: string, modified: string): DiffResult {

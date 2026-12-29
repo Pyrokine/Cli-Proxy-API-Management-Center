@@ -50,6 +50,29 @@ const ownerLabels = {
 const displayValue = (value: YamlConfigFieldValue) =>
     typeof value === 'string' ? value || '""' : JSON.stringify(value)
 
+function fieldSourceLabel(
+    t: ReturnType<typeof useTranslation>['t'],
+    field: YamlConfigField | undefined,
+    source: YamlConfigFieldState['source'],
+    pending: boolean
+) {
+    if (pending) {
+        return t(prefix + 'draft', { defaultValue: 'Unsaved change' })
+    }
+    if (field?.template) {
+        return t(prefix + 'per_entry')
+    }
+    if (source === 'legacy') {
+        return field?.id === 'remote-management.auto-update-panel'
+            ? t(prefix + 'legacy_panel', { defaultValue: 'From disable-auto-update-panel' })
+            : t(prefix + 'compatibility_source')
+    }
+    if (field?.owner === 'catalog') {
+        return t(prefix + 'legacy_file')
+    }
+    return t(prefix + source, { defaultValue: sourceLabels[source] })
+}
+
 export function YamlConfigFieldMeta({
     field,
     state,
@@ -71,21 +94,7 @@ export function YamlConfigFieldMeta({
         return <span className={styles.fieldHint}>{t(prefix + owner, { defaultValue: ownerLabels[owner] })}</span>
     }
 
-    let status: string
-    if (pending) {
-        status = t(prefix + 'draft', { defaultValue: 'Unsaved change' })
-    } else if (template) {
-        status = t(prefix + 'per_entry')
-    } else if (source === 'legacy') {
-        status =
-            field?.id === 'remote-management.auto-update-panel'
-                ? t(prefix + 'legacy_panel', { defaultValue: 'From disable-auto-update-panel' })
-                : t(prefix + 'compatibility_source')
-    } else if (owner === 'catalog') {
-        status = t(prefix + 'legacy_file')
-    } else {
-        status = t(prefix + source, { defaultValue: sourceLabels[source] })
-    }
+    const status = fieldSourceLabel(t, field, source, pending)
 
     let ownerText: string | undefined
     if (owner && owner !== 'managed') {
@@ -331,15 +340,13 @@ export function YamlConfigFieldRows({
             {fields.map(field => {
                 const state = states[field.id]
                 const draft = edits?.[field.id]
-                const label =
-                    field.deploymentSetting && translate
-                        ? translate(`${prefix}${field.deploymentSetting}_label`)
-                        : field.id
+                const deploymentKey = field.deploymentSetting ? `${prefix}${field.deploymentSetting}` : ''
+                const label = deploymentKey && translate ? translate(`${deploymentKey}_label`) : field.id
                 const meta = <YamlConfigFieldMeta field={field} state={state} pending={draft !== undefined} />
                 const hint =
-                    field.deploymentSetting && translate ? (
+                    deploymentKey && translate ? (
                         <>
-                            <span>{translate(`${prefix}${field.deploymentSetting}_hint`)} </span>
+                            <span>{translate(`${deploymentKey}_hint`)} </span>
                             {meta}
                         </>
                     ) : (

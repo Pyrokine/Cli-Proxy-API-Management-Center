@@ -222,6 +222,7 @@ export function OAuthConfigFields({
                     defined.add(node.anchor)
                     latest.set(renamed.get(node.anchor) ?? node.anchor, node.anchor)
                 }
+                return undefined
             },
             Alias: (_, alias) => {
                 if (!defined.has(alias.source)) {
@@ -231,6 +232,7 @@ export function OAuthConfigFields({
                 if (latest.get(label) !== alias.source) {
                     shadowed.add(label)
                 }
+                return undefined
             },
         })
         if (renamed.size) {
@@ -293,33 +295,30 @@ export function OAuthConfigFields({
             return
         }
         const next = renameDraft.value.trim()
-        let message = ''
+        const reject = (error: string) => setRenameDraft({ ...renameDraft, error })
         if (renameDraft.source !== value || renameDraft.isCurrent?.() === false) {
-            message = t('config_management.confirmation_changed')
-        } else if (!next) {
-            message = t('oauth_model_alias.diagram_please_enter_alias')
-        } else if (next === renameDraft.alias) {
+            reject(t('config_management.confirmation_changed'))
+            return
+        }
+        if (!next) {
+            reject(t('oauth_model_alias.diagram_please_enter_alias'))
+            return
+        }
+        if (next === renameDraft.alias) {
             setRenameDraft(null)
             return
-        } else if (
-            aliases.some(
-                alias =>
-                    alias.toLowerCase() !== renameDraft.alias.toLowerCase() &&
-                    alias.toLowerCase() === next.toLowerCase()
-            )
-        ) {
-            message = t('oauth_model_alias.diagram_alias_exists')
         }
-        if (message) {
-            setRenameDraft({ ...renameDraft, error: message })
+        const name = next.toLowerCase()
+        if (renameDraft.alias.toLowerCase() !== name && aliases.some(alias => alias.toLowerCase() === name)) {
+            reject(t('oauth_model_alias.diagram_alias_exists'))
             return
         }
         try {
             applyAliasChange(renameDraft.alias, next)
-            returnFocusId.current = `${inputId}-rename-${encodeURIComponent(next.toLowerCase())}`
+            returnFocusId.current = `${inputId}-rename-${encodeURIComponent(name)}`
             setRenameDraft(null)
         } catch (cause: unknown) {
-            setRenameDraft({ ...renameDraft, error: cause instanceof Error ? cause.message : String(cause) })
+            reject(cause instanceof Error ? cause.message : String(cause))
         }
     }
     const confirmRemoval = (title: string, message: ReactNode, remove: () => void) => {
@@ -658,6 +657,7 @@ export function OAuthConfigFields({
                                 if (issue?.fields?.some(key => key === field)) {
                                     return { 'aria-invalid': true, 'aria-describedby': issueId }
                                 }
+                                return undefined
                             }
                             const rowLabel = `${provider}, ${index + 1}`
                             const role = isAliasKind ? 'group' : undefined

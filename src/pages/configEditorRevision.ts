@@ -152,13 +152,11 @@ export class ConfigEditorRevisionState {
     }
 
     matches(revision: ConfigRevisionSnapshot): boolean {
-        return (
-            revision.authGeneration === this.authGeneration &&
-            this.authGeneration === this.getAuthGeneration() &&
-            revision.serverRevision === this.serverRevision &&
-            revision.draftRevision === this.draftRevision &&
-            revision.draftBaseRevision === this.draftBaseRevision
-        )
+        const activeSession =
+            revision.authGeneration === this.authGeneration && this.authGeneration === this.getAuthGeneration()
+        const sameDraft =
+            revision.draftRevision === this.draftRevision && revision.draftBaseRevision === this.draftBaseRevision
+        return activeSession && sameDraft && revision.serverRevision === this.serverRevision
     }
 
     markDraftChanged(): void {

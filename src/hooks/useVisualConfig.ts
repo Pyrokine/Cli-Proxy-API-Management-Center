@@ -6,6 +6,7 @@ import type {
 } from '@/types/visualConfig'
 import { DEFAULT_VISUAL_VALUES } from '@/types/visualConfig'
 import { parseGoDuration, parsePositiveGoDuration } from '@/utils/apiKeyPolicy'
+import { isRecord } from '@/utils/helpers'
 import { getOAuthErrorRuleIssues, OAuthErrorRulesDraftError } from '@/utils/oauthErrorRules'
 import { getOAuthModelAliasError } from '@/utils/oauthModelAlias'
 import { MINUTE_MS, SECOND_MS } from '@/utils/time/durations'
@@ -47,23 +48,6 @@ function deepClone<T>(value: T): T {
     return value
 }
 
-function getNonNegativeIntegerError(value: string): VisualConfigValidationErrorCode | undefined {
-    try {
-        parseVisualConfigInteger(value)
-        return undefined
-    } catch {
-        return 'non_negative_integer'
-    }
-}
-
-function parseOptionalInteger(value: string): number | undefined {
-    try {
-        return parseVisualConfigInteger(value)
-    } catch {
-        return undefined
-    }
-}
-
 const MAX_IPV4_OCTET = 255
 const MIN_QUOTA_REFRESH_SECONDS = MINUTE_MS / SECOND_MS
 const MIN_QUOTA_MAX_REFRESH_SECONDS = 5 * MIN_QUOTA_REFRESH_SECONDS
@@ -100,29 +84,27 @@ function isValidIceServerUrl(value: string): boolean {
     }
 }
 
-function getQuotaRefreshIntervalError(values: VisualConfigValues): VisualConfigValidationErrorCode | undefined {
-    const baseError = getNonNegativeIntegerError(values.quotaRefreshInterval)
-    if (baseError || !values.quotaRefreshEnabled) {
-        return baseError
+function validateQuotaRefresh(values: VisualConfigValues, errors: VisualConfigValidationErrors) {
+    const defaultInterval = 600
+    const defaultMaxInterval = 1800
+    let interval = defaultInterval
+    try {
+        interval = parseVisualConfigInteger(values.quotaRefreshInterval) ?? defaultInterval
+        errors.quotaRefreshInterval =
+            values.quotaRefreshEnabled && interval < MIN_QUOTA_REFRESH_SECONDS
+                ? 'quota_refresh_interval_range'
+                : undefined
+    } catch {
+        errors.quotaRefreshInterval = 'non_negative_integer'
     }
-    const interval = parseOptionalInteger(values.quotaRefreshInterval) ?? 600
-    if (interval < MIN_QUOTA_REFRESH_SECONDS) {
-        return 'quota_refresh_interval_range'
+    try {
+        const maximum = parseVisualConfigInteger(values.quotaRefreshMaxInterval) ?? defaultMaxInterval
+        const minimum = Math.max(MIN_QUOTA_MAX_REFRESH_SECONDS, interval)
+        errors.quotaRefreshMaxInterval =
+            values.quotaRefreshEnabled && maximum < minimum ? 'quota_refresh_max_interval_range' : undefined
+    } catch {
+        errors.quotaRefreshMaxInterval = 'non_negative_integer'
     }
-    return undefined
-}
-
-function getQuotaRefreshMaxIntervalError(values: VisualConfigValues): VisualConfigValidationErrorCode | undefined {
-    const baseError = getNonNegativeIntegerError(values.quotaRefreshMaxInterval)
-    if (baseError || !values.quotaRefreshEnabled) {
-        return baseError
-    }
-    const interval = parseOptionalInteger(values.quotaRefreshInterval) ?? 600
-    const maxInterval = parseOptionalInteger(values.quotaRefreshMaxInterval) ?? 1800
-    if (maxInterval < Math.max(MIN_QUOTA_MAX_REFRESH_SECONDS, interval)) {
-        return 'quota_refresh_max_interval_range'
-    }
-    return undefined
 }
 
 function getOAuthExcludedModelsError(text: string): VisualConfigValidationErrorCode | undefined {
@@ -149,6 +131,32 @@ function getOAuthExcludedModelsError(text: string): VisualConfigValidationErrorC
         : undefined
 }
 
+function checkOAuthSettings(rules: unknown[], baseline: unknown): VisualConfigValidationErrorCode | undefined {
+    const oldRules = Array.isArray(baseline) ? baseline : []
+    const unchanged = new Set(oldRules.map(row => stringifyYaml(row)))
+    for (const rule of rules) {
+        if (unchanged.has(stringifyYaml(rule))) {
+            continue
+        }
+        if (!isRecord(rule)) {
+            return 'oauth_rules_shape'
+        }
+        const hasName = typeof rule.name === 'string' && rule.name.trim()
+        const validAlias = rule.alias === undefined || typeof rule.alias === 'string'
+        if (!hasName || !validAlias) {
+            return 'oauth_settings_invalid'
+        }
+        const maxContextLength = rule['max-context-length']
+        if (
+            maxContextLength !== undefined &&
+            !Number.isSafeInteger(typeof maxContextLength === 'bigint' ? Number(maxContextLength) : maxContextLength)
+        ) {
+            return 'oauth_settings_integer'
+        }
+    }
+    return undefined
+}
+
 function getOAuthSettingsError(text: string, baselineText?: string): VisualConfigValidationErrorCode | undefined {
     if (!text.trim()) {
         return undefined
@@ -165,46 +173,20 @@ function getOAuthSettingsError(text: string, baselineText?: string): VisualConfi
     if (value === null) {
         return undefined
     }
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    if (!isRecord(value)) {
         return 'oauth_rules_shape'
     }
-    const baseline =
-        previous && typeof previous === 'object' && !Array.isArray(previous)
-            ? (previous as Record<string, unknown>)
-            : {}
+    const baseline = isRecord(previous) ? previous : {}
     const channels = new Set<string>()
-    for (const [provider, rules] of Object.entries(value as Record<string, unknown>)) {
+    for (const [provider, rules] of Object.entries(value)) {
         const channel = provider.trim().toLowerCase()
         if (!channel || channels.has(channel) || !Array.isArray(rules)) {
             return 'oauth_rules_shape'
         }
         channels.add(channel)
-        const oldRules = Array.isArray(baseline[provider]) ? (baseline[provider] as unknown[]) : []
-        const unchanged = new Set(oldRules.map(row => stringifyYaml(row)))
-        for (const raw of rules) {
-            if (unchanged.has(stringifyYaml(raw))) {
-                continue
-            }
-            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-                return 'oauth_rules_shape'
-            }
-            const rule = raw as Record<string, unknown>
-            if (
-                typeof rule.name !== 'string' ||
-                !rule.name.trim() ||
-                (rule.alias !== undefined && typeof rule.alias !== 'string')
-            ) {
-                return 'oauth_settings_invalid'
-            }
-            const maxContextLength = rule['max-context-length']
-            if (
-                maxContextLength !== undefined &&
-                !Number.isSafeInteger(
-                    typeof maxContextLength === 'bigint' ? Number(maxContextLength) : maxContextLength
-                )
-            ) {
-                return 'oauth_settings_integer'
-            }
+        const error = checkOAuthSettings(rules, baseline[provider])
+        if (error) {
+            return error
         }
     }
     return undefined
@@ -227,66 +209,7 @@ function getIntegerFieldError(
     }
 }
 
-export function getVisualConfigValidationErrors(
-    values: VisualConfigValues,
-    baseline?: VisualConfigValues
-): VisualConfigValidationErrors {
-    const errors: VisualConfigValidationErrors = {}
-    const quotaRefreshFields = ['quotaRefreshEnabled', 'quotaRefreshInterval', 'quotaRefreshMaxInterval'] as const
-    const quotaRefreshChanged = !baseline || quotaRefreshFields.some(field => values[field] !== baseline[field])
-    for (const [field, contract] of Object.entries(VISUAL_INTEGER_FIELDS)) {
-        if (!quotaRefreshChanged && contract.path[0] === 'quota-refresh') {
-            continue
-        }
-        const value = integerFieldValue(values, field)
-        if (baseline && value === integerFieldValue(baseline, field)) {
-            continue
-        }
-        try {
-            parseVisualConfigInteger(value, contract.minimum, contract.maximum)
-        } catch {
-            errors[field as keyof VisualConfigValidationErrors] = getIntegerFieldError(field, contract)
-        }
-    }
-    if (!baseline || values.oauthModelAliasText !== baseline.oauthModelAliasText) {
-        errors.oauthModelAliasText = getOAuthModelAliasError(values.oauthModelAliasText)
-    }
-    if (!baseline || values.oauthSettingsText !== baseline.oauthSettingsText) {
-        errors.oauthSettingsText = getOAuthSettingsError(values.oauthSettingsText, baseline?.oauthSettingsText)
-    }
-    if (!baseline || values.oauthRequestScopedErrorsText !== baseline.oauthRequestScopedErrorsText) {
-        errors.oauthRequestScopedErrorsText = getOAuthErrorRuleIssues(
-            values.oauthRequestScopedErrorsText,
-            baseline?.oauthRequestScopedErrorsText
-        )[0]?.code
-    }
-    if (!baseline || values.oauthExcludedModelsText !== baseline.oauthExcludedModelsText) {
-        errors.oauthExcludedModelsText = getOAuthExcludedModelsError(values.oauthExcludedModelsText)
-    }
-    if (quotaRefreshChanged) {
-        errors.quotaRefreshInterval = getQuotaRefreshIntervalError(values)
-        errors.quotaRefreshMaxInterval = getQuotaRefreshMaxIntervalError(values)
-    }
-    const pluginAuthBaseline = new Map(baseline?.pluginStoreAuth.map(rule => [rule.id, rule]))
-    if (values.pluginStoreAuth.some(rule => isPluginStoreAuthMatchMissing(rule, pluginAuthBaseline.get(rule.id)))) {
-        errors.pluginStoreAuth = 'store_auth_match_required'
-    }
-    if (hasInvalidPayloadReplacementChanges(values.payloadReplaceRules, baseline?.payloadReplaceRules)) {
-        errors.payloadReplaceRules = 'payload_replace_invalid'
-    }
-    const ttl = values.videoResultAuthCacheTTL.trim()
-    const ttlChanged = values.videoResultAuthCacheTTL !== baseline?.videoResultAuthCacheTTL
-    if (ttl && ttlChanged && parsePositiveGoDuration(ttl) === null) {
-        errors.videoResultAuthCacheTTL = 'positive_duration'
-    }
-    const idleTimeout = values.antigravityConnectionPoolIdleTimeout.trim()
-    const idleTimeoutChanged = idleTimeout !== baseline?.antigravityConnectionPoolIdleTimeout.trim()
-    if (idleTimeout && idleTimeoutChanged && parseGoDuration(idleTimeout) === null) {
-        errors.antigravityConnectionPoolIdleTimeout = 'invalid_duration'
-    }
-    if (!values.codexLiveMediaRelayEnabled) {
-        return errors
-    }
+function validateRelay(values: VisualConfigValues, errors: VisualConfigValidationErrors) {
     const maxSessions = Number(values.codexLiveMediaRelayMaxSessions || 0)
     if (!errors.codexLiveMediaRelayMaxSessions && maxSessions < 0) {
         errors.codexLiveMediaRelayMaxSessions = 'non_negative_integer'
@@ -318,6 +241,83 @@ export function getVisualConfigValidationErrors(
     ) {
         errors.codexLiveMediaRelayICEServers = 'invalid_ice_servers'
     }
+}
+
+function validateOAuth(
+    values: VisualConfigValues,
+    errors: VisualConfigValidationErrors,
+    baseline?: VisualConfigValues
+) {
+    if (values.oauthModelAliasText !== baseline?.oauthModelAliasText) {
+        errors.oauthModelAliasText = getOAuthModelAliasError(values.oauthModelAliasText)
+    }
+    if (values.oauthSettingsText !== baseline?.oauthSettingsText) {
+        errors.oauthSettingsText = getOAuthSettingsError(values.oauthSettingsText, baseline?.oauthSettingsText)
+    }
+    if (values.oauthRequestScopedErrorsText !== baseline?.oauthRequestScopedErrorsText) {
+        errors.oauthRequestScopedErrorsText = getOAuthErrorRuleIssues(
+            values.oauthRequestScopedErrorsText,
+            baseline?.oauthRequestScopedErrorsText
+        )[0]?.code
+    }
+    if (values.oauthExcludedModelsText !== baseline?.oauthExcludedModelsText) {
+        errors.oauthExcludedModelsText = getOAuthExcludedModelsError(values.oauthExcludedModelsText)
+    }
+}
+
+function validateDurations(
+    values: VisualConfigValues,
+    errors: VisualConfigValidationErrors,
+    baseline?: VisualConfigValues
+) {
+    const ttl = values.videoResultAuthCacheTTL.trim()
+    const ttlChanged = values.videoResultAuthCacheTTL !== baseline?.videoResultAuthCacheTTL
+    if (ttl && ttlChanged && parsePositiveGoDuration(ttl) === null) {
+        errors.videoResultAuthCacheTTL = 'positive_duration'
+    }
+    const idleTimeout = values.antigravityConnectionPoolIdleTimeout.trim()
+    const idleTimeoutChanged = idleTimeout !== baseline?.antigravityConnectionPoolIdleTimeout.trim()
+    if (idleTimeout && idleTimeoutChanged && parseGoDuration(idleTimeout) === null) {
+        errors.antigravityConnectionPoolIdleTimeout = 'invalid_duration'
+    }
+}
+
+export function getVisualConfigValidationErrors(
+    values: VisualConfigValues,
+    baseline?: VisualConfigValues
+): VisualConfigValidationErrors {
+    const errors: VisualConfigValidationErrors = {}
+    const quotaRefreshFields = ['quotaRefreshEnabled', 'quotaRefreshInterval', 'quotaRefreshMaxInterval'] as const
+    const quotaRefreshChanged = !baseline || quotaRefreshFields.some(field => values[field] !== baseline[field])
+    for (const [field, contract] of Object.entries(VISUAL_INTEGER_FIELDS)) {
+        if (field === 'quotaRefreshInterval' || field === 'quotaRefreshMaxInterval') {
+            continue
+        }
+        const value = integerFieldValue(values, field)
+        if (baseline && value === integerFieldValue(baseline, field)) {
+            continue
+        }
+        try {
+            parseVisualConfigInteger(value, contract.minimum, contract.maximum)
+        } catch {
+            errors[field as keyof VisualConfigValidationErrors] = getIntegerFieldError(field, contract)
+        }
+    }
+    validateOAuth(values, errors, baseline)
+    if (quotaRefreshChanged) {
+        validateQuotaRefresh(values, errors)
+    }
+    const pluginAuthBaseline = new Map(baseline?.pluginStoreAuth.map(rule => [rule.id, rule]))
+    if (values.pluginStoreAuth.some(rule => isPluginStoreAuthMatchMissing(rule, pluginAuthBaseline.get(rule.id)))) {
+        errors.pluginStoreAuth = 'store_auth_match_required'
+    }
+    if (hasInvalidPayloadReplacementChanges(values.payloadReplaceRules, baseline?.payloadReplaceRules)) {
+        errors.payloadReplaceRules = 'payload_replace_invalid'
+    }
+    validateDurations(values, errors, baseline)
+    if (values.codexLiveMediaRelayEnabled) {
+        validateRelay(values, errors)
+    }
     return errors
 }
 
@@ -341,19 +341,17 @@ export function useVisualConfig() {
     const visualHasValidationErrors = useMemo(() => Object.values(validationErrors).some(Boolean), [validationErrors])
     const visualHasPayloadValidationErrors = useMemo(
         () =>
-            hasPayloadParamValidationErrors(visualValues.payloadDefaultRules, baselineValues.payloadDefaultRules) ||
-            hasPayloadParamValidationErrors(
-                visualValues.payloadDefaultRawRules,
-                baselineValues.payloadDefaultRawRules,
-                true
-            ) ||
-            hasPayloadParamValidationErrors(visualValues.payloadOverrideRules, baselineValues.payloadOverrideRules) ||
-            hasPayloadParamValidationErrors(
-                visualValues.payloadOverrideRawRules,
-                baselineValues.payloadOverrideRawRules,
-                true
-            ) ||
-            hasPayloadParamValidationErrors(visualValues.payloadFilterRules, baselineValues.payloadFilterRules),
+            (
+                [
+                    'payloadDefaultRules',
+                    'payloadDefaultRawRules',
+                    'payloadOverrideRules',
+                    'payloadOverrideRawRules',
+                    'payloadFilterRules',
+                ] as const
+            ).some(key =>
+                hasPayloadParamValidationErrors(visualValues[key], baselineValues[key], key.endsWith('RawRules'))
+            ),
         [visualValues, baselineValues]
     )
     const visualDirty = useMemo(

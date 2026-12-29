@@ -41,8 +41,6 @@ test('UTF-8 and UTF-16 BOM files round trip without rewriting bytes or big integ
             expect(decoded).toEqual({ content: source, encoding: encoding === 'utf-8' && bom ? 'utf-8-bom' : encoding })
             expect(encodeConfigYamlBytes(decoded.content, decoded.encoding)).toEqual(bytes)
         }
-    }
-    for (const encoding of ['utf-8', 'utf-16le', 'utf-16be'] as const) {
         expect(() => encodeConfigYamlBytes('invalid: \uD800', encoding)).toThrow('unpaired Unicode surrogate')
     }
     for (const bytes of [

@@ -180,6 +180,16 @@ test('R-640 refreshes runtime capabilities after saving on a supporting server',
     }
 })
 
+function configResponse(data: unknown, etag: string): Awaited<ReturnType<typeof apiClient.getRaw>> {
+    return {
+        data,
+        headers: { etag },
+        status: 200,
+        statusText: 'OK',
+        config: { headers: new AxiosHeaders() },
+    }
+}
+
 test('management session lifetime uses ConfigPage validation, conflict preview and readback', async () => {
     const path = 'remote-management.session-ttl-seconds'
     const original =
@@ -192,27 +202,20 @@ test('management session lifetime uses ConfigPage validation, conflict preview a
         markDraftChanged: sourceCallback<() => void>(PAGE, 'markDraftChanged', fixture.scope),
     })
     const change = sourceCallback<(values: Partial<VisualConfigValues>) => void>(PAGE, 'handleVisualChange', scope)
-    let current = original
-    let etag = '"initial-ttl"'
-    const get = spyOn(apiClient, 'getRaw').mockImplementation(async () => ({
-        data: current,
-        headers: { etag },
-        status: 200,
-        statusText: 'OK',
-        config: { headers: new AxiosHeaders() },
-    }))
+    const get = spyOn(apiClient, 'getRaw').mockResolvedValue(configResponse(original, '"initial-ttl"'))
     const validate = spyOn(apiClient, 'post').mockResolvedValue({ valid: true, errors: [], warnings: [] })
-    const put = spyOn(apiClient, 'put').mockImplementation(async (_route, yaml, options) => {
-        expect(options?.headers).toMatchObject({ 'If-Match': etag })
-        if (etag === '"initial-ttl"') {
-            current = original.replace('allow-remote: false', 'allow-remote: true')
-            etag = '"concurrent-ttl"'
+    const put = spyOn(apiClient, 'put')
+        .mockImplementationOnce(async (_route, _yaml, options) => {
+            expect(options?.headers).toMatchObject({ 'If-Match': '"initial-ttl"' })
+            const concurrent = original.replace('allow-remote: false', 'allow-remote: true')
+            get.mockResolvedValue(configResponse(concurrent, '"concurrent-ttl"'))
             throw Object.assign(new Error('config changed'), { status: 412 })
-        }
-        current = `${yamlText(yaml)}# server readback\n`
-        etag = '"saved-ttl"'
-        return { ok: true } as never
-    })
+        })
+        .mockImplementation(async (_route, yaml, options) => {
+            expect(options?.headers).toMatchObject({ 'If-Match': '"concurrent-ttl"' })
+            get.mockResolvedValue(configResponse(`${yamlText(yaml)}# server readback\n`, '"saved-ttl"'))
+            return { ok: true } as never
+        })
     try {
         change({ yamlFieldEdits: { [path]: '-' } })
         await prepare(scope)()
@@ -385,15 +388,7 @@ openai-compatibility:
             markDraftChanged: sourceCallback<() => void>(PAGE, 'markDraftChanged', fixture.scope),
             setVisualValues: fixture.setVisualValues,
         })
-        let current = original
-        let etag = '"fixture-config-v1"'
-        const get = spyOn(apiClient, 'getRaw').mockImplementation(async () => ({
-            data: current,
-            headers: { etag },
-            status: 200,
-            statusText: 'OK',
-            config: { headers: new AxiosHeaders() },
-        }))
+        const get = spyOn(apiClient, 'getRaw').mockResolvedValue(configResponse(original, '"fixture-config-v1"'))
         const validate = spyOn(apiClient, 'post').mockImplementation(async (_route, yaml) => {
             const errors = yamlText(yaml).includes('invalid-flag')
                 ? [{ field: path, message: 'Expected a boolean' }]
@@ -402,8 +397,7 @@ openai-compatibility:
         })
         const put = spyOn(apiClient, 'put').mockImplementation(async (_route, yaml, options) => {
             expect(options?.headers).toMatchObject({ 'If-Match': '"fixture-config-v1"' })
-            current = `${yamlText(yaml)}# server readback\n`
-            etag = '"fixture-config-v2"'
+            get.mockResolvedValue(configResponse(`${yamlText(yaml)}# server readback\n`, '"fixture-config-v2"'))
             return { ok: true } as never
         })
         try {
@@ -527,23 +521,15 @@ test('OAuth rule drafts block invalid preview and keep the local row after a con
     const draft = original.replace('429', '503')
     const { scope, state, setVisualValues } = editorScope(original, draft)
     const editor = { ...scope, configFileApi }
-    let content = original
-    let etag = '"initial-oauth-rules"'
-    const get = spyOn(apiClient, 'getRaw').mockImplementation(async () => ({
-        data: content,
-        headers: { etag },
-        status: 200,
-        statusText: 'OK',
-        config: { headers: new AxiosHeaders() },
-    }))
+    const get = spyOn(apiClient, 'getRaw').mockResolvedValue(configResponse(original, '"initial-oauth-rules"'))
     const validate = spyOn(apiClient, 'post').mockResolvedValue({
         valid: true,
         errors: [],
         warnings: [],
     })
     const put = spyOn(apiClient, 'put').mockImplementation(async () => {
-        content = original.replace('action: continue', 'action: stop')
-        etag = '"concurrent-oauth-rules"'
+        const concurrent = original.replace('action: continue', 'action: stop')
+        get.mockResolvedValue(configResponse(concurrent, '"concurrent-oauth-rules"'))
         throw Object.assign(new Error('config changed'), { status: 412 })
     })
     try {
@@ -589,14 +575,8 @@ const originalAliases = {
     'future-channel': [{ name: 'unknown-upstream', alias: 'unknown-public', future: { retain: true } }],
 }
 
-function aliasResponse(aliases: unknown, etag = '"initial-aliases"'): Awaited<ReturnType<typeof apiClient.getRaw>> {
-    return {
-        data: { 'oauth-model-alias': aliases },
-        headers: { etag },
-        status: 200,
-        statusText: 'OK',
-        config: { headers: new AxiosHeaders() },
-    }
+function aliasResponse(aliases: unknown, etag = '"initial-aliases"') {
+    return configResponse({ 'oauth-model-alias': aliases }, etag)
 }
 
 for (const mode of ['visual', 'source'] as const) {
@@ -813,13 +793,7 @@ test('OAuth exclusions wait for load and keep raw drafts on conditional save fai
     Object.assign(oauthScope, { markDraftChanged: sourceCallback(PAGE, 'markDraftChanged', oauthScope) })
     const get = spyOn(apiClient, 'getRaw')
         .mockRejectedValueOnce(new Error('initial read failed'))
-        .mockResolvedValue({
-            data: baseline,
-            headers: { etag: '"exclusions-v1"' },
-            status: 200,
-            statusText: 'OK',
-            config: { headers: new AxiosHeaders() },
-        })
+        .mockResolvedValue(configResponse(baseline, '"exclusions-v1"'))
     const validate = spyOn(apiClient, 'post').mockResolvedValue({ valid: true, errors: [], warnings: [] })
     const put = spyOn(apiClient, 'put').mockRejectedValue(Object.assign(new Error('rejected config'), { status: 422 }))
     try {
@@ -1506,16 +1480,12 @@ test('CI-01 source repair validates and sends the corrected YAML despite the pri
     scope.revisionStateRef.current.resetSource(original)
     expect(() => decodeVisualConfigYaml(original)).toThrow()
     const source = { ...scope, activeTab: 'source', visualParseError: 'duplicate YAML key', configFileApi }
-    const get = spyOn(apiClient, 'getRaw').mockImplementation(async () => ({
-        ...aliasResponse(undefined, '"fixture-revision"'),
-        data: encodeConfigYamlBytes(original).buffer,
-    }))
+    const get = spyOn(apiClient, 'getRaw').mockResolvedValue(
+        configResponse(encodeConfigYamlBytes(original).buffer, '"fixture-revision"')
+    )
     const validate = spyOn(apiClient, 'post').mockResolvedValue({ valid: true, errors: [], warnings: [] })
     const put = spyOn(apiClient, 'put').mockImplementation(async () => {
-        get.mockResolvedValue({
-            ...aliasResponse(undefined, '"saved-revision"'),
-            data: encodeConfigYamlBytes(repaired).buffer,
-        })
+        get.mockResolvedValue(configResponse(encodeConfigYamlBytes(repaired).buffer, '"saved-revision"'))
         return {} as never
     })
     try {

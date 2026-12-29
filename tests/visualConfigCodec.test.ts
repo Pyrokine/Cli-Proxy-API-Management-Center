@@ -456,12 +456,13 @@ describe('visual config YAML codec', () => {
             )
         ).toEqual({ port: 8317, debug: true })
         for (const enabled of [true, false]) {
+            const previous = !enabled
             const source = [
                 'port: 8317',
-                `ws-auth: ${!enabled}`,
+                `ws-auth: ${previous}`,
                 'quota-exceeded:',
-                `  switch-project: ${!enabled}`,
-                `  switch-preview-model: ${!enabled}`,
+                `  switch-project: ${previous}`,
+                `  switch-preview-model: ${previous}`,
                 '  antigravity-credits: true',
                 '',
             ].join('\n')
@@ -483,9 +484,9 @@ describe('visual config YAML codec', () => {
             })
             const restored = {
                 ...changed,
-                wsAuth: !enabled,
-                quotaSwitchProject: !enabled,
-                quotaSwitchPreviewModel: !enabled,
+                wsAuth: previous,
+                quotaSwitchProject: previous,
+                quotaSwitchPreviewModel: previous,
             }
             expect(areVisualConfigValuesEqual(restored, baseline.values)).toBe(true)
             expect(encodeVisualConfigYaml(source, restored, baseline.values, baseline.apiKeysStorage)).toBe(source)

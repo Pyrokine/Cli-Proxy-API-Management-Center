@@ -928,7 +928,7 @@ export function SystemPage() {
 
     useEffect(() => {
         fetchConfig().catch(() => {
-            // ignore
+            console.warn('Failed to load system configuration')
         })
     }, [fetchConfig])
 

@@ -345,13 +345,10 @@ describe('API key alias editor contracts', () => {
         const page = readFileSync(new URL('../src/pages/ConfigPage.tsx', import.meta.url), 'utf8')
         expectSourceToContain(
             page,
-            `configFileApi.scopedToAliases
+            `const encoding = latestSnapshot.encoding ? ([latestSnapshot.encoding] as const) : []
+            validation = configFileApi.scopedToAliases
                 ? await configFileApi.validateConfigYaml(nextMergedYaml)
-                : await configFileApi.validateConfigYaml(
-                    nextMergedYaml,
-                    latestServerYaml,
-                    ...(latestSnapshot.encoding ? ([latestSnapshot.encoding] as const) : [])
-                )`
+                : await configFileApi.validateConfigYaml(nextMergedYaml, latestServerYaml, ...encoding)`
         )
         expectSourceToContain(
             page,

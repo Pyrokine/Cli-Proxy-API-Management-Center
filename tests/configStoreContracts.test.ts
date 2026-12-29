@@ -88,6 +88,26 @@ describe('config section descriptors', () => {
         expect(state.cache.has('__full__')).toBe(false)
     })
 
+    test('full refresh drops removed sections but retains explicit false and zero values', async () => {
+        const read = spyOn(configApi, 'getConfig')
+            .mockResolvedValueOnce({ debug: true, proxyUrl: 'https://fixture.invalid' })
+            .mockResolvedValueOnce({ debug: false, requestRetry: 0 })
+        const { clearCache, fetchConfig } = useConfigStore.getState()
+        clearCache()
+        try {
+            await fetchConfig(undefined, true)
+            expect(await fetchConfig('proxy-url')).toBe('https://fixture.invalid')
+            await fetchConfig(undefined, true)
+            expect(await fetchConfig('proxy-url')).toBeUndefined()
+            expect(await fetchConfig('debug')).toBe(false)
+            expect(await fetchConfig('request-retry')).toBe(0)
+            expect(read).toHaveBeenCalledTimes(2)
+        } finally {
+            clearCache()
+            read.mockRestore()
+        }
+    })
+
     test('keeps list sections synchronized with the raw config', () => {
         const entries = [{ apiKey: 'masked-key', baseUrl: 'https://api.example.com' }]
         useConfigStore.setState({ config: { raw: {} }, cache: new Map(), loading: false, error: null })

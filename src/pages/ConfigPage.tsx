@@ -65,6 +65,8 @@ function apiErrorStatus(error: unknown): number | undefined {
     return typeof status === 'number' ? status : undefined
 }
 
+const SEARCH_ICON_SIZE = 16
+
 export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}) {
     const configFileApi: ConfigEditorApi = scope === 'model-aliases' ? oauthModelAliasEditorApi : fullConfigFileApi
     const { t } = useTranslation()
@@ -96,11 +98,10 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
 
     const requestedField = useMemo(() => {
         const field = new URLSearchParams(location.search).get('field')
-        if (
-            !field ||
-            (field === 'payloadReplaceRules' && !payloadReplaceAvailable) ||
-            !isYamlConfigFieldAvailable(yamlConfigField(field), serverFeatures)
-        ) {
+        if (!field || (field === 'payloadReplaceRules' && !payloadReplaceAvailable)) {
+            return undefined
+        }
+        if (!isYamlConfigFieldAvailable(yamlConfigField(field), serverFeatures)) {
             return undefined
         }
         return findConfigFieldById(field)
@@ -302,13 +303,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
     }, [isCurrentConnection])
 
     const getValidationErrorAction = (field: string) => {
-        if (
-            scope ||
-            activeTab !== 'visual' ||
-            disableControls ||
-            !payloadReplaceAvailable ||
-            !/^payload\.replace(?:$|\[\d+\](?:$|\.))/u.test(field)
-        ) {
+        const canJump = !scope && activeTab === 'visual' && !disableControls
+        if (!canJump || !payloadReplaceAvailable || !/^payload\.replace(?:$|\[\d+\](?:$|\.))/u.test(field)) {
             return undefined
         }
         const entry = findConfigFieldById('payloadReplaceRules')
@@ -388,12 +384,12 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 if (!isCurrentConnection() || !revisionStateRef.current.isCurrentRequest(request)) {
                     return
                 }
-                const message =
-                    configFileApi.scopedToAliases && apiErrorStatus(err) === 404
-                        ? i18n.t('oauth_model_alias.upgrade_required_desc')
-                        : err instanceof Error
-                          ? err.message
-                          : i18n.t('notification.refresh_failed')
+                let message: string
+                if (configFileApi.scopedToAliases && apiErrorStatus(err) === 404) {
+                    message = i18n.t('oauth_model_alias.upgrade_required_desc')
+                } else {
+                    message = err instanceof Error ? err.message : i18n.t('notification.refresh_failed')
+                }
                 setError(message)
                 if (configFileApi.scopedToAliases || (scope === 'oauth' && request.draftBaseRevision === 0)) {
                     setSaveNeedsReload(true)
@@ -502,13 +498,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             return
         }
         const prepared = preparedSaveRef.current
-        if (
-            disableControls ||
-            saveNeedsReload ||
-            !prepared ||
-            prepared.validationPassed === false ||
-            !revisionStateRef.current.matches(prepared.revision)
-        ) {
+        const blocked = disableControls || saveNeedsReload || prepared?.validationPassed === false
+        if (blocked || !prepared || !revisionStateRef.current.matches(prepared.revision)) {
             clearPreparedSave()
             return
         }
@@ -585,7 +576,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
             }
             void loadRuntimeInfo()
             if (!scope && deploymentSettingsAvailable) {
-                void useAuthStore
+                useAuthStore
                     .getState()
                     .refreshServerVersion()
                     .catch((error: unknown) => {
@@ -736,10 +727,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 typeof cleanupError === 'string' && cleanupError.trim()
                     ? t('config_management.cleanup_warning', { message: cleanupError.trim() })
                     : ''
-            if (
-                mutation?.result?.outcome !== 'rejected' &&
-                (mutation || status === undefined || status >= 500 || status === 408)
-            ) {
+            const uncertain = status === undefined || status >= 500 || status === 408
+            if (mutation?.result?.outcome !== 'rejected' && (mutation || uncertain)) {
                 clearPreparedSave()
                 if (cleanupWarning) {
                     showNotification(cleanupWarning, 'warning')
@@ -753,11 +742,11 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     }
                     setDiffOriginalYaml(latestSnapshot.content)
                     const data = (err as { data?: { error?: unknown } } | null)?.data
-                    const directorySyncFailed =
-                        status === 503 &&
-                        data?.error === 'config_directory_sync_failed' &&
+                    const replaced =
                         mutation?.result?.outcome === 'partial' &&
                         mutation.result.effects.some(effect => effect.kind === 'configuration.replaced')
+                    const directorySyncFailed =
+                        status === 503 && data?.error === 'config_directory_sync_failed' && replaced
                     if (directorySyncFailed || (status === 503 && data?.error === 'runtime_sync_failed')) {
                         revisionStateRef.current.acceptServerRevision()
                         revisionStateRef.current.resetSource(latestSnapshot.content)
@@ -854,9 +843,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 return
             }
 
-            let latestDocument: ReturnType<typeof parseDocument> | null = null
             if (origin !== 'source') {
-                latestDocument = parseDocument(activeConfigYaml(latestServerYaml))
+                const latestDocument = parseDocument(activeConfigYaml(latestServerYaml))
                 if (latestDocument.errors.length > 0) {
                     revisionStateRef.current.observeServerRevision()
                     setDiffOriginalYaml(latestServerYaml)
@@ -879,13 +867,10 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
 
             let validation
             try {
+                const encoding = latestSnapshot.encoding ? ([latestSnapshot.encoding] as const) : []
                 validation = configFileApi.scopedToAliases
                     ? await configFileApi.validateConfigYaml(nextMergedYaml)
-                    : await configFileApi.validateConfigYaml(
-                          nextMergedYaml,
-                          latestServerYaml,
-                          ...(latestSnapshot.encoding ? ([latestSnapshot.encoding] as const) : [])
-                      )
+                    : await configFileApi.validateConfigYaml(nextMergedYaml, latestServerYaml, ...encoding)
             } catch (validationError: unknown) {
                 if (!revisionStateRef.current.isCurrentRequest(request)) {
                     return
@@ -1054,7 +1039,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
 
     const openYamlSourceField = useCallback(
         (field: YamlConfigField) => {
-            if (!isCurrentConnection() || disableControls || loading || saving || saveNeedsReload) {
+            const blocked = loading || saving || saveNeedsReload
+            if (!isCurrentConnection() || disableControls || blocked) {
                 return
             }
             sourceFieldRef.current = field
@@ -1087,7 +1073,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                 openYamlSourceField(entry.sourceField)
                 return
             }
-            if (!scope && activeTab === 'source' && !entry.destination && !entry.path) {
+            const localField = !entry.destination && !entry.path
+            if (!scope && activeTab === 'source' && localField) {
                 if (handleTabChange('visual')) {
                     setFieldJumpRequest({ key: 'yaml-directory', entry })
                 }
@@ -1104,13 +1091,10 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
     )
 
     useEffect(() => {
-        if (
-            !isCurrentConnection() ||
-            !requestedField ||
-            loading ||
-            saving ||
-            (activeTab === 'visual' && visualParseError)
-        ) {
+        if (!requestedField || loading || saving) {
+            return
+        }
+        if (!isCurrentConnection() || (activeTab === 'visual' && visualParseError)) {
             return
         }
 
@@ -1189,7 +1173,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
 
     const executeSearch = (direction: 'next' | 'prev') => {
         const view = editorRef.current?.view
-        if (!searchQuery || !view || disableControls || loading || saving) {
+        if (!searchQuery || !view || searchUnavailable) {
             return
         }
         const match = findYamlSearchMatch(view.state, searchQuery, direction, searchResults !== null)
@@ -1274,7 +1258,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
     }
 
     const getStatusClass = () => {
-        if (error || saveNeedsReload || hasVisualModeError || hasVisualValidationErrors) {
+        const invalidVisual = hasVisualModeError || hasVisualValidationErrors
+        if (error || saveNeedsReload || invalidVisual) {
             return styles.error
         }
         if (isDirty) {
@@ -1287,7 +1272,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
     }
 
     const handleDiscard = useCallback(() => {
-        if (!isCurrentConnection() || loading || saving || saveNeedsReload || !isDirty) {
+        const blocked = loading || saving || saveNeedsReload
+        if (!isCurrentConnection() || blocked || !isDirty) {
             return
         }
         const revision = revisionStateRef.current.snapshot()
@@ -1345,14 +1331,15 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
         })
     }, [isCurrentConnection, isDirty, loadConfig, loadRuntimeInfo, showConfirmation, t])
 
-    const shouldShowFloatingActions =
-        isDirty ||
-        saving ||
-        loading ||
-        saveNeedsReload ||
-        Boolean(error) ||
-        hasVisualModeError ||
-        hasVisualValidationErrors
+    const shouldShowFloatingActions = [
+        isDirty,
+        saving,
+        loading,
+        saveNeedsReload,
+        error,
+        hasVisualModeError,
+        hasVisualValidationErrors,
+    ].some(Boolean)
 
     const searchUnavailable = disableControls || loading || saving
     const editingUnavailable = searchUnavailable || saveNeedsReload
@@ -1433,7 +1420,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                     {scope && (
                         <Button
                             variant="secondary"
-                            onClick={() => void navigate(scope === 'oauth' ? '/credentials' : '/models')}
+                            onClick={() => navigate(scope === 'oauth' ? '/credentials' : '/models')}
                         >
                             {t('common.back')}
                         </Button>
@@ -1475,7 +1462,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                         </div>
                     )}
 
-                    {activeTab === 'visual' ? (
+                    {activeTab === 'visual' && (
                         <VisualConfigEditor
                             values={visualValues}
                             scope={scope}
@@ -1501,7 +1488,8 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                             requestedFieldRequestKey={fieldJumpRequest?.key}
                             onChange={handleVisualChange}
                         />
-                    ) : (
+                    )}
+                    {activeTab === 'source' && (
                         <div className={styles.sourceWorkspace}>
                             <div className={styles.sourceToolbar}>
                                 <div className={styles.searchInputWrapper}>
@@ -1534,7 +1522,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                                                         defaultValue: '搜索',
                                                     })}
                                                 >
-                                                    <IconSearch size={16} />
+                                                    <IconSearch size={SEARCH_ICON_SIZE} />
                                                 </button>
                                             </div>
                                         }
@@ -1549,7 +1537,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                                         disabled={!searchResults?.total || searchUnavailable}
                                         title={t('config_management.search_prev', { defaultValue: '上一个' })}
                                     >
-                                        <IconChevronUp size={16} />
+                                        <IconChevronUp size={SEARCH_ICON_SIZE} />
                                     </Button>
                                     <Button
                                         variant="secondary"
@@ -1558,7 +1546,7 @@ export function ConfigPage({ scope }: { scope?: 'oauth' | 'model-aliases' } = {}
                                         disabled={!searchResults?.total || searchUnavailable}
                                         title={t('config_management.search_next', { defaultValue: '下一个' })}
                                     >
-                                        <IconChevronDown size={16} />
+                                        <IconChevronDown size={SEARCH_ICON_SIZE} />
                                     </Button>
                                 </div>
                             </div>

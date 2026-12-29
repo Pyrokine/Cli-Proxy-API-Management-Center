@@ -1310,7 +1310,9 @@ export function VisualConfigEditor({
                         event.preventDefault()
                         if (!isResultsOpen) {
                             setSearchOpen(true)
-                        } else if (searchResults.length > 0) {
+                            return
+                        }
+                        if (searchResults.length > 0) {
                             const step = event.key === 'ArrowDown' ? 1 : -1
                             setActiveResultIndex(
                                 (effectiveActiveIndex + step + searchResults.length) % searchResults.length

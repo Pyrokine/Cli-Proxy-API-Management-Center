@@ -685,12 +685,15 @@ export function listYamlConfigFields(states: Partial<Record<string, YamlConfigFi
     ]
 }
 
-export const isYamlConfigFieldAvailable = (field?: YamlConfigField, features?: ServerFeatureFlags): boolean =>
-    field?.requiredFeature === 'google_ultra_oauth'
-        ? typeof features?.google_ultra_oauth === 'boolean' && features.oauth_session_proxy !== false
-        : field?.requiredFeature
-          ? features?.[field.requiredFeature] === true
-          : !field?.deploymentSetting || features?.deployment_config_settings === true
+export const isYamlConfigFieldAvailable = (field?: YamlConfigField, features?: ServerFeatureFlags): boolean => {
+    if (field?.requiredFeature === 'google_ultra_oauth') {
+        return typeof features?.google_ultra_oauth === 'boolean' && features.oauth_session_proxy !== false
+    }
+    if (field?.requiredFeature) {
+        return features?.[field.requiredFeature] === true
+    }
+    return !field?.deploymentSetting || features?.deployment_config_settings === true
+}
 
 export const canEditYamlConfigField = (field: YamlConfigField, state?: YamlConfigFieldState): boolean => {
     if (field.editable !== true || state?.shared) {

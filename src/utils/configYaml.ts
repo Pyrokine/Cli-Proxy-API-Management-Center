@@ -3,19 +3,22 @@ import { parseAllDocuments, Parser } from 'yaml'
 
 export type ConfigYamlEncoding = 'utf-8' | 'utf-8-bom' | 'utf-16le' | 'utf-16be'
 
+function detectEncoding(bytes: Uint8Array): ConfigYamlEncoding {
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+        return 'utf-16le'
+    }
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+        return 'utf-16be'
+    }
+    return bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8-bom' : 'utf-8'
+}
+
 export function decodeConfigYamlBytes(data: ArrayBuffer | Uint8Array): {
     content: string
     encoding: ConfigYamlEncoding
 } {
-    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data)
-    const encoding =
-        bytes[0] === 0xff && bytes[1] === 0xfe
-            ? 'utf-16le'
-            : bytes[0] === 0xfe && bytes[1] === 0xff
-              ? 'utf-16be'
-              : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
-                ? 'utf-8-bom'
-                : 'utf-8'
+    const bytes = ArrayBuffer.isView(data) ? data : new Uint8Array(data)
+    const encoding = detectEncoding(bytes)
     return {
         content: new TextDecoder(encoding === 'utf-8-bom' ? 'utf-8' : encoding, {
             fatal: true,
@@ -33,12 +36,11 @@ export function encodeConfigYamlBytes(content: string, encoding: ConfigYamlEncod
     if (encoding === 'utf-8' || encoding === 'utf-8-bom') {
         return new TextEncoder().encode(source)
     }
-    const bytes = new Uint8Array(source.length * 2)
+    const bytes = new Uint8Array(source.length * Uint16Array.BYTES_PER_ELEMENT)
+    const view = new DataView(bytes.buffer)
+    const littleEndian = encoding === 'utf-16le'
     for (let index = 0; index < source.length; index++) {
-        const unit = source.charCodeAt(index)
-        const offset = index * 2
-        bytes[offset] = encoding === 'utf-16le' ? unit & 0xff : unit >>> 8
-        bytes[offset + 1] = encoding === 'utf-16le' ? unit >>> 8 : unit & 0xff
+        view.setUint16(index * Uint16Array.BYTES_PER_ELEMENT, source.charCodeAt(index), littleEndian)
     }
     return bytes
 }

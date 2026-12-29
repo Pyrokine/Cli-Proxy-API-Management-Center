@@ -63,14 +63,15 @@ describe('config field deep link', () => {
         }
     })
 
-    test('finds Redis usage retention by its YAML key, label and hint in every locale', () => {
-        const fieldId = 'redisUsageQueueRetentionSeconds'
-        expect(findConfigFieldById(fieldId)).toMatchObject({
-            fieldId,
-            sectionId: 'logging',
-            yamlKeys: ['redis-usage-queue-retention-seconds'],
-        })
-        for (const locale of ['en', 'zh-CN', 'zh-TW', 'ru'] as const) {
+    test.each(['en', 'zh-CN', 'zh-TW', 'ru'] as const)(
+        'finds Redis usage retention by key, label and hint in %s',
+        locale => {
+            const fieldId = 'redisUsageQueueRetentionSeconds'
+            expect(findConfigFieldById(fieldId)).toMatchObject({
+                fieldId,
+                sectionId: 'logging',
+                yamlKeys: ['redis-usage-queue-retention-seconds'],
+            })
             const translate = i18n.getFixedT(locale)
             const labelKey = 'config_management.visual.sections.system.redis_usage_retention'
             const hintKey = `${labelKey}_hint`
@@ -80,7 +81,7 @@ describe('config field deep link', () => {
                 expect(searchConfigFields(query, translate).some(entry => entry.fieldId === fieldId)).toBe(true)
             }
         }
-    })
+    )
 
     test('delivers the Redis field query through the actual page and editor callbacks', () => {
         const location = {
@@ -218,25 +219,25 @@ describe('credential weight routing link', () => {
     })
 })
 
-test('new source and model-exception controls follow strict advertised capabilities in every locale', () => {
-    const ids = [
-        'models-catalog-source',
-        'codex-models-catalog-source',
-        'devin-models-catalog-source',
-        'routing.session-affinity-rebind-on-models',
-    ]
-    for (const id of ids) {
-        const spec = yamlConfigField(id)!
-        expect(isYamlConfigFieldAvailable(spec, {})).toBe(false)
-        const features = { external_model_catalog_sources: true, session_affinity_rebind_on_models: true }
-        expect(isYamlConfigFieldAvailable(spec, features)).toBe(true)
-        expect(findConfigFieldById(id)).toBeDefined()
-        for (const locale of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
-            const translate = i18n.getFixedT(locale)
-            expect(searchConfigFields(id, translate, {}, false, false, features).length).toBeGreaterThan(0)
-            expect(searchConfigFields(id, translate, {}, false, false, {}).length).toBe(0)
-        }
+test.each([
+    'models-catalog-source',
+    'codex-models-catalog-source',
+    'devin-models-catalog-source',
+    'routing.session-affinity-rebind-on-models',
+] as const)('gates %s on server support in every locale', id => {
+    const spec = yamlConfigField(id)!
+    expect(isYamlConfigFieldAvailable(spec, {})).toBe(false)
+    const features = { external_model_catalog_sources: true, session_affinity_rebind_on_models: true }
+    expect(isYamlConfigFieldAvailable(spec, features)).toBe(true)
+    expect(findConfigFieldById(id)).toBeDefined()
+    for (const locale of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
+        const translate = i18n.getFixedT(locale)
+        expect(searchConfigFields(id, translate, {}, false, false, features).length).toBeGreaterThan(0)
+        expect(searchConfigFields(id, translate, {}, false, false, {}).length).toBe(0)
     }
+})
+
+test('keeps the obsolete streaming keepalive control out of the catalog and page', () => {
     expect(yamlConfigField('streaming.send-keepalive-before-ft')).toBeUndefined()
     expect(configPageSource).not.toContain('streaming_keepalive_before_ft')
 })

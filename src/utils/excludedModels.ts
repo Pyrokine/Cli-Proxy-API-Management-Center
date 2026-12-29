@@ -7,16 +7,12 @@ export function normalizeExcludedModelRules(values: Iterable<unknown>): string[]
     const result: string[] = []
 
     for (const value of values) {
-        if (typeof value !== 'string') {
-            continue
-        }
-        const rule = value.trim()
+        const rule = typeof value === 'string' ? value.trim() : ''
         const key = ruleKey(rule)
-        if (!key || seen.has(key)) {
-            continue
+        if (key && !seen.has(key)) {
+            seen.add(key)
+            result.push(rule)
         }
-        seen.add(key)
-        result.push(rule)
     }
 
     return result
@@ -37,6 +33,7 @@ export const parseExcludedModelsText = (text: string): string[] => normalizeExcl
 export const formatExcludedModelsText = (rules: readonly string[]): string =>
     normalizeExcludedModelRules(rules).join('\n')
 
+const MAX_WILDCARD_PATTERNS = 512
 const wildcardPatterns = new Map<string, RegExp>()
 
 export function matchesExcludedModelRule(rule: string, modelId: string): boolean {
@@ -56,7 +53,7 @@ export function matchesExcludedModelRule(rule: string, modelId: string): boolean
             .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
             .join('.*')
         pattern = new RegExp(`^${escaped}$`, 'i')
-        if (wildcardPatterns.size >= 512) {
+        if (wildcardPatterns.size >= MAX_WILDCARD_PATTERNS) {
             wildcardPatterns.clear()
         }
         wildcardPatterns.set(normalizedRule, pattern)

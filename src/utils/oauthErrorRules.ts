@@ -57,13 +57,13 @@ export function keepOAuthErrorRuleScalars(doc: YamlDocument, root: unknown) {
     }
     doc.schema.tags = doc.schema.tags.map(tag => {
         const write = tag.stringify
-        return write
-            ? {
-                  ...tag,
-                  stringify: (node, ...args) =>
-                      isScalar(node) && literals.has(node) ? node.source! : write(node, ...args),
-              }
-            : tag
+        if (!write) {
+            return tag
+        }
+        return {
+            ...tag,
+            stringify: (node, ...args) => (isScalar(node) && literals.has(node) ? node.source! : write(node, ...args)),
+        }
     })
 }
 
@@ -71,6 +71,34 @@ function parseRules(text: string) {
     const doc = parseDocument(text, { intAsBigInt: true })
     keepOAuthErrorRuleScalars(doc, doc.contents)
     return doc
+}
+
+function readTerms(list: unknown): string[] | undefined {
+    if (!isSeq(list) || list.tag) {
+        return undefined
+    }
+    const terms: string[] = []
+    for (const term of list.items) {
+        if (!isScalar(term) || term.tag || term.value === null) {
+            return
+        }
+        terms.push(typeof term.value === 'string' ? term.value : (term.source ?? String(term.value)))
+    }
+    return terms
+}
+
+function ruleStatus(status: unknown): number | undefined {
+    if (!isScalar(status) || status.tag) {
+        return undefined
+    }
+    if (typeof status.value === 'number') {
+        return status.value
+    }
+    if (typeof status.value !== 'bigint' || /^[+-]?0[0-7]+$/.test(status.source ?? '')) {
+        return undefined
+    }
+    const value = Number(status.value)
+    return Number.isSafeInteger(value) ? value : undefined
 }
 
 function readRule(node: unknown): OAuthErrorRuleRow | undefined {
@@ -84,6 +112,7 @@ function readRule(node: unknown): OAuthErrorRuleRow | undefined {
                 shared = true
                 return visit.BREAK
             }
+            return undefined
         },
     })
     if (shared) {
@@ -93,16 +122,11 @@ function readRule(node: unknown): OAuthErrorRuleRow | undefined {
     const rule: RequestScopedErrorRule = {}
     const status = node.get('status', true)
     if (status !== undefined) {
-        if (
-            !isScalar(status) ||
-            status.tag ||
-            (typeof status.value !== 'number' && typeof status.value !== 'bigint') ||
-            (typeof status.value === 'bigint' &&
-                (!Number.isSafeInteger(Number(status.value)) || /^[+-]?0[0-7]+$/.test(status.source ?? '')))
-        ) {
+        const value = ruleStatus(status)
+        if (value === undefined) {
             return
         }
-        rule.status = Number(status.value)
+        rule.status = value
     }
     const action = node.get('action', true)
     if (action !== undefined) {
@@ -113,27 +137,23 @@ function readRule(node: unknown): OAuthErrorRuleRow | undefined {
     }
     for (const [key, field] of CONDITION_KEYS) {
         const list = node.get(key, true)
-        if (list === undefined) {
-            continue
-        }
-        if (!isSeq(list) || list.tag) {
-            return
-        }
-        const terms: string[] = []
-        for (const term of list.items) {
-            if (!isScalar(term) || term.tag || term.value === null) {
+        if (list !== undefined) {
+            const terms = readTerms(list)
+            if (!terms) {
                 return
             }
-            terms.push(typeof term.value === 'string' ? term.value : (term.source ?? String(term.value)))
+            rule[field] = terms
         }
-        rule[field] = terms
     }
     return { node, rule }
 }
 
 export function readOAuthErrorRuleGroups(doc: YamlDocument): Map<string, OAuthErrorRuleGroup> | undefined {
     const root = doc.contents
-    if (doc.errors.length || isAlias(root) || root?.anchor || root?.tag) {
+    if (doc.errors.length || isAlias(root)) {
+        return
+    }
+    if (root?.anchor || root?.tag) {
         return
     }
     const groups = new Map<string, OAuthErrorRuleGroup>()
@@ -145,7 +165,10 @@ export function readOAuthErrorRuleGroups(doc: YamlDocument): Map<string, OAuthEr
     }
     const channels = new Set<string>()
     for (const { key, value } of root.items) {
-        if (!isScalar(key) || typeof key.value !== 'string' || key.anchor || key.tag || key.value === '<<') {
+        if (!isScalar(key) || typeof key.value !== 'string') {
+            return
+        }
+        if (key.anchor || key.tag || key.value === '<<') {
             return
         }
         const channel = key.value.trim().toLowerCase()
@@ -168,6 +191,19 @@ export function readOAuthErrorRuleGroups(doc: YamlDocument): Map<string, OAuthEr
     return groups
 }
 
+function ruleProblem(rule: RequestScopedErrorRule, original?: RequestScopedErrorRule) {
+    const match = [...(rule.match ?? []), ...(rule.matchRegex ?? [])]
+    const missing =
+        !match.some(term => term.trim()) ||
+        CONDITION_KEYS.some(([, field]) =>
+            rule[field]?.some((term, i) => !term.trim() && original?.[field]?.[i] !== term)
+        )
+    const key = getRequestScopedErrorsValidationKey([rule], original ? [original] : undefined)
+    return key === 'ai_providers.error_rules_invalid_match' || (!key && missing)
+        ? `${VALIDATION}.oauth_error_rules_match`
+        : key
+}
+
 export function getOAuthErrorRuleIssues(text: string, baseline?: string): OAuthErrorRuleIssue[] {
     if (text === baseline) {
         return []
@@ -186,7 +222,8 @@ export function getOAuthErrorRuleIssues(text: string, baseline?: string): OAuthE
     for (const channel of new Set([...current.keys(), ...previous.keys()])) {
         const oldGroup = previous.get(channel)
         const group = current.get(channel)
-        if ((oldGroup && !oldGroup.rows) || (group && !group.rows)) {
+        const sourceOnly = [oldGroup, group].some(entry => entry && !entry.rows)
+        if (sourceOnly) {
             if (signature(oldGroup?.node, before) !== signature(group?.node, after)) {
                 issues.push({
                     ...shape,
@@ -211,17 +248,7 @@ export function getOAuthErrorRuleIssues(text: string, baseline?: string): OAuthE
         for (const [index, { rule, number }] of changed.entries()) {
             // Consume identical rows before assigning the remaining source positions within this group.
             const original = originals.length === changed.length ? originals[index]?.rule : undefined
-            const match = [...(rule.match ?? []), ...(rule.matchRegex ?? [])]
-            const missing =
-                !match.some(term => term.trim()) ||
-                CONDITION_KEYS.some(([, field]) =>
-                    rule[field]?.some((term, i) => !term.trim() && original?.[field]?.[i] !== term)
-                )
-            const key = getRequestScopedErrorsValidationKey([rule], original ? [original] : undefined)
-            const problem =
-                key === 'ai_providers.error_rules_invalid_match' || (!key && missing)
-                    ? `${VALIDATION}.oauth_error_rules_match`
-                    : key
+            const problem = ruleProblem(rule, original)
             if (problem) {
                 issues.push({ code: 'oauth_error_rules_invalid', key: problem, channel, number })
             }

@@ -557,21 +557,19 @@ test('new rule validation respects defaults, rejects invalid edits and retains u
             getVisualConfigValidationErrors({ ...DEFAULT_VISUAL_VALUES, oauthSettingsText: text }).oauthSettingsText
         ).toBe('oauth_settings_invalid')
     }
-    for (const context of ['1.5', '9007199254740992']) {
+    for (const [context, expected] of [
+        ['1.5', 'oauth_settings_integer'],
+        ['9007199254740992', 'oauth_settings_integer'],
+        ['0', undefined],
+        ['-1', undefined],
+        ['1048576', undefined],
+    ] as const) {
         expect(
             getVisualConfigValidationErrors({
                 ...DEFAULT_VISUAL_VALUES,
                 oauthSettingsText: `codex: [{name: model, max-context-length: ${context}}]`,
             }).oauthSettingsText
-        ).toBe('oauth_settings_integer')
-    }
-    for (const context of ['0', '-1', '1048576']) {
-        expect(
-            getVisualConfigValidationErrors({
-                ...DEFAULT_VISUAL_VALUES,
-                oauthSettingsText: `codex: [{name: model, max-context-length: ${context}}]`,
-            }).oauthSettingsText
-        ).toBeUndefined()
+        ).toBe(expected)
     }
     for (const rule of [
         '{status: 0, match: [x], action: stop}',
@@ -609,22 +607,22 @@ test('all eight field terms reach registered configuration search targets and th
     for (const field of ['clientCodexEnableApplyPatch', 'oauthSettingsText', 'oauthRequestScopedErrorsText'] as const) {
         expect(getVisualConfigSectionId(field)).toBe('advanced')
     }
-    for (const language of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
-        const data = translations[language]
-        const labels = data.config_management.visual.sections.advanced
-        for (const key of [
-            'client_apply_patch',
-            'client_apply_patch_hint',
-            'oauth_settings_title',
-            'oauth_settings_hint',
-            'oauth_settings_name',
-            'oauth_settings_alias',
-            'oauth_settings_context',
-            'oauth_errors_title',
-            'oauth_errors_hint',
-        ] as const) {
-            expect(labels[key]).toBeTruthy()
-        }
+})
+
+test.each(['en', 'ru', 'zh-CN', 'zh-TW'] as const)('labels advanced OAuth fields in %s', language => {
+    const labels = translations[language].config_management.visual.sections.advanced
+    for (const key of [
+        'client_apply_patch',
+        'client_apply_patch_hint',
+        'oauth_settings_title',
+        'oauth_settings_hint',
+        'oauth_settings_name',
+        'oauth_settings_alias',
+        'oauth_settings_context',
+        'oauth_errors_title',
+        'oauth_errors_hint',
+    ] as const) {
+        expect(labels[key]).toBeTruthy()
     }
 })
 
@@ -635,49 +633,38 @@ test('OAuth controls edit alias metadata while preserving unknown fields and sib
         'OtherPublic}]\nunrelated: keep\n'
     const decoded = decodeVisualConfigYaml(source)
     let value = decoded.values.oauthModelAliasText
+    const render = (scope?: Record<string, unknown>) =>
+        editor(
+            {
+                kind: 'aliases',
+                value,
+                disabled: false,
+                onChange: text => {
+                    value = text
+                },
+            },
+            '',
+            scope
+        )
     for (const [field, next] of [
         ['oauth_alias_name', 'Changed'],
         ['oauth_alias_alias', 'ChangedPublic'],
     ]) {
-        const tree = editor({
-            kind: 'aliases',
-            value,
-            disabled: false,
-            onChange: text => {
-                value = text
-            },
-        })
         const input = find(
-            tree,
+            render(),
             node => node.type === Input && node.props.label === `config_management.visual.sections.advanced.${field}`
         )
         ;(input.props.onChange as (event: unknown) => void)({ target: { value: next } })
     }
-    let tree = editor({
-        kind: 'aliases',
-        value,
-        disabled: false,
-        onChange: text => {
-            value = text
-        },
-    })
     const displayName = find(
-        tree,
+        render(),
         node => node.type === Input && node.props.label === 'ai_providers.model_display_name_label'
     )
     expect(displayName.props.value).toBe('Current name')
     ;(displayName.props.onChange as (event: unknown) => void)({ target: { value: 'Shown name' } })
     for (const label of ['oauth_model_alias.alias_fork_label', 'ai_providers.model_force_mapping_label']) {
-        tree = editor({
-            kind: 'aliases',
-            value,
-            disabled: false,
-            onChange: text => {
-                value = text
-            },
-        })
         const field = find(
-            tree,
+            render(),
             node => node.type === 'label' && Array.isArray(node.props.children) && node.props.children.includes(label)
         )
         const checkbox = find(field.props.children as ReactNode, node => node.type === 'input')
@@ -700,24 +687,13 @@ test('OAuth controls edit alias metadata while preserving unknown fields and sib
     expect(saved['oauth-model-alias'].claude).toEqual([{ name: 'Other', alias: 'OtherPublic' }])
     expect(saved.unrelated).toBe('keep')
     const removals: Array<{ onConfirm: () => void }> = []
-    tree = editor(
-        {
-            kind: 'aliases',
-            value,
-            disabled: false,
-            onChange: text => {
-                value = text
-            },
-        },
-        '',
-        {
-            useNotificationStore: () => ({
-                showConfirmation: (action: { onConfirm: () => void }) => removals.push(action),
-                showNotification: noop,
-            }),
-        }
-    )
-    const remove = find(tree, node => node.type === Button && node.props.children === 'common.delete')
+    const removalTree = render({
+        useNotificationStore: () => ({
+            showConfirmation: (action: { onConfirm: () => void }) => removals.push(action),
+            showNotification: noop,
+        }),
+    })
+    const remove = find(removalTree, node => node.type === Button && node.props.children === 'common.delete')
     ;(remove.props.onClick as () => void)()
     expect(parse(value).codex).toHaveLength(1)
     removals[0].onConfirm()
@@ -1179,21 +1155,18 @@ test('OAuth alias rename updates each provider once and preserves metadata and c
         disabled: false,
         onChange: value => changes.push(value),
     }
-    let tree = editor(props, '', scope)
+    const renameInput = () => {
+        const modal = find(editor(props, '', scope), node => node.type === Modal && node.props.open === true)
+        return find(modal.props.children as ReactNode, node => node.type === Input)
+    }
     const rename = find(
-        tree,
+        editor(props, '', scope),
         node =>
             node.type === Button && node.props['aria-label'] === 'oauth_model_alias.diagram_rename_alias_title: Public'
     )
     ;(rename.props.onClick as () => void)()
-    tree = editor(props, '', scope)
-    let modal = find(tree, node => node.type === Modal && node.props.open === true)
-    const input = find(modal.props.children as ReactNode, node => node.type === Input)
-    ;(input.props.onChange as (event: unknown) => void)({ target: { value: 'Renamed' } })
-    tree = editor(props, '', scope)
-    modal = find(tree, node => node.type === Modal && node.props.open === true)
-    const renamed = find(modal.props.children as ReactNode, node => node.type === Input)
-    ;(renamed.props.onKeyDown as (event: unknown) => void)({ key: 'Enter' })
+    ;(renameInput().props.onChange as (event: unknown) => void)({ target: { value: 'Renamed' } })
+    ;(renameInput().props.onKeyDown as (event: unknown) => void)({ key: 'Enter' })
     expect(changes).toHaveLength(1)
     expect(parse(changes[0], { intAsBigInt: true }).codex[0]).toMatchObject({
         name: 'First',
@@ -1209,13 +1182,13 @@ test('OAuth alias rename updates each provider once and preserves metadata and c
     ])
     expect(changes[0]).toContain('# retain alias comment')
     expect(dialog.current).toBeNull()
-    tree = editor({ ...props, value: changes[0] }, '', scope)
+    const tree = editor({ ...props, value: changes[0] }, '', scope)
     const nextButton = find(
         tree,
         node =>
             node.type === Button && node.props['aria-label'] === 'oauth_model_alias.diagram_rename_alias_title: Renamed'
     )
-    modal = find(tree, node => node.type === Modal)
+    const modal = find(tree, node => node.type === Modal)
     expect(modal.props.returnFocusId).toBe(nextButton.props.id)
     const baseline =
         'port: 8317\nunrelated: keep\noauth-model-alias:\n' +

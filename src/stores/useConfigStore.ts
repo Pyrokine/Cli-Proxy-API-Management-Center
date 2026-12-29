@@ -7,6 +7,7 @@ import { configApi } from '@/services/api/config'
 import type { Config } from '@/types'
 import type { RawConfigSection } from '@/types/config'
 import { getCacheExpiryMs } from '@/utils/constants'
+import { getErrorMessage } from '@/utils/helpers'
 import { create } from 'zustand'
 
 interface ConfigCache {
@@ -84,6 +85,19 @@ const SECTION_KEYS = Object.keys(CONFIG_SECTION_DESCRIPTORS) as RawConfigSection
 const extractSectionValue = (config: Config | null, section?: RawConfigSection) =>
     config && section ? CONFIG_SECTION_DESCRIPTORS[section].get(config) : undefined
 
+function buildConfigCache(data: Config) {
+    const timestamp = Date.now()
+    const cache = new Map<string, ConfigCache>()
+    cache.set('__full__', { data, timestamp })
+    for (const key of SECTION_KEYS) {
+        const value = extractSectionValue(data, key)
+        if (value !== undefined) {
+            cache.set(key, { data: value, timestamp })
+        }
+    }
+    return cache
+}
+
 export const useConfigStore = create<ConfigState>((set, get) => ({
     config: null,
     cache: new Map(),
@@ -124,37 +138,18 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
             const requestPromise = configApi.getConfig()
             inFlightConfigRequest = { id: requestId, promise: requestPromise }
             const data = await requestPromise
-            const now = Date.now()
 
             // 如果在请求过程中连接已被切换/登出，
             // 则忽略旧请求的结果，避免覆盖新会话的状态
-            if (requestId !== configRequestToken) {
-                return section ? extractSectionValue(data, section) : data
+            if (requestId === configRequestToken) {
+                set({ config: data, cache: buildConfigCache(data), loading: false })
             }
-
-            // 更新缓存
-            const newCache = new Map(cache)
-            newCache.set('__full__', { data, timestamp: now })
-            SECTION_KEYS.forEach(key => {
-                const value = extractSectionValue(data, key)
-                if (value !== undefined) {
-                    newCache.set(key, { data: value, timestamp: now })
-                }
-            })
-
-            set({
-                config: data,
-                cache: newCache,
-                loading: false,
-            })
 
             return section ? extractSectionValue(data, section) : data
         } catch (error: unknown) {
-            const message =
-                error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to fetch config'
             if (requestId === configRequestToken) {
                 set({
-                    error: message || 'Failed to fetch config',
+                    error: getErrorMessage(error) || 'Failed to fetch config',
                     loading: false,
                 })
             }

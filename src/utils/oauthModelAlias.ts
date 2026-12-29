@@ -1,4 +1,5 @@
 import type { VisualConfigValidationErrorCode } from '@/types/visualConfig'
+import { isRecord } from '@/utils/helpers'
 import type { TFunction } from 'i18next'
 import { parse as parseYaml } from 'yaml'
 
@@ -45,16 +46,42 @@ export function getOAuthModelAliasError(text: string): VisualConfigValidationErr
     return getOAuthModelAliasIssues(value)[0]?.key
 }
 
+function checkAliasCycles(
+    edges: Map<string, { name: string; row: number }>,
+    channel: string,
+    issues: OAuthAliasIssue[]
+) {
+    const resolved = new Set<string>()
+    for (const alias of edges.keys()) {
+        const path = new Set<string>()
+        let current = alias
+        for (let edge = edges.get(current); edge && !resolved.has(current); edge = edges.get(current)) {
+            if (path.has(current)) {
+                const start = current
+                do {
+                    const member = edges.get(current)!
+                    issues.push({ key: 'oauth_alias_cycle', channel, row: member.row, fields: ['name', 'alias'] })
+                    current = member.name
+                } while (current !== start)
+                break
+            }
+            path.add(current)
+            current = edge.name
+        }
+        path.forEach(node => resolved.add(node))
+    }
+}
+
 export function getOAuthModelAliasIssues(value: unknown): OAuthAliasIssue[] {
     if (value === null) {
         return []
     }
-    if (typeof value !== 'object' || Array.isArray(value)) {
+    if (!isRecord(value)) {
         return [{ key: 'oauth_alias_invalid' }]
     }
     const issues: OAuthAliasIssue[] = []
     const channels = new Set<string>()
-    for (const [channel, rows] of Object.entries(value as Record<string, unknown>)) {
+    for (const [channel, rows] of Object.entries(value)) {
         const channelKey = channel.trim().toLowerCase()
         if (!channelKey || channels.has(channelKey) || !Array.isArray(rows)) {
             issues.push({ key: 'oauth_alias_invalid', channel })
@@ -64,21 +91,15 @@ export function getOAuthModelAliasIssues(value: unknown): OAuthAliasIssue[] {
         const edges = new Map<string, { name: string; row: number }>()
         rows.forEach((entry: unknown, index) => {
             const row = index + 1
-            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            if (!isRecord(entry)) {
                 issues.push({ key: 'oauth_alias_invalid', channel, row })
                 return
             }
-            const item = entry as Record<string, unknown>
+            const item = entry
             const name = typeof item.name === 'string' ? modelKey(item.name) : ''
             const alias = typeof item.alias === 'string' ? modelKey(item.alias) : ''
-            if (!name || !alias) {
-                const fields: AliasField[] = []
-                if (!name) {
-                    fields.push('name')
-                }
-                if (!alias) {
-                    fields.push('alias')
-                }
+            const fields = (['name', 'alias'] as const).filter(field => !(field === 'name' ? name : alias))
+            if (fields.length) {
                 issues.push({ key: 'oauth_alias_empty', channel, row, fields })
                 return
             }
@@ -102,25 +123,7 @@ export function getOAuthModelAliasIssues(value: unknown): OAuthAliasIssue[] {
             }
             edges.set(alias, { name, row })
         })
-        const resolved = new Set<string>()
-        for (const alias of edges.keys()) {
-            const path = new Set<string>()
-            let current = alias
-            for (let edge = edges.get(current); edge && !resolved.has(current); edge = edges.get(current)) {
-                if (path.has(current)) {
-                    const start = current
-                    do {
-                        const member = edges.get(current)!
-                        issues.push({ key: 'oauth_alias_cycle', channel, row: member.row, fields: ['name', 'alias'] })
-                        current = member.name
-                    } while (current !== start)
-                    break
-                }
-                path.add(current)
-                current = edge.name
-            }
-            path.forEach(node => resolved.add(node))
-        }
+        checkAliasCycles(edges, channel, issues)
     }
     return issues
 }

@@ -11,18 +11,12 @@ import type {
 import type { Config, ImageArtifactCacheConfig, PluginsConfig, RemoteManagementConfig } from '@/types/config'
 import { readRequestScopedErrorRule } from '@/utils/credentialOverrides'
 import { readCredentialWeight } from '@/utils/credentialWeight'
+import { normalizeExcludedModelRules } from '@/utils/excludedModels'
 import { buildHeaderObject } from '@/utils/headers'
+import { isRecord } from '@/utils/helpers'
 import { normalizeModelMetadataFromManagement } from '@/utils/modelMetadata'
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
-
-const normalizeBoolean = (value: unknown): boolean | undefined => {
-    if (value === undefined || value === null) {
-        return undefined
-    }
-    return typeof value === 'boolean' ? value : undefined
-}
+const normalizeBoolean = (value: unknown): boolean | undefined => (typeof value === 'boolean' ? value : undefined)
 
 const normalizeNumber = (value: unknown, min?: number): number | undefined => {
     if (value === undefined || value === null) {
@@ -47,9 +41,6 @@ const normalizeModelAliases = (models: unknown): ModelAlias[] => {
     }
     return models
         .map(item => {
-            if (item === undefined || item === null) {
-                return null
-            }
             if (typeof item === 'string') {
                 const trimmed = item.trim()
                 return trimmed ? ({ name: trimmed } satisfies ModelAlias) : null
@@ -95,24 +86,10 @@ const normalizeHeaders = (headers: unknown) => {
 }
 
 const normalizeExcludedModels = (input: unknown): string[] => {
-    const rawList = Array.isArray(input) ? input : typeof input === 'string' ? input.split(/[\n,]/) : []
-    const seen = new Set<string>()
-    const normalized: string[] = []
-
-    rawList.forEach(item => {
-        const trimmed = String(item ?? '').trim()
-        if (!trimmed) {
-            return
-        }
-        const key = trimmed.toLowerCase()
-        if (seen.has(key)) {
-            return
-        }
-        seen.add(key)
-        normalized.push(trimmed)
-    })
-
-    return normalized
+    if (typeof input === 'string') {
+        return normalizeExcludedModelRules(input.split(/[\n,]/))
+    }
+    return Array.isArray(input) ? normalizeExcludedModelRules(input.map(item => String(item ?? ''))) : []
 }
 
 const normalizePrefix = (value: unknown): string | undefined => {
@@ -136,13 +113,13 @@ const normalizeCredentialOverrides = (record: Record<string, unknown> | null): C
     const overrides: CredentialOverrides = {}
     const cooling = record?.['disable-cooling']
     const retry = record?.['request-retry']
-    if (cooling !== undefined && cooling !== null) {
+    if (cooling != null) {
         if (typeof cooling !== 'boolean') {
             throw new Error('disable-cooling must be a boolean')
         }
         overrides.disableCooling = cooling
     }
-    if (retry !== undefined && retry !== null) {
+    if (retry != null) {
         if (typeof retry !== 'number' || !Number.isSafeInteger(retry)) {
             throw new Error('request-retry must be a safe integer')
         }
@@ -158,17 +135,16 @@ const normalizeRequestScopedErrors = (value: unknown): RequestScopedErrorRule[] 
     if (!Array.isArray(value)) {
         throw new Error('request-scoped-errors must be an array')
     }
+    const validPatterns = (patterns: unknown) =>
+        patterns === undefined || (Array.isArray(patterns) && patterns.every(entry => typeof entry === 'string'))
     return value.map(rule => {
-        if (
-            !isRecord(rule) ||
-            (rule.status !== undefined && (typeof rule.status !== 'number' || !Number.isSafeInteger(rule.status))) ||
-            (rule.match !== undefined &&
-                (!Array.isArray(rule.match) || !rule.match.every(entry => typeof entry === 'string'))) ||
-            (rule['match-regexr'] !== undefined &&
-                (!Array.isArray(rule['match-regexr']) ||
-                    !rule['match-regexr'].every(entry => typeof entry === 'string'))) ||
-            (rule.action !== undefined && typeof rule.action !== 'string')
-        ) {
+        if (!isRecord(rule)) {
+            throw new Error('Invalid request-scoped-errors rule')
+        }
+        const validStatus = rule.status === undefined || Number.isSafeInteger(rule.status)
+        const validAction = rule.action === undefined || typeof rule.action === 'string'
+        const validMatch = validPatterns(rule.match) && validPatterns(rule['match-regexr'])
+        if (!(validStatus && validAction && validMatch)) {
             throw new Error('Invalid request-scoped-errors rule')
         }
         return readRequestScopedErrorRule({
@@ -647,15 +623,7 @@ function normalizeNumericConfigScalar(value: unknown): number | undefined {
     return normalizeNumber(value)
 }
 
-/**
- * 规范化 /config 返回值
- */
-export const normalizeConfigResponse = (raw: unknown): Config => {
-    const config: Config = { raw: isRecord(raw) ? raw : {} }
-    if (!isRecord(raw)) {
-        return config
-    }
-
+function readGoogleUltraConfig(config: Config, raw: Record<string, unknown>) {
     if ('google-ultra' in raw) {
         const ultra = raw['google-ultra']
         const safeRaw = { ...raw }
@@ -669,14 +637,9 @@ export const normalizeConfigResponse = (raw: unknown): Config => {
         }
         config.raw = safeRaw
     }
-    config.debug = normalizeBoolean(raw.debug)
-    const proxyUrl = raw['proxy-url']
-    config.proxyUrl = proxyUrl == null ? undefined : String(proxyUrl)
-    const requestRetry = normalizeNumericConfigScalar(raw['request-retry'])
-    if (requestRetry !== undefined) {
-        config.requestRetry = requestRetry
-    }
+}
 
+function readQuotaConfig(config: Config, raw: Record<string, unknown>) {
     const quota = raw['quota-exceeded']
     if (isRecord(quota)) {
         config.quotaExceeded = {
@@ -691,20 +654,18 @@ export const normalizeConfigResponse = (raw: unknown): Config => {
         const enabled = normalizeBoolean(quotaRefresh.enabled)
         const interval = normalizeNumber(quotaRefresh.interval, 0)
         const maxInterval = normalizeNumber(quotaRefresh['max-interval'], 0)
-        if (enabled !== undefined || interval !== undefined || maxInterval !== undefined) {
-            config.quotaRefresh = {}
-            if (enabled !== undefined) {
-                config.quotaRefresh.enabled = enabled
-            }
-            if (interval !== undefined) {
-                config.quotaRefresh.interval = interval
-            }
-            if (maxInterval !== undefined) {
-                config.quotaRefresh.maxInterval = maxInterval
-            }
+        const refresh = {
+            ...(enabled !== undefined && { enabled }),
+            ...(interval !== undefined && { interval }),
+            ...(maxInterval !== undefined && { maxInterval }),
+        }
+        if (Object.keys(refresh).length) {
+            config.quotaRefresh = refresh
         }
     }
+}
 
+function readUsageConfig(config: Config, raw: Record<string, unknown>) {
     config.usageStatisticsEnabled = normalizeBoolean(raw['usage-statistics-enabled'])
     config.requestLog = normalizeBoolean(raw['request-log'])
     config.loggingToFile = normalizeBoolean(raw['logging-to-file'])
@@ -721,24 +682,22 @@ export const normalizeConfigResponse = (raw: unknown): Config => {
         const days = normalizeNumber(usageRetention.days, 0)
         const maxDbSizeMb = normalizeNumber(usageRetention['max-db-size-mb'], 0)
         const warningThresholdPct = normalizeNumber(usageRetention['warning-threshold-pct'], 0)
-        if (days !== undefined || maxDbSizeMb !== undefined || warningThresholdPct !== undefined) {
-            config.usageRetention = {}
-            if (days !== undefined) {
-                config.usageRetention.days = days
-            }
-            if (maxDbSizeMb !== undefined) {
-                config.usageRetention.maxDbSizeMb = maxDbSizeMb
-            }
-            if (warningThresholdPct !== undefined) {
-                config.usageRetention.warningThresholdPct = warningThresholdPct
-            }
+        const retention = {
+            ...(days !== undefined && { days }),
+            ...(maxDbSizeMb !== undefined && { maxDbSizeMb }),
+            ...(warningThresholdPct !== undefined && { warningThresholdPct }),
+        }
+        if (Object.keys(retention).length) {
+            config.usageRetention = retention
         }
     }
     const imageArtifactCache = normalizeImageArtifactCacheConfig(raw['image-artifact-cache'])
     if (imageArtifactCache) {
         config.imageArtifactCache = imageArtifactCache
     }
+}
 
+function readRoutingConfig(config: Config, raw: Record<string, unknown>) {
     config.wsAuth = normalizeBoolean(raw['ws-auth'])
     config.forceModelPrefix = normalizeBoolean(raw['force-model-prefix'])
     const routing = raw.routing
@@ -754,6 +713,9 @@ export const normalizeConfigResponse = (raw: unknown): Config => {
     if (typeof sessionAffinityTtl === 'string' && sessionAffinityTtl.trim()) {
         config.routingSessionAffinityTTL = sessionAffinityTtl.trim()
     }
+}
+
+function readProviderConfig(config: Config, raw: Record<string, unknown>) {
     const apiKeysRaw = raw['api-keys']
     if (Array.isArray(apiKeysRaw)) {
         config.apiKeys = apiKeysRaw.map(String).filter(key => key.trim() !== '')
@@ -768,32 +730,19 @@ export const normalizeConfigResponse = (raw: unknown): Config => {
     if (Array.isArray(interactionsList)) {
         config.interactionsApiKeys = interactionsList.map(normalizeGeminiKeyConfig).filter(Boolean) as GeminiKeyConfig[]
     }
-
-    const codexList = raw['codex-api-key']
-    if (Array.isArray(codexList)) {
-        config.codexApiKeys = codexList.map(normalizeProviderKeyConfig).filter(Boolean) as ProviderKeyConfig[]
+    const providerKeys = {
+        codexApiKeys: 'codex-api-key',
+        claudeApiKeys: 'claude-api-key',
+        metaApiKeys: 'meta-api-key',
+        xaiApiKeys: 'xai-api-key',
+        vertexApiKeys: 'vertex-api-key',
+    } as const
+    for (const field of Object.keys(providerKeys) as Array<keyof typeof providerKeys>) {
+        const list = raw[providerKeys[field]]
+        if (Array.isArray(list)) {
+            config[field] = list.map(normalizeProviderKeyConfig).filter(entry => entry !== null)
+        }
     }
-
-    const claudeList = raw['claude-api-key']
-    if (Array.isArray(claudeList)) {
-        config.claudeApiKeys = claudeList.map(normalizeProviderKeyConfig).filter(Boolean) as ProviderKeyConfig[]
-    }
-
-    const metaList = raw['meta-api-key']
-    if (Array.isArray(metaList)) {
-        config.metaApiKeys = metaList.map(normalizeProviderKeyConfig).filter(Boolean) as ProviderKeyConfig[]
-    }
-
-    const xaiList = raw['xai-api-key']
-    if (Array.isArray(xaiList)) {
-        config.xaiApiKeys = xaiList.map(normalizeProviderKeyConfig).filter(Boolean) as ProviderKeyConfig[]
-    }
-
-    const vertexList = raw['vertex-api-key']
-    if (Array.isArray(vertexList)) {
-        config.vertexApiKeys = vertexList.map(normalizeProviderKeyConfig).filter(Boolean) as ProviderKeyConfig[]
-    }
-
     const openaiList = raw['openai-compatibility']
     if (Array.isArray(openaiList)) {
         config.openaiCompatibility = openaiList.map(normalizeOpenAIProvider).filter(Boolean) as OpenAIProviderConfig[]
@@ -804,6 +753,30 @@ export const normalizeConfigResponse = (raw: unknown): Config => {
     if (oauthExcluded) {
         config.oauthExcludedModels = oauthExcluded
     }
+}
+
+/**
+ * 规范化 /config 返回值
+ */
+export const normalizeConfigResponse = (raw: unknown): Config => {
+    if (!isRecord(raw)) {
+        return { raw: {} }
+    }
+    const config: Config = { raw }
+
+    readGoogleUltraConfig(config, raw)
+    config.debug = normalizeBoolean(raw.debug)
+    const proxyUrl = raw['proxy-url']
+    config.proxyUrl = proxyUrl == null ? undefined : String(proxyUrl)
+    const requestRetry = normalizeNumericConfigScalar(raw['request-retry'])
+    if (requestRetry !== undefined) {
+        config.requestRetry = requestRetry
+    }
+
+    readQuotaConfig(config, raw)
+    readUsageConfig(config, raw)
+    readRoutingConfig(config, raw)
+    readProviderConfig(config, raw)
 
     const autoRefreshRaw = raw['auto-refresh-interval']
     const autoRefreshInterval = normalizeNumber(autoRefreshRaw, 0)
