@@ -156,6 +156,21 @@ endpoint. Revoke a static management key by rotating it in the backend configura
   catalog refresh shows separate results for the runtime model, Codex client, and Devin catalogs when the backend
   provides them
 
+### Common tasks
+
+- For an unavailable model, open the routing preview from Models or API Keys. Select a saved key and protocol to see
+  mappings, eligible providers, limits and remaining budget without sending inference.
+- Select a failure count in Usage to inspect attempts, failure stage and known retry time. If the event snapshot changes
+  during export, restart the export.
+- Open the report beside the model's speed setting to compare outgoing Fast and Ultrafast requests over the past 24
+  hours with reported tiers and reference pricing. Missing tiers stay unknown.
+- Save just the price of a runtime model for future requests. Review the cost delta and missing prices separately before
+  confirming historical recalculation.
+- Refresh only missing or stale quota readings from Credentials. The reserve defaults to off; setting it to 5 pauses
+  assignment for accounts with 5% or less remaining in an applicable fresh window.
+- Check storage health in System before upgrading and monitor requests in flight during the upgrade. Manual usage
+  cleanup requires preview support in both the panel and the backend.
+
 ## Technology and toolchain
 
 - React 19.3.1

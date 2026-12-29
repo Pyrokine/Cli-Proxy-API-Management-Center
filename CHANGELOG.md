@@ -1,5 +1,111 @@
 # Changelog
 
+## v1.29.9-aug.1
+
+- Required server: CLIProxyAPI v8.1.38-aug.1
+
+### Release basis
+
+- Previous fork release: v1.29.8-aug.3 (`6e1cf918251b44c71f1576587b02d6b9d2cbc786`)
+- Upstream comparison:
+  [v1.29.8 through v1.29.9](https://github.com/router-for-me/Cli-Proxy-API-Management-Center/compare/v1.29.8...v1.29.9),
+  ending at `98adea3111c90721ad458d7c9b547376e2829b9e`
+- Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
+- Commit attribution: all changes are from this fork. The only upstream change was a sponsor preset. This release keeps
+  the general provider editor.
+
+### English
+
+#### Features
+
+1. Preview routing for a saved API key, model and protocol. See model mappings, eligible accounts, exclusions, capacity,
+   request size limits and budgets without sending a model request or reserving quota.
+2. Set a quota reserve percentage to keep the last part of a supported account's allowance available. The default is 0.
+3. Quota cards show the last successful reading, latest attempt and next retry separately. Review recent consumption
+   and see which accounts a batch refresh skipped and why.
+4. Follow sign-in from approval through saving to activation for Claude, Antigravity and Devin. Jump to the account or
+   clear the filters that hide it.
+5. Open a failed request from a count or time interval. Inspect up to 16 recent attempts, their transport, destination,
+   response source, wait time and first useful output.
+6. Compare the requested and returned Fast or Ultrafast tier for a model and provider over the past 24 hours.
+   The published multiplier appears separately from observed results.
+7. Enable or disable multiple models after reviewing the impact. Apply default definitions and prices independently,
+   or save a price for a discovered model without replacing its definition.
+8. Preview historical cost changes for a model or time range. Confirm the reviewed scope to start recalculation and
+   follow its progress. Saving a price leaves past charges unchanged.
+9. Choose Chat or Responses for a compatible provider and override it per model. Configure the two Codex WebSocket
+   options independently.
+10. Enable native GPT auto-compaction for locally routed Claude Code sessions using official Codex OAuth. The setting
+    explains client setup, record expiry and how to produce a text summary before changing accounts or models.
+11. Check active requests, the longest elapsed time and the provider breakdown while a server upgrade waits.
+12. Copy client setup examples that preserve the reverse proxy path and use placeholders for credentials.
+
+#### Bug Fixes
+
+1. Manual cleanup now confirms the exact preview. If the selection or retention policy changes, review a fresh preview.
+2. Multipage usage exports keep the same filters and snapshot throughout. An expired snapshot stops the download
+   instead of combining rows from different points in time.
+3. A successful full configuration reload removes deleted settings. A late response from an older connection can no
+   longer restore a deleted value.
+4. Quota checks distinguish sign-in failures, denied access and rate limits. A failed refresh keeps the last successful
+   reading visible.
+5. Cost views distinguish a zero rate, missing price components and a model with no known price.
+6. The dashboard separates client API keys, provider credentials, compatible services and available models.
+7. Version History blocks an official panel below the running server's minimum before installation. A failed history
+   request no longer leaves actions for the previous target on screen.
+8. Primary buttons and navigation text remain legible across themes, including hover states.
+
+#### Dependencies
+
+1. Updated Axios to 1.23.0, Chart.js to 4.6.4, i18next to 27.2.17 and Zustand to 5.1.1.
+2. Updated Vite to 8.4.6, its React plugin to 6.4.0, Stylelint to 18.3.0 and the GitHub release action to 3.1.1.
+
+#### Compatibility and installation
+
+1. Install CPA v8.1.38-aug.1 or later first. Reconnect, then install CPAM v1.29.9-aug.1 from Version History or use
+   this release's `management.html`.
+2. Finish both upgrades before cleaning up usage, exporting multiple pages or recalculating historical costs.
+3. GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+
+### 简体中文
+
+#### 功能
+
+1. 选择已保存的 API Key、模型和协议即可预览路由，查看模型映射、候选账号、排除原因、容量、请求大小限制和预算，预览不发送推理请求，也不占用额度
+2. 可为支持的账号设置额度预留比例，保留最后一部分可用额度，默认值为 0
+3. 额度卡片分别显示上次查询成功时间、最近尝试时间和下次重试时间，可查看近期消耗以及批量刷新跳过的账号和原因
+4. Claude、Antigravity 和 Devin 登录时分别显示授权、保存和生效状态，完成后可定位账号或清除隐藏该账号的筛选条件
+5. 从失败次数或异常时段打开请求明细，可查看最近 16 次尝试的传输方式、目标、响应来源、等待时间和首个有效输出
+6. 可按模型和渠道查看最近 24 小时 Fast 或 Ultrafast 的请求档位与上游返回档位，参考倍率和实际结果分开显示
+7. 查看影响范围后可批量启停模型，默认模型定义和价格可分别更新，也可单独为运行时发现的模型保存价格，保留原定义
+8. 可按模型或时间范围试算历史费用，确认范围后启动重算并查看进度，单独保存价格会保留历史金额
+9. 兼容渠道可选择 Chat 或 Responses，单个模型可覆盖渠道设置，Codex 的两个 WebSocket 选项可分别配置
+10. 使用官方 Codex OAuth 且由本地调度时，可为 Claude Code 启用 GPT 原生自动压缩，设置页说明客户端配置、记录有效期以及更换账号或模型前生成文字摘要的方法
+11. 服务端升级等待期间可查看在途请求数、最长处理时间和渠道分布
+12. 客户端配置示例保留反向代理子路径，凭证位置使用占位符，可直接复制后填写
+
+#### 修复
+
+1. 手动清理只处理确认时预览的用量记录，待清理范围或保留策略变化时，页面提示重新预览
+2. 用量跨页导出始终使用同一组筛选条件和数据快照，快照失效时停止下载，避免混入不同时刻的记录
+3. 重新加载完整配置后移除已删除的设置，旧连接迟到的响应也不会恢复已删除的值
+4. 额度查询分别显示登录失败、访问被拒和请求限流，刷新失败时仍可查看上次成功的结果
+5. 费用页面区分零价、部分费率缺失和完全未计价的模型
+6. 仪表盘分别统计调用方 API Key、上游凭证、兼容服务和可用模型
+7. 版本历史会在安装前阻止选择低于当前服务端要求的官方面板，加载失败时清除上一个更新目标的操作入口
+8. 各主题下的主按钮和导航文字在常态与悬停时均保持清晰
+
+#### 依赖
+
+1. Axios 更新至 1.23.0，Chart.js 更新至 4.6.4，i18next 更新至 27.2.17，Zustand 更新至 5.1.1
+2. Vite 更新至 8.4.6，React 插件更新至 6.4.0，Stylelint 更新至 18.3.0，GitHub 发布动作更新至 3.1.1
+
+#### 兼容性与安装
+
+1. 先安装 CPA v8.1.38-aug.1 或更高版本，重新连接后从版本历史安装 CPAM v1.29.9-aug.1，或使用本版的 `management.html`
+2. 两端升级完成后再清理用量、跨页导出或重算历史费用
+3. GitHub Latest 保留 v1.26.0-aug.6，供旧版更新器使用
+
 ## v1.29.8-aug.3
 
 - Required server: CLIProxyAPI v8.0.23-aug.7
@@ -336,11 +442,11 @@
 ### English
 
 - Choose more than one processing mode in Request Details. Expanded rows distinguish the client request, the tier sent
-  by CPA, and the tier returned by the upstream provider. Multi-mode filtering requires matching server support.
+  by CPA, and the tier returned by the upstream provider. Multimode filtering requires matching server support.
 - The YAML editor keeps the draft when the language changes and shows the new diff when the server's configuration
   changed before a save.
-- Credential screens refresh from the server's save result. When a management session expires, the panel clears that
-  session's dialogs and notifications.
+- Credential screens refresh with the server response after a save. When a management session expires, the panel
+  clears that session's dialogs and notifications.
 - Install the panel from Version History or use `management.html`. GitHub Latest stays on v1.26.0-aug.6 for older
   updaters.
 
