@@ -1,3 +1,4 @@
+import { DAY_MS } from '@/utils/time/durations'
 import { Card } from '@/components/ui/Card'
 import { CostRecalculationCard } from '@/components/usage/CostRecalculationCard'
 import { MaintenanceTaskTimes } from '@/components/usage/MaintenanceTaskTimes'
@@ -67,9 +68,9 @@ function pollingHarness<T extends CostRecalculationStatus | UsageStorageUpgradeS
         },
         t: i18n.t.bind(i18n),
         setTimeout: (callback: () => void, delay: number) => {
-            const id = ++timerID
-            timers.set(id, { callback, delay })
-            return id
+            ++timerID
+            timers.set(timerID, { callback, delay })
+            return timerID
         },
         clearTimeout: (id: number) => {
             timers.delete(id)
@@ -92,7 +93,6 @@ function renderStatus(
     loading = false,
     embedded = false
 ): string {
-    let stateIndex = 0
     const stateValues =
         file === costFile ? [status, loading, false, requestError, 0, startError] : [status, loading, requestError]
     const View = sourceCallback<React.ComponentType<{ embedded?: boolean }>>(
@@ -107,7 +107,7 @@ function renderStatus(
                 t: i18n.t.bind(i18n),
                 i18n,
             }),
-            useState: () => [stateValues[stateIndex++], () => undefined],
+            useState: () => [stateValues.shift(), () => undefined],
             useEffect: () => undefined,
             styles: {},
             formatUsd,
@@ -121,6 +121,7 @@ function renderStatus(
 
 function renderTimes(running: boolean, start = startedAt, end?: string, now = Date.parse('2026-11-19T12:00:00Z')) {
     const subscribe = () => () => undefined
+    const stoppedClockSubscription = () => () => undefined
     const subscriptions: unknown[] = []
     const Times = sourceCallback<typeof MaintenanceTaskTimes>(timeFile, 'MaintenanceTaskTimes', {
         React,
@@ -129,7 +130,7 @@ function renderTimes(running: boolean, start = startedAt, end?: string, now = Da
         formatDurationMs,
         useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }),
         SECOND_CLOCK: { subscribe, getSnapshot: () => now, getServerSnapshot: () => now },
-        stoppedClockSubscription: () => () => undefined,
+        stoppedClockSubscription,
         useSyncExternalStore: (listener: unknown, getSnapshot: () => number) => {
             subscriptions.push(listener)
             return getSnapshot()
@@ -138,12 +139,13 @@ function renderTimes(running: boolean, start = startedAt, end?: string, now = Da
     return {
         markup: renderToStaticMarkup(<Times running={running} startedAt={start} completedAt={end} />),
         usesClock: subscriptions[0] === subscribe,
+        usesStoppedClock: subscriptions[0] === stoppedClockSubscription,
     }
 }
 
 describe('usage maintenance progress', () => {
     test('settings groups both independent tasks in one maintenance card', () => {
-        const Settings = sourceCallback<typeof SettingsTab>('components/usage/SettingsTab.tsx', 'SettingsTab', {
+        const renderSettings = sourceCallback<typeof SettingsTab>('components/usage/SettingsTab.tsx', 'SettingsTab', {
             React,
             Card,
             UsageStorageUpgradeCard,
@@ -151,7 +153,7 @@ describe('usage maintenance progress', () => {
             UsageRetentionCard: () => null,
             useTranslation: () => ({ t: i18n.t.bind(i18n) }),
         })
-        const children = React.Children.toArray(Settings().props.children) as React.ReactElement[]
+        const children = React.Children.toArray(renderSettings().props.children) as React.ReactElement[]
         expect(children[0].type).toBe(Card)
         const tasks = React.Children.toArray(
             (children[0].props as React.PropsWithChildren).children
@@ -392,7 +394,8 @@ describe('usage maintenance progress', () => {
         expect(done.markup).toContain('1h 2m 3s')
         expect(done.markup).toContain(`dateTime="${completedAt}"`)
         expect(done.usesClock).toBe(false)
-        expect(renderTimes(false, startedAt, completedAt, Date.parse(completedAt) + 86400_000).markup).toBe(done.markup)
+        expect(done.usesStoppedClock).toBe(true)
+        expect(renderTimes(false, startedAt, completedAt, Date.parse(completedAt) + DAY_MS).markup).toBe(done.markup)
     })
 
     test('missing invalid or reversed times stay unrecorded without using updated_at', () => {

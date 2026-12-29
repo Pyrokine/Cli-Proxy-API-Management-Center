@@ -13,7 +13,8 @@ import assert from 'node:assert/strict'
 import React, { type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { elements } from './reactElements'
+import { jsxAttribute, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const usagePage = 'pages/UsagePage.tsx'
 const healthCard = 'components/usage/ServiceHealthCard.tsx'
@@ -28,14 +29,6 @@ const noop = () => {}
 const immediately = <T,>(read: () => T) => read()
 const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0))
 const textOf = (tree: ReactNode) => renderToStaticMarkup(<>{tree}</>)
-
-function elements(tree: ReactNode): ReactElement<Record<string, unknown>>[] {
-    return Array.isArray(tree)
-        ? tree.flatMap(elements)
-        : React.isValidElement<Record<string, unknown>>(tree)
-          ? [tree, ...elements(tree.props.children as ReactNode)]
-          : []
-}
 
 function logResponse(status: number, text: string, contentType: string, attachment = false) {
     return {
@@ -498,11 +491,7 @@ test('F09 and F13: same-minute refresh advances milliseconds and the backup uses
     const handleExport = mock()
     const select = sourceExpression<() => void>(
         usagePage,
-        (node, tree) =>
-            ts.isArrowFunction(node) &&
-            ts.isJsxExpression(node.parent) &&
-            ts.isJsxAttribute(node.parent.parent) &&
-            node.parent.parent.name.getText(tree) === 'onExport',
+        (node, tree) => ts.isArrowFunction(node) && jsxAttribute(node)?.name.getText(tree) === 'onExport',
         {
             visibleDateRange,
             handleExport,

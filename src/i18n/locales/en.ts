@@ -4691,6 +4691,33 @@ export default {
             'Set to 0 to disable.',
         reserve_error: 'Enter an integer from 0 to 99.',
     },
+    storage_tools: {
+        title: 'Usage storage',
+        persistent: 'Saved to disk. Usage history survives a restart.',
+        memory: 'Memory only. Usage history will be lost on restart.',
+        error: 'Storage error. New usage records may be incomplete.',
+        capped: 'Storage limit reached. New usage records and imports are blocked.',
+        disabled: 'Usage statistics are off. New requests are not recorded.',
+        unknown: 'This server does not report usage storage status.',
+        read_failed: 'Could not read usage storage status. Refresh to try again.',
+        failure: 'Last write failure: {{time}}. Request records lost since startup: {{count}}.',
+        pending: 'Request records waiting to be written: {{count}}.',
+        limit_unavailable:
+            'The usage database is unavailable. Requests from clients with hard limits will be rejected.',
+        limit_warning:
+            'Usage storage has an error or is full. With hard limits, requests are rejected if a reservation fails.',
+        trim_scope:
+            'Keep the last {{days}} days. Delete {{count}} records before {{cutoff}}. ' +
+            'Records written after this preview will be kept.',
+        trim_changed:
+            'The retention policy or records changed, or this preview expired. ' +
+            'Preview the cleanup again before confirming.',
+        trim_unsupported: 'The server did not provide a fixed cleanup scope. Upgrade the server and preview again.',
+        export_changed: 'The data or filters changed, or the snapshot expired. Start the export again.',
+        export_unsupported:
+            'This server does not support multi-page snapshots. ' +
+            'Upgrade the server or narrow the filters and export again.',
+    },
     daily_tools: {
         connection_error: 'Connection error',
         custom_address_hint: 'The address you enter takes priority. This panel is hosted at {{address}}.',

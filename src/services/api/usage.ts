@@ -176,7 +176,18 @@ interface TrimResponse {
     deleted?: number
 }
 
+export interface UsageStorage {
+    state: 'persistent' | 'memory' | 'error' | 'capped' | 'disabled'
+    persistent: boolean
+    statistics_enabled: boolean
+    last_write_failure?: string
+    pending_events: number
+    rejected_events: number
+    write_failed: boolean
+}
+
 export interface UsageDBSize {
+    storage?: UsageStorage
     size_bytes: number
     max_size_bytes?: number
     warning_threshold_pct?: number
@@ -197,6 +208,10 @@ interface TrimPreviewFile {
 }
 
 interface TrimPreviewResponse {
+    preview_id?: string
+    cutoff?: string
+    days?: number
+    event_count?: number
     files_count: number
     total_size_bytes: number
     date_range?: TrimPreviewDateRange
@@ -488,6 +503,7 @@ export interface UsageEvent {
 export interface EventsParams {
     /** Include canonical data only for the explicit download action. */
     export?: boolean
+    export_snapshot?: string
     from?: string
     to?: string
     page?: number
@@ -507,6 +523,7 @@ export interface EventsParams {
 }
 
 export interface EventsResponse {
+    export_snapshot?: string
     speed_filter?: RequestSpeed
     speed_filters?: RequestSpeed[]
     requested_speed_filter?: RequestSpeed
@@ -568,6 +585,68 @@ export interface PerformanceParams {
     speed?: readonly RequestSpeed[]
 }
 
+function usageQueryParams(params?: Omit<PerformanceParams, 'group_by' | 'speed'>): URLSearchParams {
+    const query = new URLSearchParams()
+    if (params?.from) {
+        query.set('from', localToIsoUtc(params.from))
+    }
+    if (params?.to) {
+        query.set('to', localToIsoUtc(params.to))
+    }
+    if (params?.granularity) {
+        query.set('granularity', params.granularity)
+    }
+    if (params?.model) {
+        query.set('model', params.model)
+    }
+    appendQueryValues(query, 'api_key', params?.api_key)
+    if (params?.credential) {
+        query.set('credential', params.credential)
+    }
+    if (params?.api_key_identity) {
+        query.set('api_key_identity', params.api_key_identity)
+    }
+    return query
+}
+
+function eventQueryParams(params?: EventsParams) {
+    const searchParams = new URLSearchParams()
+    if (params?.from) {
+        searchParams.set('from', localToIsoUtc(params.from))
+    }
+    if (params?.to) {
+        searchParams.set('to', localToIsoUtc(params.to))
+    }
+    for (const key of ['page', 'page_size', 'model', 'source'] as const) {
+        if (params?.[key]) {
+            searchParams.set(key, String(params[key]))
+        }
+    }
+    appendQueryValues(searchParams, 'api_key', params?.api_key)
+    if (params?.api_key_identity) {
+        searchParams.set('api_key_identity', params.api_key_identity)
+    }
+    if (params?.status) {
+        searchParams.set('status', params.status)
+    }
+    const speeds = speedFilterValues(params?.speed)
+    appendQueryValues(searchParams, 'speed', speeds)
+    const requestedSpeeds = speedFilterValues(params?.requested_speed)
+    appendQueryValues(searchParams, 'requested_speed', requestedSpeeds)
+    if (params?.export) {
+        searchParams.set('export', 'true')
+        if (params.export_snapshot) {
+            searchParams.set('export_snapshot', params.export_snapshot)
+        }
+    }
+    for (const key of ['search', 'request_id', 'sort', 'order', 'view'] as const) {
+        if (params?.[key]) {
+            searchParams.set(key, params[key])
+        }
+    }
+    return { qs: searchParams.toString(), speeds, requestedSpeeds }
+}
+
 export const usageApi = {
     getStorageUpgradeStatus: (options: { signal?: AbortSignal } = {}) =>
         apiClient.get<UsageStorageUpgradeStatus>('/usage/storage-upgrade', options),
@@ -597,27 +676,18 @@ export const usageApi = {
         const params = new URLSearchParams()
         const speeds = speedFilterValues(filters?.speed)
         const requestedSpeeds = speedFilterValues(filters?.requested_speed)
-        if (filters) {
-            const { from, to, ...rest } = filters
-            if (from && from.trim()) {
-                params.set('from', localToIsoUtc(from))
-            }
-            if (to && to.trim()) {
-                params.set('to', localToIsoUtc(to))
-            }
-            if (rest.model?.trim()) {
-                params.set('model', rest.model)
-            }
-            appendQueryValues(params, 'api_key', rest.api_key)
-            if (rest.api_key_identity) {
-                params.set('api_key_identity', rest.api_key_identity)
-            }
-            if (rest.credential?.trim()) {
-                params.set('credential', rest.credential)
-            }
-            appendQueryValues(params, 'speed', speeds)
-            appendQueryValues(params, 'requested_speed', requestedSpeeds)
+        if (filters?.from?.trim()) {
+            params.set('from', localToIsoUtc(filters.from))
         }
+        if (filters?.to?.trim()) {
+            params.set('to', localToIsoUtc(filters.to))
+        }
+        appendQueryValues(params, 'model', filters?.model)
+        appendQueryValues(params, 'api_key', filters?.api_key)
+        appendQueryValues(params, 'api_key_identity', filters?.api_key_identity)
+        appendQueryValues(params, 'credential', filters?.credential)
+        appendQueryValues(params, 'speed', speeds)
+        appendQueryValues(params, 'requested_speed', requestedSpeeds)
         const qs = params.toString()
         const url = qs ? `/usage/export?${qs}` : '/usage/export'
         const response = await apiClient
@@ -663,9 +733,9 @@ export const usageApi = {
             mutationReadback: async data => {
                 await usageApi.getDBSize()
                 const result = data as UsageImportResponse | undefined
-                if (result?.added === 0 && typeof result.skipped === 'number' && !result.warning) {
-                    return MUTATION_TARGET_REACHED
-                }
+                return result?.added === 0 && typeof result.skipped === 'number' && !result.warning
+                    ? MUTATION_TARGET_REACHED
+                    : undefined
             },
         }),
 
@@ -690,11 +760,14 @@ export const usageApi = {
     /**
      * 手动触发数据清理
      */
-    triggerTrim: async (onSizeReadback?: (result: DBSizeReadback) => void) => {
+    triggerTrim: async (previewId: string, onSizeReadback?: (result: DBSizeReadback) => void) => {
+        if (!previewId?.trim()) {
+            throw new Error(i18n.t('storage_tools.trim_changed'))
+        }
         let readback: DBSizeReadback | undefined
         const result = await apiClient.post<TrimResponse>(
             '/usage-retention/trim',
-            {},
+            { preview_id: previewId },
             {
                 mutationReadback: async data => {
                     try {
@@ -706,9 +779,7 @@ export const usageApi = {
                         readback = { error: error instanceof Error ? error.message : String(error) }
                     }
                     const response = data as TrimResponse | undefined
-                    if (response?.status === 'ok' && response.deleted === 0) {
-                        return MUTATION_TARGET_REACHED
-                    }
+                    return response?.status === 'ok' && response.deleted === 0 ? MUTATION_TARGET_REACHED : undefined
                 },
             }
         )
@@ -721,7 +792,7 @@ export const usageApi = {
     /**
      * 获取数据库文件大小(events.db + WAL + SHM)
      */
-    getDBSize: () => apiClient.get<UsageDBSize>('/usage/db-size'),
+    getDBSize: (options: { signal?: AbortSignal } = {}) => apiClient.get<UsageDBSize>('/usage/db-size', options),
 
     /**
      * 获取聚合后的使用统计摘要
@@ -741,28 +812,9 @@ export const usageApi = {
         },
         options?: { signal?: AbortSignal }
     ) => {
-        const searchParams = new URLSearchParams()
-        if (params?.from) {
-            searchParams.set('from', localToIsoUtc(params.from))
-        }
-        if (params?.to) {
-            searchParams.set('to', localToIsoUtc(params.to))
-        }
-        if (params?.granularity) {
-            searchParams.set('granularity', params.granularity)
-        }
-        if (params?.model) {
-            searchParams.set('model', params.model)
-        }
-        appendQueryValues(searchParams, 'api_key', params?.api_key)
-        if (params?.credential) {
-            searchParams.set('credential', params.credential)
-        }
+        const searchParams = usageQueryParams(params)
         if (params?.groups) {
             searchParams.set('groups', params.groups)
-        }
-        if (params?.api_key_identity) {
-            searchParams.set('api_key_identity', params.api_key_identity)
         }
         if (params?.auth_index_groups) {
             searchParams.set('auth_index_groups', 'true')
@@ -785,26 +837,7 @@ export const usageApi = {
      * 获取逐请求性能统计（响应吞吐、首字耗时、总耗时）
      */
     getPerformance: async (params?: PerformanceParams, options?: { signal?: AbortSignal }) => {
-        const searchParams = new URLSearchParams()
-        if (params?.from) {
-            searchParams.set('from', localToIsoUtc(params.from))
-        }
-        if (params?.to) {
-            searchParams.set('to', localToIsoUtc(params.to))
-        }
-        if (params?.granularity) {
-            searchParams.set('granularity', params.granularity)
-        }
-        if (params?.model) {
-            searchParams.set('model', params.model)
-        }
-        if (params?.credential) {
-            searchParams.set('credential', params.credential)
-        }
-        appendQueryValues(searchParams, 'api_key', params?.api_key)
-        if (params?.api_key_identity) {
-            searchParams.set('api_key_identity', params.api_key_identity)
-        }
+        const searchParams = usageQueryParams(params)
         appendQueryValues(searchParams, 'speed', params?.speed)
         if (params?.group_by) {
             searchParams.set('group_by', params.group_by)
@@ -834,55 +867,7 @@ export const usageApi = {
      * 获取分页事件明细（支持筛选、排序）
      */
     getEvents: async (params?: EventsParams, options?: UsageBackupOptions) => {
-        const searchParams = new URLSearchParams()
-        if (params?.from) {
-            searchParams.set('from', localToIsoUtc(params.from))
-        }
-        if (params?.to) {
-            searchParams.set('to', localToIsoUtc(params.to))
-        }
-        if (params?.page) {
-            searchParams.set('page', String(params.page))
-        }
-        if (params?.page_size) {
-            searchParams.set('page_size', String(params.page_size))
-        }
-        if (params?.model) {
-            searchParams.set('model', params.model)
-        }
-        if (params?.source) {
-            searchParams.set('source', params.source)
-        }
-        appendQueryValues(searchParams, 'api_key', params?.api_key)
-        if (params?.api_key_identity) {
-            searchParams.set('api_key_identity', params.api_key_identity)
-        }
-        if (params?.status) {
-            searchParams.set('status', params.status)
-        }
-        const speeds = speedFilterValues(params?.speed)
-        appendQueryValues(searchParams, 'speed', speeds)
-        const requestedSpeeds = speedFilterValues(params?.requested_speed)
-        appendQueryValues(searchParams, 'requested_speed', requestedSpeeds)
-        if (params?.export) {
-            searchParams.set('export', 'true')
-        }
-        if (params?.search) {
-            searchParams.set('search', params.search)
-        }
-        if (params?.request_id) {
-            searchParams.set('request_id', params.request_id)
-        }
-        if (params?.sort) {
-            searchParams.set('sort', params.sort)
-        }
-        if (params?.order) {
-            searchParams.set('order', params.order)
-        }
-        if (params?.view) {
-            searchParams.set('view', params.view)
-        }
-        const qs = searchParams.toString()
+        const { qs, speeds, requestedSpeeds } = eventQueryParams(params)
         const data = await apiClient
             .get<EventsResponse>(`/usage/events${qs ? `?${qs}` : ''}`, {
                 timeout: USAGE_TIMEOUT_MS,

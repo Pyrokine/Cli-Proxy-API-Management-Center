@@ -20,6 +20,7 @@ import { Card } from '@/components/ui/Card'
 import { IconBookOpen, IconCode, IconCopy, IconExternalLink, IconGithub, IconSearch } from '@/components/ui/icons'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
+import { UsageStorageStatus } from '@/components/usage/UsageRetentionCard'
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
 import { versionApi } from '@/services/api'
 import { apiClient } from '@/services/api/client'
@@ -1723,6 +1724,8 @@ export function SystemPage() {
                         </a>
                     </div>
                 </Card>
+
+                <UsageStorageStatus />
 
                 <Card title={t('system_info.clear_login_title')}>
                     <p className={styles.sectionDescription}>{t('system_info.clear_login_desc')}</p>

@@ -185,6 +185,10 @@ for (const locale of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
             usageApi: {
                 trimPreview: async () => ({
                     files_count: 3,
+                    preview_id: 'preview-1',
+                    event_count: 4,
+                    days: 30,
+                    cutoff: '2026-10-04T00:00:00Z',
                     total_size_bytes: 1024,
                     date_range: { oldest: '2026-10-01', newest: '2026-10-03' },
                 }),

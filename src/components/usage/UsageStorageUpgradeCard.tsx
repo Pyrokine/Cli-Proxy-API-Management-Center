@@ -45,7 +45,7 @@ export function UsageStorageUpgradeCard({ embedded = false }: { embedded?: boole
             } finally {
                 if (!controller.signal.aborted) {
                     setLoading(false)
-                    timer = setTimeout(() => void poll(), interval)
+                    timer = setTimeout(poll, interval)
                 }
             }
         }

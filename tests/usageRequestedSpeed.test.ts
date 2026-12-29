@@ -74,14 +74,11 @@ test('requested speed echoes are required in the list and export responses', asy
         for (const echo of [undefined, 'batch']) {
             get.mockResolvedValue({ ...empty, requested_speed_filter: echo })
             await assert.rejects(usageApi.getEvents({ requested_speed: 'fast' }), { message })
-        }
-        get.mockResolvedValue({ ...empty, requested_speed_filter: 'fast' })
-        expect((await usageApi.getEvents({ requested_speed: 'fast' })).total).toBe(0)
-
-        for (const echo of [undefined, 'batch']) {
             getRaw.mockResolvedValue(rawResponse({ requested_speed_filter: echo }))
             await assert.rejects(usageApi.exportUsage({ requested_speed: 'fast' }), { message })
         }
+        get.mockResolvedValue({ ...empty, requested_speed_filter: 'fast' })
+        expect((await usageApi.getEvents({ requested_speed: 'fast' })).total).toBe(0)
         getRaw.mockResolvedValue({ data: new Blob(['not-json']), headers: {} } as Awaited<
             ReturnType<typeof apiClient.getRaw>
         >)

@@ -24,6 +24,17 @@ function last<T>(items: readonly T[]): T | undefined {
     return items[items.length - 1]
 }
 
+function missingBackupPassword(path: string) {
+    const code = 'usage_backup_password_required'
+    if (path === '/usage/export') {
+        return new Blob([JSON.stringify({ error: 'usage backup encryption key unavailable', code })])
+    }
+    if (path === '/usage/import') {
+        return { error: 'usage backup decryption key unavailable', code }
+    }
+    return { error: 'usage event export key unavailable' }
+}
+
 test('backup credentials stay operation-local; business 401s preserve the browser session', async () => {
     const previousAdapter = instance.defaults.adapter
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
@@ -46,43 +57,33 @@ test('backup credentials stay operation-local; business 401s preserve the browse
         const encoded = config.headers.get('X-Usage-Backup-Key-Base64')
         const isBackup =
             path === '/usage/export' || path === '/usage/import' || url.searchParams.get('export') === 'true'
+        if (expired || (isBackup && !plain && !encoded)) {
+            const data = expired ? { error: 'invalid management key' } : missingBackupPassword(path)
+            throw new AxiosError('request rejected', undefined, config, undefined, {
+                data,
+                status: 401,
+                statusText: '401',
+                headers: {},
+                config,
+            })
+        }
         let data: unknown = emptyPage
-        let status = 200
-        if (expired) {
-            data = { error: 'invalid management key' }
-            status = 401
-        } else if (isBackup && !plain && !encoded) {
-            data =
-                path === '/usage/export'
-                    ? new Blob([
-                          JSON.stringify({
-                              error: 'usage backup encryption key unavailable',
-                              code: 'usage_backup_password_required',
-                          }),
-                      ])
-                    : path === '/usage/import'
-                      ? { error: 'usage backup decryption key unavailable', code: 'usage_backup_password_required' }
-                      : { error: 'usage event export key unavailable' }
-            status = 401
-        } else if (path === '/usage/import') {
+        if (path === '/usage/import') {
             expect(plain).toBeUndefined()
             expect(encoded).toBe(Buffer.from('备份 пароль', 'utf8').toString('base64'))
             data = { added: 0, skipped: 1 }
-        } else if (isBackup) {
-            expect(plain).toBe(fixturePassword)
+        } else {
+            if (isBackup) {
+                expect(plain).toBe(fixturePassword)
+            } else {
+                expect(plain).toBeUndefined()
+            }
             expect(encoded).toBeUndefined()
             if (path === '/usage/export') {
                 data = new Blob(['{"format":"cliproxy-usage-backup"}'])
             }
-        } else {
-            expect(plain).toBeUndefined()
-            expect(encoded).toBeUndefined()
         }
-        const response = { data, status, statusText: String(status), headers: {}, config }
-        if (status >= 400) {
-            throw new AxiosError('request rejected', undefined, config, undefined, response)
-        }
-        return response
+        return { data, status: 200, statusText: '200', headers: {}, config }
     }
     try {
         await expect(usageApi.exportUsage()).rejects.toMatchObject({
@@ -234,7 +235,17 @@ test('failed trim preview skips confirmation; success shows the real size and re
     const trimRequest = 'post /usage-retention/trim'
     const sizeRequest = 'get /usage/db-size'
     const fixtures = new Map<string, object>([
-        [previewRequest, { files_count: 1, total_size_bytes: 200 }],
+        [
+            previewRequest,
+            {
+                files_count: 1,
+                total_size_bytes: 200,
+                preview_id: 'preview-1',
+                event_count: 2,
+                days: 30,
+                cutoff: '2026-10-04T00:00:00Z',
+            },
+        ],
         [trimRequest, { status: 'ok', deleted: 2 }],
         [sizeRequest, { size_bytes: 50, max_size_bytes: 100, warning: false, capped: false }],
     ])

@@ -430,6 +430,7 @@ describe('usage request and export contracts', () => {
                 return {
                     events: page === 1 ? Array.from({ length: 500 }, () => event) : [event],
                     total: 501,
+                    export_snapshot: 'events-1',
                     page,
                     page_size: 500,
                     total_pages: 2,

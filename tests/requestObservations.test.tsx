@@ -1419,7 +1419,14 @@ test('multi-page details keep the speed condition and original request values in
                             response_service_tier: 'ultrafast',
                             failed: true,
                         }))
-                        return { events, total: 501, page: params.page, page_size: 500, total_pages: 2 }
+                        return {
+                            events,
+                            total: 501,
+                            page: params.page,
+                            page_size: 500,
+                            total_pages: 2,
+                            export_snapshot: 'events-1',
+                        }
                     },
                 },
                 buildExportParams,
@@ -1438,6 +1445,7 @@ test('multi-page details keep the speed condition and original request values in
         )
         await exportEvents(format, fixturePassword)
         expect(requests.map(params => params.page)).toEqual([1, 2])
+        expect(requests.map(params => params.export_snapshot)).toEqual([undefined, 'events-1'])
         for (const request of requests) {
             expect(request).toMatchObject({ speed: ['ultrafast', 'fast'], status: 'failure', export: true })
         }

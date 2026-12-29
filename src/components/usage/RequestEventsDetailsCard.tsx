@@ -1440,12 +1440,12 @@ export function RequestEventsDetailsCard({
                     format,
                     signal: controller.signal,
                     csvHeader: USAGE_EVENT_CSV_HEADER,
-                    fetchPage: async (page, signal) => {
+                    fetchPage: async (page, signal, snapshot) => {
                         if (generation !== apiClient.getAuthGeneration()) {
                             throw new Error(t('common.connection_changed'))
                         }
                         return usageApi.getEvents(
-                            { ...buildExportParams(page), export: true },
+                            { ...buildExportParams(page), export: true, export_snapshot: snapshot },
                             { signal, backupPassword }
                         )
                     },

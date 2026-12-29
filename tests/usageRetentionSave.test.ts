@@ -5,8 +5,9 @@ import { usageApi, type UsageRetention } from '@/services/api/usage'
 import { AxiosError, type AxiosInstance } from 'axios'
 import { expect, mock, test } from 'bun:test'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { jsxAttribute, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
+const bytesPerMiB = 1024 ** 2
 const file = 'components/usage/UsageRetentionCard.tsx'
 type Draft = { daysEnabled: boolean; days: string; maxDbSizeMb: string; warningThresholdPct: string }
 
@@ -28,7 +29,7 @@ test.each(['saved', 'unavailable'] as const)(
                 case 'get /usage-retention':
                     return { ...response, data: persisted }
                 case 'get /usage/db-size':
-                    return { ...response, data: { size_bytes: 0, max_size_bytes: 512 * 1024 ** 2 } }
+                    return { ...response, data: { size_bytes: 0, max_size_bytes: saved.max_db_size_mb * bytesPerMiB } }
                 case 'put /usage-retention':
                     expect(JSON.parse(String(config.data))).toEqual(saved)
                     if (outcome === 'unavailable') {
@@ -81,17 +82,18 @@ test.each(['saved', 'unavailable'] as const)(
             const saveDisabled = () =>
                 sourceExpression<boolean>(
                     file,
-                    (node, tree) =>
-                        node.parent &&
-                        ts.isJsxExpression(node.parent) &&
-                        ts.isJsxAttribute(node.parent.parent) &&
-                        node.parent.parent.name.getText(tree) === 'disabled' &&
-                        node.parent.parent.parent.properties.some(
-                            prop =>
-                                ts.isJsxAttribute(prop) &&
-                                prop.name.getText(tree) === 'onClick' &&
-                                prop.initializer?.getText(tree) === '{handleSave}'
-                        ),
+                    (node, tree) => {
+                        const attribute = jsxAttribute(node)
+                        return (
+                            attribute?.name.getText(tree) === 'disabled' &&
+                            attribute.parent.properties.some(
+                                prop =>
+                                    ts.isJsxAttribute(prop) &&
+                                    prop.name.getText(tree) === 'onClick' &&
+                                    prop.initializer?.getText(tree) === '{handleSave}'
+                            )
+                        )
+                    },
                     { draft, retention, hasChanged, validPayload: toPayload(draft), trimming: false }
                 )
             expect(draft.daysEnabled).toBe(false)
@@ -166,7 +168,7 @@ test('saving retention refreshes server size and flags without losing saved sett
             retention: { ...saved, max_db_size_mb: 10240 },
             draft,
             size: 10 as number | null,
-            max: (10240 * 1024 ** 2) as number | null,
+            max: (10240 * bytesPerMiB) as number | null,
             warning: true,
             capped: true,
             saving: false,
@@ -198,7 +200,7 @@ test('saving retention refreshes server size and flags without losing saved sett
                     }
                     return {
                         size_bytes: 10_329_494_118,
-                        max_size_bytes: 12288 * 1024 ** 2,
+                        max_size_bytes: saved.max_db_size_mb * bytesPerMiB,
                         warning: true,
                         capped: false,
                     }
@@ -251,7 +253,7 @@ test('saving retention refreshes server size and flags without losing saved sett
             expect(state.capped).toBe(false)
         } else {
             expect(state.size).toBe(10_329_494_118)
-            expect(state.max).toBe(12288 * 1024 ** 2)
+            expect(state.max).toBe(saved.max_db_size_mb * bytesPerMiB)
             expect(state.warning).toBe(true)
             expect(state.capped).toBe(false)
             expect(state.error).toBeNull()

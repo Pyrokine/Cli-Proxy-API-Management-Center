@@ -3,7 +3,8 @@ import { filterAuthFiles } from '@/components/credentials/authFileListLogic'
 import { groupVendorAuthFiles } from '@/components/credentials/hooks/useCredentialsData'
 import type { VendorDefinition } from '@/components/credentials/hooks/useVendorRegistry'
 import { downloadAuthFilesBatch } from '@/features/authFiles/batchDownload'
-import type { UsageSummary } from '@/services/api/usage'
+import { apiClient } from '@/services/api/client'
+import { usageApi, type UsageSummary } from '@/services/api/usage'
 import { useTimezoneStore } from '@/stores/useTimezoneStore'
 import type { AuthFileItem } from '@/types/authFile'
 import { DAY_MS, HOUR_MS } from '@/utils/time/durations'
@@ -391,23 +392,19 @@ describe('frontend credential and usage remediation', () => {
             effectiveDateTo: '2026-10-24T23:59',
         })()
         expect(range).toEqual({ from: new Date(now - 3600000).toISOString(), to: new Date(now).toISOString() })
-        let request = ''
-        const getSummary = sourceCallback<(params: object) => Promise<unknown>>('services/api/usage.ts', 'getSummary', {
-            localToIsoUtc: sourceCallback('services/api/usage.ts', 'localToIsoUtc', {}),
-            appendQueryValues: sourceCallback('services/api/usage.ts', 'appendQueryValues', {}),
-            USAGE_TIMEOUT_MS: 60000,
-            apiClient: {
-                get: async (path: string) => {
-                    request = path
-                    return {}
-                },
-            },
-        })
-        await getSummary(range)
-        const query = new URL(request, 'https://synthetic.invalid').searchParams
-        expect(query.get('from')).toBe(range.from)
-        expect(query.get('to')).toBe(range.to)
-        expect(Date.parse(query.get('to')!) - Date.parse(query.get('from')!)).toBe(3600000)
+        const get = spyOn(apiClient, 'get').mockResolvedValue({})
+        try {
+            await usageApi.getSummary(range)
+            expect(get).toHaveBeenCalledTimes(1)
+            const url = new URL(get.mock.calls[0][0], 'https://synthetic.invalid')
+            expect(url.pathname).toBe('/usage/summary')
+            const query = url.searchParams
+            expect(query.get('from')).toBe(range.from)
+            expect(query.get('to')).toBe(range.to)
+            expect(Date.parse(query.get('to')!) - Date.parse(query.get('from')!)).toBe(3600000)
+        } finally {
+            get.mockRestore()
+        }
     })
 
     test('passes precise live totals through the token breakdown consumer', () => {

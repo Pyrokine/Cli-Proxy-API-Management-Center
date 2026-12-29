@@ -95,7 +95,7 @@ const cases: Array<{
     },
     { name: 'usage import', readback: '/usage/db-size', send: () => usageApi.importUsage({}) },
     { name: 'retention', readback: '/usage-retention', send: () => usageApi.putRetention({}) },
-    { name: 'usage trim', readback: '/usage/db-size', send: () => usageApi.triggerTrim() },
+    { name: 'usage trim', readback: '/usage/db-size', send: () => usageApi.triggerTrim('preview-1') },
     { name: 'logs clear', readback: '/logs', send: () => logsApi.clearLogs() },
     { name: 'unban', readback: '/rate-limit/status', send: () => rateLimitsApi.unban('192.0.2.10') },
     {
