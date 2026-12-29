@@ -22,6 +22,7 @@ import { describe, expect, mock, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import React, { Fragment, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { type Element, elements } from './reactElements'
 import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
 const models = Array.from({ length: 463 }, (_, index) => ({
@@ -33,18 +34,6 @@ const editorFile = 'components/ui/ModelInputList.tsx'
 const contentFile = 'pages/ModelDiscoveryModal.tsx'
 const noop = () => undefined
 const t = (key: string) => key
-
-type Element = ReactElement<Record<string, unknown> & { children?: ReactNode }>
-
-function elements(node: ReactNode): Element[] {
-    if (Array.isArray(node)) {
-        return node.flatMap(elements)
-    }
-    if (!React.isValidElement<Record<string, unknown> & { children?: ReactNode }>(node)) {
-        return []
-    }
-    return [node, ...elements(node.props.children)]
-}
 
 function element(node: ReactNode, matches: (candidate: Element) => boolean): Element {
     const found = elements(node).find(matches)
@@ -231,7 +220,9 @@ for (const [file, callback] of [
 
 test('select and deselect all span every search page and preserve choices outside results', () => {
     const matching = models.slice(100, 180)
-    let selected = new Set([models[130].name, models[400].name])
+    const configured = models[105].name
+    const outside = models[400].name
+    let selected = new Set([models[130].name, outside])
     const toggle = sourceInitializer<(name: string) => void>('pages/ProviderModelsPage.tsx', 'toggleSelection', {
         setSelected: (update: (previous: Set<string>) => Set<string>) => {
             selected = update(selected)
@@ -250,7 +241,7 @@ test('select and deselect all span every search page and preserve choices outsid
             error: '',
             disabled: false,
             selected,
-            missingModelNames: new Set(models.filter((_, index) => index !== 105).map(model => model.name)),
+            missingModelNames: new Set(models.filter(model => model.name !== configured).map(model => model.name)),
             onSearchChange: noop,
             onToggleSelection: toggle,
             onRefresh: noop,
@@ -261,11 +252,11 @@ test('select and deselect all span every search page and preserve choices outsid
         element(mounted.render(), node => node.type === Button && node.props.children === key)
     click(action('ai_providers.models_select_visible'))
     expect(selected.size).toBe(80)
-    for (const model of matching.filter(value => value.name !== models[105].name)) {
+    for (const model of matching.filter(value => value.name !== configured)) {
         expect(selected.has(model.name)).toBe(true)
     }
-    expect(selected.has(models[105].name)).toBe(false)
-    expect(selected.has(models[400].name)).toBe(true)
+    expect(selected.has(configured)).toBe(false)
+    expect(selected.has(outside)).toBe(true)
     mounted.props.selected = selected
     const html = renderToStaticMarkup(mounted.render())
     const rendered = [...html.matchAll(/<input\b[^>]*type="checkbox"[^>]*>/g)].filter(([tag]) =>
@@ -274,14 +265,16 @@ test('select and deselect all span every search page and preserve choices outsid
     expect(rendered).toHaveLength(20)
     expect(selected.has(models[179].name)).toBe(true)
     click(action('ai_providers.models_clear_visible'))
-    expect([...selected]).toEqual([models[400].name])
+    expect([...selected]).toEqual([outside])
     const translate = i18n.getFixedT('zh-CN')
     expect(translate('ai_providers.models_select_visible', { count: 79 })).toBe('全选当前结果（79）')
     expect(translate('ai_providers.models_clear_visible')).toBe('全不选当前结果')
 })
 
 test('selected-only review and clear operate within the current search without discarding hidden choices', () => {
-    let selected = new Set([models[2].name, models[400].name])
+    const visible = models[400]
+    const hidden = models[2]
+    let selected = new Set([hidden.name, visible.name])
     const toggle = sourceInitializer<(name: string) => void>('pages/ProviderModelsPage.tsx', 'toggleSelection', {
         setSelected: (update: (previous: Set<string>) => Set<string>) => {
             selected = update(selected)
@@ -310,17 +303,17 @@ test('selected-only review and clear operate within the current search without d
     const onlySelected = element(mounted.render(), node => node.type === ToggleSwitch)
     ;(onlySelected.props.onChange as (value: boolean) => void)(true)
     const list = () => element(mounted.render(), node => node.type === ModelCheckboxList)
-    expect((list().props.models as ModelInfo[]).map(model => model.name)).toEqual([models[2].name, models[400].name])
-    mounted.props.filteredModels = [models[400]]
+    expect((list().props.models as ModelInfo[]).map(model => model.name)).toEqual([hidden.name, visible.name])
+    mounted.props.filteredModels = [visible]
     mounted.props.search = 'model-400'
-    expect(list().props.models).toEqual([models[400]])
+    expect(list().props.models).toEqual([visible])
     click(
         element(
             mounted.render(),
             node => node.type === Button && node.props.children === 'ai_providers.models_clear_visible'
         )
     )
-    expect([...selected]).toEqual([models[2].name])
+    expect([...selected]).toEqual([hidden.name])
     mounted.props.selected = selected
     expect(elements(mounted.render()).some(node => node.type === ModelCheckboxList)).toBe(false)
 })
@@ -370,10 +363,10 @@ test('discovery renders failure, loading and successful empty results separately
     )
     const empty = 'ai_providers.codex_models_fetch_empty'
     const loading = 'ai_providers.codex_models_fetch_loading'
-    let html = renderToStaticMarkup(mounted.render())
-    expect(html).toContain('role="alert">Synthetic discovery failure')
-    expect(html).not.toContain(empty)
-    expect(html).not.toContain(loading)
+    const failureHtml = renderToStaticMarkup(mounted.render())
+    expect(failureHtml).toContain('role="alert">Synthetic discovery failure')
+    expect(failureHtml).not.toContain(empty)
+    expect(failureHtml).not.toContain(loading)
     click(
         element(
             mounted.render(),
@@ -383,16 +376,16 @@ test('discovery renders failure, loading and successful empty results separately
     expect(onRefresh).toHaveBeenCalledTimes(1)
 
     mounted.props.fetching = true
-    html = renderToStaticMarkup(mounted.render())
-    expect(html).toContain(loading)
-    expect(html).not.toContain(empty)
-    expect(html).not.toContain('role="alert"')
+    const loadingHtml = renderToStaticMarkup(mounted.render())
+    expect(loadingHtml).toContain(loading)
+    expect(loadingHtml).not.toContain(empty)
+    expect(loadingHtml).not.toContain('role="alert"')
 
     mounted.props.fetching = false
     mounted.props.error = ''
-    html = renderToStaticMarkup(mounted.render())
-    expect(html).toContain(empty)
-    expect(html).not.toContain('role="alert"')
+    const emptyHtml = renderToStaticMarkup(mounted.render())
+    expect(emptyHtml).toContain(empty)
+    expect(emptyHtml).not.toContain('role="alert"')
 })
 
 test('cancel remains available while fetching and never applies a selection', () => {
@@ -436,7 +429,8 @@ for (const [file, callback] of [
 ]) {
     test(`${file} appends one selected model while empty selection leaves the configuration unchanged`, () => {
         const original = [{ name: 'custom', alias: 'Custom alias', description: 'Keep', future: { keep: true } }]
-        for (const selected of [new Set<string>(), new Set([models[462].name])]) {
+        const lastModel = models[models.length - 1]
+        for (const selected of [new Set<string>(), new Set([lastModel.name])]) {
             let entries: ModelEntry[] = original
             const merge = mock((picked: ModelInfo[]) => {
                 entries = mergeProviderModelEntries(entries, picked).entries
@@ -456,7 +450,7 @@ for (const [file, callback] of [
             expect(entries).toHaveLength(selected.size ? 2 : 1)
             expect(merge).toHaveBeenCalledTimes(selected.size)
             if (selected.size) {
-                expect(entries[1]).toEqual({ name: models[462].name, alias: models[462].alias })
+                expect(entries[1]).toEqual({ name: lastModel.name, alias: lastModel.alias })
             }
         }
     })
@@ -589,12 +583,11 @@ describe('configured model list', () => {
 
     test('a matching row stays editable while focused and disappears only after leaving it', () => {
         const { mounted } = editor([{ name: 'original-model', alias: 'keep-alias' }])
-        let page = searchEditor(mounted, 'original-model')
+        const page = searchEditor(mounted, 'original-model')
         const row = element(page, node => node.type === 'div' && typeof node.props.onFocusCapture === 'function')
         ;(row.props.onFocusCapture as () => void)()
-        page = mounted.render()
         change(
-            element(page, node => node.type === 'input' && node.props.value === 'original-model'),
+            element(mounted.render(), node => node.type === 'input' && node.props.value === 'original-model'),
             'renamed-model'
         )
         expect(modelNames(mounted.render())).toEqual(['renamed-model'])

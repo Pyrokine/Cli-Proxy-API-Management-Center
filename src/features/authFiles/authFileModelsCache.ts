@@ -26,12 +26,12 @@ const normalizeModelItems = (value: unknown): AuthFileModelItem[] => {
     }
     const byId = new Map<string, AuthFileModelItem>()
     value.forEach(item => {
-        if (!item || typeof item !== 'object') {
+        if (item === null || typeof item !== 'object') {
             return
         }
         const entry = item as Record<string, unknown>
         const id = typeof entry.id === 'string' ? entry.id.trim() : ''
-        if (!id) {
+        if (!id || byId.has(id)) {
             return
         }
         const normalized: AuthFileModelItem = { id }
@@ -44,9 +44,7 @@ const normalizeModelItems = (value: unknown): AuthFileModelItem[] => {
         if (typeof entry.owned_by === 'string' && entry.owned_by.trim()) {
             normalized.owned_by = entry.owned_by.trim()
         }
-        if (!byId.has(id)) {
-            byId.set(id, normalized)
-        }
+        byId.set(id, normalized)
     })
     return [...byId.values()].sort((left, right) => left.id.localeCompare(right.id, undefined, { sensitivity: 'base' }))
 }

@@ -14,7 +14,14 @@ import { setImmediate as flush } from 'node:timers/promises'
 import React, { type ReactElement, type ReactNode, type RefObject } from 'react'
 import { createMemoryRouter, type RouteObject } from 'react-router'
 import ts from 'typescript'
-import { runSourceStatement, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { type Element, elements } from './reactElements'
+import {
+    jsxAttribute,
+    runSourceStatement,
+    sourceCallback,
+    sourceExpression,
+    sourceInitializer,
+} from './sourceCallbacks'
 
 const Stub = () => null
 const Input = () => null
@@ -33,16 +40,6 @@ const entries = Array.from({ length: 60 }, (_, index) => ({
     alias: '',
 }))
 
-type Element = ReactElement<Record<string, unknown> & { children?: ReactNode }>
-function elements(node: ReactNode): Element[] {
-    if (Array.isArray(node)) {
-        return node.flatMap(elements)
-    }
-    if (!React.isValidElement<Record<string, unknown> & { children?: ReactNode }>(node)) {
-        return []
-    }
-    return [node, ...elements(node.props.children)]
-}
 function find(node: ReactNode, match: (element: Element) => boolean): Element {
     const value = elements(node).find(match)
     if (!value) {
@@ -67,7 +64,8 @@ function mount<P extends object>(
     let effects: Array<() => void> = []
     let layouts: Array<() => void> = []
     const schedule = (queue: Array<() => void>, callback: () => void | (() => void), deps: readonly unknown[]) => {
-        const index = cursor++
+        const index = cursor
+        ++cursor
         const previous = slots[index]
         if (
             !previous ||
@@ -82,7 +80,8 @@ function mount<P extends object>(
     }
     const hooks: Record<string, unknown> = {
         useState: <T,>(initial: T | (() => T)) => {
-            const index = cursor++
+            const index = cursor
+            ++cursor
             const slot = (slots[index] ??= { value: typeof initial === 'function' ? (initial as () => T)() : initial })
             return [
                 slot.value,
@@ -94,11 +93,13 @@ function mount<P extends object>(
             ]
         },
         useRef: <T,>(current: T) => {
-            const index = cursor++
+            const index = cursor
+            ++cursor
             return (slots[index] ??= { value: { current } }).value
         },
         useMemo: <T,>(build: () => T, deps: readonly unknown[]) => {
-            const index = cursor++
+            const index = cursor
+            ++cursor
             const previous = slots[index]
             if (
                 !previous ||
@@ -124,7 +125,6 @@ function mount<P extends object>(
         ...hooks,
         ...(typeof extra === 'function' ? extra(hooks) : extra),
     })
-    let output: Element
     return {
         props,
         render() {
@@ -133,19 +133,18 @@ function mount<P extends object>(
                 changed = false
                 effects = []
                 layouts = []
-                output = component(this.props)
-                if (changed) {
-                    continue
-                }
-                for (const node of elements(output)) {
-                    if (typeof node.type === 'string' && node.props.ref && typeof node.props.ref === 'object') {
-                        const ref = node.props.ref as RefObject<unknown>
-                        ref.current ??= { scrollTop: 0, focus: mock() }
+                const output = component(this.props)
+                if (!changed) {
+                    for (const node of elements(output)) {
+                        if (typeof node.type === 'string' && node.props.ref && typeof node.props.ref === 'object') {
+                            const ref = node.props.ref as RefObject<unknown>
+                            ref.current ??= { scrollTop: 0, focus: mock() }
+                        }
                     }
+                    layouts.forEach(callback => callback())
+                    effects.forEach(callback => callback())
+                    return output
                 }
-                layouts.forEach(callback => callback())
-                effects.forEach(callback => callback())
-                return output
             }
             throw new Error('Model view render did not settle')
         },
@@ -652,25 +651,25 @@ test(
             'onPageChange',
             2
         )
-        let node = first.render()
+        const firstPage = first.render()
         ;(
-            find(node, value => value.props.className === 'list').props.ref as RefObject<{ scrollTop: number }>
+            find(firstPage, value => value.props.className === 'list').props.ref as RefObject<{ scrollTop: number }>
         ).current.scrollTop = 336
         first.unmount()
         const returned = checkboxList(viewport)
-        node = returned.render()
-        expect(find(node, value => value.type === Pagination).props.page).toBe(2)
+        const restored = returned.render()
+        expect(find(restored, value => value.type === Pagination).props.page).toBe(2)
         expect(
-            (find(node, value => value.props.className === 'list').props.ref as RefObject<{ scrollTop: number }>)
+            (find(restored, value => value.props.className === 'list').props.ref as RefObject<{ scrollTop: number }>)
                 .current.scrollTop
         ).toBe(336)
         invoke(
-            find(node, value => value.type === Pagination),
+            find(restored, value => value.type === Pagination),
             'onPageSizeChange',
             50
         )
-        node = returned.render()
-        expect(find(node, value => value.type === Pagination).props.pageSize).toBe(50)
+        const resizedPage = returned.render()
+        expect(find(resizedPage, value => value.type === Pagination).props.pageSize).toBe(50)
         returned.unmount()
         const resized = checkboxList(viewport)
         expect(find(resized.render(), value => value.type === Pagination).props.pageSize).toBe(50)
@@ -776,11 +775,7 @@ test('layout view ownership resets the refs and remounts route children on anoth
     for (const vendor of ['Claude', 'OpenAI']) {
         const actualKey = sourceExpression<string>(
             `pages/AiProviders${vendor}EditLayout.tsx`,
-            node =>
-                ts.isPropertyAccessExpression(node) &&
-                ts.isJsxExpression(node.parent) &&
-                ts.isJsxAttribute(node.parent.parent) &&
-                node.parent.parent.name.getText() === 'key',
+            node => ts.isPropertyAccessExpression(node) && jsxAttribute(node)?.name.getText() === 'key',
             {
                 layout: { draftKey: 'fixture-draft' },
             }

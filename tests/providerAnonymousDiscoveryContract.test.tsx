@@ -89,11 +89,12 @@ test('OpenAI and the shared discovery view show an off-by-default anonymous cont
     expect(page().props.fetchHint).toBe('ai_providers.openai_models_anonymous_hint')
     const consumer = sourceExpression<unknown>(
         'pages/ProviderModelsPage.tsx',
-        (node, tree) =>
-            ts.isJsxExpression(node) &&
-            node.expression?.getText(tree) === 'controls' &&
-            ts.isJsxElement(node.parent) &&
-            node.parent.openingElement.tagName.getText(tree) === 'Card',
+        (node, tree) => {
+            if (!ts.isJsxExpression(node) || node.expression?.getText(tree) !== 'controls') {
+                return false
+            }
+            return ts.isJsxElement(node.parent) && node.parent.openingElement.tagName.getText(tree) === 'Card'
+        },
         { controls: page().props.controls }
     )
     expect(consumer).toBeDefined()

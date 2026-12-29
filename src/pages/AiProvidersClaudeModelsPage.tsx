@@ -21,11 +21,12 @@ const hasSameCredentialMaterial = (
     apiKey: string,
     proxyUrl: string,
     headers: Array<[string, string]>
-) =>
-    current.apiKey === apiKey &&
-    current.proxyUrl === proxyUrl &&
-    current.headers.length === headers.length &&
-    current.headers.every(([key, value], index) => key === headers[index]?.[0] && value === headers[index]?.[1])
+) => {
+    if (current.apiKey !== apiKey || current.proxyUrl !== proxyUrl || current.headers.length !== headers.length) {
+        return false
+    }
+    return current.headers.every(([key, value], index) => key === headers[index]?.[0] && value === headers[index]?.[1])
+}
 
 export function AiProvidersClaudeModelsPage() {
     const { t } = useTranslation()
@@ -95,7 +96,8 @@ export function AiProvidersClaudeModelsPage() {
         const headerObject = buildHeaderObject(form.headers)
         const hasCustomXApiKey = hasHeader(headerObject, 'x-api-key')
         const hasAuthorization = hasHeader(headerObject, 'authorization')
-        return Boolean(form.apiKey.trim()) || hasCustomXApiKey || hasAuthorization || Boolean(form.authIndex?.trim())
+        const hasHeaderAuth = hasCustomXApiKey || hasAuthorization
+        return Boolean(form.apiKey.trim() || hasHeaderAuth || form.authIndex?.trim())
     }, [credentialIdentityAvailable, form.apiKey, form.authIndex, form.headers])
 
     const buildAutoFetchSignature = useCallback(() => {

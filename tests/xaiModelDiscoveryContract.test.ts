@@ -48,7 +48,7 @@ function editor() {
         applySelected: mock(() => {}),
     }
     let config: DiscoveryConfig | undefined
-    const Page = sourceCallback<() => ReactElement<{ children: ReactNode }>>(
+    const renderPage = sourceCallback<() => ReactElement<{ children: ReactNode }>>(
         'pages/AiProvidersXAIEditPage.tsx',
         'AiProvidersXAIEditPage',
         {
@@ -83,7 +83,7 @@ function editor() {
             ProviderModelSection: section,
         }
     )
-    const tree = Page()
+    const tree = renderPage()
     return { config, request, discovery, form, section, tree }
 }
 
@@ -100,26 +100,26 @@ test('xAI model discovery is connected to the actual shared section and starts f
     expect(node.props.discovery).toBe(current.discovery)
     expect(node.props.form).toBe(current.form)
     expect(node.props.i18nPrefix).toBe('xai')
-    const Models = () => null
-    const Modal = () => null
-    const Section = sourceCallback<(props: Record<string, unknown>) => ReactElement<{ children: ReactNode }>>(
+    const modelsStub = () => null
+    const modalStub = () => null
+    const renderSection = sourceCallback<(props: Record<string, unknown>) => ReactElement<{ children: ReactNode }>>(
         'pages/ProviderFormFields.tsx',
         'ProviderModelSection',
         {
             React,
-            ModelConfigSection: Models,
-            ModelDiscoveryModal: Modal,
+            ModelConfigSection: modelsStub,
+            ModelDiscoveryModal: modalStub,
             ExcludedModelsField: () => null,
         }
     )
-    const children = React.Children.toArray(Section(node.props).props.children)
-    const action = children.find(child => React.isValidElement(child) && child.type === Models) as ReactElement<{
+    const children = React.Children.toArray(renderSection(node.props).props.children)
+    const action = children.find(child => React.isValidElement(child) && child.type === modelsStub) as ReactElement<{
         onDiscovery: () => void
     }>
     action.props.onDiscovery()
     expect(current.discovery.setOpen).toHaveBeenCalledWith(true)
     expect(current.request).not.toHaveBeenCalled()
-    const modal = children.find(child => React.isValidElement(child) && child.type === Modal) as ReactElement<{
+    const modal = children.find(child => React.isValidElement(child) && child.type === modalStub) as ReactElement<{
         onRefresh: () => void
     }>
     modal.props.onRefresh()

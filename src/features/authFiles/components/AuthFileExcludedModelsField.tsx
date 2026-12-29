@@ -35,14 +35,18 @@ interface AuthFileExcludedModelsFieldProps {
 
 const mergeConfiguredModels = (models: AuthFileModelItem[], rules: string[]): AuthFileModelItem[] => {
     const byId = new Map<string, AuthFileModelItem>()
+    const configured = new Set<string>()
     models.forEach(model => {
         const id = model.id.trim()
         if (id) {
             byId.set(id, { ...model, id })
+            configured.add(id.toLowerCase())
         }
     })
     rules.forEach(rule => {
-        if (!rule.includes('*') && ![...byId.keys()].some(id => id.toLowerCase() === rule.toLowerCase())) {
+        const key = rule.toLowerCase()
+        if (!rule.includes('*') && !configured.has(key)) {
+            configured.add(key)
             byId.set(rule, { id: rule })
         }
     })
@@ -76,7 +80,7 @@ export function AuthFileExcludedModelsField({
                 setLoadFailed(false)
             }
         })
-        void loadAuthFileModels(fileName, authFilesApi.getModelsForAuthFile, authIndex)
+        loadAuthFileModels(fileName, authFilesApi.getModelsForAuthFile, authIndex)
             .then(items => {
                 if (!active) {
                     return
@@ -149,19 +153,22 @@ export function AuthFileExcludedModelsField({
         setRetry(value => value + 1)
     }
 
+    let status: string
+    if (loading) {
+        status = t('common.loading')
+    } else if (loadFailed) {
+        status = t('notification.load_failed')
+    } else {
+        status = t('auth_files.excluded_models_count', {
+            count: candidateIds.filter(id => isModelExcludedByRules(rules, id)).length,
+        })
+    }
+
     return (
         <div className={styles.root}>
             <div className={styles.header}>
                 <span>{t('auth_files.excluded_models_label')}</span>
-                <span className={styles.status}>
-                    {loading
-                        ? t('common.loading')
-                        : loadFailed
-                          ? t('notification.load_failed')
-                          : t('auth_files.excluded_models_count', {
-                                count: candidateIds.filter(id => isModelExcludedByRules(rules, id)).length,
-                            })}
-                </span>
+                <span className={styles.status}>{status}</span>
             </div>
             <Input
                 value={search}

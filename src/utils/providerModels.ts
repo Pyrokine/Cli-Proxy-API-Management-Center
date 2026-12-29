@@ -15,7 +15,8 @@ export function canApplyDiscoveredModels(
     saving: boolean,
     fetching: boolean
 ): boolean {
-    return selectedCount > 0 && !disableControls && !saving && !fetching
+    const busy = disableControls || saving || fetching
+    return selectedCount > 0 && !busy
 }
 
 export function filterProviderDiscoveryModels(models: ModelInfo[], search: string): ModelInfo[] {
@@ -72,7 +73,12 @@ export function mergeProviderModelEntries(
             return
         }
         configured.add(key)
-        mergedEntries.push({ name, alias: model.alias?.trim() ?? '' })
+        mergedEntries.push({
+            name,
+            alias: model.alias?.trim() ?? '',
+            ...(model.supportedEfforts?.length && { thinking: { levels: [...model.supportedEfforts] } }),
+            ...(model.image && { image: true }),
+        })
         ++addedCount
     })
 

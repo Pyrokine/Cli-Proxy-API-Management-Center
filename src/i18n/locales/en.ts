@@ -4778,6 +4778,9 @@ export default {
     channels_tools: {
         provider: 'Limit to provider',
         provider_hint: 'Provider ID or compatible channel name. Leave blank for all providers.',
+        added: 'Models available to add and reasoning levels',
+        absent: 'Models and aliases missing from this response (kept in your configuration)',
+        retiring: 'Retirement dates reported by the provider',
     },
     route_tools: {
         endpoint_limit: 'Inference request body limit: {{bytes}} bytes (endpoint limit)',

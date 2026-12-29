@@ -43,10 +43,9 @@ export function AiProvidersOpenAIModelsPage() {
             const firstKey = keyEntry?.apiKey?.trim()
             const authIndex = anonymous ? undefined : keyEntry?.authIndex?.trim() || form.authIndex?.trim()
             const authKey = anonymous || hasHeader(headerObject, 'authorization') ? undefined : firstKey
+            const needsHeaderAuth = !(anonymous || authKey || authIndex)
             if (
-                !anonymous &&
-                !authKey &&
-                !authIndex &&
+                needsHeaderAuth &&
                 !Object.entries(headerObject).some(
                     ([name, value]) => isCredentialHeaderName(name) && Boolean(value.trim())
                 )

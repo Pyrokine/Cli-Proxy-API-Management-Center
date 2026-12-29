@@ -75,6 +75,7 @@ export interface ModelDiscoveryReturn {
 
     // Derived
     missingModelNames: Set<string>
+    comparison?: { entries: ModelEntry[]; normalizeName: (name: string) => string }
     canOpen: boolean
     canApply: boolean
 }
@@ -113,7 +114,8 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
 
     const [open, setOpen] = useState(false)
     const [endpoint, setEndpoint] = useState('')
-    const [discoveredModels, setDiscoveredModels] = useState<ModelInfo[]>([])
+    const [result, setDiscoveredModels] = useState<ModelInfo[] | null>(null)
+    const discoveredModels = useMemo(() => result ?? [], [result])
     const [fetching, setFetching] = useState(false)
     const [error, setError] = useState('')
     const [search, setSearch] = useState('')
@@ -187,7 +189,7 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
             authGeneration === apiClient.getAuthGeneration() &&
             requestIdRef.current === requestId &&
             !controller.signal.aborted
-        setDiscoveredModels([])
+        setDiscoveredModels(null)
         setSelected(new Set())
         setDiscoveryGeneration(authGeneration)
         setFetching(true)
@@ -216,16 +218,14 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
             }
             setDiscoveredModels(list)
         } catch (err: unknown) {
-            if (!isCurrentRequest()) {
-                return
+            if (isCurrentRequest()) {
+                setError(
+                    discoveryConfigRef.current.buildErrorMessage(err, {
+                        apiKey: formState.apiKey.trim(),
+                        headers: headerObject,
+                    })
+                )
             }
-            setDiscoveredModels([])
-            setError(
-                discoveryConfigRef.current.buildErrorMessage(err, {
-                    apiKey: formState.apiKey.trim(),
-                    headers: headerObject,
-                })
-            )
         } finally {
             if (requestControllerRef.current === controller) {
                 requestControllerRef.current = null
@@ -263,7 +263,7 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
             headerSignature,
         ])
         if (open && autoFetchSignatureRef.current === signature) {
-            return
+            return undefined
         }
         requestControllerRef.current?.abort()
         requestControllerRef.current = null
@@ -277,14 +277,14 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
             autoFetchSignatureRef.current = open ? signature : ''
             setFetching(false)
             setEndpoint(open ? nextEndpoint : '')
-            setDiscoveredModels([])
+            setDiscoveredModels(null)
             setSearch('')
             setSelected(new Set())
             setError('')
             setDiscoveryGeneration(authGeneration)
 
             if (open && nextEndpoint && config.canAutoFetch(formState.apiKey.trim(), headerObject)) {
-                void fetchDiscovery()
+                fetchDiscovery().catch(() => console.warn('Model discovery failed'))
             }
         })
         return () => {
@@ -341,8 +341,8 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
 
     // ---- Derived flags ----
 
-    const canOpen =
-        !flags.disableControls && !flags.saving && !flags.loading && !flags.invalidIndexParam && !flags.invalidIndex
+    const busy = flags.disableControls || flags.saving || flags.loading
+    const canOpen = !busy && !flags.invalidIndexParam && !flags.invalidIndex
 
     const canApply =
         sourceLoaded && canApplyDiscoveredModels(selected.size, flags.disableControls, flags.saving, fetching)
@@ -350,6 +350,7 @@ export function useModelDiscovery<TForm extends DiscoveryFormState>(
     return {
         open,
         setOpen,
+        comparison: sourceLoaded && result !== null ? { entries: formState.modelEntries, normalizeName } : undefined,
         endpoint: sourceLoaded ? endpoint : '',
         discoveredModels: sourceLoaded ? discoveredModels : [],
         filteredModels: sourceLoaded ? filteredModels : [],

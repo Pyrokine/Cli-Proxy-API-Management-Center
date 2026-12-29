@@ -4383,6 +4383,9 @@ export default {
     channels_tools: {
         provider: '限定供应商',
         provider_hint: '填写供应商标识或兼容渠道名称，留空匹配所有供应商',
+        added: '可新增的模型与推理档位',
+        absent: '上游此次未列出的模型与别名，保留当前配置',
+        retiring: '上游公布的退役日期',
     },
     route_tools: {
         endpoint_limit: '推理请求正文上限：{{bytes}} 字节（接口限制）',

@@ -4389,6 +4389,9 @@ export default {
     channels_tools: {
         provider: '限定供應商',
         provider_hint: '填入供應商識別碼或相容管道名稱，留空符合所有供應商',
+        added: '可新增的模型與推理等級',
+        absent: '上游這次未列出的模型與別名，保留目前設定',
+        retiring: '上游公布的退役日期',
     },
     route_tools: {
         endpoint_limit: '推論請求本文上限：{{bytes}} 位元組（端點限制）',

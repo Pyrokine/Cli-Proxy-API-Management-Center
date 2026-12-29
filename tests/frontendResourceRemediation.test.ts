@@ -406,7 +406,6 @@ test('supported-model loading ignores a closed viewer and classifies unsupported
 
 test('supported-model view distinguishes loading, empty, unsupported and typed excluded models', () => {
     for (const variant of ['loading', 'empty', 'unsupported', 'models'] as const) {
-        let stateIndex = 0
         const state = {
             identity: `1:${authFileSelectionKey({ name: 'synthetic.json' })}`,
             models: variant === 'models' ? [{ id: 'Model-A', type: 'chat' }] : [],
@@ -432,7 +431,7 @@ test('supported-model view distinguishes loading, empty, unsupported and typed e
                     },
                 }),
             useNotificationStore: () => noop,
-            useState: () => (++stateIndex === 1 ? [0, noop] : [state, noop]),
+            useState: (initial: unknown) => [initial === 0 ? 0 : state, noop],
             useEffect: noop,
             usePagination: (models: unknown[]) => ({
                 currentItems: models,

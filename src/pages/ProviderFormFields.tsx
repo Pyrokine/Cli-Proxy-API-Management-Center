@@ -436,6 +436,7 @@ export function ProviderModelSection<T extends { modelEntries: ModelEntry[]; exc
             />
             <ModelDiscoveryModal
                 open={discovery.open}
+                comparison={discovery.comparison}
                 onClose={() => discovery.setOpen(false)}
                 endpoint={discovery.endpoint}
                 discoveredModels={discovery.discoveredModels}
@@ -448,7 +449,7 @@ export function ProviderModelSection<T extends { modelEntries: ModelEntry[]; exc
                 missingModelNames={discovery.missingModelNames}
                 onToggleSelection={discovery.toggleSelection}
                 onApply={discovery.applySelected}
-                onRefresh={() => void discovery.fetchDiscovery()}
+                onRefresh={discovery.fetchDiscovery}
                 canApply={discovery.canApply}
                 disabled={disabled}
                 i18nPrefix={i18nPrefix}

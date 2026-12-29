@@ -7,8 +7,10 @@ import { type ReactNode, type RefObject, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelCheckboxList, type ModelCheckboxListViewState } from './ModelCheckboxList'
 import styles from './ModelDiscovery.module.scss'
+import { type ProviderModelsComparison, ProviderModelsDiff } from './ProviderModelsDiff'
 
 interface ModelSelectionProps {
+    comparison?: ProviderModelsComparison
     i18nPrefix: string
     endpoint: string
     discoveredModels: ModelInfo[]
@@ -31,6 +33,7 @@ interface ModelSelectionProps {
 }
 
 export function ProviderModelSelectionContent({
+    comparison,
     i18nPrefix,
     endpoint,
     discoveredModels,
@@ -58,6 +61,7 @@ export function ProviderModelSelectionContent({
     const setOnlySelected = onOnlySelectedChange ?? setLocalOnlySelected
     const filteredModels = onlySelected ? matchingModels.filter(model => selected.has(model.name)) : matchingModels
     const selectableCount = filteredModels.filter(model => missingModelNames.has(model.name)).length
+    const canCompare = comparison && !fetching && !error
     const selectMatching = (checked: boolean) => {
         if (disabled || fetching) {
             return
@@ -104,6 +108,7 @@ export function ProviderModelSelectionContent({
     return (
         <div className={styles.content}>
             <div className={styles.hint}>{hint ?? t(`ai_providers.${i18nPrefix}_fetch_hint`)}</div>
+            {canCompare && <ProviderModelsDiff {...comparison} models={discoveredModels} added={missingModelNames} />}
             <div className={styles.endpoint}>
                 <label htmlFor={endpointId}>{t(`ai_providers.${i18nPrefix}_fetch_url_label`)}</label>
                 <div className={styles.endpointControls}>
@@ -171,6 +176,7 @@ export function ProviderModelSelectionContent({
 }
 
 interface ModelDiscoveryModalProps {
+    comparison?: ProviderModelsComparison
     open: boolean
     onClose: () => void
     endpoint: string
@@ -192,6 +198,7 @@ interface ModelDiscoveryModalProps {
 }
 
 export function ModelDiscoveryModal({
+    comparison,
     open,
     onClose,
     endpoint,
@@ -231,6 +238,7 @@ export function ModelDiscoveryModal({
             }
         >
             <ProviderModelSelectionContent
+                comparison={comparison}
                 i18nPrefix={`${i18nPrefix}_models`}
                 endpoint={endpoint}
                 discoveredModels={discoveredModels}

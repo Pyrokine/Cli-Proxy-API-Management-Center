@@ -54,7 +54,7 @@ export function AuthFileModelsModal({ file, onClose }: { file: AuthFileItem | nu
                 setState({ identity, models: [], loading: true, error: null, unsupported: false })
             }
         })
-        void loadAuthFileModels(file.name, authFilesApi.getModelsForAuthFile, file.authIndex)
+        loadAuthFileModels(file.name, authFilesApi.getModelsForAuthFile, file.authIndex)
             .then(models => {
                 if (!active || generation !== apiClient.getAuthGeneration()) {
                     return
@@ -76,7 +76,8 @@ export function AuthFileModelsModal({ file, onClose }: { file: AuthFileItem | nu
                     identity,
                     models: [],
                     loading: false,
-                    error: error instanceof Error ? error.message : String(error),
+                    error:
+                        (error instanceof Error ? error.message : String(error ?? '')) || t('notification.load_failed'),
                     unsupported: status === 404 || status === 501,
                 })
             })
@@ -133,7 +134,7 @@ export function AuthFileModelsModal({ file, onClose }: { file: AuthFileItem | nu
                                 key={model.id}
                                 type="button"
                                 className={`${styles.model} ${disabled ? styles.excluded : ''}`}
-                                onClick={() => void copyModel(model.id)}
+                                onClick={() => copyModel(model.id)}
                                 title={t('common.copy')}
                             >
                                 <span className={styles.modelId}>{model.id}</span>

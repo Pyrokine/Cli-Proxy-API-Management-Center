@@ -33,10 +33,11 @@ export function ModelCheckboxList({
     disabled = false,
 }: ModelCheckboxListProps) {
     const { t } = useTranslation()
+    const pageSizeOptions = [20, 50]
     const saved = viewStateRef?.current?.filterKey === filterKey ? viewStateRef.current : undefined
     const { currentItems, currentPage, pageSize, viewportProps, goToPage, setPageSize } = usePagination(
         models,
-        saved?.pageSize ?? 20,
+        saved?.pageSize ?? pageSizeOptions[0],
         saved?.page ?? 1,
         filterKey
     )
@@ -77,7 +78,7 @@ export function ModelCheckboxList({
                         >
                             <SelectionCheckbox
                                 checked={checked}
-                                disabled={disabled || !missingModelNames.has(model.name)}
+                                disabled={disabled || configured}
                                 onChange={() => onToggle(model.name)}
                                 ariaLabel={model.name}
                             />
@@ -107,7 +108,7 @@ export function ModelCheckboxList({
                     total={models.length}
                     page={currentPage}
                     pageSize={pageSize}
-                    pageSizeOptions={[20, 50]}
+                    pageSizeOptions={pageSizeOptions}
                     onPageChange={goToPage}
                     onPageSizeChange={size => {
                         setPageSize(size)

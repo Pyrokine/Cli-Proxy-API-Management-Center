@@ -67,12 +67,15 @@ describe('frontend discovery and plugin remediation', () => {
 
     test('rejects an unfinished Gemini catalog at the page limit', async () => {
         let page = 0
-        const request = spyOn(apiCallApi, 'request').mockImplementation(async () => ({
-            statusCode: 200,
-            header: {},
-            bodyText: '',
-            body: { models: [{ name: `models/model-${++page}` }], nextPageToken: `next-${page}` },
-        }))
+        const request = spyOn(apiCallApi, 'request').mockImplementation(async () => {
+            ++page
+            return {
+                statusCode: 200,
+                header: {},
+                bodyText: '',
+                body: { models: [{ name: `models/model-${page}` }], nextPageToken: `next-${page}` },
+            }
+        })
         try {
             await expect(
                 modelsApi.fetchGeminiModelsViaApiCall('https://fixture.invalid', 'synthetic')

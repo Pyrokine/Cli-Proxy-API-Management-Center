@@ -99,7 +99,8 @@ export function ProviderModelsPage({
             ? candidate
             : undefined
     const [endpoint, setEndpoint] = useState('')
-    const [models, setModels] = useState<ModelInfo[]>([])
+    const [result, setModels] = useState<ModelInfo[] | null>(null)
+    const models = useMemo(() => result ?? [], [result])
     const [fetching, setFetching] = useState(false)
     const [error, setError] = useState('')
     const [search, setSearch] = useState(savedView?.search ?? '')
@@ -110,13 +111,10 @@ export function ProviderModelsPage({
     )
     const restoredViewRef = useRef(savedView)
     const [readyDeps, setReadyDeps] = useState<readonly unknown[] | null>(null)
-    const bodyScrollReady =
-        !initialLoading &&
-        sourceLoaded &&
-        !fetching &&
-        readyDeps !== null &&
-        readyDeps.length === fetchDeps.length &&
-        fetchDeps.every((value, index) => Object.is(value, readyDeps[index]))
+    const viewReady = !initialLoading && sourceLoaded && readyDeps !== null
+    const sameDeps =
+        readyDeps?.length === fetchDeps.length && fetchDeps.every((value, index) => Object.is(value, readyDeps[index]))
+    const bodyScrollReady = viewReady && !fetching && sameDeps
     const autoFetchSignatureRef = useRef('')
     const requestGenerationRef = useRef(0)
     const requestControllerRef = useRef<AbortController | null>(null)
@@ -146,7 +144,7 @@ export function ProviderModelsPage({
             controller.signal.aborted
         const restored = restoredViewRef.current
         restoredViewRef.current = undefined
-        setModels([])
+        setModels(null)
         setSelected(restored?.selected ?? new Set())
         if (!restored) {
             setOnlySelected(false)
@@ -175,7 +173,7 @@ export function ProviderModelsPage({
             if (isStale()) {
                 return
             }
-            setModels([])
+            setModels(null)
             setSelected(new Set())
             let message = ''
             if (err instanceof Error) {
@@ -218,7 +216,7 @@ export function ProviderModelsPage({
             ++requestGenerationRef.current
             setFetching(false)
             setEndpoint(buildEndpoint())
-            setModels([])
+            setModels(null)
             if (!restoredViewRef.current) {
                 setSearch('')
                 setSelected(new Set())
@@ -252,7 +250,7 @@ export function ProviderModelsPage({
     )
 
     useEffect(() => {
-        if (!viewStates || initialLoading || !sourceLoaded || readyDeps === null) {
+        if (!viewStates || !viewReady) {
             return
         }
         return () => {
@@ -268,14 +266,13 @@ export function ProviderModelsPage({
     }, [
         anonymous,
         authGeneration,
-        initialLoading,
+        viewReady,
         listViewRef,
         location.key,
         onlySelected,
         readyDeps,
         search,
         selected,
-        sourceLoaded,
         viewSource,
         viewStates,
     ])
@@ -340,6 +337,7 @@ export function ProviderModelsPage({
             {controls}
             <ProviderModelSelectionContent
                 i18nPrefix={i18nPrefix}
+                comparison={bodyScrollReady && result !== null ? { entries: configuredModelEntries } : undefined}
                 endpoint={sourceLoaded ? endpoint : ''}
                 discoveredModels={sourceLoaded ? models : []}
                 filteredModels={sourceLoaded ? filteredModels : []}

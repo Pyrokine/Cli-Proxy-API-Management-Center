@@ -151,6 +151,9 @@ function mountBody(props: { bodyScrollRef?: { current: number }; bodyScrollReady
 
 for (const vendor of ['claude', 'openai'] as const) {
     test(`${vendor} restores each modal history entry after model back, apply and forward`, async () => {
+        const editorScroll = 730
+        const modelScroll = 280
+        const updatedScroll = 760
         const { router, navigate, open, settled } = editorRouter(vendor)
         const root = `/credentials/${vendor}/1`
         const background = router.state.location
@@ -159,7 +162,7 @@ for (const vendor of ['claude', 'openai'] as const) {
             await settled()
             const editorLocation = router.state.location
             const first = mountBody(shell(editorLocation, Stub, background).props)
-            first.body.scrollTop = 730
+            first.body.scrollTop = editorScroll
             first.cleanup!()
 
             await router.navigate(`${root}/models`, {
@@ -168,18 +171,18 @@ for (const vendor of ['claude', 'openai'] as const) {
             const modelLocation = router.state.location
             const models = mountBody(shell(modelLocation, Stub, background).props)
             expect(models.body.scrollTop).toBe(0)
-            models.body.scrollTop = 280
+            models.body.scrollTop = modelScroll
             models.cleanup!()
 
             await router.navigate(-1)
             const returned = mountBody(shell(router.state.location, Stub, background).props)
-            expect(returned.body.scrollTop).toBe(730)
-            returned.body.scrollTop = 760
+            expect(returned.body.scrollTop).toBe(editorScroll)
+            returned.body.scrollTop = updatedScroll
             returned.cleanup!()
 
             await router.navigate(1)
             const forwarded = mountBody(shell(router.state.location, Stub, background).props)
-            expect(forwarded.body.scrollTop).toBe(280)
+            expect(forwarded.body.scrollTop).toBe(modelScroll)
             forwarded.cleanup!()
             sourceInitializer<() => void>(modelsFile, 'handleApply', {
                 sourceLoaded: true,
@@ -192,7 +195,7 @@ for (const vendor of ['claude', 'openai'] as const) {
             })()
             await settled()
             const applied = mountBody(shell(router.state.location, Stub, background).props)
-            expect(applied.body.scrollTop).toBe(760)
+            expect(applied.body.scrollTop).toBe(updatedScroll)
             applied.cleanup!()
 
             await router.navigate(-1)

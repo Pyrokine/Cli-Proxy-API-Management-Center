@@ -3,6 +3,7 @@
  * 迁移自基线 utils/models.js
  */
 
+import { isRecord } from './helpers'
 import { getModelProvider, sortModelProviders } from './modelTree'
 
 export interface ModelInfo {
@@ -11,6 +12,9 @@ export interface ModelInfo {
     displayName?: string
     description?: string
     provider?: 'copilot'
+    supportedEfforts?: string[]
+    retirementDate?: string
+    image?: boolean
 }
 
 const MODEL_CATEGORIES = [
@@ -47,9 +51,6 @@ const matchCategory = (text: string) => {
     return MODEL_CATEGORIES.some(category => category.id === categoryId) ? categoryId : null
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
-
 export function readModelListEntries(payload: unknown): unknown[] | null {
     if (Array.isArray(payload)) {
         return payload
@@ -70,6 +71,45 @@ export function readModelName(entry: Record<string, unknown>): unknown {
     return [id, name, model, value].find(Boolean)
 }
 
+const knownEfforts = new Set(['none', 'auto', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+
+function readSupportedEfforts(value: unknown): string[] {
+    const efforts = new Set<string>()
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            const effort = typeof item === 'string' ? item.trim().toLowerCase() : ''
+            if (knownEfforts.has(effort)) {
+                efforts.add(effort)
+            }
+        }
+    }
+    return [...efforts]
+}
+
+function applyCatalogMetadata(model: ModelInfo, entry: Record<string, unknown>) {
+    const reasoning = isRecord(entry.reasoning) ? entry.reasoning : undefined
+    const efforts = readSupportedEfforts(reasoning?.supported_efforts ?? entry.supported_efforts)
+    if (efforts.length) {
+        model.supportedEfforts = efforts
+    }
+    const retirement = entry.retirement_date ?? entry.sunset_date
+    if (typeof retirement === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(retirement)) {
+        const date = new Date(retirement)
+        if (Number.isFinite(date.getTime()) && date.toISOString().startsWith(retirement)) {
+            model.retirementDate = retirement
+        }
+    }
+    const outputs =
+        entry.supported_output_modalities ??
+        entry.output_modalities ??
+        entry['output-modalities'] ??
+        (isRecord(entry.architecture) ? entry.architecture.output_modalities : undefined)
+    const imageOnly = Array.isArray(outputs) && outputs.length === 1 && outputs[0] === 'image'
+    if (entry.image === true || entry.type === 'openai-image' || imageOnly) {
+        model.image = true
+    }
+}
+
 export function normalizeModelList(payload: unknown, { dedupe = false, runtime = false } = {}): ModelInfo[] {
     const toModel = (entry: unknown): ModelInfo | null => {
         if (typeof entry === 'string') {
@@ -87,7 +127,9 @@ export function normalizeModelList(payload: unknown, { dedupe = false, runtime =
         const displayName = entry.display_name || entry.displayName
         const description = entry.description || entry.note || entry.comment
         const model: ModelInfo = { name: String(name) }
-        if (runtime && entry.type === 'copilot' && entry.owned_by === 'copilot') {
+        if (!runtime) {
+            applyCatalogMetadata(model, entry)
+        } else if (entry.type === 'copilot' && entry.owned_by === 'copilot') {
             model.provider = 'copilot'
         }
         if (alias && alias !== name) {
