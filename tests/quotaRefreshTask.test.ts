@@ -44,15 +44,15 @@ const createTask = (status: QuotaRefreshTaskStatus, targetStatus: QuotaRefreshTa
 describe('quota refresh task polling', () => {
     test('waits for both task and target terminal states', async () => {
         const responses = [createTask('running', 'running'), createTask('succeeded', 'succeeded')]
-        let requestCount = 0
+        const fetchTask = mock(async () => responses.shift()!)
         const terminalTask = await waitForQuotaRefreshTask(createTask('queued', 'queued'), {
-            fetchTask: async () => responses[requestCount++]!,
+            fetchTask,
             wait: async () => undefined,
         })
 
         expect(terminalTask.status).toBe('succeeded')
         expect(terminalTask.targets[0]?.status).toBe('succeeded')
-        expect(requestCount).toBe(2)
+        expect(fetchTask).toHaveBeenCalledTimes(2)
     })
 
     test('awaits progress reads before the next poll and skips them after completion', async () => {
@@ -195,22 +195,28 @@ describe('quota refresh task polling', () => {
     })
 
     test('reports timeout without inferring completion from quota timestamps', async () => {
+        const timeoutMs = 50
         let now = 0
         // noinspection ES6RedundantAwait
         await expect(
             waitForQuotaRefreshTask(createTask('running', 'running'), {
-                timeoutMs: 50,
+                timeoutMs,
                 now: () => now,
                 fetchTask: async () => createTask('running', 'running'),
                 wait: async () => {
-                    now = 50
+                    now = timeoutMs
                 },
             })
         ).rejects.toBeInstanceOf(QuotaRefreshTaskWaitTimeoutError)
     })
 })
 
-for (const change of ['current', 'stale', 'unmounted', 'new connection'] as const) {
+for (const [change, expectedReads] of [
+    ['current', 2],
+    ['stale', 1],
+    ['unmounted', 0],
+    ['new connection', 1],
+] as const) {
     test(`polls quota only within the original connection (${change} claim)`, async () => {
         let generation = 1
         const mounted = { current: true }
@@ -278,7 +284,7 @@ for (const change of ['current', 'stale', 'unmounted', 'new connection'] as cons
         )
         expect(taskFinished).toBe(sameConnection)
         expect(readBeforeCompletion).toBe(change === 'current' || !sameConnection)
-        expect(pollLatest).toHaveBeenCalledTimes(change === 'current' ? 2 : change === 'unmounted' ? 0 : 1)
+        expect(pollLatest).toHaveBeenCalledTimes(expectedReads)
         expect(refreshControllersRef.current.size).toBe(0)
     })
 }

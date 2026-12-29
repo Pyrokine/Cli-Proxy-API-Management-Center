@@ -5,7 +5,7 @@ import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import i18n from '@/i18n'
 import type { AuthFileCooldownSnapshot } from '@/types/authFile'
 import { formatDateTime } from '@/utils/format'
-import { getCooldownRemainingSeconds } from '@/utils/time/durations'
+import { getCooldownRemainingSeconds, SECOND_MS } from '@/utils/time/durations'
 import { describe, expect, test } from 'bun:test'
 import type { ChangeEvent, ReactElement, ReactNode } from 'react'
 import { Children, createElement, isValidElement } from 'react'
@@ -137,11 +137,15 @@ describe('credential card accessibility', () => {
     })
 
     test('uses a local received timestamp for cooldown countdowns', () => {
-        expect(getCooldownRemainingSeconds(60, 10_000, 10_000)).toBe(60)
-        expect(getCooldownRemainingSeconds(60, 10_000, 10_001)).toBe(60)
-        expect(getCooldownRemainingSeconds(60, 10_000, 11_000)).toBe(59)
-        expect(getCooldownRemainingSeconds(60, 10_000, 70_000)).toBe(0)
-        expect(getCooldownRemainingSeconds(60, 10_000, 9_000)).toBe(60)
+        const receivedAtMs = 10_000
+        const cooldownSeconds = 60
+        const remaining = (elapsedMs: number) =>
+            getCooldownRemainingSeconds(cooldownSeconds, receivedAtMs, receivedAtMs + elapsedMs)
+        expect(remaining(0)).toBe(cooldownSeconds)
+        expect(remaining(1)).toBe(cooldownSeconds)
+        expect(remaining(SECOND_MS)).toBe(cooldownSeconds - 1)
+        expect(remaining(cooldownSeconds * SECOND_MS)).toBe(0)
+        expect(remaining(-SECOND_MS)).toBe(cooldownSeconds)
     })
 
     test('uses semantic details and escapes model cooldown keys', () => {

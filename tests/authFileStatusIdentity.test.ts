@@ -387,7 +387,23 @@ describe('credential status request identity', () => {
         } finally {
             connectionGeneration.mockRestore()
         }
-        const page = readFileSync(new URL('../src/pages/CredentialsPage.tsx', import.meta.url), 'utf8')
-        expect(page).toContain('tokenRefreshBusy || statusChangeBusy')
+        const page = 'pages/CredentialsPage.tsx'
+        for (const [tokenRefreshBusy, statusChangeBusy, disabled] of [
+            [false, false, false],
+            [true, false, true],
+            [false, true, true],
+        ] as const) {
+            const fileActionBusy = sourceInitializer<boolean>(page, 'fileActionBusy', {
+                batchBusy: false,
+                tokenRefreshBusy,
+            })
+            expect(
+                sourceInitializer<boolean>(page, 'batchActionsDisabled', {
+                    selectedVisibleCount: 1,
+                    fileActionBusy,
+                    statusChangeBusy,
+                })
+            ).toBe(disabled)
+        }
     })
 })

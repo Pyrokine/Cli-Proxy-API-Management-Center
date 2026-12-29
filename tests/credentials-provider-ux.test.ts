@@ -274,6 +274,8 @@ describe('provider identity and status UX', () => {
     })
 
     test('builds 24 fixed ten-minute status blocks from auth-index summary points', () => {
+        const blockCount = 24
+        const secondPointBlock = 12
         const tenMinutes = 10 * 60 * 1000
         const start = Date.parse('2026-08-30T08:00:00Z')
         const tokens = {
@@ -306,15 +308,15 @@ describe('provider identity and status UX', () => {
             ],
             start,
             tenMinutes,
-            24
+            blockCount
         )
 
-        expect(status.blocks).toHaveLength(24)
+        expect(status.blocks).toHaveLength(blockCount)
         expect(status.blocks[0]).toBe('mixed')
-        expect(status.blocks[12]).toBe('success')
-        expect(status.blocks[23]).toBe('idle')
+        expect(status.blocks[secondPointBlock]).toBe('success')
+        expect(status.blocks[blockCount - 1]).toBe('idle')
         expect(status.blockDetails[0]?.totalTokens).toBe(15)
-        expect(status.blockDetails[12]?.totalTokens).toBe(45)
+        expect(status.blockDetails[secondPointBlock]?.totalTokens).toBe(45)
         expect(status.totalSuccess).toBe(4)
         expect(status.totalFailure).toBe(1)
         expect(status.successRate).toBe(80)
@@ -451,6 +453,9 @@ describe('provider identity and status UX', () => {
         )
         expect(vendorSectionSource).toContain('value: formatCodexResetCreditCount(quotaManualResetCount, t)')
         expect(vendorSectionSource).not.toContain('applicableManualResetCount:')
+    })
+
+    test('quota task polling and controls use the selected task', () => {
         expect(backendQuotaHookSource).toContain('waitForQuotaRefreshTask(initialTask')
         expect(backendQuotaHookSource).toContain('applyQuotaRefreshTaskToMeta')
         expectSourceToContain(backendQuotaHookSource, 'const { i18n: translation } = useTranslation()')

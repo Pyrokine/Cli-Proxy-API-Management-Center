@@ -4,6 +4,7 @@ import type { ClaudeQuotaState, ClaudeResetGrants } from '@/types'
 import { buildClaudeQuotaWindows } from '@/utils/quota/builders'
 import { parseClaudeResetGrants } from '@/utils/quota/claudeResetGrants'
 import { resolveClaudePlanType } from '@/utils/quota/resolvers'
+import { DAY_MS } from '@/utils/time/durations'
 import { MINUTE_CLOCK } from '@/utils/time/sharedClock'
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
@@ -128,12 +129,14 @@ describe('Claude read-only reset grants', () => {
     })
 
     test('bounds display labels and preserves missing time information', () => {
+        const longSuffix = 'x'.repeat(200)
+        const labelLimit = 120
         const status = parseClaudeResetGrants({
             eligible: true,
             grants: [
                 {
                     id: 'fixture',
-                    label: 'a\u0000b\n' + 'x'.repeat(200),
+                    label: 'a\u0000b\n' + longSuffix,
                     resets_total: 2,
                     resets_left: 1,
                 },
@@ -143,7 +146,7 @@ describe('Claude read-only reset grants', () => {
             state: 'present',
             grants: [
                 {
-                    label: ('a b ' + 'x'.repeat(200)).slice(0, 120),
+                    label: ('a b ' + longSuffix).slice(0, labelLimit),
                     startsAt: null,
                     endsAt: null,
                     usableNow: false,
@@ -273,7 +276,7 @@ describe('Claude read-only reset grants', () => {
         const getServerSnapshot = MINUTE_CLOCK.getServerSnapshot
         try {
             await i18n.changeLanguage('en')
-            const endsAt = NOW + 11 * 86_400_000
+            const endsAt = NOW + 11 * DAY_MS
             const status = parseClaudeResetGrants({
                 ...block,
                 grants: [{ ...grant, ends_at: new Date(endsAt).toISOString() }],
@@ -292,7 +295,7 @@ describe('Claude read-only reset grants', () => {
                 )
             MINUTE_CLOCK.getServerSnapshot = () => NOW
             expect(render()).toContain('in 11 days')
-            MINUTE_CLOCK.getServerSnapshot = () => NOW + 86_400_000
+            MINUTE_CLOCK.getServerSnapshot = () => NOW + DAY_MS
             expect(render()).toContain('in 10 days')
         } finally {
             MINUTE_CLOCK.getServerSnapshot = getServerSnapshot

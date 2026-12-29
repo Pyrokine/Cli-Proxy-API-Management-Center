@@ -33,6 +33,7 @@ import {
 } from '@/utils/quota/parsers'
 import { parseOffsetSecondsToMs, resolveResetMs } from '@/utils/quota/resetInstants'
 import { resolveCodexPlanType, resolveCodexSubscriptionActiveUntil } from '@/utils/quota/resolvers'
+import { MINUTE_MS } from '@/utils/time/durations'
 import { MINUTE_CLOCK } from '@/utils/time/sharedClock'
 import { calculateStatusBarDataFromRecentRequests, calculateStatusBarDataFromSummaryPoints } from '@/utils/usage'
 import { describe, expect, spyOn, test } from 'bun:test'
@@ -138,16 +139,17 @@ const AuthFileCardWithQuota = sourceCallback<
 function renderCard(
     available: number | undefined,
     applicable: number,
-    freshness: QuotaFreshness = 'fresh',
-    disabled = false,
-    detailAvailable = available,
     observation: {
+        freshness?: QuotaFreshness
+        disabled?: boolean
+        detailAvailable?: number
         persistedStatusBar?: ReturnType<typeof calculateStatusBarDataFromSummaryPoints>
         payload?: Record<string, unknown>
         lastError?: string
         file?: Partial<AuthFileItem>
     } = {}
 ): string {
+    const { freshness = 'fresh', disabled = false, detailAvailable = available } = observation
     const quota = mapCodex({
         plan_type: 'pro',
         rate_limit: {
@@ -296,15 +298,15 @@ describe('Codex reset credits in the actual vendor card', () => {
 
     test('allows old snapshots to start a read-only check while preserving disabled-account protection', () => {
         for (const freshness of ['stale', 'partial', 'outdated'] as const) {
-            const html = renderCard(1, 0, freshness)
+            const html = renderCard(1, 0, { freshness })
             expect(countField(html)).toContain('>1</span>')
             expect(resetButton(html)).not.toContain('disabled=""')
         }
-        expect(resetButton(renderCard(1, 0, 'fresh', true))).toContain('disabled=""')
+        expect(resetButton(renderCard(1, 0, { disabled: true }))).toContain('disabled=""')
     })
 
     test('reports conflicting owned counts and blocks the reset', () => {
-        const html = renderCard(1, 0, 'fresh', false, 2)
+        const html = renderCard(1, 0, { detailAvailable: 2 })
         expect(countField(html)).toContain(
             i18n.t('codex_quota.reset_credits_count_conflict', {
                 values: 'usage: 1, details: 2',
@@ -317,7 +319,8 @@ describe('Codex reset credits in the actual vendor card', () => {
         const error = 'codex subscription returned status 403'
         const post = spyOn(apiClient, 'post').mockRejectedValue(new Error('Unexpected mutation'))
         try {
-            const html = renderCard(1, 0, 'partial', false, 1, {
+            const html = renderCard(1, 0, {
+                freshness: 'partial',
                 lastError: error,
                 payload: {
                     rate_limit: { secondary_window: { used_percent: 95, limit_window_seconds: 604800 } },
@@ -353,7 +356,8 @@ describe('Codex reset credits in the actual vendor card', () => {
         const retryAt = new Date(Date.now() + 3_600_000).toISOString()
         const post = spyOn(apiClient, 'post').mockRejectedValue(new Error('Unexpected mutation'))
         try {
-            const html = renderCard(1, 0, 'partial', false, 1, {
+            const html = renderCard(1, 0, {
+                freshness: 'partial',
                 lastError: error,
                 payload: {
                     rate_limit: { secondary_window: { used_percent: 100, limit_window_seconds: 604800 } },
@@ -405,7 +409,8 @@ describe('Codex reset credits in the actual vendor card', () => {
     test('keeps reset-credit failures visible beside a separate subscription failure', () => {
         const subscriptionError = 'codex subscription returned status 403'
         const resetError = 'codex reset credits returned status 502'
-        const html = renderCard(1, 0, 'partial', false, 1, {
+        const html = renderCard(1, 0, {
+            freshness: 'partial',
             lastError: `${resetError}; ${subscriptionError}`,
             payload: { subscription_error: subscriptionError, rate_limit_reset_credits_error: resetError },
         })
@@ -455,7 +460,7 @@ describe('Codex reset credits in the actual vendor card', () => {
                 expect(current.subscriptionError).toBe(subscriptionError)
                 expect(current.subscriptionActiveUntil).toBe(subscriptionError ? null : expiresAt)
             }
-            const html = renderCard(1, 0, 'fresh', false, 1, {
+            const html = renderCard(1, 0, {
                 lastError: error,
                 payload: {
                     subscription_active_until: expiresAt,
@@ -476,8 +481,9 @@ test('manual reset expiry renders a live countdown and an imminent-expiry marker
     const now = Date.now()
     const clock = spyOn(MINUTE_CLOCK, 'getServerSnapshot').mockReturnValue(now)
     try {
-        const expires = new Date(now + 30 * 60_000).toISOString()
-        const html = renderCard(1, 1, 'fresh', false, 1, {
+        const minutesUntilExpiry = 30
+        const expires = new Date(now + minutesUntilExpiry * MINUTE_MS).toISOString()
+        const html = renderCard(1, 1, {
             payload: {
                 rate_limit_reset_credits_details: {
                     available_count: 1,
@@ -495,7 +501,10 @@ test('manual reset expiry renders a live countdown and an imminent-expiry marker
         expect(html).toContain('data-field-id="reset-credit-expiry-near-expiry-0"')
         expect(html).toContain(i18n.t('codex_quota.reset_credit_expiring_soon'))
         expect(html).toContain(
-            new Intl.RelativeTimeFormat(i18n.resolvedLanguage, { numeric: 'always' }).format(30, 'minute')
+            new Intl.RelativeTimeFormat(i18n.resolvedLanguage, { numeric: 'always' }).format(
+                minutesUntilExpiry,
+                'minute'
+            )
         )
     } finally {
         clock.mockRestore()
@@ -526,7 +535,7 @@ test('auth-file reload keeps persisted four-hour health when in-memory recent re
         600000,
         24
     )
-    const html = renderCard(0, 0, 'fresh', false, 0, {
+    const html = renderCard(0, 0, {
         persistedStatusBar,
         file: { recentRequests: [], success: 0, failed: 0 },
     })
@@ -535,7 +544,7 @@ test('auth-file reload keeps persisted four-hour health when in-memory recent re
 })
 
 test('runtime-only credential identity is a heading with view/status actions and no file download or deletion', () => {
-    const html = renderCard(1, 0, 'fresh', false, 1, { file: { runtimeOnly: true } })
+    const html = renderCard(1, 0, { file: { runtimeOnly: true } })
     expect(html).toContain('<h3')
     expect(html).toContain(i18n.t('credentials.runtime_only_label'))
     expect(html).toContain(i18n.t('auth_files.runtime_only_readonly_hint'))
@@ -570,7 +579,7 @@ test('manual reset expiry names the same selected timezone used to format its ti
 })
 
 test('the actual OAuth credential card displays weight and its accessible scheduling explanation', () => {
-    const html = renderCard(1, 0, 'fresh', false, 1, { file: { weight: 3 } })
+    const html = renderCard(1, 0, { file: { weight: 3 } })
     expect(html).toContain('data-field-id="weight"')
     expect(html).toContain('>3</span>')
     expect(html).toContain(`aria-label="${i18n.t('ai_providers.weight_label')}: ${i18n.t('ai_providers.weight_hint')}"`)

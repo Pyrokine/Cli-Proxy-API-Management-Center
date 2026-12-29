@@ -61,7 +61,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import { apiKeyMatchesStatus, buildManualKeyCardItems, type ManualKeyCardItem } from './apiKeyStatus'
-import { compareAuthFilesBySafeIdentity, filterAuthFiles } from './authFileListLogic'
+import { type ActiveQuotaFilter, compareAuthFilesBySafeIdentity, filterAuthFiles } from './authFileListLogic'
 import { CookieAuthFlow } from './CookieAuthFlow'
 import { CredentialCard, type CredentialField, type CredentialRuntimeState } from './CredentialCard'
 import credentialCardStyles from './CredentialCard.module.scss'
@@ -102,6 +102,7 @@ interface VendorSectionProps {
     onSelectVendorFiles?: (fileKeys: string[], selected: boolean) => void
     onVisibleAuthFilesChange?: (vendorId: string, fileKeys: string[]) => void
     quotaStatusMap?: Record<string, string>
+    quota?: ActiveQuotaFilter
     authIndexUsageStats?: Record<string, SummaryApiKeyStats>
     authIndexTimeSeries?: Record<string, SummaryTimePoint[]>
     authIndexUsageWindow?: {
@@ -451,6 +452,7 @@ export function VendorSection({
     onSelectVendorFiles,
     onVisibleAuthFilesChange,
     quotaStatusMap = {},
+    quota,
     authIndexUsageStats = {},
     authIndexTimeSeries = {},
     authIndexUsageWindow,
@@ -634,11 +636,12 @@ export function VendorSection({
                 statusFilter,
                 typeFilter,
                 quotaStatusMap,
+                quota,
                 vendorId: vendor.id,
                 vendorLabel: vendor.label,
                 t,
             }),
-        [data.authFiles, rawQuery, statusFilter, typeFilter, quotaStatusMap, t, vendor.id, vendor.label]
+        [data.authFiles, rawQuery, statusFilter, typeFilter, quotaStatusMap, quota, t, vendor.id, vendor.label]
     )
 
     const filteredTotal = filteredApiKeys.length + filteredAuthFiles.length
@@ -696,6 +699,7 @@ export function VendorSection({
         query,
         statusFilter,
         typeFilter,
+        quota?.value,
         selectedModels,
         resourceQuery,
         resourceSort,
@@ -1487,6 +1491,7 @@ export function AuthFileCardWithQuota({
     const quotaProvider = authFileQuotaProvider(file)
     const authIndex = String(file.authIndex ?? file['auth_index'] ?? '').trim()
     const quotaKey = authFileQuotaKey(file)
+    const quotaMetadata = useQuotaStore(state => state.quotaMetadata[quotaKey])
     const cachedPluginQuota = useQuotaStore(state => state.pluginQuota[quotaKey]?.[authIndex])
     const pluginQuotaGeneration = useQuotaStore(state =>
         JSON.stringify([
@@ -2454,6 +2459,7 @@ export function AuthFileCardWithQuota({
             }
             quotaItems={isPluginQuota ? currentPluginQuota?.data?.items : quotaItems}
             quotaSummary={isPluginQuota ? pluginQuotaSummary : undefined}
+            quotaMetadata={isPluginQuota ? undefined : quotaMetadata}
             quotaError={isPluginQuota ? currentPluginQuota?.error : quotaError}
             antigravityVerification={isPluginQuota ? undefined : antigravityVerification}
             quotaSubscriptionError={isPluginQuota ? undefined : quotaSubscriptionError}

@@ -27,6 +27,23 @@ const isQuotaRefreshTargetTerminal = (status: QuotaRefreshTargetStatus): boolean
 export const isQuotaRefreshTaskTerminal = (task: QuotaRefreshTask): boolean =>
     terminalTaskStatuses.has(task.status) && task.targets.every(target => isQuotaRefreshTargetTerminal(target.status))
 
+export function quotaRefreshSkipKey(reason?: string) {
+    switch (reason) {
+        case 'credential not found':
+            return 'quota_tools.skip_missing'
+        case 'disabled':
+        case 'banned':
+        case 'quota_exceeded':
+        case 'credential_restricted':
+        case 'rate_limited':
+        case 'access_denied':
+        case 'unauthorized':
+            return `quota_tools.skip_${reason}`
+        default:
+            return 'quota_tools.skip_restricted'
+    }
+}
+
 export class QuotaRefreshTaskWaitCancelledError extends Error {
     constructor() {
         super('quota refresh task wait cancelled')
@@ -89,13 +106,19 @@ export async function waitForQuotaRefreshTask(
     const wait = options.wait ?? waitForDelay
     const timeoutMs = options.timeoutMs ?? 10 * 60 * 1000
     const pollIntervalMs = options.pollIntervalMs ?? 1000
-    const startedAt = now()
+    let startedAt = now()
     let task = initialTask
 
     while (true) {
         throwIfWaitCancelled(options)
         if (isQuotaRefreshTaskTerminal(task)) {
             return task
+        }
+        if (typeof document !== 'undefined' && document.hidden) {
+            const hiddenAt = now()
+            await wait(pollIntervalMs, options.signal)
+            startedAt += now() - hiddenAt
+            continue
         }
         if (now() - startedAt >= timeoutMs) {
             throw new QuotaRefreshTaskWaitTimeoutError(task.id)

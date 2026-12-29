@@ -36,7 +36,10 @@ describe('shared clock', () => {
         let timers = 0
         const clock = createSharedClock({
             now: () => now,
-            setTimer: () => ++timers,
+            setTimer: () => {
+                ++timers
+                return timers
+            },
         })
         const initial = clock.getSnapshot()
         now += 61_000

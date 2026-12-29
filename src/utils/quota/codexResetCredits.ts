@@ -5,6 +5,7 @@ import type {
     CodexResetCreditCountState,
     CodexResetCreditDetailsState,
 } from '@/types'
+import { normalizeStringValue as stringValue } from './parsers'
 
 type CodexResetCreditPayloadState = 'valid' | 'missing' | 'invalid'
 export type CodexResetCreditAvailability = 'available' | 'none' | 'missing' | 'invalid' | 'conflict'
@@ -68,17 +69,6 @@ const nonNegativeInteger = (value: unknown): number | null => {
     return Number.isSafeInteger(parsed) ? parsed : null
 }
 
-const stringValue = (value: unknown): string | null => {
-    if (typeof value === 'string') {
-        const trimmed = value.trim()
-        return trimmed ? trimmed : null
-    }
-    if (typeof value === 'number' && Number.isFinite(value)) {
-        return value.toString()
-    }
-    return null
-}
-
 const countState = (
     record: Record<string, unknown>,
     snakeKey: string,
@@ -116,28 +106,32 @@ type NormalizedCredit = {
     unavailable?: boolean
 }
 
+function creditExpiry(record: Record<string, unknown>, nowMs: number) {
+    const values = ['expires_at', 'expiresAt'].filter(key => own(record, key)).map(key => stringValue(record[key]))
+    const unique = new Set(values.filter(item => item !== null))
+    const expiresAt = unique.size === 1 ? [...unique][0]! : null
+    let expiryState: CodexRateLimitResetCredit['expiryState'] = 'missing'
+    if (values.length) {
+        const expiresAtMs = expiresAt === null ? Number.NaN : Date.parse(expiresAt)
+        if (values.includes(null) || !Number.isFinite(expiresAtMs)) {
+            expiryState = 'invalid'
+        } else {
+            expiryState = expiresAtMs <= nowMs ? 'expired' : 'valid'
+        }
+    }
+    return { expiresAt, expiryState }
+}
+
 const normalizeCredit = (value: unknown, index: number, nowMs: number): NormalizedCredit => {
     const record = asRecord(value)
     if (!record) {
         return { credit: null, invalidEntry: true }
     }
-    const resetTypeValues: unknown[] = []
-    if (own(record, 'reset_type')) {
-        resetTypeValues.push(record.reset_type)
-    }
-    if (own(record, 'resetType')) {
-        resetTypeValues.push(record.resetType)
-    }
-    const normalizedResetTypes = resetTypeValues.map(stringValue)
-    const uniqueResetTypes = new Set(normalizedResetTypes.filter((item): item is string => item !== null))
-    if (
-        resetTypeValues.length === 0 ||
-        normalizedResetTypes.some(item => item === null) ||
-        uniqueResetTypes.size !== 1
-    ) {
+    const resetTypes = ['reset_type', 'resetType'].filter(key => own(record, key)).map(key => stringValue(record[key]))
+    if (resetTypes.includes(null) || new Set(resetTypes).size !== 1) {
         return { credit: null, invalidEntry: true }
     }
-    if ([...uniqueResetTypes][0] !== 'codex_rate_limits') {
+    if (resetTypes[0] !== 'codex_rate_limits') {
         return { credit: null, invalidEntry: false }
     }
 
@@ -149,41 +143,14 @@ const normalizeCredit = (value: unknown, index: number, nowMs: number): Normaliz
         return { credit: null, invalidEntry: false, unavailable: true }
     }
 
-    const expiryValues: unknown[] = []
-    if (own(record, 'expires_at')) {
-        expiryValues.push(record.expires_at)
-    }
-    if (own(record, 'expiresAt')) {
-        expiryValues.push(record.expiresAt)
-    }
-    const normalizedExpiryValues = expiryValues.map(stringValue)
-
-    const uniqueExpiryValues = new Set(normalizedExpiryValues.filter((item): item is string => item !== null))
-
-    const expiresAt = uniqueExpiryValues.size === 1 ? [...uniqueExpiryValues][0]! : null
-
-    let expiryState: CodexRateLimitResetCredit['expiryState'] = 'missing'
-    if (expiryValues.length > 0) {
-        const expiresAtMs = expiresAt === null ? Number.NaN : Date.parse(expiresAt)
-        expiryState =
-            normalizedExpiryValues.some(item => item === null) ||
-            uniqueExpiryValues.size !== 1 ||
-            !Number.isFinite(expiresAtMs)
-                ? 'invalid'
-                : expiresAtMs <= nowMs
-                  ? 'expired'
-                  : 'valid'
-    }
-
     const providerId = typeof record.id === 'string' && record.id.trim() ? record.id : undefined
     return {
         credit: {
             id: providerId ?? stringValue(record.id) ?? `reset-credit-${index + 1}`,
-            ...(providerId !== undefined ? { providerId } : {}),
+            ...(providerId && { providerId }),
             status,
             grantedAt: stringValue(record.granted_at ?? record.grantedAt) ?? '',
-            expiresAt,
-            expiryState,
+            ...creditExpiry(record, nowMs),
         },
         invalidEntry: false,
     }
@@ -200,17 +167,23 @@ export function selectableCodexResetCredits(
         }
     }
     return credits
-        .filter(
-            credit =>
-                credit.providerId &&
-                credit.providerId === credit.id &&
-                counts.get(credit.providerId) === 1 &&
-                credit.status === 'available' &&
-                credit.expiryState === 'valid' &&
-                credit.expiresAt &&
-                Date.parse(credit.expiresAt) > nowMs
-        )
+        .filter(credit => {
+            const unique = credit.providerId && credit.providerId === credit.id && counts.get(credit.providerId) === 1
+            const valid = credit.expiryState === 'valid' && credit.expiresAt && Date.parse(credit.expiresAt) > nowMs
+            return unique && credit.status === 'available' && valid
+        })
         .sort((left, right) => Date.parse(left.expiresAt!) - Date.parse(right.expiresAt!))
+}
+
+function readCreditRecord(payload: unknown) {
+    if (typeof payload !== 'string') {
+        return asRecord(payload)
+    }
+    try {
+        return asRecord(JSON.parse(payload.trim()))
+    } catch {
+        return null
+    }
 }
 
 export function normalizeCodexResetCreditsPayload(
@@ -222,20 +195,7 @@ export function normalizeCodexResetCreditsPayload(
         return emptySummary(source, 'missing')
     }
 
-    let parsedPayload = payload
-    if (typeof payload === 'string') {
-        const trimmed = payload.trim()
-        if (!trimmed) {
-            return emptySummary(source, 'invalid')
-        }
-        try {
-            parsedPayload = JSON.parse(trimmed)
-        } catch {
-            return emptySummary(source, 'invalid')
-        }
-    }
-
-    const record = asRecord(parsedPayload)
+    const record = readCreditRecord(payload)
     if (!record) {
         return emptySummary(source, 'invalid')
     }
@@ -362,12 +322,7 @@ export function resolveCodexResetCredits(
 ): ResolvedCodexResetCredits {
     const usage = normalizeCodexResetCreditsPayload(usagePayload, 'usage', nowMs)
     const details = normalizeCodexResetCreditsPayload(detailsPayload, 'details', nowMs)
-    const detailsState: CodexResetCreditDetailsState =
-        details.payloadState === 'missing'
-            ? 'missing'
-            : details.payloadState === 'invalid'
-              ? 'invalid'
-              : details.detailsState
+    const detailsState = details.payloadState === 'valid' ? details.detailsState : details.payloadState
 
     const usageAvailableCount = usage.payloadState === 'invalid' ? invalidCount('usage') : usage.availableCount
     const detailsAvailableCount = details.payloadState === 'invalid' ? invalidCount('details') : details.availableCount
@@ -396,27 +351,28 @@ export function resolveCodexResetCredits(
 export function parseCodexResetCreditProbe(payload: unknown, authIndex: string): CodexResetCreditProbe | null {
     const response = asRecord(payload)
     const data = asRecord(response?.data)
-    if (
-        !response ||
-        !data ||
-        response.purpose !== 'codex_reset_credit' ||
-        response.auth_index !== authIndex ||
-        typeof response.generation !== 'number' ||
-        !Number.isSafeInteger(response.generation) ||
-        response.generation < 1 ||
-        typeof response.checked_at !== 'string' ||
-        !Number.isFinite(Date.parse(response.checked_at)) ||
-        (typeof data.rate_limit_reset_credits_error === 'string' && data.rate_limit_reset_credits_error.trim())
-    ) {
+    if (!response || !data || response.purpose !== 'codex_reset_credit') {
+        return null
+    }
+    const { generation, checked_at: checkedAt } = response
+    const validGeneration = typeof generation === 'number' && Number.isSafeInteger(generation) && generation >= 1
+    if (response.auth_index !== authIndex || !validGeneration) {
+        return null
+    }
+    if (typeof checkedAt !== 'string' || !Number.isFinite(Date.parse(checkedAt))) {
+        return null
+    }
+    const error = data.rate_limit_reset_credits_error
+    if (typeof error === 'string' && error.trim()) {
         return null
     }
     const resolved = resolveCodexResetCredits(
         data.rate_limit_reset_credits ?? data.rateLimitResetCredits,
         data.rate_limit_reset_credits_details ?? data.rateLimitResetCreditsDetails,
-        Date.parse(response.checked_at)
+        Date.parse(checkedAt)
     )
     if (response.availability !== resolved.availability) {
         return null
     }
-    return { ...resolved, generation: response.generation, checkedAt: response.checked_at }
+    return { ...resolved, generation, checkedAt }
 }

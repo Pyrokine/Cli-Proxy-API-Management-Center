@@ -6,7 +6,15 @@ import {
 import { authFileIdentitySearchTokens, deriveAuthFileIdentity } from '@/features/authFiles/identity'
 import type { useQuotaStore } from '@/stores/useQuotaStore'
 import type { AuthFileItem } from '@/types/authFile'
+import type { QuotaCacheMetadata } from '@/types/quota'
 import { quotaCredentialKey } from '@/utils/quota/credentialKey'
+import {
+    hasLowQuota,
+    isQuotaStale,
+    quotaNeedsRefresh,
+    quotaSnapshotExpired,
+    quotaWindowTrend,
+} from '@/utils/quota/history'
 import { resolveResetMs } from '@/utils/quota/resetInstants'
 import { buildPluginQuotaIdentity, isPluginQuotaFile, parsePluginQuota } from './pluginQuota'
 
@@ -36,6 +44,45 @@ export function matchesAuthFileSearch(
     )
 }
 
+export type QuotaFilter = 'all' | 'missing' | 'stale' | 'failed' | 'low' | 'relogin' | 'due'
+
+export function matchesQuotaFilter(
+    file: AuthFileItem,
+    filter: QuotaFilter,
+    metadata: Record<string, QuotaCacheMetadata>,
+    now: number
+): boolean {
+    if (filter === 'all') {
+        return true
+    }
+    if (filter === 'relogin') {
+        return !file.disabled && file.status?.trim().toLowerCase() !== 'disabled' && fileNeedsRecoverySignIn(file)
+    }
+    const key = quotaCredentialKey(authFileQuotaProvider(file), file.name, file.authIndex)
+    const meta = metadata[key]
+    if (!meta || meta.type === 'meta' || isPluginQuotaFile(file)) {
+        return false
+    }
+    switch (filter) {
+        case 'missing':
+            return !meta.lastRefreshAt && !meta.lastSuccessAt && meta.status === 'idle'
+        case 'stale':
+            return isQuotaStale(meta, now)
+        case 'failed':
+            return meta.status === 'error' || Boolean(meta.queryIssue) || meta.freshness === 'partial'
+        case 'low':
+            return hasLowQuota(meta, now)
+        case 'due':
+            return quotaNeedsRefresh(meta, now)
+    }
+}
+
+export interface ActiveQuotaFilter {
+    value: Exclude<QuotaFilter, 'all'>
+    metadata: Record<string, QuotaCacheMetadata>
+    now: number
+}
+
 export function filterAuthFiles(
     files: AuthFileItem[],
     options: {
@@ -43,6 +90,7 @@ export function filterAuthFiles(
         statusFilter: string
         typeFilter: string
         quotaStatusMap: Record<string, string>
+        quota?: ActiveQuotaFilter
         vendorId: string
         vendorLabel: string
         t: (key: string) => string
@@ -53,7 +101,11 @@ export function filterAuthFiles(
     }
     const query = options.searchQuery.trim().toLowerCase()
     const wildcard = buildAuthFileWildcardSearch(query)
+    const { quota } = options
     return files.filter(file => {
+        if (quota && !matchesQuotaFilter(file, quota.value, quota.metadata, quota.now)) {
+            return false
+        }
         const quotaProvider = authFileQuotaProvider(file)
         const quotaStatus = options.quotaStatusMap[quotaCredentialKey(quotaProvider, file.name, file.authIndex)]
         if (!matchesAuthFileSearch(file, options.searchQuery, wildcard, query)) {
@@ -70,7 +122,8 @@ export function filterAuthFiles(
                 .flatMap(value => String(value ?? '').split(/\s+/))
                 .filter(Boolean)
                 .join(' ')
-            if (wildcard ? !wildcard.test(searchable) : !searchable.toLowerCase().includes(query)) {
+            const matches = wildcard ? wildcard.test(searchable) : searchable.toLowerCase().includes(query)
+            if (!matches) {
                 return false
             }
         }
@@ -79,11 +132,9 @@ export function filterAuthFiles(
             .toLowerCase()
         const disabled = file.disabled === true || status === 'disabled'
         if (options.statusFilter === 'problem' || options.statusFilter === 'disabled-problem') {
-            return (
-                (fileNeedsRecoverySignIn(file) ||
-                    Boolean(String(file.statusMessage ?? file['status_message'] ?? '').trim())) &&
-                (options.statusFilter !== 'disabled-problem' || disabled)
-            )
+            const message = String(file.statusMessage ?? file['status_message'] ?? '').trim()
+            const hasProblem = fileNeedsRecoverySignIn(file) || Boolean(message)
+            return hasProblem && (options.statusFilter === 'problem' || disabled)
         }
         if (options.statusFilter === 'disabled') {
             return disabled
@@ -142,21 +193,29 @@ export function sortAuthFilesByRecovery(
                       state.kimiQuota[key],
                       state.xaiQuota[key],
                   ].find(value => value != null)
-            if (quota?.status === 'success') {
+            const meta = state.quotaMetadata[key]
+            const observeWindow = (id: string, at: number | null | undefined, offset = 0) => {
+                if (!quotaWindowTrend(meta, id, nowMs)?.idle) {
+                    observe(at, offset)
+                }
+            }
+            if (quota?.status === 'success' && !quotaSnapshotExpired(meta, nowMs)) {
                 if ('resetAtMs' in quota && !file.disabled && file.status?.trim().toLowerCase() !== 'disabled') {
                     observe(quota.resetAtMs)
                 }
                 if ('windows' in quota) {
-                    quota.windows.forEach(window => observe(window.resetAtMs))
+                    quota.windows.forEach(window => observeWindow(window.id, window.resetAtMs))
                 }
                 if ('groups' in quota) {
-                    quota.groups.forEach(group => observe(group.resetAtMs, quota.serverTimeOffsetMs ?? 0))
+                    quota.groups.forEach(group =>
+                        observeWindow(group.id, group.resetAtMs, quota.serverTimeOffsetMs ?? 0)
+                    )
                 }
                 if ('buckets' in quota) {
-                    quota.buckets.forEach(bucket => observe(bucket.resetAtMs))
+                    quota.buckets.forEach(bucket => observeWindow(bucket.id, bucket.resetAtMs))
                 }
                 if ('rows' in quota) {
-                    quota.rows.forEach(row => observe(row.resetAtMs))
+                    quota.rows.forEach(row => observeWindow(row.id, row.resetAtMs))
                 }
                 if ('rateLimitResetCredits' in quota) {
                     quota.rateLimitResetCredits?.forEach(credit => {

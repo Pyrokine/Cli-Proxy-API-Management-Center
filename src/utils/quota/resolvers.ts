@@ -3,24 +3,13 @@
  */
 
 import type { AuthFileItem } from '@/types'
-import { normalizePlanType } from './parsers'
+import { normalizePlanType, normalizeStringValue } from './parsers'
 
 function toRecord(value: unknown): Record<string, unknown> | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
         return null
     }
     return value as Record<string, unknown>
-}
-
-function normalizeStringValue(value: unknown): string | null {
-    if (typeof value === 'string') {
-        const trimmed = value.trim()
-        return trimmed ? trimmed : null
-    }
-    if (typeof value === 'number' && Number.isFinite(value)) {
-        return value.toString()
-    }
-    return null
 }
 
 function normalizeNumberValue(value: unknown): number | null {
@@ -59,10 +48,9 @@ export function resolveClaudePlanType(profile: unknown): string | null {
     const organization = toRecord(record?.organization)
     const orgType = normalizeStringValue(organization?.organization_type)?.toLowerCase()
     const status = normalizeStringValue(organization?.subscription_status)?.toLowerCase()
-    if (
-        (orgType === 'claude_team' && status === 'active') ||
-        (orgType === 'team' && (!status || status === 'active'))
-    ) {
+    const activeTeam = orgType === 'claude_team' && status === 'active'
+    const legacyTeam = orgType === 'team' && (!status || status === 'active')
+    if (activeTeam || legacyTeam) {
         return 'Team'
     }
     const tier = normalizeStringValue(organization?.rate_limit_tier ?? organization?.rateLimitTier)?.toLowerCase()
@@ -83,7 +71,7 @@ export function resolveClaudePlanType(profile: unknown): string | null {
     return hasMax === false && hasPro === false ? 'Free' : null
 }
 
-function decodeBase64Url(value: string): string | null {
+function decodeTokenSegment(value: string): string | null {
     const normalized = value.replace(/-/g, '+').replace(/_/g, '/')
     const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=')
     try {
@@ -105,7 +93,7 @@ function parseIdTokenPayload(value: unknown): Record<string, unknown> | null {
     if (parts.length < 2) {
         return null
     }
-    const decoded = decodeBase64Url(parts[1])
+    const decoded = decodeTokenSegment(parts[1])
     if (!decoded) {
         return null
     }

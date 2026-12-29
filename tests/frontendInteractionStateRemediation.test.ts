@@ -1,6 +1,6 @@
 import { apiClient } from '@/services/api/client'
 import { configFileApi } from '@/services/api/configFile'
-import { getCooldownRemainingSeconds } from '@/utils/time/durations'
+import { getCooldownRemainingSeconds, SECOND_MS } from '@/utils/time/durations'
 import { expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import React, { type ReactElement } from 'react'
@@ -71,7 +71,7 @@ test('model selection toolbar is connected to matching-only actions and disabled
 })
 
 test('a locally elapsed cooldown remains visible until an authoritative empty snapshot arrives', () => {
-    let now = 1_000_000
+    let now = Date.parse('2026-11-05T09:59:00Z')
     const snapshot = {
         receivedAtMs: now,
         observedAt: '2026-11-05T10:00:00Z',
@@ -123,7 +123,7 @@ test('a locally elapsed cooldown remains visible until an authoritative empty sn
             })
         )
     expect(render()).toContain('remaining:1')
-    now += 2000
+    now += 2 * SECOND_MS
     const elapsed = render()
     expect(elapsed).toContain('credentials.cooldown_waiting_refresh')
     expect(elapsed).toContain('rate_limit')

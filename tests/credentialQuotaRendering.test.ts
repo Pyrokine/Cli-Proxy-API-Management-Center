@@ -496,16 +496,17 @@ describe('credential quota reset rendering contract', () => {
     })
 
     test('shows progress before reset and hides it at or after reset without losing the instant', () => {
+        const remainingPercent = 35
         const resetAtMs = NOW + 30 * 60_000
-        expect(projectQuotaProgress(35, resetAtMs, resetAtMs - 1)).toEqual({
+        expect(projectQuotaProgress(remainingPercent, resetAtMs, resetAtMs - 1)).toEqual({
             percent: 35,
             resetAtMs,
         })
-        expect(projectQuotaProgress(35, resetAtMs, resetAtMs)).toEqual({
+        expect(projectQuotaProgress(remainingPercent, resetAtMs, resetAtMs)).toEqual({
             percent: null,
             resetAtMs,
         })
-        expect(projectQuotaProgress(35, resetAtMs, resetAtMs + 1)).toEqual({
+        expect(projectQuotaProgress(remainingPercent, resetAtMs, resetAtMs + 1)).toEqual({
             percent: null,
             resetAtMs,
         })
@@ -840,7 +841,8 @@ test('Google AI Ultra cache drives the credential card and clears with the bound
     const initial = useQuotaStore.getInitialState()
     const saved = initial.googleUltraQuota
     const locale = i18n.language
-    const claim = captureQuotaRequestClaim(17)
+    const authGeneration = 17
+    const claim = captureQuotaRequestClaim(authGeneration)
     const payload = mapGoogleUltra({ remaining_percentage: 42.125 })
     const entry: QuotaEntry = {
         type: 'google-ultra',
@@ -866,7 +868,7 @@ test('Google AI Ultra cache drives the credential card and clears with the bound
             quotaItems: useCredentialQuota('google-ultra', fileName).items,
         })
     try {
-        expect(commitQuotaSnapshot(claim, 17, snapshot)).toBe('committed')
+        expect(commitQuotaSnapshot(claim, authGeneration, snapshot)).toBe('committed')
         initial.googleUltraQuota = useQuotaStore.getState().googleUltraQuota
         for (const language of ['en', 'zh-CN', 'zh-TW', 'ru']) {
             await i18n.changeLanguage(language)
@@ -876,7 +878,7 @@ test('Google AI Ultra cache drives the credential card and clears with the bound
         }
         useQuotaStore.getState().clearQuotaSubjects([key])
         expect(useQuotaStore.getState().googleUltraQuota[key]).toBeUndefined()
-        expect(commitQuotaSnapshot(claim, 17, snapshot)).toBe('stale_subject')
+        expect(commitQuotaSnapshot(claim, authGeneration, snapshot)).toBe('stale_subject')
     } finally {
         initial.googleUltraQuota = saved
         useQuotaStore.setState(previous, true)

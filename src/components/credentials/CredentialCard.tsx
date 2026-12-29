@@ -2,12 +2,13 @@ import { Button } from '@/components/ui/Button'
 import { IconBot, IconDownload, IconPencil, IconRefreshCw, IconTimer, IconTrash2 } from '@/components/ui/icons'
 import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
-import type { QuotaFreshness } from '@/types'
+import type { QuotaCacheMetadata, QuotaFreshness } from '@/types'
 import type { AuthFileCooldownSnapshot } from '@/types/authFile'
 import { ANTIGRAVITY_VERIFICATION_URL, type AntigravityVerification } from '@/types/quota'
 import { formatDateTime } from '@/utils/format'
 import type { ParsedProviderError } from '@/utils/providerError'
 import { getNextAntigravityCountdownUpdateDelay, resolveAntigravityNowMs } from '@/utils/quota/antigravityCountdown'
+import { quotaSnapshotExpired, quotaWindowTrend } from '@/utils/quota/history'
 import { projectQuotaProgress } from '@/utils/quota/projection'
 import { buildResetDisplay } from '@/utils/quota/relativeTime'
 import { pickUrgentRecoveryRowId } from '@/utils/quota/resetSchedule'
@@ -141,6 +142,7 @@ interface CredentialCardProps {
     quotaSummary?: CredentialField[]
     /** Quota fetch error message */
     quotaError?: string
+    quotaMetadata?: QuotaCacheMetadata
     antigravityVerification?: AntigravityVerification
     quotaSubscriptionError?: string
     /** Quota is currently loading */
@@ -488,6 +490,7 @@ export function CredentialCard({
     quotaItems,
     quotaSummary,
     quotaError,
+    quotaMetadata,
     antigravityVerification,
     quotaSubscriptionError,
     quotaLoading,
@@ -497,7 +500,7 @@ export function CredentialCard({
     stats,
     statsError,
     statusBar,
-    refreshState,
+    refreshState: refresh,
     quotaResetState,
 }: CredentialCardProps) {
     const { t, i18n } = useTranslation()
@@ -506,7 +509,7 @@ export function CredentialCard({
     const statusBucketId = useId()
     useEffect(() => {
         if (activeStatusBucket === null) {
-            return
+            return undefined
         }
         const closeStatusBucketOutside = (event: PointerEvent) => {
             if (!statusBarRef.current?.contains(event.target as Node)) {
@@ -524,8 +527,30 @@ export function CredentialCard({
         quotaFreshness === 'partial' &&
         Boolean(quotaSubscriptionError?.trim()) &&
         quotaError?.trim() === quotaSubscriptionError?.trim()
-    const quotaErrorText =
-        !antigravityVerification && !subscriptionOnlyError && quotaError ? formatQuotaErrorMessage(quotaError, t) : ''
+    const sharedNowMs = useSyncExternalStore(
+        MINUTE_CLOCK.subscribe,
+        MINUTE_CLOCK.getSnapshot,
+        MINUTE_CLOCK.getServerSnapshot
+    )
+    const queryIssue = quotaMetadata?.queryIssue
+    const queryRetryAt = Date.parse(quotaMetadata?.retryAt ?? '')
+    const refreshState =
+        refresh && queryIssue === 'rate_limited' && queryRetryAt > sharedNowMs
+            ? { ...refresh, disabled: true }
+            : refresh
+    const queryError = quotaMetadata?.missingGeminiWindows?.length
+        ? quotaError?.replace(/^antigravity Gemini quota windows missing: [^;]+(?:; )?/, '')
+        : quotaError
+    let quotaErrorText = ''
+    if (!antigravityVerification && !subscriptionOnlyError && queryError) {
+        if (queryIssue) {
+            quotaErrorText = t(`quota_tools.${queryIssue}`)
+        } else if (queryError === 'xai weekly usage unavailable') {
+            quotaErrorText = `${t('xai_quota.weekly_limit')} · ${t('xai_quota.usage_unavailable')}`
+        } else {
+            quotaErrorText = formatQuotaErrorMessage(queryError, t)
+        }
+    }
     const quotaStatus = antigravityVerification && refreshState?.status === 'banned' ? 'error' : refreshState?.status
     const freshnessLabel = subscriptionOnlyError
         ? t('credentials.quota_subscription_partial')
@@ -571,14 +596,14 @@ export function CredentialCard({
         ].some(Boolean)
     const quotaActionBusy = refreshState?.isRefreshing || quotaResetState?.isResetting
     const autoRefreshOff = refreshState && !refreshState.isRefreshing && !refreshState.autoRefreshEnabled
+    const queryDenied = queryIssue === 'access_denied' || queryIssue === 'unauthorized'
+    const refreshBlocked = disabled || quotaUnavailable || queryDenied
     const nextRefreshTime =
-        refreshState?.autoRefreshEnabled && !refreshState.isRefreshing ? refreshState.nextRefreshTime : null
+        refreshState?.autoRefreshEnabled && !refreshState.isRefreshing && !refreshBlocked
+            ? refreshState.nextRefreshTime
+            : null
+    const successAt = Date.parse(quotaMetadata?.lastSuccessAt ?? '')
     const displayStats = statusBar ? { success: statusBar.totalSuccess, failure: statusBar.totalFailure } : stats
-    const sharedNowMs = useSyncExternalStore(
-        MINUTE_CLOCK.subscribe,
-        MINUTE_CLOCK.getSnapshot,
-        MINUTE_CLOCK.getServerSnapshot
-    )
     const providerError = runtimeState?.providerError
     const providerResetAtMs = providerError?.resetAt ? Date.parse(providerError.resetAt) : Number.NaN
     const providerResetDisplay = buildResetDisplay(
@@ -606,7 +631,7 @@ export function CredentialCard({
 
     useEffect(() => {
         if (liveResetTimestamps.length === 0) {
-            return
+            return undefined
         }
         let timeoutId: ReturnType<typeof setTimeout> | null = null
         const updateCountdown = () => {
@@ -626,18 +651,21 @@ export function CredentialCard({
     }, [liveResetTimestamps, liveServerTimeOffsetMs])
 
     const quotaNowMs = liveResetTimestamps.length > 0 ? liveNowMs : sharedNowMs
+    const stale =
+        quotaSnapshotExpired(quotaMetadata, sharedNowMs) || quotaFreshness === 'stale' || quotaFreshness === 'outdated'
     const urgentRowId = useMemo(
         () =>
             pickUrgentRecoveryRowId(
                 [
-                    ...(quotaItems ?? []).flatMap(item =>
-                        item.percent !== null &&
-                        item.percent < 100 &&
-                        typeof item.resetAtMs === 'number' &&
-                        Number.isFinite(item.resetAtMs)
+                    ...(quotaItems ?? []).flatMap(item => {
+                        const depleted = item.percent !== null && item.percent < 100
+                        if (stale || !depleted) {
+                            return []
+                        }
+                        return typeof item.resetAtMs === 'number' && Number.isFinite(item.resetAtMs)
                             ? [{ rowId: item.id, atMs: item.resetAtMs }]
                             : []
-                    ),
+                    }),
                     ...(displayFields ?? []).flatMap(field =>
                         typeof field.expiresAtMs === 'number' && Number.isFinite(field.expiresAtMs)
                             ? [{ rowId: field.id, atMs: field.expiresAtMs }]
@@ -646,7 +674,7 @@ export function CredentialCard({
                 ],
                 quotaNowMs
             ),
-        [quotaItems, displayFields, quotaNowMs]
+        [quotaItems, displayFields, quotaNowMs, stale]
     )
 
     const handleAliasEditStart = useCallback(() => {
@@ -676,6 +704,36 @@ export function CredentialCard({
         },
         [alias, aliasInput, disableControls, onAliasChange, savingAlias]
     )
+
+    const renderQuotaHint = () => {
+        const showErrorInstead = quotaError && !quotaStatusReasonShown
+        if (quotaLoading || showFreshnessNotice || showErrorInstead) {
+            return null
+        }
+        if (refreshState && !refreshState.lastRefreshTime) {
+            return (
+                <div className={styles.quotaLoading}>
+                    {t('credentials.quota_click_refresh_detail', {
+                        defaultValue: '点击刷新按钮获取配额信息',
+                    })}
+                </div>
+            )
+        }
+        if (quotaItems?.length === 0) {
+            return (
+                <div className={styles.quotaLoading}>
+                    {t('credentials.quota_empty', {
+                        defaultValue: 'No quota data returned',
+                    })}
+                </div>
+            )
+        }
+        return <div className={styles.quotaLoading}>{t('credentials.quota_pending')}</div>
+    }
+    const showQuotaError = quotaErrorText && !quotaStatusReasonShown && !showFreshnessNotice
+    const showStats = displayStats || statsError
+    const history = quotaMetadata?.history
+    const hasHistory = history && history.length > 1
 
     return (
         <div className={`${styles.card} ${disabled ? styles.disabled : ''} ${selected ? styles.selected : ''}`}>
@@ -980,7 +1038,7 @@ export function CredentialCard({
             )}
 
             {/* Request statistics: badges + status blocks */}
-            {(stats || statusBar || statsError) && (
+            {showStats && (
                 <div className={styles.statsSection}>
                     <div className={styles.sectionLabel}>
                         {t('credentials.request_stats_section', { defaultValue: '请求统计' })}
@@ -1190,14 +1248,21 @@ export function CredentialCard({
                                         : t('common.loading')}
                                 </div>
                             )}
-                            {!antigravityVerification &&
-                                quotaError &&
-                                !quotaStatusReasonShown &&
-                                !showFreshnessNotice && (
-                                    <div className={styles.quotaError} title={quotaErrorText}>
-                                        {quotaErrorText}
-                                    </div>
-                                )}
+                            {showQuotaError && (
+                                <div className={styles.quotaError} title={quotaErrorText}>
+                                    {quotaErrorText}
+                                </div>
+                            )}
+                            {quotaMetadata?.missingGeminiWindows?.map(period => (
+                                <span className={styles.quotaDetail} key={period}>
+                                    {t('quota_tools.gemini_missing', {
+                                        period:
+                                            period === '5h'
+                                                ? t('credentials.quota_window_five_hour')
+                                                : t('credentials.quota_window_weekly'),
+                                    })}
+                                </span>
+                            ))}
                             {quotaSummary && quotaSummary.length > 0 && (
                                 <div className={styles.fields}>
                                     {quotaSummary.map(field => (
@@ -1223,12 +1288,15 @@ export function CredentialCard({
                             )}
                             {hasQuotaItems ? (
                                 quotaItems?.map(item => {
-                                    const resetDisplay = buildResetDisplay(
-                                        item.resetLabel,
-                                        item.resetAtMs,
-                                        quotaNowMs,
-                                        i18n.resolvedLanguage
-                                    )
+                                    const trend = quotaWindowTrend(quotaMetadata, item.id, quotaNowMs)
+                                    const resetDisplay = trend?.idle
+                                        ? null
+                                        : buildResetDisplay(
+                                              item.resetLabel,
+                                              item.resetAtMs,
+                                              quotaNowMs,
+                                              i18n.resolvedLanguage
+                                          )
                                     const projectedProgress = projectQuotaProgress(
                                         item.percent,
                                         item.resetAtMs,
@@ -1252,6 +1320,23 @@ export function CredentialCard({
                                             <div className={styles.quotaRowHeader}>
                                                 <span className={styles.quotaModel}>
                                                     <span>{item.model}</span>
+                                                    {trend?.low && !stale && (
+                                                        <span className={styles.quotaUrgentMarker}>
+                                                            {t('quota_tools.low')}
+                                                        </span>
+                                                    )}
+                                                    {trend?.recovered && !stale && (
+                                                        <span className={styles.quotaDetail}>
+                                                            {t('quota_tools.recovered')}
+                                                        </span>
+                                                    )}
+                                                    {trend?.pace !== undefined && !stale && (
+                                                        <span className={styles.quotaDetail}>
+                                                            {t('quota_tools.pace', {
+                                                                value: Number(trend.pace.toPrecision(2)),
+                                                            })}
+                                                        </span>
+                                                    )}
                                                     {item.detail && (
                                                         <span className={styles.quotaDetail}>{item.detail}</span>
                                                     )}
@@ -1276,7 +1361,7 @@ export function CredentialCard({
                                                                         defaultValue: 'Renewal time {{value}}',
                                                                     })}
                                                                 </span>
-                                                                {resetDisplay.relative && (
+                                                                {resetDisplay.relative && !stale && (
                                                                     <span
                                                                         className={
                                                                             urgent
@@ -1297,13 +1382,35 @@ export function CredentialCard({
                                                             </span>
                                                         ) : (
                                                             <span className={styles.quotaReset}>
-                                                                {t('credentials.quota_reset_unknown', {
-                                                                    defaultValue: 'Renewal time -',
-                                                                })}
+                                                                {trend?.idle
+                                                                    ? t('quota_tools.idle')
+                                                                    : t('credentials.quota_reset_unknown', {
+                                                                          defaultValue: 'Renewal time -',
+                                                                      })}
                                                             </span>
                                                         ))}
                                                 </span>
                                             </div>
+                                            {trend && hasHistory && (
+                                                <details className={styles.quotaHistory}>
+                                                    <summary>{t('quota_tools.history')}</summary>
+                                                    {history.map(point => {
+                                                        const reading = point.windows[trend.key]
+                                                        return (
+                                                            <div key={point.at}>
+                                                                <time dateTime={point.at}>
+                                                                    {formatDateTime(new Date(point.at), i18n.language)}
+                                                                </time>
+                                                                <span>
+                                                                    {reading
+                                                                        ? `${Number(reading.remaining.toFixed(2))}%`
+                                                                        : '—'}
+                                                                </span>
+                                                            </div>
+                                                        )
+                                                    })}
+                                                </details>
+                                            )}
                                             {displayPercent !== null && (
                                                 <div className={styles.quotaBar}>
                                                     <div
@@ -1325,23 +1432,8 @@ export function CredentialCard({
                                         defaultValue: '上游已确认当前没有配额数据',
                                     })}
                                 </div>
-                            ) : quotaLoading ||
-                              showFreshnessNotice ||
-                              (quotaError && !quotaStatusReasonShown) ? null : refreshState &&
-                              !refreshState.lastRefreshTime ? (
-                                <div className={styles.quotaLoading}>
-                                    {t('credentials.quota_click_refresh_detail', {
-                                        defaultValue: '点击刷新按钮获取配额信息',
-                                    })}
-                                </div>
-                            ) : quotaItems && quotaItems.length === 0 ? (
-                                <div className={styles.quotaLoading}>
-                                    {t('credentials.quota_empty', {
-                                        defaultValue: 'No quota data ' + 'returned',
-                                    })}
-                                </div>
                             ) : (
-                                <div className={styles.quotaLoading}>{t('credentials.quota_pending')}</div>
+                                renderQuotaHint()
                             )}
                         </>
                     )}
@@ -1351,11 +1443,22 @@ export function CredentialCard({
             {refreshState && (
                 <div className={styles.refreshSection}>
                     <div className={styles.refreshMetaGroup}>
+                        {Number.isFinite(successAt) && (
+                            <span className={styles.refreshMetaLine}>
+                                <span className={styles.refreshMetaLabel}>{t('quota_tools.last_success')}</span>
+                                <span className={styles.refreshTime}>
+                                    {formatDateTime(new Date(successAt), i18n.language)}
+                                </span>
+                                {stale && <span className={styles.refreshResult}>{t('quota_tools.stale')}</span>}
+                            </span>
+                        )}
                         <span className={styles.refreshMetaLine}>
                             {refreshState.lastRefreshTime ? (
                                 <span className={styles.refreshMetaItem}>
                                     <span className={styles.refreshMetaLabel}>
-                                        {t('credentials.last_refresh_at', { defaultValue: 'Last refresh' })}
+                                        {quotaMetadata
+                                            ? t('quota_tools.last_attempt')
+                                            : t('credentials.last_refresh_at', { defaultValue: 'Last refresh' })}
                                     </span>
                                     <span className={styles.refreshTime}>
                                         {formatDateTime(refreshState.lastRefreshTime, i18n.language)}
@@ -1375,6 +1478,14 @@ export function CredentialCard({
                             {autoRefreshOff && (
                                 <span className={`${styles.refreshMetaItem} ${styles.refreshHint}`}>
                                     {t('credentials.auto_refresh_off', { defaultValue: 'Auto-refresh off' })}
+                                </span>
+                            )}
+                            {!nextRefreshTime && queryRetryAt > sharedNowMs && (
+                                <span className={styles.refreshMetaItem}>
+                                    <span className={styles.refreshMetaLabel}>{t('quota_tools.retry_at')}</span>
+                                    <span className={styles.refreshNext}>
+                                        {formatDateTime(new Date(queryRetryAt), i18n.language)}
+                                    </span>
                                 </span>
                             )}
                             {nextRefreshTime && (
@@ -1456,21 +1567,6 @@ export function CredentialCard({
                             <IconRefreshCw size={CREDENTIAL_ACTION_ICON_SIZE} />
                         </Button>
                     )}
-                    {quotaResetState && (
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            className={quotaResetState.label ? '' : styles.iconButton}
-                            onClick={quotaResetState.onReset}
-                            loading={quotaResetState.isResetting}
-                            disabled={disableControls || quotaResetState.disabled || refreshState?.isRefreshing}
-                            title={quotaResetState.title}
-                            aria-label={quotaResetState.label ?? t('auth_files.quota_reset_codex_title')}
-                        >
-                            {quotaResetState.isResetting ? null : <IconTimer size={CREDENTIAL_ACTION_ICON_SIZE} />}
-                            {quotaResetState.label}
-                        </Button>
-                    )}
                     {onDownload && !runtimeOnly && (
                         <Button
                             variant="secondary"
@@ -1497,6 +1593,24 @@ export function CredentialCard({
                     )}
                 </div>
             </div>
+            {quotaResetState && (
+                <div className={styles.resetAction}>
+                    {!quotaResetState.label && <span>{t('quota_tools.reset_cost')}</span>}
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        className={quotaResetState.label ? '' : styles.iconButton}
+                        onClick={quotaResetState.onReset}
+                        loading={quotaResetState.isResetting}
+                        disabled={disableControls || quotaResetState.disabled || refreshState?.isRefreshing}
+                        title={quotaResetState.title}
+                        aria-label={quotaResetState.label ?? t('auth_files.quota_reset_codex_title')}
+                    >
+                        {quotaResetState.isResetting ? null : <IconTimer size={CREDENTIAL_ACTION_ICON_SIZE} />}
+                        {quotaResetState.label}
+                    </Button>
+                </div>
+            )}
         </div>
     )
 }

@@ -279,13 +279,15 @@ describe('Codex reset credits', () => {
         ).toBe('available')
         expect(allowedCalls).toBe(1)
 
-        let current = initiallyAvailable
-        expect(codexResetCreditAvailability(current)).toBe('available')
-        current = resolveCodexResetCredits({ available_count: 0, applicable_available_count: 1 }, null).availableCount
+        expect(codexResetCreditAvailability(initiallyAvailable)).toBe('available')
+        const afterOpen = resolveCodexResetCredits(
+            { available_count: 0, applicable_available_count: 1 },
+            null
+        ).availableCount
         let changedAfterOpenCalls = 0
         expect(
             await runCodexResetCreditAction(
-                () => current,
+                () => afterOpen,
                 async () => {
                     changedAfterOpenCalls += 1
                 }

@@ -94,25 +94,27 @@ test('resource model preferences keep exact identities and visibly reject a non-
     expect(warnings).toHaveLength(1)
 })
 
+function guardsSection(node: ts.Node, tree: ts.SourceFile, className: string) {
+    const parent = node.parent
+    if (!ts.isBinaryExpression(parent) || parent.left !== node) {
+        return false
+    }
+    const element = ts.isParenthesizedExpression(parent.right) ? parent.right.expression : parent.right
+    return (
+        ts.isJsxElement(element) &&
+        element.openingElement.attributes.properties.some(
+            attribute =>
+                ts.isJsxAttribute(attribute) &&
+                attribute.name.getText(tree) === 'className' &&
+                attribute.initializer?.getText(tree) === className
+        )
+    )
+}
+
 test('expanded resource filters remain available when the current model or search filter matches no cards', () => {
     const visible = sourceExpression<boolean>(
         file,
-        (node, tree) => {
-            if (!ts.isBinaryExpression(node) || !ts.isBinaryExpression(node.parent) || node.parent.left !== node) {
-                return false
-            }
-            const right = node.parent.right
-            const element = ts.isParenthesizedExpression(right) ? right.expression : right
-            return (
-                ts.isJsxElement(element) &&
-                element.openingElement.attributes.properties.some(
-                    attribute =>
-                        ts.isJsxAttribute(attribute) &&
-                        attribute.name.getText(tree) === 'className' &&
-                        attribute.initializer?.getText(tree) === '{styles.body}'
-                )
-            )
-        },
+        (node, tree) => ts.isBinaryExpression(node) && guardsSection(node, tree, '{styles.body}'),
         { expanded: true, filteredTotal: 0, showResourceControls: true }
     )
     expect(visible).toBe(true)
@@ -122,25 +124,8 @@ test('the actual model picker is guarded independently from the matching card li
     const visible = sourceExpression<boolean>(
         file,
         (node, tree) => {
-            if (
-                !ts.isIdentifier(node) ||
-                node.text !== 'showResourceControls' ||
-                !ts.isBinaryExpression(node.parent) ||
-                node.parent.left !== node
-            ) {
-                return false
-            }
-            const right = node.parent.right
-            const element = ts.isParenthesizedExpression(right) ? right.expression : right
-            if (
-                !ts.isJsxElement(element) ||
-                !element.openingElement.attributes.properties.some(
-                    attribute =>
-                        ts.isJsxAttribute(attribute) &&
-                        attribute.name.getText(tree) === 'className' &&
-                        attribute.initializer?.getText(tree) === '{styles.resourceToolbar}'
-                )
-            ) {
+            const controls = ts.isIdentifier(node) && node.text === 'showResourceControls'
+            if (!controls || !guardsSection(node, tree, '{styles.resourceToolbar}')) {
                 return false
             }
             for (let parent: ts.Node | undefined = node.parent; parent; parent = parent.parent) {

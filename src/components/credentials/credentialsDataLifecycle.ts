@@ -216,13 +216,12 @@ export function authFileRefreshIdentifiers(
         const provider = authFileQuotaProvider(file)
         const key = quotaCredentialKey(provider, file.name, file.authIndex)
         const normalized = normalizeAuthFileProvider(provider)
-        if (
-            usesSelectedPlugin(file) ||
-            normalized === 'meta' ||
-            (['kimi-ai', 'kimi.ai'].includes(normalized) &&
-                (kimiQuota[key]?.status !== 'success' || !kimiQuota[key].rows.length)) ||
-            (normalized === 'google-ultra' && !googleUltraAvailable)
-        ) {
+        const kimiUnavailable =
+            ['kimi-ai', 'kimi.ai'].includes(normalized) &&
+            (kimiQuota[key]?.status !== 'success' || !kimiQuota[key].rows.length)
+        const ultraUnavailable = normalized === 'google-ultra' && !googleUltraAvailable
+        const unsupported = normalized === 'meta' || kimiUnavailable || ultraUnavailable
+        if (usesSelectedPlugin(file) || unsupported) {
             skippedUnsupported += 1
             continue
         }
@@ -268,11 +267,11 @@ export const authFileMutationQuotaKeys = (files: AuthFileItem[], mutation: AuthF
                     keys.add(quotaCredentialKey(provider, name, file.authIndex))
                 }
             }
-            continue
-        }
-        const provider = inferProviderFromAuthFileName(name)
-        if (provider) {
-            keys.add(quotaCredentialKey(provider, name))
+        } else {
+            const provider = inferProviderFromAuthFileName(name)
+            if (provider) {
+                keys.add(quotaCredentialKey(provider, name))
+            }
         }
     }
     return Array.from(keys)

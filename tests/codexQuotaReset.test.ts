@@ -485,67 +485,50 @@ describe('explicit Codex quota reset', () => {
         expect(consumes()).toHaveLength(1)
     })
 
-    for (const change of [
-        'credential',
-        'backend generation',
-        'connection',
-        'identity',
-        'disabled',
-        'token refresh',
-        'status change',
-    ] as const) {
+    type Fixture = ReturnType<typeof prepare>
+    const invalidate = {
+        credential: () => useQuotaStore.getState().clearQuotaSubjects([key]),
+        'backend generation': () =>
+            useQuotaStore.setState({
+                subjectVersions: {
+                    [key]: {
+                        localGeneration: 0,
+                        backendGeneration: 2,
+                        backendStateRevision: 1,
+                        minimumBackendGeneration: 0,
+                        tombstone: false,
+                    },
+                },
+            }),
+        connection: () => spyOn(apiClient, 'getAuthGeneration').mockReturnValue(apiClient.getAuthGeneration() + 1),
+        identity: (fixture: Fixture) => {
+            fixture.scope.pluginQuotaIdentityRef.current = 'replacement'
+        },
+        disabled: (fixture: Fixture) => {
+            fixture.disabled.current = true
+        },
+        'token refresh': () =>
+            useAuthFileRefreshStore.setState({
+                request: { generation: apiClient.getAuthGeneration(), target: { all: true } },
+            }),
+        'status change': () => {
+            const generation = apiClient.getAuthGeneration()
+            const name = 'fixture.json'
+            const authIndex = 'fixture-index'
+            useAuthFileStatusStore.setState({
+                requests: new Map([
+                    [authFileStatusRequestKey(generation, name, authIndex), { generation, name, authIndex }],
+                ]),
+            })
+        },
+    }
+    for (const [change, apply] of Object.entries(invalidate)) {
         test(`rejects ${change} changes while confirmation is open`, async () => {
             const fixture = prepare()
             await fixture.handle()
             const options = confirmation()
-            let generation: ReturnType<typeof spyOn> | undefined
+            const generation = apply(fixture)
             try {
-                if (change === 'credential') {
-                    useQuotaStore.getState().clearQuotaSubjects([key])
-                } else if (change === 'backend generation') {
-                    useQuotaStore.setState({
-                        subjectVersions: {
-                            [key]: {
-                                localGeneration: 0,
-                                backendGeneration: 2,
-                                backendStateRevision: 1,
-                                minimumBackendGeneration: 0,
-                                tombstone: false,
-                            },
-                        },
-                    })
-                } else if (change === 'connection') {
-                    generation = spyOn(apiClient, 'getAuthGeneration').mockReturnValue(
-                        apiClient.getAuthGeneration() + 1
-                    )
-                } else if (change === 'identity') {
-                    fixture.scope.pluginQuotaIdentityRef.current = 'replacement'
-                } else if (change === 'disabled') {
-                    fixture.disabled.current = true
-                } else if (change === 'token refresh') {
-                    useAuthFileRefreshStore.setState({
-                        request: {
-                            generation: apiClient.getAuthGeneration(),
-                        } as never,
-                    })
-                } else {
-                    useAuthFileStatusStore.setState({
-                        requests: new Map([
-                            [
-                                authFileStatusRequestKey(
-                                    apiClient.getAuthGeneration(),
-                                    'fixture.json',
-                                    'fixture-index'
-                                ),
-                                {
-                                    generation: apiClient.getAuthGeneration(),
-                                    name: 'fixture.json',
-                                    authIndex: 'fixture-index',
-                                },
-                            ],
-                        ]),
-                    })
-                }
                 await expect(options.onConfirm()).rejects.toThrow()
                 expect(consumes()).toHaveLength(0)
             } finally {
@@ -718,6 +701,10 @@ test(
             sessionToken: 'synthetic-management-key',
         })
         const calls: string[] = []
+        const effects = {
+            partial: { kind: 'quota.consumed', target: 'quota' },
+            succeeded: { kind: 'credential.published', target: 'credential' },
+        }
         const reply = (config: InternalAxiosRequestConfig, data: unknown, outcome?: 'partial' | 'succeeded') => ({
             config,
             data,
@@ -731,12 +718,7 @@ test(
                           outcome,
                           confirmed_effect: true,
                           audit_available: true,
-                          effects: [
-                              {
-                                  kind: outcome === 'partial' ? 'quota.consumed' : 'credential.published',
-                                  target: outcome === 'partial' ? 'quota' : 'credential',
-                              },
-                          ],
+                          effects: [effects[outcome]],
                       }),
                   }
                 : {},
@@ -879,7 +861,8 @@ test('the panel uses the quota read itself to confirm current Codex eligibility'
             audit_available: true,
         }
         const headers = { 'X-CPA-Mutation-Result': JSON.stringify(receipt) }
-        if (++checks === 1) {
+        ++checks
+        if (checks === 1) {
             return { ...reply, headers, data: probeResponse(1) }
         }
         throw new AxiosError(message, 'ERR_BAD_RESPONSE', config, undefined, {
@@ -1046,20 +1029,18 @@ test('selected-credit confirmation defaults to earliest expiry and sends the use
     expect(consumes()).toHaveLength(1)
 })
 
-for (const replacement of ['missing', 'expired', 'consumed', 'generation'] as const) {
+for (const [replacement, nextProbe] of Object.entries({
+    missing: () => selectedCredits([{}, { id: 'replacement-credit' }]),
+    expired: () => selectedCredits([{}, { expires_at: '2000-01-01T00:00:00Z' }]),
+    consumed: () => selectedCredits([{}, { status: 'consumed' }]),
+    generation: () => ({ ...selectedCredits(), generation: 2 }),
+})) {
     test(`selected credit ${replacement} requires fresh confirmation without switching credits`, async () => {
         currentProbe = selectedCredits()
         const fixture = prepareSelection()
         await fixture.handle()
         const action = confirmation().onConfirm
-        currentProbe =
-            replacement === 'missing'
-                ? selectedCredits([{}, { id: 'replacement-credit' }])
-                : replacement === 'expired'
-                  ? selectedCredits([{}, { expires_at: '2000-01-01T00:00:00Z' }])
-                  : replacement === 'consumed'
-                    ? selectedCredits([{}, { status: 'consumed' }])
-                    : { ...selectedCredits(), generation: 2 }
+        currentProbe = nextProbe()
         await expect(Promise.resolve().then(() => action())).rejects.toThrow()
         expect(consumes()).toHaveLength(0)
         expect(creditSelect().props.value).toBe('early-credit')

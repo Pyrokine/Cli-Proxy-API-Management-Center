@@ -11,7 +11,16 @@ export interface AntigravityVerification {
     url?: typeof ANTIGRAVITY_VERIFICATION_URL
 }
 
+export interface QuotaObservation {
+    at: string
+    break?: boolean
+    windows: Record<string, { remaining: number; reset_at_ms?: number }>
+}
+
 export interface QuotaCacheMetadata {
+    history?: QuotaObservation[]
+    queryIssue?: 'rate_limited' | 'access_denied' | 'unauthorized'
+    missingGeminiWindows?: string[]
     fileName: string
     type: string
     backendGeneration: number

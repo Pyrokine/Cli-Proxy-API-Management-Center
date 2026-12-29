@@ -57,7 +57,7 @@ import { resolveClaudePlanType } from '@/utils/quota/resolvers'
 import { parseXaiQuotaPayload } from '@/utils/quota/xaiBilling'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { QuotaRefreshTaskWaitCancelledError, waitForQuotaRefreshTask } from './quotaRefreshTask'
+import { quotaRefreshSkipKey, QuotaRefreshTaskWaitCancelledError, waitForQuotaRefreshTask } from './quotaRefreshTask'
 
 interface EntryMeta {
     fileName: string
@@ -87,15 +87,13 @@ const quotaFreshness = (value: string | undefined): QuotaFreshness => {
 function antigravityVerificationFromEntry(entry: QuotaEntry): AntigravityVerification | undefined {
     const authIndex = typeof entry.auth_index === 'string' ? entry.auth_index.trim() : ''
     const issue = entry.antigravity_verification
-    if (
-        entry.type !== 'antigravity' ||
-        !authIndex ||
-        entry.freshness === 'fresh' ||
-        !issue ||
-        typeof issue !== 'object' ||
-        !('code' in issue) ||
-        issue.code !== 'VALIDATION_REQUIRED'
-    ) {
+    if (entry.type !== 'antigravity' || !authIndex || entry.freshness === 'fresh') {
+        return undefined
+    }
+    if (!issue || typeof issue !== 'object' || !('code' in issue)) {
+        return undefined
+    }
+    if (issue.code !== 'VALIDATION_REQUIRED') {
         return undefined
     }
     return {
@@ -108,6 +106,10 @@ export const quotaMetadataFromEntry = (fileName: string, entry: QuotaEntry): Quo
     fileName,
     type: entry.type,
     backendGeneration: entry.generation,
+    queryIssue: entry.query_issue,
+    history: Array.isArray(entry.history)
+        ? entry.history.slice(-32).filter(point => point?.windows && Number.isFinite(Date.parse(point.at)))
+        : undefined,
     backendStateRevision: entry.state_revision,
     status: entry.status,
     freshness: quotaFreshness(entry.freshness),
@@ -216,6 +218,14 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
 
                     const metadata = quotaMetadataFromEntry(fileName, entry)
                     metadata.successfulEmpty = successfulEmpty
+                    if (entry.type === 'antigravity') {
+                        const missing = asRecord(data)?.missing_gemini_windows
+                        if (Array.isArray(missing)) {
+                            metadata.missingGeminiWindows = missing.filter(
+                                value => value === '5h' || value === 'weekly'
+                            )
+                        }
+                    }
                     metadata.status = parseErrorMessage ? 'error' : resolveEntryStatus(entry.type, entry.status, data)
                     const snapshot = {
                         key: metaKey,
@@ -273,7 +283,7 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
                 queueMicrotask(() => void poll())
             }
         }
-        void request.then(finishRequest, finishRequest)
+        request.then(finishRequest, finishRequest)
         return request
     }, [])
 
@@ -297,14 +307,25 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
     }, [])
 
     useEffect(() => {
-        void pollLatest()
+        const updateVisible = () => {
+            if (!document.hidden) {
+                void pollLatest()
+            }
+        }
+        updateVisible()
+        document.addEventListener('visibilitychange', updateVisible)
+        return () => document.removeEventListener('visibilitychange', updateVisible)
     }, [authFiles, cacheGeneration, quotaLanguage, pollLatest])
 
     useEffect(() => {
         if (pollIntervalMs <= 0) {
-            return
+            return undefined
         }
-        const id = window.setInterval(() => void poll(), pollIntervalMs)
+        const id = window.setInterval(() => {
+            if (typeof document === 'undefined' || !document.hidden) {
+                void poll()
+            }
+        }, pollIntervalMs)
         return () => window.clearInterval(id)
     }, [poll, pollIntervalMs])
 
@@ -351,8 +372,8 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
                 refreshControllersRef.current.delete(controller)
 
                 const taskMetaKeys = refreshMetaKeysForTask(initialTask, metaRef.current)
-                taskMetaKeys.forEach(metaKey => claimedKeys.add(metaKey))
                 for (const metaKey of taskMetaKeys) {
+                    claimedKeys.add(metaKey)
                     if (!(metaKey in previousMeta)) {
                         previousMeta[metaKey] = metaRef.current[metaKey]
                     }
@@ -405,8 +426,25 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
                         { dedupeKey: `quota-refresh:${claim.connectionGeneration}:${terminalTask.id}` }
                     )
                 }
-                if (isUIClaimCurrent() && terminalTask.status !== 'succeeded') {
-                    const message = terminalTask.error || terminalTask.status
+                let skipped = ''
+                if (isUIClaimCurrent() && terminalTask.summary.skipped > 0) {
+                    const reasons = new Set(
+                        terminalTask.targets
+                            .filter(target => target.status === 'skipped')
+                            .map(target => i18n.t(quotaRefreshSkipKey(target.error)))
+                    )
+                    skipped = i18n.t('quota_tools.skipped', {
+                        count: terminalTask.summary.skipped,
+                        reasons: [...reasons].join(' · '),
+                    })
+                }
+                if (
+                    skipped &&
+                    (terminalTask.status === 'succeeded' || terminalTask.summary.skipped === terminalTask.summary.total)
+                ) {
+                    useNotificationStore.getState().showNotification(skipped, 'warning')
+                } else if (isUIClaimCurrent() && terminalTask.status !== 'succeeded') {
+                    const message = [terminalTask.error || terminalTask.status, skipped].filter(Boolean).join(' · ')
                     useNotificationStore.getState().showNotification(
                         i18n.t('auth_files.quota_refresh_failed', {
                             name: uniqueNames.join(', '),
@@ -529,11 +567,10 @@ function refreshMetaKeysForIdentifiers(identifiers: string[], meta: Record<strin
         }
         let matched = false
         for (const [metaKey, entry] of Object.entries(meta)) {
-            if (entry.fileName !== identifier) {
-                continue
+            if (entry.fileName === identifier) {
+                keys.add(metaKey)
+                matched = true
             }
-            keys.add(metaKey)
-            matched = true
         }
         if (!matched) {
             keys.add(identifier)
@@ -657,9 +694,8 @@ function mapQuotaPayload(type: string, data: unknown, observedAt?: string | null
         case 'google-ultra':
             return { provider: type, value: mapGoogleUltra(data) }
         case 'kimi-ai':
-            return { provider: 'kimi', value: mapKimi(data, referenceMs) }
         case 'kimi':
-            return { provider: type, value: mapKimi(data, referenceMs) }
+            return { provider: 'kimi', value: mapKimi(data, referenceMs) }
         case 'meta':
             return { provider: type, value: mapMeta(data) }
         case 'xai':
@@ -671,11 +707,12 @@ function mapQuotaPayload(type: string, data: unknown, observedAt?: string | null
 
 export function mapGoogleUltra(data: unknown): GoogleUltraQuotaState {
     const record = asRecord(data)
-    if (
-        !record ||
-        (record.remainingPercentage != null && record.remaining_percentage != null) ||
-        (record.resetTime != null && record.reset_time != null)
-    ) {
+    if (!record) {
+        throw invalidQuotaPayload('Google AI Ultra')
+    }
+    const duplicatePercent = record.remainingPercentage != null && record.remaining_percentage != null
+    const duplicateReset = record.resetTime != null && record.reset_time != null
+    if (duplicatePercent || duplicateReset) {
         throw invalidQuotaPayload('Google AI Ultra')
     }
     const reset = record.resetTime ?? record.reset_time
@@ -684,24 +721,23 @@ export function mapGoogleUltra(data: unknown): GoogleUltraQuotaState {
         const text = typeof reset === 'string' ? reset.trim() : ''
         const date = text.slice(0, 10)
         resetAtMs = parseIsoToMs(text)
-        if (
-            !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(text) ||
-            resetAtMs === null ||
-            resetAtMs === Date.parse('0001-01-01T00:00:00Z') ||
-            !new Date(date).toISOString().startsWith(date)
-        ) {
+        const iso = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(text)
+        if (!iso || resetAtMs === null || resetAtMs === Date.parse('0001-01-01T00:00:00Z')) {
+            throw invalidQuotaPayload('Google AI Ultra')
+        }
+        if (!new Date(date).toISOString().startsWith(date)) {
             throw invalidQuotaPayload('Google AI Ultra')
         }
     }
     const percent = record.remainingPercentage ?? record.remaining_percentage
-    if (
-        percent == null
-            ? resetAtMs === null
-            : typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100
-    ) {
+    if (percent == null && resetAtMs === null) {
         throw invalidQuotaPayload('Google AI Ultra')
     }
-    return { status: 'success', remainingPercentage: typeof percent === 'number' ? percent : 0, resetAtMs }
+    const remainingPercentage = percent ?? 0
+    if (typeof remainingPercentage !== 'number' || !(remainingPercentage >= 0 && remainingPercentage <= 100)) {
+        throw invalidQuotaPayload('Google AI Ultra')
+    }
+    return { status: 'success', remainingPercentage, resetAtMs }
 }
 
 export function mapCopilot(data: unknown): CopilotQuotaState {
@@ -888,7 +924,9 @@ export function mapAntigravity(data: unknown): AntigravityQuotaState {
                 if (!bucket || remainingFraction === null) {
                     return []
                 }
-                const window = stringValueFromRecord(bucket, 'window') ?? ''
+                const bucketID = stringValueFromRecord(bucket, 'bucketId', 'bucket_id', 'id')
+                const weekly = bucketID === 'gemini-weekly' ? 'weekly' : ''
+                const window = stringValueFromRecord(bucket, 'window') ?? (bucketID === 'gemini-5h' ? '5h' : weekly)
                 const displayName = stringValueFromRecord(bucket, 'displayName', 'display_name')
                 const windowName = window.toLowerCase()
                 const periodHours = timingHours(windowName, displayName ?? '')
@@ -905,9 +943,7 @@ export function mapAntigravity(data: unknown): AntigravityQuotaState {
                 const resetTime = stringValueFromRecord(bucket, 'resetTime', 'reset_time') ?? undefined
                 return [
                     {
-                        id: `${groupLabel}:${
-                            stringValueFromRecord(bucket, 'bucketId', 'bucket_id') ?? bucketIndex
-                        }:${windowName}`,
+                        id: `${groupLabel}:${bucketID ?? bucketIndex}:${windowName}`,
                         label: [...new Set([groupLabel, bucketLabel].filter(Boolean))].join(' · '),
                         windowLabel: {
                             period: labelPeriod,
@@ -1002,7 +1038,8 @@ function mapClaude(data: unknown): ClaudeQuotaState {
 
     const extraUsage = parseClaudeExtraUsage(usage.extra_usage)
     const resetGrants = parseClaudeResetGrants(usage.cedar_ember)
-    if (windows.length === 0 && !extraUsage && !planType && resetGrants.state !== 'present') {
+    const hasAccountData = extraUsage || planType || resetGrants.state === 'present'
+    if (windows.length === 0 && !hasAccountData) {
         throw invalidQuotaPayload('Claude')
     }
 
@@ -1071,9 +1108,9 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
         return i18n.t('credentials.quota_window_days', { count: Math.round(days) })
     }
 
-    const windowKind = (seconds: number | null, idSuffix: string): 'primary' | 'weekly' | 'monthly' | 'generic' => {
+    const windowKind = (seconds: number | null): 'primary' | 'weekly' | 'monthly' | 'generic' => {
         if (seconds === null || seconds <= 0) {
-            return idSuffix === 'primary' ? 'primary' : 'weekly'
+            return 'generic'
         }
         if (seconds === 18_000) {
             return 'primary'
@@ -1088,38 +1125,29 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
         return 'generic'
     }
 
-    const windowLabel = (seconds: number | null, idPrefix: string, idSuffix: string, namePrefix: string): string => {
-        const kind = windowKind(seconds, idSuffix)
+    const windowLabel = (seconds: number | null, idPrefix: string, namePrefix: string): string => {
+        const kind = windowKind(seconds)
+        if (kind === 'generic') {
+            const span = formatWindowSpan(seconds)
+            return idPrefix === 'main' ? span : `${namePrefix} ${span}`
+        }
         if (idPrefix === 'main') {
-            if (kind === 'primary') {
-                return i18n.t('codex_quota.primary_window')
-            }
             if (kind === 'monthly') {
                 return i18n.t('codex_quota.secondary_window_monthly', { defaultValue: 'Monthly limit' })
             }
-            if (kind === 'weekly') {
-                return i18n.t('codex_quota.secondary_window')
-            }
-            return formatWindowSpan(seconds)
+            return i18n.t(kind === 'primary' ? 'codex_quota.primary_window' : 'codex_quota.secondary_window')
         }
         if (idPrefix === 'cr') {
-            if (kind === 'primary') {
-                return i18n.t('codex_quota.code_review_primary_window')
-            }
             if (kind === 'monthly') {
                 return i18n.t('codex_quota.code_review_secondary_window_monthly', {
                     defaultValue: 'Code review monthly limit',
                 })
             }
-            if (kind === 'weekly') {
-                return i18n.t('codex_quota.code_review_secondary_window')
-            }
-            return `${i18n.t('codex_quota.code_review_label', { defaultValue: 'Code review' })} ${formatWindowSpan(
-                seconds
-            )}`
-        }
-        if (kind === 'primary') {
-            return i18n.t('codex_quota.additional_primary_window', { name: namePrefix })
+            return i18n.t(
+                kind === 'primary'
+                    ? 'codex_quota.code_review_primary_window'
+                    : 'codex_quota.code_review_secondary_window'
+            )
         }
         if (kind === 'monthly') {
             return i18n.t('codex_quota.additional_secondary_window_monthly', {
@@ -1127,10 +1155,9 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
                 defaultValue: '{{name}} monthly limit',
             })
         }
-        if (kind === 'weekly') {
-            return i18n.t('codex_quota.additional_secondary_window', { name: namePrefix })
-        }
-        return `${namePrefix} ${formatWindowSpan(seconds)}`
+        const label =
+            kind === 'primary' ? 'codex_quota.additional_primary_window' : 'codex_quota.additional_secondary_window'
+        return i18n.t(label, { name: namePrefix })
     }
 
     const pushFromRateLimit = (rl: Record<string, unknown>, idPrefix: string, namePrefix: string) => {
@@ -1162,7 +1189,7 @@ function mapCodex(data: unknown, referenceMs: number | null = Date.now()): Codex
             const span = numberValue(wRecord.limit_window_seconds ?? wRecord.limitWindowSeconds)
             windows.push({
                 id: `${idPrefix}-${def.idSuffix}`,
-                label: windowLabel(span, idPrefix, def.idSuffix, namePrefix),
+                label: windowLabel(span, idPrefix, namePrefix),
                 usedPercent,
                 resetLabel,
                 resetAtMs,

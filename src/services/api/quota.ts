@@ -4,9 +4,13 @@
  */
 
 import i18n from '@/i18n'
+import type { QuotaCacheMetadata } from '@/types/quota'
+import { isRecord } from '@/utils/helpers'
 import { apiClient, MUTATION_TARGET_REACHED } from './client'
 
 export interface QuotaEntry {
+    query_issue?: QuotaCacheMetadata['queryIssue']
+    history?: QuotaCacheMetadata['history']
     file_name: string
     type: string
     provider?: string
@@ -222,44 +226,42 @@ export const quotaApi = {
                         phase?: unknown
                         auth_index?: unknown
                     } | null
-                    if (
-                        generation !== apiClient.getAuthGeneration() ||
-                        receipt.authGeneration !== generation ||
-                        options?.signal?.aborted ||
-                        completed?.status !== 'ok' ||
-                        completed.consumed !== true ||
-                        completed.phase !== 'completed' ||
-                        completed.auth_index !== identity ||
-                        receipt.result?.outcome !== 'uncertain' ||
-                        receipt.result.confirmed_effect ||
-                        receipt.result.effects.length !== 0
-                    ) {
-                        return
+                    const current =
+                        generation === apiClient.getAuthGeneration() &&
+                        receipt.authGeneration === generation &&
+                        !options?.signal?.aborted
+                    const consumed = completed?.status === 'ok' && completed.consumed === true
+                    const matches = completed?.phase === 'completed' && completed.auth_index === identity
+                    if (!current || !consumed || !matches) {
+                        return undefined
+                    }
+                    const uncertain =
+                        receipt.result?.outcome === 'uncertain' &&
+                        !receipt.result.confirmed_effect &&
+                        receipt.result.effects.length === 0
+                    if (!uncertain) {
+                        return undefined
                     }
                     const snapshot = await apiClient.get<{
                         files?: unknown
                     }>('/auth-files', { signal: options?.signal })
                     if (generation !== apiClient.getAuthGeneration() || options?.signal?.aborted) {
-                        return
+                        return undefined
                     }
                     const files: Array<Record<string, unknown>> = Array.isArray(snapshot?.files) ? snapshot.files : []
 
                     const targets = files.filter(file => {
-                        if (!file || typeof file !== 'object' || Array.isArray(file)) {
+                        if (!isRecord(file)) {
                             return false
                         }
                         const index = file.auth_index ?? file.authIndex
-                        return (
-                            (typeof index === 'string' || (typeof index === 'number' && Number.isSafeInteger(index))) &&
-                            String(index).trim() === identity
-                        )
+                        const validIndex = typeof index === 'string' || Number.isSafeInteger(index)
+                        return validIndex && String(index).trim() === identity
                     })
-                    if (
+                    const cleared =
                         targets.length > 0 &&
                         targets.every(file => Array.isArray(file.cooldowns) && file.cooldowns.length === 0)
-                    ) {
-                        return MUTATION_TARGET_REACHED
-                    }
+                    return cleared ? MUTATION_TARGET_REACHED : undefined
                 },
             }
         )

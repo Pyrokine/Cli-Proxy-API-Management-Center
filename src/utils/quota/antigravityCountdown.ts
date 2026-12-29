@@ -13,16 +13,12 @@ export function getNextAntigravityCountdownUpdateDelay(
     let nextDelay: number | null = null
 
     for (const resetMs of resetTimestamps) {
-        if (!Number.isFinite(resetMs)) {
-            continue
-        }
         const deltaMs = resetMs - nowMs
-        if (deltaMs <= 0) {
-            continue
+        if (Number.isFinite(resetMs) && deltaMs > 0) {
+            const remainder = deltaMs % MINUTE_MS
+            const delay = Math.max(1, Math.ceil(remainder === 0 ? MINUTE_MS : remainder))
+            nextDelay = nextDelay === null ? delay : Math.min(nextDelay, delay)
         }
-        const remainder = deltaMs % MINUTE_MS
-        const delay = Math.max(1, Math.ceil(remainder === 0 ? MINUTE_MS : remainder))
-        nextDelay = nextDelay === null ? delay : Math.min(nextDelay, delay)
     }
 
     return nextDelay

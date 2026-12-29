@@ -215,7 +215,8 @@ function formatXaiAmount(
     amountUnit: XaiAmountUnit,
     currency: string | null
 ): string | null {
-    if (value == null || amountUnit === 'unknown' || (amountUnit !== 'credits' && !currency)) {
+    const missingCurrency = amountUnit !== 'credits' && !currency
+    if (value == null || amountUnit === 'unknown' || missingCurrency) {
         return null
     }
     const amount = amountUnit === 'currency_minor' ? value / 100 : value
@@ -232,16 +233,12 @@ function formatXaiAmount(
         : formatted
 }
 
-export function buildXaiQuotaItems(state: XaiQuotaState): QuotaItem[] {
-    if (state.status !== 'success' || !state.billing) {
-        return []
-    }
-
+function xaiAllowanceItems(billing: NonNullable<XaiQuotaState['billing']>): QuotaItem[] {
     const items: QuotaItem[] = []
-    if (state.billing.periodType === 'weekly') {
-        const weeklyUsed = state.billing.usagePercent === null ? null : Math.max(0, state.billing.usagePercent)
+    if (billing.periodType === 'weekly') {
+        const weeklyUsed = billing.usagePercent === null ? null : Math.max(0, billing.usagePercent)
         const weeklyRemaining = weeklyUsed === null ? null : Math.max(0, 100 - weeklyUsed)
-        if (weeklyRemaining !== null || state.billing.periodEnd || state.billing.productUsage.length > 0) {
+        if (weeklyRemaining !== null || billing.periodEnd || billing.productUsage.length > 0) {
             items.push({
                 id: 'xai-weekly',
                 model: i18n.t('xai_quota.weekly_limit', { defaultValue: 'Weekly limit' }),
@@ -253,13 +250,13 @@ export function buildXaiQuotaItems(state: XaiQuotaState): QuotaItem[] {
                               percent: Math.round(weeklyUsed),
                               defaultValue: '{{percent}}% used',
                           }),
-                resetLabel: state.billing.periodEnd ? formatQuotaResetTime(state.billing.periodEnd) : undefined,
-                resetAtMs: state.billing.resetAtMs ?? resolveResetMs([state.billing.periodEnd]),
-                periodHours: state.billing.periodHours,
+                resetLabel: billing.periodEnd ? formatQuotaResetTime(billing.periodEnd) : undefined,
+                resetAtMs: billing.resetAtMs ?? resolveResetMs([billing.periodEnd]),
+                periodHours: billing.periodHours,
             })
         }
     }
-    for (const [index, usage] of state.billing.productUsage.entries()) {
+    for (const [index, usage] of billing.productUsage.entries()) {
         const used = usage.usagePercent
         items.push({
             id: `xai-product-${index}-${usage.product}`,
@@ -279,33 +276,48 @@ export function buildXaiQuotaItems(state: XaiQuotaState): QuotaItem[] {
                       }),
         })
     }
+    return items
+}
 
-    const { usedPercent, monthlyLimit, used, billingPeriodEnd } = state.billing
+function xaiMonthlyItem(billing: NonNullable<XaiQuotaState['billing']>, weekly: boolean): QuotaItem | undefined {
+    const { usedPercent, monthlyLimit, used, billingPeriodEnd } = billing
     const hasMonthlyData = [usedPercent, monthlyLimit, used].some(value => value !== null) || Boolean(billingPeriodEnd)
-    const limit = formatXaiAmount(state.billing.monthlyLimit, state.billing.amountUnit, state.billing.currency)
-    const remaining = formatXaiAmount(state.billing.remaining, state.billing.amountUnit, state.billing.currency)
+    const emptyMonthly = monthlyLimit === 0 && used === 0
+    if (!hasMonthlyData || (emptyMonthly && weekly)) {
+        return undefined
+    }
+    const limit = formatXaiAmount(billing.monthlyLimit, billing.amountUnit, billing.currency)
+    const remaining = formatXaiAmount(billing.remaining, billing.amountUnit, billing.currency)
     const monthlyBalance = remaining !== null && limit !== null ? `${remaining} / ${limit}` : undefined
-    const monthlyItem: QuotaItem = {
+    return {
         id: 'xai-monthly-credits',
         model:
-            state.billing.amountUnit === 'credits'
-                ? i18n.t('xai_quota.monthly_credits')
-                : i18n.t('xai_quota.monthly_usage'),
-        percent: state.billing.usedPercent === null ? null : Math.round(Math.max(0, 100 - state.billing.usedPercent)),
+            billing.amountUnit === 'credits' ? i18n.t('xai_quota.monthly_credits') : i18n.t('xai_quota.monthly_usage'),
+        percent: billing.usedPercent === null ? null : Math.round(Math.max(0, 100 - billing.usedPercent)),
         detail: usedPercent === null ? i18n.t('xai_quota.usage_unavailable') : monthlyBalance,
-        resetLabel: state.billing.billingPeriodEnd ? formatQuotaResetTime(state.billing.billingPeriodEnd) : undefined,
-        resetAtMs: resolveResetMs([state.billing.billingPeriodEnd]),
+        resetLabel: billing.billingPeriodEnd ? formatQuotaResetTime(billing.billingPeriodEnd) : undefined,
+        resetAtMs: resolveResetMs([billing.billingPeriodEnd]),
     }
-    const monthlyItems =
-        hasMonthlyData && !(monthlyLimit === 0 && used === 0 && items.some(item => item.id === 'xai-weekly'))
-            ? [monthlyItem]
-            : []
+}
 
+export function buildXaiQuotaItems(state: XaiQuotaState): QuotaItem[] {
+    if (state.status !== 'success' || !state.billing) {
+        return []
+    }
+
+    const items = xaiAllowanceItems(state.billing)
+    const monthly = xaiMonthlyItem(
+        state.billing,
+        items.some(item => item.id === 'xai-weekly')
+    )
+    const monthlyItems = monthly ? [monthly] : []
     if (state.billing.onDemandEnabled === false || state.billing.onDemandCap === 0) {
-        monthlyItem.detail =
-            [monthlyItem.detail, i18n.t('xai_quota.pay_as_you_go_disabled', { defaultValue: 'Pay-as-you-go disabled' })]
-                .filter(Boolean)
-                .join(' · ') || undefined
+        if (monthly) {
+            monthly.detail =
+                [monthly.detail, i18n.t('xai_quota.pay_as_you_go_disabled', { defaultValue: 'Pay-as-you-go disabled' })]
+                    .filter(Boolean)
+                    .join(' · ') || undefined
+        }
         return [...items, ...monthlyItems]
     }
     if (

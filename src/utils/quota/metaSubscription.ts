@@ -1,19 +1,15 @@
+import { isRecord } from '@/utils/helpers'
+
 export interface MetaSubscriptionSnapshot {
     planName: string | null
     isSubscriptionActive: boolean | null
 }
 
-export function parseMetaSubscriptionSnapshot(value: unknown): MetaSubscriptionSnapshot | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+export function parseMetaSubscriptionSnapshot(data: unknown): MetaSubscriptionSnapshot | null {
+    if (!isRecord(data) || data.available !== false || data.reason !== 'usage_not_provided') {
         return null
     }
-    const data = value as Record<string, unknown>
-    if (
-        data.available !== false ||
-        data.reason !== 'usage_not_provided' ||
-        !Array.isArray(data.windows) ||
-        data.windows.length !== 0
-    ) {
+    if (!Array.isArray(data.windows) || data.windows.length !== 0) {
         return null
     }
     return {

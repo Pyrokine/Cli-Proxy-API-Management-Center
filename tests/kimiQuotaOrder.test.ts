@@ -1,4 +1,5 @@
 import { buildKimiQuotaRows } from '@/utils/quota/builders'
+import { MINUTE_MS } from '@/utils/time/durations'
 import { describe, expect, test } from 'bun:test'
 
 describe('Kimi quota rows', () => {
@@ -19,7 +20,7 @@ describe('Kimi quota rows', () => {
         expect(rows.map(({ id }) => id)).toEqual(['limit-0', 'summary'])
         expect(rows[0]?.labelParams).toEqual({ duration: '5h' })
         expect(rows[0]?.periodHours).toBe(5)
-        expect(rows[1]?.periodHours).toBe(168)
+        expect(rows[1]?.periodHours).toBe(7 * 24)
     })
 
     test('ignores unusable window data and falls back to readable legacy usage', () => {
@@ -68,7 +69,7 @@ describe('Kimi quota rows', () => {
         const rows = buildKimiQuotaRows({ limits }, now)
         expect(rows.map(({ resetAtMs, resetHint }) => [resetAtMs, resetHint])).toEqual([
             [Date.parse(resetAt), '5m'],
-            [now + 60_000, '1m'],
+            [now + MINUTE_MS, '1m'],
             [null, 'pending'],
             [null, 'later'],
         ])
@@ -130,7 +131,7 @@ describe('Kimi quota rows', () => {
         )
 
         expect(rows[0]?.labelParams).toEqual({ duration: '2w' })
-        expect(rows[0]?.periodHours).toBe(336)
+        expect(rows[0]?.periodHours).toBe(2 * 7 * 24)
         expect(rows[0]?.resetHint).toBe('5d 12h')
     })
 })

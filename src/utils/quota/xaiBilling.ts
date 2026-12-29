@@ -1,6 +1,11 @@
 import type { XaiAmountUnit, XaiBillingPeriodType, XaiBillingSummary, XaiQuotaAuxiliaryError } from '@/types'
-import { parseQuotaRecord as asRecord, parseQuotaScalarNumber } from '@/utils/quota/parsers'
+import {
+    normalizeStringValue as stringValue,
+    parseQuotaRecord as asRecord,
+    parseQuotaScalarNumber,
+} from '@/utils/quota/parsers'
 import { resolveResetMs } from '@/utils/quota/resetInstants'
+import { HOUR_MS } from '@/utils/time/durations'
 
 interface ParsedXaiQuota {
     billing: XaiBillingSummary
@@ -21,19 +26,20 @@ export function parseXaiQuotaPayload(data: unknown): ParsedXaiQuota | null {
     return parseLegacyPayload(root)
 }
 
-function parseStandardPayload(root: Record<string, unknown>): ParsedXaiQuota | null {
-    const schemaVersion = numberValue(root.schema_version)
-    const normalized = asRecord(root.normalized)
-    if (schemaVersion !== 1 || !normalized || !hasRecognizedStandardField(normalized)) {
-        return null
-    }
+function periodTimes(periodStart: string | null, periodEnd: string | null) {
+    const periodStartMs = resolveResetMs([periodStart])
+    const resetAtMs = resolveResetMs([periodEnd])
+    const periodHours =
+        periodStartMs !== null && resetAtMs !== null && resetAtMs > periodStartMs
+            ? (resetAtMs - periodStartMs) / HOUR_MS
+            : null
+    return { periodStart, periodEnd, resetAtMs, periodHours }
+}
 
-    const planCode = stringValue(normalized.plan_code)
-    const planName = stringValue(normalized.plan_name)
-    const planTier = stringValue(normalized.plan_tier)
+function standardPeriods(normalized: Record<string, unknown>, unified: boolean) {
     const weekly = asRecord(normalized.weekly)
-    const monthly = asRecord(normalized.monthly)
-    const hasSplitPeriods = weekly !== null || monthly !== null
+    const monthly = unified ? null : asRecord(normalized.monthly)
+    const hasSplitPeriods = unified || weekly !== null || monthly !== null
     const weeklyRecord = normalizePeriodType(stringValue(weekly?.period_type)) === 'weekly' ? weekly : null
     const monthlyRecord = normalizePeriodType(stringValue(monthly?.period_type)) === 'monthly' ? monthly : null
     const activePeriod = weeklyRecord ?? monthlyRecord
@@ -44,15 +50,50 @@ function parseStandardPayload(root: Record<string, unknown>): ParsedXaiQuota | n
         : normalizePeriodType(stringValue(usagePeriod?.type))
     const periodStart = hasSplitPeriods ? stringValue(activePeriod?.period_start) : stringValue(usagePeriod?.start)
     const periodEnd = hasSplitPeriods ? stringValue(activePeriod?.period_end) : stringValue(usagePeriod?.end)
-    const periodStartMs = resolveResetMs([periodStart])
-    const resetAtMs = resolveResetMs([periodEnd])
-    const periodHours =
-        periodStartMs !== null && resetAtMs !== null && resetAtMs > periodStartMs
-            ? (resetAtMs - periodStartMs) / 3_600_000
-            : null
-    const monthlyLimit = numberValue(normalized.monthly_limit)
-    const includedUsed = numberValue(normalized.included_used)
-    const remaining = numberValue(normalized.remaining)
+    const billingPeriodStart = hasSplitPeriods ? stringValue(monthly?.period_start) : stringValue(billingPeriod?.start)
+    const billingPeriodEnd = hasSplitPeriods ? stringValue(monthly?.period_end) : stringValue(billingPeriod?.end)
+    return {
+        periodType,
+        activePeriod,
+        monthlyRecord,
+        hasSplitPeriods,
+        periodStart,
+        periodEnd,
+        billingPeriodStart,
+        billingPeriodEnd,
+    }
+}
+
+function parseStandardPayload(root: Record<string, unknown>): ParsedXaiQuota | null {
+    const schemaVersion = numberValue(root.schema_version)
+    const normalized = asRecord(root.normalized)
+    if (schemaVersion !== 1 || !normalized || !hasRecognizedStandardField(normalized)) {
+        return null
+    }
+
+    const billing = asRecord(root.billing)
+    const unified = [normalized, billing, asRecord(billing?.config)].some(
+        source =>
+            source?.unified_billing === true ||
+            source?.isUnifiedBillingUser === true ||
+            source?.is_unified_billing_user === true
+    )
+    const planCode = stringValue(normalized.plan_code)
+    const planName = stringValue(normalized.plan_name)
+    const planTier = stringValue(normalized.plan_tier)
+    const {
+        periodType,
+        activePeriod,
+        monthlyRecord,
+        hasSplitPeriods,
+        periodStart,
+        periodEnd,
+        billingPeriodStart,
+        billingPeriodEnd,
+    } = standardPeriods(normalized, unified)
+    const monthlyLimit = unified ? null : numberValue(normalized.monthly_limit)
+    const includedUsed = unified ? null : numberValue(normalized.included_used)
+    const remaining = unified ? null : numberValue(normalized.remaining)
     const onDemandCap = numberValue(normalized.on_demand_cap)
     const onDemandUsed = numberValue(normalized.on_demand_used)
     const usageSource = stringValue(asRecord(root.value_source)?.usage_percent)
@@ -64,19 +105,16 @@ function parseStandardPayload(root: Record<string, unknown>): ParsedXaiQuota | n
     const usedPercent = hasSplitPeriods
         ? numberValue(monthlyRecord?.usage_percent)
         : (percentage(includedUsed, monthlyLimit) ?? periodUsedPercent)
-    const onDemandPercent =
-        onDemandCap !== null && onDemandCap > 0 && onDemandUsed !== null ? (onDemandUsed / onDemandCap) * 100 : null
+    const onDemandPercent = percentage(onDemandUsed, onDemandCap)
+    const amountUnit = normalizeAmountUnit(stringValue(normalized.amount_unit))
 
     return {
         billing: {
             periodType,
             usagePercent,
-            periodStart,
-            periodEnd,
-            resetAtMs,
-            periodHours,
+            ...periodTimes(periodStart, periodEnd),
             productUsage: parseProductUsage(normalized.product_usage),
-            used: numberValue(normalized.used),
+            used: unified ? null : numberValue(normalized.used),
             includedUsed,
             monthlyLimit,
             remaining: remaining ?? amountRemaining(monthlyLimit, includedUsed),
@@ -86,38 +124,27 @@ function parseStandardPayload(root: Record<string, unknown>): ParsedXaiQuota | n
             onDemandUsedPercent: onDemandPercent,
             usedPercent,
             prepaidBalance: numberValue(normalized.prepaid_balance),
-            billingPeriodStart: hasSplitPeriods
-                ? stringValue(monthly?.period_start)
-                : stringValue(billingPeriod?.start),
-            billingPeriodEnd: hasSplitPeriods ? stringValue(monthly?.period_end) : stringValue(billingPeriod?.end),
-            amountUnit: normalizeAmountUnit(stringValue(normalized.amount_unit)),
+            billingPeriodStart,
+            billingPeriodEnd,
+            amountUnit,
             currency: normalizeCurrency(stringValue(normalized.currency)),
             source: stringValue(root.source),
             valueSource: parseValueSource(root.value_source),
             auxiliaryErrors: parseAuxiliaryErrors(root.auxiliary_errors),
         },
-        planType:
-            planTier ??
-            planName ??
-            planCode ??
-            inferXaiPlanType(monthlyLimit, normalizeAmountUnit(stringValue(normalized.amount_unit))),
+        planType: planTier ?? planName ?? planCode ?? inferXaiPlanType(monthlyLimit, amountUnit),
         planCode,
         planName,
         planTier,
     }
 }
 
-function parseLegacyPayload(root: Record<string, unknown>): ParsedXaiQuota | null {
-    const usageRecord = pickRecord([root], ['usage', 'current_usage', 'billing', 'billing_summary']) ?? root
-    const configRecord = pickRecord([root], ['config', 'billing_config', 'limits', 'subscription']) ?? root
+function legacyAmounts(
+    usageRecord: Record<string, unknown>,
+    configRecord: Record<string, unknown>,
+    root: Record<string, unknown>
+) {
     const sources = [usageRecord, configRecord, root]
-    const currentPeriod = pickRecord([configRecord, usageRecord, root], ['currentPeriod', 'current_period'])
-    const explicitPeriodType = normalizePeriodType(stringValue(currentPeriod?.type))
-    const productUsage = parseProductUsage(configRecord.productUsage ?? configRecord.product_usage)
-    const creditUsagePercent = pickNumber(sources, ['creditUsagePercent', 'credit_usage_percent'])
-    const periodStart = stringValue(currentPeriod?.start) ?? pickString(sources, ['period_start', 'periodStart'])
-    const periodEnd = stringValue(currentPeriod?.end) ?? pickString(sources, ['period_end', 'periodEnd'])
-
     const genericUsed = pickNumber(sources, [
         'used_cents',
         'usedCents',
@@ -196,6 +223,25 @@ function parseLegacyPayload(root: Record<string, unknown>): ParsedXaiQuota | nul
     const usedFromRemaining = remainingPercentRaw === null ? null : 100 - remainingPercentRaw
     const usedPercent = usedPercentRaw ?? usedFromRemaining ?? percentage(includedUsed, monthlyLimit)
     const onDemandUsedPercent = percentage(onDemandUsed, onDemandCap)
+    return { monthlyLimit, includedUsed, used, remaining, onDemandCap, onDemandUsed, usedPercent, onDemandUsedPercent }
+}
+
+function parseLegacyPayload(root: Record<string, unknown>): ParsedXaiQuota | null {
+    const usageRecord = pickRecord([root], ['usage', 'current_usage', 'billing', 'billing_summary']) ?? root
+    const configRecord = pickRecord([root], ['config', 'billing_config', 'limits', 'subscription']) ?? root
+    const sources = [usageRecord, configRecord, root]
+    const unified = sources.some(
+        source => source.isUnifiedBillingUser === true || source.is_unified_billing_user === true
+    )
+    const currentPeriod = pickRecord([configRecord, usageRecord, root], ['currentPeriod', 'current_period'])
+    const explicitPeriodType = normalizePeriodType(stringValue(currentPeriod?.type))
+    const productUsage = parseProductUsage(configRecord.productUsage ?? configRecord.product_usage)
+    const creditUsagePercent = pickNumber(sources, ['creditUsagePercent', 'credit_usage_percent'])
+    const periodStart = stringValue(currentPeriod?.start) ?? pickString(sources, ['period_start', 'periodStart'])
+    const periodEnd = stringValue(currentPeriod?.end) ?? pickString(sources, ['period_end', 'periodEnd'])
+
+    const { monthlyLimit, includedUsed, used, remaining, onDemandCap, onDemandUsed, usedPercent, onDemandUsedPercent } =
+        legacyAmounts(usageRecord, configRecord, root)
     const billingPeriodStart = pickString(sources, [
         'billing_period_start',
         'billingPeriodStart',
@@ -221,52 +267,54 @@ function parseLegacyPayload(root: Record<string, unknown>): ParsedXaiQuota | nul
     const hasBillingAmounts = [monthlyLimit, includedUsed, used, remaining, onDemandCap, onDemandUsed].some(
         value => value !== null
     )
-    const hasUsage =
-        hasActivePeriod || hasBillingAmounts || usedPercent !== null || Boolean(periodEnd || billingPeriodEnd)
+    const hasPeriodEnd = Boolean(periodEnd || billingPeriodEnd)
+    const hasMeasurements = hasBillingAmounts || usedPercent !== null
+    const hasUsage = hasActivePeriod || hasMeasurements || hasPeriodEnd
     const hasPlan = Boolean(planCode || planName || planTier)
     if (!hasUsage && !hasPlan && prepaidBalance === null) {
         return null
     }
 
-    const activePeriodStart = hasActivePeriod ? periodStart : billingPeriodStart
-    const activePeriodEnd = hasActivePeriod ? periodEnd : billingPeriodEnd
-    const inferredPeriodType = hasPeriodMeasurements ? 'weekly' : 'monthly'
-    const periodType = explicitPeriodType === 'unknown' && hasUsage ? inferredPeriodType : explicitPeriodType
-    const periodStartMs = resolveResetMs([activePeriodStart])
-    const resetAtMs = resolveResetMs([activePeriodEnd])
-    const periodHours =
-        periodStartMs !== null && resetAtMs !== null && resetAtMs > periodStartMs
-            ? (resetAtMs - periodStartMs) / 3_600_000
-            : null
+    const activePeriodStart = hasActivePeriod || unified ? periodStart : billingPeriodStart
+    const activePeriodEnd = hasActivePeriod || unified ? periodEnd : billingPeriodEnd
+    let periodType = explicitPeriodType
+    if (unified) {
+        periodType = explicitPeriodType === 'weekly' ? 'weekly' : 'unknown'
+    } else if (explicitPeriodType === 'unknown' && hasUsage) {
+        periodType = hasPeriodMeasurements ? 'weekly' : 'monthly'
+    }
+    const monthly = unified
+        ? {
+              used: null,
+              includedUsed: null,
+              monthlyLimit: null,
+              remaining: null,
+              usedPercent: null,
+              billingPeriodStart: null,
+              billingPeriodEnd: null,
+          }
+        : { used, includedUsed, monthlyLimit, remaining, usedPercent, billingPeriodStart, billingPeriodEnd }
+    const amountUnit = legacyAmountUnit(sources)
 
     return {
         billing: {
             periodType,
-            usagePercent: periodType === 'weekly' ? creditUsagePercent : usedPercent,
-            periodStart: activePeriodStart,
-            periodEnd: activePeriodEnd,
-            resetAtMs,
-            periodHours,
+            usagePercent: periodType === 'weekly' ? creditUsagePercent : monthly.usedPercent,
+            ...periodTimes(activePeriodStart, activePeriodEnd),
             productUsage,
-            used,
-            includedUsed,
-            monthlyLimit,
-            remaining,
+            ...monthly,
             onDemandEnabled: pickBoolean(sources, ['onDemandEnabled', 'on_demand_enabled']),
             onDemandCap,
             onDemandUsed,
             onDemandUsedPercent,
-            usedPercent,
             prepaidBalance,
-            billingPeriodStart,
-            billingPeriodEnd,
-            amountUnit: legacyAmountUnit(sources),
+            amountUnit,
             currency: normalizeCurrency(pickString(sources, ['currency', 'currency_code', 'currencyCode'])),
             source: stringValue(root.source) ?? 'legacy',
             valueSource: {},
             auxiliaryErrors: [],
         },
-        planType: planTier ?? planName ?? planCode ?? inferXaiPlanType(monthlyLimit, legacyAmountUnit(sources)),
+        planType: planTier ?? planName ?? planCode ?? inferXaiPlanType(monthly.monthlyLimit, amountUnit),
         planCode,
         planName,
         planTier,
@@ -307,17 +355,6 @@ function numberValue(value: unknown): number | null {
     return record && hasOwn(record, 'val') ? numberValue(record.val) : null
 }
 
-function stringValue(value: unknown): string | null {
-    if (typeof value === 'string') {
-        const trimmed = value.trim()
-        return trimmed || null
-    }
-    if (typeof value === 'number' && Number.isFinite(value)) {
-        return String(value)
-    }
-    return null
-}
-
 function booleanValue(value: unknown): boolean | null {
     if (typeof value === 'boolean') {
         return value
@@ -326,18 +363,7 @@ function booleanValue(value: unknown): boolean | null {
 }
 
 function pickRecord(sources: Array<Record<string, unknown> | null>, keys: string[]): Record<string, unknown> | null {
-    for (const source of sources) {
-        if (!source) {
-            continue
-        }
-        for (const key of keys) {
-            const record = asRecord(source[key])
-            if (record) {
-                return record
-            }
-        }
-    }
-    return null
+    return pickOwnValue(sources, keys, asRecord)
 }
 
 function pickOwnValue<T>(
@@ -346,16 +372,12 @@ function pickOwnValue<T>(
     parse: (value: unknown) => T | null
 ): T | null {
     for (const source of sources) {
-        if (!source) {
-            continue
-        }
         for (const key of keys) {
-            if (!hasOwn(source, key)) {
-                continue
-            }
-            const parsed = parse(source[key])
-            if (parsed !== null) {
-                return parsed
+            if (source && hasOwn(source, key)) {
+                const parsed = parse(source[key])
+                if (parsed !== null) {
+                    return parsed
+                }
             }
         }
     }
@@ -367,18 +389,7 @@ function pickNumber(sources: Array<Record<string, unknown> | null>, keys: string
 }
 
 function pickString(sources: Array<Record<string, unknown> | null>, keys: string[]): string | null {
-    for (const source of sources) {
-        if (!source) {
-            continue
-        }
-        for (const key of keys) {
-            const value = stringValue(source[key])
-            if (value) {
-                return value
-            }
-        }
-    }
-    return null
+    return pickOwnValue(sources, keys, stringValue)
 }
 
 function pickBoolean(sources: Array<Record<string, unknown> | null>, keys: string[]): boolean | null {
@@ -392,22 +403,8 @@ function pickPlanValue(sources: Array<Record<string, unknown> | null>, kind: 'co
     if (direct) {
         return direct
     }
-    for (const source of sources) {
-        for (const key of ['plan', 'subscription', 'membership']) {
-            const record = asRecord(source?.[key])
-            if (!record) {
-                continue
-            }
-            const value =
-                kind === 'code'
-                    ? pickString([record], ['code', 'id', 'tier', 'slug'])
-                    : pickString([record], ['name', 'displayName', 'display_name', 'label'])
-            if (value) {
-                return value
-            }
-        }
-    }
-    return null
+    const nested = kind === 'code' ? ['code', 'id', 'tier', 'slug'] : ['name', 'displayName', 'display_name', 'label']
+    return pickOwnValue(sources, ['plan', 'subscription', 'membership'], value => pickString([asRecord(value)], nested))
 }
 
 function parseProductUsage(value: unknown): Array<{ product: string; usagePercent: number | null }> {

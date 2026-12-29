@@ -420,6 +420,12 @@ describe('generic plugin quota session cache', () => {
         card.unmount()
     })
 
+    const fileChanges = {
+        identity: { authIndex: '8', modified: 1 },
+        disabled: { disabled: true },
+        plugin: { quotaPluginId: 'new-plugin' },
+        capability: { supportsQuota: false },
+    }
     for (const invalidate of [
         'connection',
         'cache',
@@ -445,21 +451,15 @@ describe('generic plugin quota session cache', () => {
             )
             const pending = card.refresh()
             expect(card.view()?.loading).toBe(true)
-            if (invalidate === 'connection') {
-                harness.changeConnection()
-                useQuotaStore.getState().clearQuotaCache()
-            } else if (invalidate === 'cache') {
+            if (invalidate === 'connection' || invalidate === 'cache') {
+                if (invalidate === 'connection') {
+                    harness.changeConnection()
+                }
                 useQuotaStore.getState().clearQuotaCache()
             } else if (invalidate === 'subject') {
                 useQuotaStore.getState().clearQuotaSubjects([originalKey])
-            } else if (invalidate === 'identity') {
-                card.changeFile({ ...pluginFile, authIndex: '8', modified: 1 })
-            } else if (invalidate === 'disabled') {
-                card.changeFile({ ...pluginFile, disabled: true })
-            } else if (invalidate === 'plugin') {
-                card.changeFile({ ...pluginFile, quotaPluginId: 'new-plugin' })
             } else {
-                card.changeFile({ ...pluginFile, supportsQuota: false })
+                card.changeFile({ ...pluginFile, ...fileChanges[invalidate] })
             }
             expect(card.view()).toBeNull()
             const cacheBefore = useQuotaStore.getState().pluginQuota

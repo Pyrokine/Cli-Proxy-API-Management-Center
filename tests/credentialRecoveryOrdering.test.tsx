@@ -13,6 +13,7 @@ import { useTimezoneStore } from '@/stores/useTimezoneStore'
 import type { XaiBillingSummary } from '@/types'
 import type { AuthFileItem } from '@/types/authFile'
 import { quotaCredentialKey } from '@/utils/quota/credentialKey'
+import { MINUTE_MS, SECOND_MS } from '@/utils/time/durations'
 import { createSharedClock } from '@/utils/time/sharedClock'
 import { describe, expect, test } from 'bun:test'
 import { createInstance } from 'i18next'
@@ -24,6 +25,7 @@ import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCal
 
 const pagePath = 'pages/CredentialsPage.tsx'
 const now = Date.parse('2099-11-11T10:00:00Z')
+const afterSeconds = (seconds: number) => now + seconds * SECOND_MS
 const file = (provider: string, authIndex = provider): AuthFileItem => ({
     name: `${provider}-${authIndex}.json`,
     type: provider,
@@ -86,22 +88,51 @@ const scheduler = {
     refreshMany: () => {},
 }
 
+async function localizedCard(language: keyof typeof translations) {
+    const locale = createInstance()
+    await locale.init({
+        lng: language,
+        fallbackLng: false,
+        resources: { [language]: { translation: translations[language] } },
+    })
+    const noAction = async () => {}
+    return (entry: AuthFileItem, googleUltraAvailable = false) =>
+        renderToStaticMarkup(
+            <I18nextProvider i18n={locale}>
+                <AuthFileCardWithQuota
+                    file={entry}
+                    position={1}
+                    scheduler={{ ...scheduler, googleUltraAvailable }}
+                    disableControls={false}
+                    onToggle={noAction}
+                    onRefresh={noAction}
+                    onEdit={noAction}
+                    onDelete={noAction}
+                    onDownload={noAction}
+                />
+            </I18nextProvider>
+        )
+}
+
 describe('credential recovery ordering in the consolidated page', () => {
     test('sorts across all providers, corrects server clock skew, and preserves equal and unknown input order', () => {
         const state = emptyState()
         const entries = ['claude', 'codex', 'devin', 'antigravity', 'gemini-cli', 'kimi', 'xai', 'meta', 'other'].map(
             provider => file(provider)
         )
-        state.claudeQuota[key(entries[0])] = { status: 'success', windows: [window(now + 7000), window(now + 9000)] }
-        state.codexQuota[key(entries[1])] = { status: 'success', windows: [window(now + 6000)] }
+        state.claudeQuota[key(entries[0])] = {
+            status: 'success',
+            windows: [window(afterSeconds(7)), window(afterSeconds(9))],
+        }
+        state.codexQuota[key(entries[1])] = { status: 'success', windows: [window(afterSeconds(6))] }
         state.devinQuota[key(entries[2])] = {
             status: 'success',
-            windows: [{ id: 'daily', remainingPercent: 10, periodHours: 24, resetAtMs: now + 5000 }],
+            windows: [{ id: 'daily', remainingPercent: 10, periodHours: 24, resetAtMs: afterSeconds(5) }],
         }
         state.antigravityQuota[key(entries[3])] = {
             status: 'success',
-            serverTimeOffsetMs: 10000,
-            groups: [{ id: 'a', label: 'A', models: [], remainingFraction: 0.1, resetAtMs: now + 11000 }],
+            serverTimeOffsetMs: 10 * SECOND_MS,
+            groups: [{ id: 'a', label: 'A', models: [], remainingFraction: 0.1, resetAtMs: afterSeconds(11) }],
         }
         state.geminiCliQuota[key(entries[4])] = {
             status: 'success',
@@ -113,15 +144,15 @@ describe('credential recovery ordering in the consolidated page', () => {
                     remainingAmount: null,
                     resetTime: undefined,
                     tokenType: null,
-                    resetAtMs: now + 2000,
+                    resetAtMs: afterSeconds(2),
                 },
             ],
         }
         state.kimiQuota[key(entries[5])] = {
             status: 'success',
-            rows: [{ id: 'k', used: 9, limit: 10, resetAtMs: now + 2000 }],
+            rows: [{ id: 'k', used: 9, limit: 10, resetAtMs: afterSeconds(2) }],
         }
-        state.xaiQuota[key(entries[6])] = { status: 'success', billing: billing('weekly', now + 3000) }
+        state.xaiQuota[key(entries[6])] = { status: 'success', billing: billing('weekly', afterSeconds(3)) }
         const original = [...entries]
         expect(sortAuthFilesByRecovery(entries, state, now, 7).map(entry => entry.type)).toEqual([
             'antigravity',
@@ -144,7 +175,7 @@ describe('credential recovery ordering in the consolidated page', () => {
             type: 'google-ultra',
             disabled: id === 'disabled',
         }))
-        for (const [index, resetAtMs] of [null, now + 1000, now - 1, now + 3000].entries()) {
+        for (const [index, resetAtMs] of [null, afterSeconds(1), now - 1, afterSeconds(3)].entries()) {
             state.googleUltraQuota[key(entries[index])] = { status: 'success', remainingPercentage: 19, resetAtMs }
         }
         expect(sortAuthFilesByRecovery(entries, state, now, 1)).toEqual([entries[3], ...entries.slice(0, 3)])
@@ -153,11 +184,14 @@ describe('credential recovery ordering in the consolidated page', () => {
     test('ignores invalid, expired, loading and error quotas, subscription expiry and billing rollover', () => {
         const state = emptyState()
         const entries = ['past', 'invalid', 'loading', 'error', 'codex', 'xai', 'ready'].map(provider => file(provider))
-        for (const [index, resetAtMs] of [now, NaN, now + 1, now + 1].entries()) {
-            state.claudeQuota[key(entries[index])] = {
-                status: index === 2 ? 'loading' : index === 3 ? 'error' : 'success',
-                windows: [window(resetAtMs)],
-            }
+        const ignored = [
+            ['success', now],
+            ['success', NaN],
+            ['loading', now + 1],
+            ['error', now + 1],
+        ] as const
+        for (const [index, [status, resetAtMs]] of ignored.entries()) {
+            state.claudeQuota[key(entries[index])] = { status, windows: [window(resetAtMs)] }
         }
         state.codexQuota[key(entries[4])] = {
             status: 'success',
@@ -165,12 +199,13 @@ describe('credential recovery ordering in the consolidated page', () => {
             subscriptionActiveUntil: new Date(now + 1).toISOString(),
         }
         state.xaiQuota[key(entries[5])] = { status: 'success', billing: billing('monthly', now + 1) }
+        const resetAtMs = now + MINUTE_MS
         state.claudeQuota[key(entries[6])] = {
             status: 'success',
-            windows: [window(now - 1), window(Infinity), window(now + 60000)],
+            windows: [window(now - 1), window(Infinity), window(resetAtMs)],
         }
         expect(sortAuthFilesByRecovery(entries, state, now, 7)).toEqual([entries[6], ...entries.slice(0, 6)])
-        expect(sortAuthFilesByRecovery(entries, state, now + 60000, 7)).toEqual(entries)
+        expect(sortAuthFilesByRecovery(entries, state, resetAtMs, 7)).toEqual(entries)
     })
 
     test('retains available reset-credit expiry without promoting unavailable credits', () => {
@@ -179,7 +214,7 @@ describe('credential recovery ordering in the consolidated page', () => {
         const claude = file('claude')
         state.codexQuota[key(codex)] = {
             status: 'success',
-            windows: [window(now + 5000)],
+            windows: [window(afterSeconds(5))],
             rateLimitResetCredits: [
                 {
                     id: 'used',
@@ -192,14 +227,14 @@ describe('credential recovery ordering in the consolidated page', () => {
                     id: 'available',
                     status: 'available',
                     grantedAt: '',
-                    expiresAt: new Date(now + 1000).toISOString(),
+                    expiresAt: new Date(afterSeconds(1)).toISOString(),
                     expiryState: 'valid',
                 },
             ],
         }
-        state.claudeQuota[key(claude)] = { status: 'success', windows: [window(now + 2000)] }
+        state.claudeQuota[key(claude)] = { status: 'success', windows: [window(afterSeconds(2))] }
         expect(sortAuthFilesByRecovery([claude, codex], state, now, 7)).toEqual([codex, claude])
-        expect(sortAuthFilesByRecovery([claude, codex], state, now + 1000, 7)).toEqual([claude, codex])
+        expect(sortAuthFilesByRecovery([claude, codex], state, afterSeconds(1), 7)).toEqual([claude, codex])
     })
 
     test('ignores a plugin observation belonging to an earlier credential or connection', () => {
@@ -210,11 +245,11 @@ describe('credential recovery ordering in the consolidated page', () => {
             identity: 'earlier-connection',
             loading: false,
             payload: {
-                groups: [{ buckets: [{ remainingFraction: 0.1, resetTime: new Date(now + 1000).toISOString() }] }],
+                groups: [{ buckets: [{ remainingFraction: 0.1, resetTime: new Date(afterSeconds(1)).toISOString() }] }],
             },
         }
         state.pluginQuota[key(plugin)] = { [String(plugin.authIndex)]: pluginObservation }
-        state.claudeQuota[key(claude)] = { status: 'success', windows: [window(now + 2000)] }
+        state.claudeQuota[key(claude)] = { status: 'success', windows: [window(afterSeconds(2))] }
         expect(sortAuthFilesByRecovery([plugin, claude], state, now, 7)).toEqual([claude, plugin])
         pluginObservation.identity = buildPluginQuotaIdentity(plugin, 7, JSON.stringify([0, 0, 0]))
         expect(sortAuthFilesByRecovery([plugin, claude], state, now, 7)).toEqual([plugin, claude])
@@ -246,9 +281,9 @@ describe('credential recovery ordering in the consolidated page', () => {
             status: ' DISABLED ',
             statusMessage: 'rejected',
         }
-        state.claudeQuota[key(first)] = { status: 'success', windows: [window(now + 3000)] }
-        state.codexQuota[key(second)] = { status: 'success', windows: [window(now + 1000)] }
-        state.claudeQuota[key(third)] = { status: 'success', windows: [window(now + 2000)] }
+        state.claudeQuota[key(first)] = { status: 'success', windows: [window(afterSeconds(3))] }
+        state.codexQuota[key(second)] = { status: 'success', windows: [window(afterSeconds(1))] }
+        state.claudeQuota[key(third)] = { status: 'success', windows: [window(afterSeconds(2))] }
         const vendorData = new Map([
             ['claude', { authFiles: [first, third, disabled] }],
             ['codex', { authFiles: [second] }],
@@ -264,6 +299,7 @@ describe('credential recovery ordering in the consolidated page', () => {
             statusFilter: 'available',
             typeFilter: 'auth-file',
             quotaStatusMap: {},
+            quota: undefined,
             t,
             filterAuthFiles,
             // noinspection JSUnusedGlobalSymbols
@@ -279,6 +315,11 @@ describe('credential recovery ordering in the consolidated page', () => {
         expect(sort({ typeFilter: 'api-key' })).toEqual([])
         expect(sort({ searchQuery: 'third' })).toEqual([third])
         expect(sort({ searchQuery: 'Claude' })).toEqual([third, first])
+        const quota = { value: 'relogin', metadata: {}, now }
+        expect(sort({ quota })).toEqual([])
+        const needsLogin = { ...first, requiresSignIn: true }
+        const accounts = new Map([['claude', { authFiles: [needsLogin, third] }]])
+        expect(sort({ quota, vendorData: accounts })).toEqual([needsLogin])
         const slice = sourceCallback<() => AuthFileItem[]>(pagePath, 'paginatedQuotaFiles', {
             sortedQuotaFiles,
             safeQuotaPage: 2,
@@ -383,8 +424,9 @@ describe('credential recovery ordering in the consolidated page', () => {
         ])
         const pager = children.find(child => child.type === Pagination)!
         expect(pager.props).toMatchObject({ total: 3, page: 2, pageSize: 2 })
-        ;(pager.props.onPageSizeChange as (size: number) => void)(48)
-        expect(sizes).toEqual([48])
+        const nextPageSize = 48
+        ;(pager.props.onPageSizeChange as (size: number) => void)(nextPageSize)
+        expect(sizes).toEqual([nextPageSize])
         expect(pages).toEqual([1])
         ;(pager.props.onPageChange as (page: number) => void)(2)
         expect(operations[operations.length - 1]).toEqual(['remember'])
@@ -401,25 +443,7 @@ describe('credential recovery ordering in the consolidated page', () => {
         const originalFeatures = auth.serverFeatures
         const originalKimi = quota.kimiQuota
         const messages = translations.en
-        const i18n = createInstance()
-        await i18n.init({ lng: 'en', resources: { en: { translation: messages } } })
-        const noAction = async () => {}
-        const render = (entry: AuthFileItem, googleUltraAvailable = false) =>
-            renderToStaticMarkup(
-                <I18nextProvider i18n={i18n}>
-                    <AuthFileCardWithQuota
-                        file={entry}
-                        position={1}
-                        scheduler={{ ...scheduler, googleUltraAvailable }}
-                        disableControls={false}
-                        onToggle={noAction}
-                        onRefresh={noAction}
-                        onEdit={noAction}
-                        onDelete={noAction}
-                        onDownload={noAction}
-                    />
-                </I18nextProvider>
-            )
+        const render = await localizedCard('en')
         const refresh = `aria-label="${messages.auth_files.quota_refresh_hint}"`
         const relogin = `title="${messages.auth_login.relogin_button}"`
         const ultra = file('google-ultra')
@@ -454,23 +478,18 @@ describe('credential recovery ordering in the consolidated page', () => {
         }
     })
 
-    test('shows the server-reported SIWC state and expiry in the credential card', async () => {
-        const expiry = '2026-11-26T15:00:00.123456789Z'
-        const auth = useAuthStore.getInitialState()
-        const timezone = useTimezoneStore.getState()
-        const originalFeatures = auth.serverFeatures
-        const originalTimezone = timezone.timezone
-        const noAction = async () => {}
-        try {
-            timezone.timezone = 'Asia/Shanghai'
-            for (const language of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
+    test.each(['en', 'ru', 'zh-CN', 'zh-TW'] as const)(
+        'shows the server-reported SIWC state and expiry in the credential card in %s',
+        async language => {
+            const expiry = '2026-11-26T15:00:00.123456789Z'
+            const auth = useAuthStore.getInitialState()
+            const timezone = useTimezoneStore.getState()
+            const originalFeatures = auth.serverFeatures
+            const originalTimezone = timezone.timezone
+            const renderCard = await localizedCard(language)
+            try {
+                timezone.timezone = 'Asia/Shanghai'
                 const messages = translations[language]
-                const i18n = createInstance()
-                await i18n.init({
-                    lng: language,
-                    fallbackLng: false,
-                    resources: { [language]: { translation: messages } },
-                })
                 const render = (state?: 'valid' | 'expired' | 'off' | 'invalid') => {
                     const { files } = normalizeAuthFilesResponse({
                         files: [
@@ -481,21 +500,7 @@ describe('credential recovery ordering in the consolidated page', () => {
                             },
                         ],
                     })
-                    return renderToStaticMarkup(
-                        <I18nextProvider i18n={i18n}>
-                            <AuthFileCardWithQuota
-                                file={files[0]}
-                                position={1}
-                                scheduler={scheduler}
-                                disableControls={false}
-                                onToggle={noAction}
-                                onRefresh={noAction}
-                                onEdit={noAction}
-                                onDelete={noAction}
-                                onDownload={noAction}
-                            />
-                        </I18nextProvider>
-                    )
+                    return renderCard(files[0])
                 }
                 auth.serverFeatures = { codex_siwc: true }
                 for (const state of ['valid', 'expired', 'off', 'invalid'] as const) {
@@ -514,12 +519,12 @@ describe('credential recovery ordering in the consolidated page', () => {
                 expect(render()).not.toContain('data-field-id="siwc-status"')
                 auth.serverFeatures = {}
                 expect(render('valid')).not.toContain('data-field-id="siwc-status"')
+            } finally {
+                auth.serverFeatures = originalFeatures
+                timezone.timezone = originalTimezone
             }
-        } finally {
-            auth.serverFeatures = originalFeatures
-            timezone.timezone = originalTimezone
         }
-    })
+    )
 
     test('connects file actions and the original editor mutation callback without losing the auth-index', async () => {
         const refresh = async () => {}
@@ -721,11 +726,13 @@ describe('credential recovery ordering in the consolidated page', () => {
         for (const quotaSort of ['grouped', 'soonest']) {
             const visible = sourceExpression(
                 pagePath,
-                (node, tree) =>
-                    ts.isCallExpression(node) &&
-                    ts.isPropertyAccessExpression(node.expression) &&
-                    node.expression.expression.getText(tree) === 'visibleVendors' &&
-                    node.expression.name.text === 'filter',
+                (node, tree) => {
+                    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) {
+                        return false
+                    }
+                    const { expression, name } = node.expression
+                    return expression.getText(tree) === 'visibleVendors' && name.text === 'filter'
+                },
                 {
                     visibleVendors: vendors,
                     vendorData,

@@ -149,6 +149,7 @@ test('legacy problem filters use actual problem messages including the disabled 
                 typeFilter: 'auth-file',
                 rawQuery: '',
                 quotaStatusMap: {},
+                quota: undefined,
                 filterAuthFiles,
                 vendor: { id: 'codex', label: 'Codex' },
                 t,

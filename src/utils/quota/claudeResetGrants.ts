@@ -1,9 +1,8 @@
 import type { ClaudeResetGrant, ClaudeResetGrants } from '@/types'
+import { isRecord } from '@/utils/helpers'
 
-function record(value: unknown): Record<string, unknown> | null {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : null
+function isGrantCount(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
 function timestamp(value: unknown): string | null | undefined {
@@ -14,34 +13,26 @@ function timestamp(value: unknown): string | null | undefined {
 }
 
 function parseGrant(value: unknown): ClaudeResetGrant | null {
-    const grant = record(value)
-    if (!grant || typeof grant.id !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(grant.id)) {
+    const grant = value
+    if (!isRecord(grant) || typeof grant.id !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(grant.id)) {
         return null
     }
     const total = grant.resets_total
     const left = grant.resets_left
-    if (
-        typeof total !== 'number' ||
-        !Number.isSafeInteger(total) ||
-        total < 0 ||
-        typeof left !== 'number' ||
-        !Number.isSafeInteger(left) ||
-        left < 0 ||
-        left > total
-    ) {
+    if (!isGrantCount(total) || !isGrantCount(left) || left > total) {
         return null
     }
     const startsAt = timestamp(grant.starts_at)
     const endsAt = timestamp(grant.ends_at)
     const paused = grant.paused ?? false
     const usableNow = grant.usable_now ?? false
-    if (
-        startsAt === undefined ||
-        endsAt === undefined ||
-        typeof paused !== 'boolean' ||
-        typeof usableNow !== 'boolean' ||
-        (startsAt !== null && endsAt !== null && Date.parse(startsAt) > Date.parse(endsAt))
-    ) {
+    if (startsAt === undefined || endsAt === undefined) {
+        return null
+    }
+    if (startsAt !== null && endsAt !== null && Date.parse(startsAt) > Date.parse(endsAt)) {
+        return null
+    }
+    if (typeof paused !== 'boolean' || typeof usableNow !== 'boolean') {
         return null
     }
     const label =
@@ -60,8 +51,8 @@ export function parseClaudeResetGrants(value: unknown): ClaudeResetGrants {
     if (value === undefined || value === null) {
         return { state: 'missing' }
     }
-    const block = record(value)
-    if (!block || typeof block.eligible !== 'boolean') {
+    const block = value
+    if (!isRecord(block) || typeof block.eligible !== 'boolean') {
         return { state: 'invalid' }
     }
     const rawGrants = block.grants ?? []

@@ -23,7 +23,12 @@ import {
     useCredentialsData,
     VendorSection,
 } from '@/components/credentials'
-import { filterAuthFiles, sortAuthFilesByRecovery } from '@/components/credentials/authFileListLogic'
+import {
+    filterAuthFiles,
+    matchesQuotaFilter,
+    type QuotaFilter,
+    sortAuthFilesByRecovery,
+} from '@/components/credentials/authFileListLogic'
 import {
     type AuthFileMutation,
     authFileRefreshIdentifiers,
@@ -72,16 +77,18 @@ import { useLocation, useNavigate } from 'react-router'
 
 import styles from './CredentialsPage.module.scss'
 
+const VENDOR_ICON_SIZE = 20
+
 /** Create a React component that renders a vendor icon as <img> */
 function makeIconComponent(src: string, alt: string) {
-    return function VendorIcon({ size = 20 }: { size?: number }) {
+    return function VendorIcon({ size = VENDOR_ICON_SIZE }: { size?: number }) {
         return <img src={src} alt={alt} width={size} height={size} />
     }
 }
 
 /** Create a theme-aware icon component with light/dark variants */
 function makeThemedIconComponent(lightSrc: string, darkSrc: string, alt: string) {
-    return function ThemedVendorIcon({ size = 20 }: { size?: number }) {
+    return function ThemedVendorIcon({ size = VENDOR_ICON_SIZE }: { size?: number }) {
         const resolvedTheme = useThemeStore(s => s.resolvedTheme)
         const src = resolvedTheme === 'dark' ? darkSrc : lightSrc
         return <img src={src} alt={alt} width={size} height={size} />
@@ -405,7 +412,23 @@ export default function CredentialsPage() {
 
     const [quotaSort, setQuotaSort] = useState<'grouped' | 'soonest'>(initialUIState.quotaSort ?? 'grouped')
 
+    const [quotaFilter, setQuotaFilter] = useState<QuotaFilter>('all')
     const [quotaPage, setQuotaPage] = useState(1)
+    const focusSignIn = () => {
+        setSearchQuery('')
+        setSelectedVendors([])
+        setStatusFilter('all')
+        setTypeFilter('auth-file')
+        setQuotaFilter('relogin')
+        setQuotaSort('soonest')
+        setQuotaPage(1)
+    }
+    const signInLink = new URLSearchParams(location.search).get('status') === 'sign-in-required'
+    const [lastSignInLink, setLastSignInLink] = useState<string | null>(null)
+    if (signInLink && isCurrentLayer && lastSignInLink !== location.key) {
+        setLastSignInLink(location.key)
+        focusSignIn()
+    }
 
     const [quotaPageSize, setQuotaPageSize] = useState(initialUIState.pageSize ?? 24)
 
@@ -416,6 +439,7 @@ export default function CredentialsPage() {
         typeFilter,
         selectedVendors,
         quotaSort,
+        quotaFilter,
     ])
 
     const [previousQuotaFilterSignature, setPreviousQuotaFilterSignature] = useState(quotaFilterSignature)
@@ -494,23 +518,31 @@ export default function CredentialsPage() {
                     label: t(vendor.labelKey, { defaultValue: vendor.label }),
                 }))
                 .sort((a, b) => {
-                    const idxA = vendorOrder.indexOf(a.id)
-                    const idxB = vendorOrder.indexOf(b.id)
-                    if (idxA !== -1 && idxB !== -1) {
-                        return idxA - idxB
+                    const left = vendorOrder.indexOf(a.id)
+                    const right = vendorOrder.indexOf(b.id)
+                    if (left === right) {
+                        return a.label.localeCompare(b.label)
                     }
-                    if (idxA !== -1) {
-                        return -1
-                    }
-                    if (idxB !== -1) {
-                        return 1
-                    }
-                    return a.label.localeCompare(b.label)
+                    const last = vendorOrder.length
+                    return (left < 0 ? last : left) - (right < 0 ? last : right)
                 }),
         [copilotAvailable, googleUltraAvailable, t, vendorOrder]
     )
 
     const { vendorData, authFiles, loading, refreshing, error, refresh, completeMutation } = useCredentialsData(vendors)
+    const quotaMetadata = useQuotaStore(state => state.quotaMetadata)
+    const filterNowMs = useSyncExternalStore(
+        MINUTE_CLOCK.subscribe,
+        MINUTE_CLOCK.getSnapshot,
+        MINUTE_CLOCK.getServerSnapshot
+    )
+    const reloginCount = authFiles.filter(file =>
+        matchesQuotaFilter(file, 'relogin', quotaMetadata, filterNowMs)
+    ).length
+    const quota = useMemo(
+        () => (quotaFilter === 'all' ? undefined : { value: quotaFilter, metadata: quotaMetadata, now: filterNowMs }),
+        [quotaFilter, quotaMetadata, filterNowMs]
+    )
 
     const [aliasState, setAliasState] = useState<{ generation: number; values: Record<string, string> } | null>(null)
     const aliases = aliasState?.generation === authGeneration ? aliasState.values : EMPTY_CREDENTIAL_ALIASES
@@ -557,13 +589,25 @@ export default function CredentialsPage() {
                 statusFilter,
                 typeFilter,
                 quotaStatusMap,
+                quota,
                 vendorId: vendor.id,
                 vendorLabel: vendor.label,
                 t,
             })
         )
         return sortAuthFilesByRecovery(files, quotaState, quotaNowMs, apiClient.getAuthGeneration())
-    }, [quotaState, visibleVendors, vendorData, searchQuery, statusFilter, typeFilter, quotaStatusMap, t, quotaNowMs])
+    }, [
+        quotaState,
+        visibleVendors,
+        vendorData,
+        searchQuery,
+        statusFilter,
+        typeFilter,
+        quotaStatusMap,
+        quota,
+        t,
+        quotaNowMs,
+    ])
 
     const safeQuotaPage = Math.min(quotaPage, Math.max(1, Math.ceil(sortedQuotaFiles.length / quotaPageSize)))
     const quotaViewport = usePageViewport(
@@ -713,7 +757,8 @@ export default function CredentialsPage() {
     }, [markRefreshed, refreshAllCredentials])
     useHeaderRefresh(handleRefresh)
 
-    const disableFileControls = connectionStatus !== 'connected' || loading || batchBusy || tokenRefreshBusy
+    const fileActionBusy = batchBusy || tokenRefreshBusy
+    const disableFileControls = connectionStatus !== 'connected' || loading || fileActionBusy
     const { toggleAuthFile, deleteAuthFile, downloadAuthFile } = useVendorActions(
         'other',
         handleRefresh,
@@ -835,10 +880,9 @@ export default function CredentialsPage() {
         const vendorSet = selectedVendors.length > 0 ? new Set(selectedVendors) : null
         const keys = new Set<string>()
         for (const [vendorId, fileKeys] of Object.entries(visibleAuthFileKeysByVendor)) {
-            if (vendorSet && !vendorSet.has(vendorId)) {
-                continue
+            if (!vendorSet || vendorSet.has(vendorId)) {
+                fileKeys.forEach(key => keys.add(key))
             }
-            fileKeys.forEach(key => keys.add(key))
         }
         return Array.from(keys)
     }, [visibleAuthFileKeysByVendor, typeFilter, selectedVendors, quotaSort, sortedQuotaFiles])
@@ -852,7 +896,7 @@ export default function CredentialsPage() {
         [authFiles, selectedVisibleKeys]
     )
     const selectedVisibleCount = selectedVisibleAuthFiles.length
-    const batchActionsDisabled = selectedVisibleCount === 0 || batchBusy || tokenRefreshBusy || statusChangeBusy
+    const batchActionsDisabled = selectedVisibleCount === 0 || fileActionBusy || statusChangeBusy
 
     const handleToggleSelect = useCallback((id: string) => {
         setSelectedItems(prev => {
@@ -869,6 +913,17 @@ export default function CredentialsPage() {
     const handleSelectAll = useCallback(() => {
         setSelectedItems(new Set(visibleAuthFileKeys))
     }, [visibleAuthFileKeys])
+
+    const dueItems = useMemo(() => {
+        const visible = new Set(visibleAuthFileKeys)
+        return authFiles
+            .filter(
+                file =>
+                    visible.has(authFileSelectionKey(file)) &&
+                    matchesQuotaFilter(file, 'due', quotaMetadata, filterNowMs)
+            )
+            .map(authFileSelectionKey)
+    }, [visibleAuthFileKeys, authFiles, quotaMetadata, filterNowMs])
 
     const handleDeselectAll = useCallback(() => {
         setSelectedItems(new Set())
@@ -1037,12 +1092,12 @@ export default function CredentialsPage() {
             useQuotaStore.getState().kimiQuota
         )
         if (refreshableItems.length === 0) {
+            const reason =
+                skippedUnsupported > 0
+                    ? 'credentials.batch_refresh_none_supported'
+                    : 'credentials.batch_refresh_disabled_only'
             showNotification(
-                skippedAmbiguous > 0
-                    ? t('credentials.batch_refresh_requires_all_identities')
-                    : skippedUnsupported > 0
-                      ? t('credentials.batch_refresh_none_supported')
-                      : t('credentials.batch_refresh_disabled_only'),
+                t(skippedAmbiguous > 0 ? 'credentials.batch_refresh_requires_all_identities' : reason),
                 'warning'
             )
             return
@@ -1182,20 +1237,21 @@ export default function CredentialsPage() {
         return fileEditor
     }
 
+    const refreshingCredentials = loading || refreshing || isRefreshing
+    const runtimeStatusFilter = statusFilter === 'error' || statusFilter === 'exhausted'
+    const showQuotaGrid = quotaSort === 'soonest' && typeFilter !== 'api-key'
+    const showVendors = quotaSort === 'grouped' || typeFilter !== 'auth-file'
     return (
         <div className={styles.page}>
             <div className={styles.header}>
                 <h1 className={styles.title}>{t('credentials.page_title')}</h1>
                 <div className={styles.headerRight}>
                     {googleUltraOAuth === false && config?.googleUltra && (
-                        <Button
-                            variant="secondary"
-                            onClick={() => void navigate('/config?field=google-ultra.client-id')}
-                        >
+                        <Button variant="secondary" onClick={() => navigate('/config?field=google-ultra.client-id')}>
                             {t('auth_login.google_ultra_configure')}
                         </Button>
                     )}
-                    <Button variant="secondary" onClick={() => void navigate('/credentials/oauth-config')}>
+                    <Button variant="secondary" onClick={() => navigate('/credentials/oauth-config')}>
                         {t('config_management.oauth_config_title')}
                     </Button>
                     {lastRefreshedAt && (
@@ -1203,7 +1259,7 @@ export default function CredentialsPage() {
                             {t('credentials.last_updated')} {formatTime(lastRefreshedAt)}
                         </span>
                     )}
-                    {(loading || refreshing || isRefreshing) && <span className="loading-spinner" aria-hidden="true" />}
+                    {refreshingCredentials && <span className="loading-spinner" aria-hidden="true" />}
                 </div>
             </div>
 
@@ -1246,6 +1302,25 @@ export default function CredentialsPage() {
                         ]}
                         ariaLabel={t('auth_files.sort_label')}
                     />
+                    <Select
+                        value={quotaFilter}
+                        onChange={value => {
+                            setQuotaFilter(value as QuotaFilter)
+                            if (value !== 'all') {
+                                setTypeFilter('auth-file')
+                            }
+                        }}
+                        options={(['all', 'missing', 'stale', 'failed', 'low', 'relogin'] as const).map(value => ({
+                            value,
+                            label: t(`quota_tools.filter_${value}`),
+                        }))}
+                        ariaLabel={t('quota_tools.filter_all')}
+                    />
+                    {reloginCount > 0 && (
+                        <Button variant="secondary" size="sm" onClick={focusSignIn}>
+                            {t('quota_tools.relogin_count', { count: reloginCount })}
+                        </Button>
+                    )}
                     <div className={styles.filterGroup}>
                         {(
                             [
@@ -1274,7 +1349,12 @@ export default function CredentialsPage() {
                                 key={type}
                                 variant={typeFilter === type ? 'primary' : 'ghost'}
                                 size="sm"
-                                onClick={() => setTypeFilter(type)}
+                                onClick={() => {
+                                    setTypeFilter(type)
+                                    if (type !== 'auth-file') {
+                                        setQuotaFilter('all')
+                                    }
+                                }}
                             >
                                 {t(`credentials.filter_type_${type.replace('-', '_')}`)}
                             </Button>
@@ -1287,12 +1367,12 @@ export default function CredentialsPage() {
                 <div className={styles.filterHint}>{t('credentials.routing_order_hint')}</div>
             )}
 
-            {activeTab === 'credentials' && (statusFilter === 'error' || statusFilter === 'exhausted') && (
+            {activeTab === 'credentials' && runtimeStatusFilter && (
                 <div className={styles.filterHint}>{t('credentials.runtime_status_filter_hint')}</div>
             )}
 
             {activeTab === 'credentials' && (
-                <div className={styles.batchBar}>
+                <div className={styles.batchBar} data-selected={selectedVisibleCount > 0}>
                     <div className={styles.batchSummary} aria-live="polite">
                         <span className={styles.batchMode}>{t('credentials.batch_mode')}</span>
                         <span className={styles.batchCount}>
@@ -1316,6 +1396,14 @@ export default function CredentialsPage() {
                             <div className={styles.batchButtonRow}>
                                 <Button variant="ghost" size="sm" onClick={handleSelectAll}>
                                     {t('credentials.batch_select_all')}
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setSelectedItems(new Set(dueItems))}
+                                    disabled={!dueItems.length || batchBusy}
+                                >
+                                    {t('quota_tools.select_due', { count: dueItems.length })}
                                 </Button>
                                 <Button
                                     variant="ghost"
@@ -1357,7 +1445,7 @@ export default function CredentialsPage() {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => void handleBatchSetDisabled(false)}
+                                    onClick={() => handleBatchSetDisabled(false)}
                                     disabled={batchActionsDisabled}
                                 >
                                     {t('credentials.batch_enable_selected', { defaultValue: 'Enable Selected' })}
@@ -1365,7 +1453,7 @@ export default function CredentialsPage() {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => void handleBatchSetDisabled(true)}
+                                    onClick={() => handleBatchSetDisabled(true)}
                                     disabled={batchActionsDisabled}
                                 >
                                     {t('credentials.batch_disable_selected', { defaultValue: 'Disable Selected' })}
@@ -1408,7 +1496,7 @@ export default function CredentialsPage() {
                 />
             )}
 
-            {activeTab === 'credentials' && quotaSort === 'soonest' && typeFilter !== 'api-key' && (
+            {activeTab === 'credentials' && showQuotaGrid && (
                 <>
                     <div
                         className={styles.quotaGrid}
@@ -1467,7 +1555,7 @@ export default function CredentialsPage() {
                 </>
             )}
 
-            {activeTab === 'credentials' && (quotaSort === 'grouped' || typeFilter !== 'auth-file') && (
+            {activeTab === 'credentials' && showVendors && (
                 <div className={styles.vendorList} aria-busy={loading && authFiles.length === 0}>
                     {visibleVendors
                         .filter(
@@ -1518,6 +1606,7 @@ export default function CredentialsPage() {
                                     onSelectVendorFiles={handleSelectVendorFiles}
                                     onVisibleAuthFilesChange={handleVisibleAuthFilesChange}
                                     quotaStatusMap={quotaStatusMap}
+                                    quota={quota}
                                     authIndexUsageStats={authIndexUsageStats}
                                     authIndexTimeSeries={authIndexTimeSeries}
                                     authIndexUsageWindow={authIndexUsageWindow}

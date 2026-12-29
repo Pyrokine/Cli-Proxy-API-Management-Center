@@ -18,7 +18,7 @@ import { encodeConfigYamlBytes } from '@/utils/configYaml'
 import { getErrorMessage } from '@/utils/helpers'
 import { calculateStatusBarDataFromSummaryPoints, rateToColor } from '@/utils/usage'
 import { isValidApiKey } from '@/utils/validation'
-import { expect, spyOn, test } from 'bun:test'
+import { expect, mock, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -332,6 +332,19 @@ test('replacing a saved key transfers aliases and policies; deletion removes onl
     expect(parse(referenceYaml)['api-keys']).toEqual([firstReference, secondReference])
 })
 
+function hasClass(node: ts.Node, className: string): node is ts.JsxElement {
+    return (
+        ts.isJsxElement(node) &&
+        node.openingElement.attributes.properties.some(attribute => {
+            if (!ts.isJsxAttribute(attribute) || attribute.name.getText() !== 'className') {
+                return false
+            }
+            const value = attribute.initializer
+            return value !== undefined && ts.isStringLiteral(value) && value.text === className
+        })
+    )
+}
+
 test(
     'sidebar shortcut help opens for keyboard focus, mouse hover and ' +
         'touch click while preserving the navigation action',
@@ -444,8 +457,6 @@ test(
     () => {
         const patches: unknown[] = []
         let draft: string | null = null
-        const Button = () => null
-        const Modal = () => null
         const t = (key: string) => key
         type Props = {
             value: string
@@ -471,10 +482,10 @@ test(
                 }>,
             ]
         }>
-        const Editor = sourceCallback<(props: Props) => EditorTree>(keyEditorFile, 'PayloadStringEditor', {
+        const renderEditor = sourceCallback<(props: Props) => EditorTree>(keyEditorFile, 'PayloadStringEditor', {
             React,
-            Button,
-            Modal,
+            Button: () => null,
+            Modal: () => null,
             styles: {},
             useTranslation: () => ({ t }),
             useId: () => 'original-input',
@@ -499,35 +510,35 @@ test(
                 onChange: (patch: unknown) => void,
                 raw?: boolean
             ) => React.ReactElement<Props>
-        >(keyEditorFile, 'renderParamValueEditor', { React, styles: {}, PayloadStringEditor: Editor })(
+        >(keyEditorFile, 'renderParamValueEditor', { React, styles: {}, PayloadStringEditor: renderEditor })(
             payloadParam,
             t,
             false,
             patch => patches.push(patch)
         )
-        expect(field.type).toBe(Editor)
-        let tree = Editor(field.props)
-        tree.props.children[1].props.onClick()
-        tree = Editor(field.props)
-        const modal = tree.props.children[2]
+        expect(field.type).toBe(renderEditor)
+        const openEditor = () => {
+            renderEditor(field.props).props.children[1].props.onClick()
+            return renderEditor(field.props).props.children
+        }
+        const [input, , modal] = openEditor()
         expect(modal.props.open).toBe(true)
-        expect(modal.props.returnFocusId).toBe(tree.props.children[0].props.id)
+        expect(modal.props.returnFocusId).toBe(input.props.id)
         expect(modal.props.initialFocusId).toBe(modal.props.children.props.id)
         modal.props.children.props.onChange({ target: { value: 'line one\nline two' } })
         modal.props.onClose()
         expect(patches).toEqual([])
         expect(draft).toBeNull()
-        tree.props.children[1].props.onClick()
-        tree = Editor(field.props)
-        tree.props.children[2].props.children.props.onChange({ target: { value: 'line one\nline two' } })
-        Editor(field.props).props.children[2].props.footer.props.children[1].props.onClick()
+        const [, , reopened] = openEditor()
+        reopened.props.children.props.onChange({ target: { value: 'line one\nline two' } })
+        renderEditor(field.props).props.children[2].props.footer.props.children[1].props.onClick()
         expect(patches).toEqual([{ value: 'line one\nline two' }])
         expect(payloadParam.valueType).toBe('string')
         expect(draft).toBeNull()
     }
 )
 
-test('status buckets use actual counts for pointer, keyboard and touch disclosures and can collapse', () => {
+function statusBuckets() {
     const file = 'components/credentials/CredentialCard.tsx'
     const selection = { current: null as number | null }
     const statusBar = calculateStatusBarDataFromSummaryPoints(
@@ -589,24 +600,24 @@ test('status buckets use actual counts for pointer, keyboard and touch disclosur
             file,
             (node, tree) => ts.isCallExpression(node) && node.expression.getText(tree) === 'statusBar.blockDetails.map',
             scope
-        )[0]
+        )
     }
-    let bucket = render()
-    expect(bucket.props.children[0].props['aria-expanded']).toBe(false)
-    bucket.props.children[0].props.onFocus({ currentTarget: { matches: () => true } })
-    bucket = render()
+    return { selection, render, scope }
+}
+
+test('status buckets use actual counts for pointer, keyboard and touch disclosures and can collapse', () => {
+    const { selection, render } = statusBuckets()
+    const [initial] = render()
+    expect(initial.props.children[0].props['aria-expanded']).toBe(false)
+    initial.props.children[0].props.onFocus({ currentTarget: { matches: () => true } })
+    const [bucket, idle] = render()
     expect(bucket.props.children[0].props['aria-expanded']).toBe(true)
     expect(bucket.props.children[1].props.children).toContain('common.success: 3')
     expect(bucket.props.children[1].props.children).toContain('common.failure: 1')
     expect(bucket.props.children[1].props.children).toContain('credentials.status_block_tokens: 42')
     expect(bucket.props.children[0].props['aria-label']).toBe('1000 – 2000')
-    expect(bucket.props.children[0].props.style).toEqual({ backgroundColor: rateToColor(0.75) })
+    expect(bucket.props.children[0].props.style).toEqual({ backgroundColor: rateToColor(3 / 4) })
     expect(bucket.props.children[0].props['aria-describedby']).toBe(bucket.props.children[1].props.id)
-    const idle = sourceExpression<Bucket[]>(
-        file,
-        (node, tree) => ts.isCallExpression(node) && node.expression.getText(tree) === 'statusBar.blockDetails.map',
-        scope
-    )[1]
     expect(idle.props.children[1].props.children).toContain('credentials.status_block_idle')
     expect(idle.props.children[1].props.children).not.toContain('credentials.status_block_tokens')
     expect(idle.props.children[0].props.style).toBeUndefined()
@@ -616,11 +627,17 @@ test('status buckets use actual counts for pointer, keyboard and touch disclosur
     bucket.props.children[0].props.onPointerEnter({ pointerType: 'touch' })
     expect(selection.current).toBeNull()
     bucket.props.children[0].props.onClick()
-    expect(render().props.children[1].props.hidden).toBe(false)
-    render().props.children[0].props.onClick()
+    expect(render()[0].props.children[1].props.hidden).toBe(false)
+    render()[0].props.children[0].props.onClick()
     expect(selection.current).toBeNull()
-    render().props.children[0].props.onPointerEnter({ pointerType: 'mouse' })
+    render()[0].props.children[0].props.onPointerEnter({ pointerType: 'mouse' })
     expect(selection.current).toBe(0)
+})
+
+test('outside clicks dismiss the status bucket and the handler is removed on cleanup', () => {
+    const { selection, scope } = statusBuckets()
+    const file = 'components/credentials/CredentialCard.tsx'
+    selection.current = 0
     const listeners = new Map<string, (event: { target: object }) => void>()
     const inside = {}
     const cleanup = sourceCallback<() => () => void>(
@@ -643,6 +660,13 @@ test('status buckets use actual counts for pointer, keyboard and touch disclosur
     expect(selection.current).toBeNull()
     cleanup()
     expect(listeners.size).toBe(0)
+})
+
+test('status bucket dismissal respects touch, focus within the bar and Escape', () => {
+    const { selection, scope } = statusBuckets()
+    const file = 'components/credentials/CredentialCard.tsx'
+    const inside = {}
+    scope.activeStatusBucket = 0
     const bar = sourceExpression<
         React.ReactElement<{
             onPointerLeave: (event: { pointerType: string }) => void
@@ -667,23 +691,13 @@ test('status buckets use actual counts for pointer, keyboard and touch disclosur
     bar.props.onBlur({ currentTarget, relatedTarget: {} })
     expect(selection.current).toBeNull()
     selection.current = 0
-    let stopped = 0
-    bar.props.onKeyDown({
-        key: 'Enter',
-        stopPropagation: () => {
-            stopped += 1
-        },
-    })
+    const stopPropagation = mock()
+    bar.props.onKeyDown({ key: 'Enter', stopPropagation })
     expect(selection.current).toBe(0)
-    expect(stopped).toBe(0)
-    bar.props.onKeyDown({
-        key: 'Escape',
-        stopPropagation: () => {
-            stopped += 1
-        },
-    })
+    expect(stopPropagation).not.toHaveBeenCalled()
+    bar.props.onKeyDown({ key: 'Escape', stopPropagation })
     expect(selection.current).toBeNull()
-    expect(stopped).toBe(1)
+    expect(stopPropagation).toHaveBeenCalledTimes(1)
 })
 
 test('Devin sessions expose their five-minute lifetime and v7.3.1 condition in the real start/wait flow', () => {
@@ -773,16 +787,8 @@ test('recent-success sorting shows the summary window without implying last-succ
         sourceExpression<React.ReactElement>(
             file,
             (node, tree) =>
-                ts.isJsxElement(node) &&
+                hasClass(node, 'hint') &&
                 node.openingElement.tagName.getText(tree) === 'div' &&
-                node.openingElement.attributes.properties.some(
-                    attribute =>
-                        ts.isJsxAttribute(attribute) &&
-                        attribute.name.getText(tree) === 'className' &&
-                        attribute.initializer !== undefined &&
-                        ts.isStringLiteral(attribute.initializer) &&
-                        attribute.initializer.text === 'hint'
-                ) &&
                 node.getText(tree).includes('credentials.recent_success_window'),
             {
                 React,

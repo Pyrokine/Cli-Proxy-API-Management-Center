@@ -128,7 +128,7 @@ describe('Claude Fable quota', () => {
         const initialQuota = initial.claudeQuota
         const money = (amount: number) =>
             new Intl.NumberFormat(i18n.language, { style: 'currency', currency: 'USD' }).format(amount)
-        const Probe = () => {
+        function Probe() {
             const quota = useCredentialQuota('claude', 'extra.json')
             expect(quota.items?.find(item => item.id === 'extra-usage')).toMatchObject({
                 percent: 75,
@@ -249,7 +249,7 @@ describe('Claude Fable quota', () => {
         const initial = useQuotaStore.getInitialState()
         const initialQuota = initial.claudeQuota
         let items: ReturnType<typeof useCredentialQuota>['items']
-        const Probe = () => {
+        function Probe() {
             items = useCredentialQuota('claude', 'sample.json').items
             return null
         }

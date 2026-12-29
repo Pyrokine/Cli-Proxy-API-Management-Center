@@ -25,7 +25,7 @@ export function parseQuotaScalarNumber(value: number | string): number | null {
     return Number.isFinite(number) ? number : null
 }
 
-function normalizeStringValue(value: unknown): string | null {
+export function normalizeStringValue(value: unknown): string | null {
     if (typeof value === 'string') {
         const trimmed = value.trim()
         return trimmed ? trimmed : null

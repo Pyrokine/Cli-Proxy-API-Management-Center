@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import React, { type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { jsxAttribute, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const panel = 'components/credentials/AccountInspectionPanel.tsx'
 const t = (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key
@@ -104,19 +104,12 @@ test('a slow or failed quota configuration read does not hide inspection status,
         scheduleDraftDirty: { current: true },
         setInspectionScheduleLoaded: noop,
     })
-    let logsFailed = false
+    const getLogs = mock(async () => ({ logs: [{ message: 'finished' }] }))
     // The extracted log callback calls setLogs through the fixture.
     // noinspection JSUnusedGlobalSymbols
     const fetchLogs = sourceCallback<() => Promise<void>>(panel, 'fetchLogs', {
         read,
-        accountInspectionApi: {
-            getLogs: async () => {
-                if (logsFailed) {
-                    throw new Error('logs unavailable')
-                }
-                return { logs: [{ message: 'finished' }] }
-            },
-        },
+        accountInspectionApi: { getLogs },
         setLogs: (value: unknown) => {
             shownLogs = value
         },
@@ -150,7 +143,7 @@ test('a slow or failed quota configuration read does not hide inspection status,
     expect(state().results.error).toBe('')
     expect(state().logs.error).toBe('')
 
-    logsFailed = true
+    getLogs.mockRejectedValueOnce(new Error('logs unavailable'))
     await fetchLogs()
     expect(state().logs.error).toBe('logs unavailable')
     expect(shownLogs).toEqual([{ message: 'finished' }])
@@ -204,11 +197,7 @@ test('selecting the failed inspection page retries once and keeps the visible ro
     const select = () =>
         sourceExpression<(page: number) => void>(
             panel,
-            node =>
-                ts.isArrowFunction(node) &&
-                ts.isJsxExpression(node.parent) &&
-                ts.isJsxAttribute(node.parent.parent) &&
-                node.parent.parent.name.getText() === 'onPageChange',
+            node => ts.isArrowFunction(node) && jsxAttribute(node)?.name.getText() === 'onPageChange',
             {
                 page: results.query.current.page,
                 resultPage: results.result()?.query.page,
@@ -254,20 +243,12 @@ test('polling and save failure keep the draft; the schedule toggle changes only 
         setScheduleDraft,
         setInvalidScheduleFields,
     })
-    const scheduleWrites: AccountInspectionSchedule[] = []
     const notifications: string[] = []
-    let fail = false
-    const accountInspectionApi = {
-        getStatus: async () => ({ schedule }),
-        updateSchedule: async (value: AccountInspectionSchedule) => {
-            scheduleWrites.push(value)
-            if (fail) {
-                throw new Error('schedule write unavailable')
-            }
-            schedule = value
-            return schedule
-        },
-    }
+    const updateSchedule = mock(async (value: AccountInspectionSchedule) => {
+        schedule = value
+        return schedule
+    })
+    const accountInspectionApi = { getStatus: async () => ({ schedule }), updateSchedule }
     const setStatus = (next: typeof status | ((prev: typeof status) => typeof status)) => {
         status = typeof next === 'function' ? next(status) : next
     }
@@ -316,19 +297,18 @@ test('polling and save failure keep the draft; the schedule toggle changes only 
         expect(invalid).toEqual(['timeoutSeconds'])
         expect(draft.timeoutSeconds).toBe(value)
     }
-    expect(scheduleWrites).toHaveLength(0)
+    expect(updateSchedule).not.toHaveBeenCalled()
     await save(true)
     expect(schedule).toEqual({ ...savedSchedule, enabled: true })
     expect(draft.intervalSeconds).toBe('7200')
     expect(draft.timeoutSeconds).toBe('9223372037')
 
     edit('timeoutSeconds', '45')
-    fail = true
+    updateSchedule.mockRejectedValueOnce(new Error('schedule write unavailable'))
     await assert.rejects(save(), { message: /schedule write unavailable/ })
-    expect(status.schedule.timeout_seconds).toBe(30)
+    expect(status.schedule.timeout_seconds).toBe(savedSchedule.timeout_seconds)
     expect(draft.timeoutSeconds).toBe('45')
     expect(notifications).toHaveLength(1)
-    fail = false
     await save()
     expect(schedule).toEqual({ ...savedSchedule, enabled: true, interval_seconds: 7200, timeout_seconds: 45 })
     expect(scheduleDraftDirty.current).toBe(false)

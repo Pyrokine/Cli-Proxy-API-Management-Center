@@ -1,4 +1,5 @@
 import {
+    quotaRefreshSkipKey,
     QuotaRefreshTaskWaitCancelledError,
     QuotaRefreshTaskWaitTimeoutError,
     waitForQuotaRefreshTask,
@@ -27,14 +28,17 @@ import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 const file = 'components/credentials/hooks/useBackendQuotaRegistration.ts'
 const key = 'codex::synthetic-key-sentinel'
 const noop = () => {}
+function taskStatus(statuses: QuotaRefreshTargetStatus[]) {
+    if (statuses.every(value => value === 'succeeded' || value === 'skipped')) {
+        return 'succeeded'
+    }
+    return statuses.every(value => value === 'cancelled') ? 'cancelled' : 'failed'
+}
+
 const task = (statuses: QuotaRefreshTargetStatus[], id = 'synthetic-refresh'): QuotaRefreshTask => ({
     id,
     created_at: '2026-11-09T00:00:00Z',
-    status: statuses.every(value => value === 'succeeded' || value === 'skipped')
-        ? 'succeeded'
-        : statuses.every(value => value === 'cancelled')
-          ? 'cancelled'
-          : 'failed',
+    status: taskStatus(statuses),
     summary: {
         total: statuses.length,
         queued: 0,
@@ -92,6 +96,7 @@ function harness(result = task(['succeeded'])) {
         i18n,
         useNotificationStore,
         QuotaRefreshTaskWaitCancelledError,
+        quotaRefreshSkipKey,
         waitForQuotaRefreshTask: (initial: QuotaRefreshTask, options: Parameters<typeof waitForQuotaRefreshTask>[1]) =>
             waitForQuotaRefreshTask(initial, {
                 ...options,
@@ -191,7 +196,9 @@ test('manual single refresh completion reaches the actual notification store and
 })
 
 test('manual batch reports one counted result and preserves the existing failure toast', async () => {
-    const action = harness(task(['succeeded', 'failed', 'skipped']))
+    const result = task(['succeeded', 'failed', 'skipped'])
+    result.targets[2].error = 'rate_limited'
+    const action = harness(result)
     await action.refreshMany([key, key, ' codex::synthetic-second '])
     expect(action.refresh.mock.calls[0]?.[0]).toEqual([key, 'codex::synthetic-second'])
     const { persistentNotifications, notifications } = useNotificationStore.getState()
@@ -205,6 +212,7 @@ test('manual batch reports one counted result and preserves the existing failure
     expect(notifications).toHaveLength(1)
     expect(notifications[0]).toMatchObject({ type: 'error' })
     expect(notifications[0].message).toContain('synthetic-token-sentinel')
+    expect(notifications[0].message).toContain('Skipped 1: Waiting before retrying quota query')
 })
 
 test('reobserving the same refresh keeps one read item while a distinct action adds one', async () => {

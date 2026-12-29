@@ -36,7 +36,7 @@ import { formatDateTime } from '@/utils/format'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './AccountInspectionPanel.module.scss'
-import { isQuotaRefreshTaskTerminal } from './hooks/quotaRefreshTask'
+import { isQuotaRefreshTaskTerminal, quotaRefreshSkipKey } from './hooks/quotaRefreshTask'
 import { buildProviderHealthRows } from './providerHealth'
 
 const UI_STATE_KEY = 'cpa-account-inspection-ui-state'
@@ -240,6 +240,12 @@ function rowKey(result: AccountInspectionResult) {
 }
 
 function translateLogToken(prefix: string, value: string, t: ReturnType<typeof useTranslation>['t']): string {
+    if (
+        prefix === 'credentials.inspection_reason_' &&
+        ['quota_rate_limited', 'quota_access_denied', 'quota_unauthorized'].includes(value)
+    ) {
+        return t(`quota_tools.${value.slice(6)}`)
+    }
     return t(`${prefix}${value}`, { defaultValue: value })
 }
 
@@ -518,11 +524,9 @@ function AccountInspectionSession({
     const fetchQuotaConfig = useCallback(
         () =>
             read('quotaConfig', quotaApi.getConfig, response => {
-                if (
-                    typeof response?.enabled !== 'boolean' ||
-                    !Number.isSafeInteger(response.interval) ||
-                    !Number.isSafeInteger(response['max-interval'])
-                ) {
+                const validIntervals =
+                    Number.isSafeInteger(response?.interval) && Number.isSafeInteger(response?.['max-interval'])
+                if (typeof response?.enabled !== 'boolean' || !validIntervals) {
                     throw new Error(t('credentials.quota_config_invalid'))
                 }
                 if (quotaDraftStateRef.current.generation !== authGeneration || !quotaDraftStateRef.current.dirty) {
@@ -561,27 +565,30 @@ function AccountInspectionSession({
     }, [fetchOverview, fetchResults])
 
     useEffect(() => {
-        const id = window.setTimeout(() => void fetchOverview(), 0)
+        const id = window.setTimeout(fetchOverview, 0)
         return () => window.clearTimeout(id)
     }, [fetchOverview])
     useEffect(() => {
-        const id = window.setTimeout(() => void fetchResults(), 0)
+        const id = window.setTimeout(fetchResults, 0)
         return () => window.clearTimeout(id)
     }, [fetchResults, resultsQuery])
 
     useEffect(() => {
         if (status.status !== 'running') {
-            return
+            return undefined
         }
         let pending = false
         const id = window.setInterval(async () => {
-            if (pending) {
+            if (pending || document.hidden) {
                 return
             }
             pending = true
-            await fetchStatus()
-            await Promise.all([fetchResults(), fetchLogs()])
-            pending = false
+            try {
+                await fetchStatus()
+                await Promise.all([fetchResults(), fetchLogs()])
+            } finally {
+                pending = false
+            }
         }, 2000)
         return () => window.clearInterval(id)
     }, [fetchLogs, fetchResults, fetchStatus, status.status])
@@ -617,31 +624,52 @@ function AccountInspectionSession({
     )
     useEffect(() => {
         if (detailTab === 'quota') {
-            const id = window.setTimeout(() => void fetchQuotaTasks(), 0)
+            const id = window.setTimeout(fetchQuotaTasks, 0)
             return () => window.clearTimeout(id)
         }
+        return undefined
     }, [detailTab, fetchQuotaTasks])
     useEffect(() => {
         if (!polledTaskId || (detailTab !== 'quota' && !quotaTaskActive)) {
-            return
+            return undefined
         }
         const controller = new AbortController()
         let pending = false
         const poll = async () => {
-            if (!pending) {
+            if (!pending && !document.hidden) {
                 pending = true
-                await fetchQuotaTask(polledTaskId, controller.signal)
-                pending = false
+                try {
+                    await fetchQuotaTask(polledTaskId, controller.signal)
+                } finally {
+                    pending = false
+                }
             }
         }
-        const initial = window.setTimeout(() => void poll(), 0)
-        const interval = quotaTaskActive ? window.setInterval(() => void poll(), 1000) : undefined
+        const initial = window.setTimeout(poll, 0)
+        const interval = quotaTaskActive ? window.setInterval(poll, 1000) : undefined
         return () => {
             controller.abort()
             window.clearTimeout(initial)
             window.clearInterval(interval)
         }
     }, [detailTab, fetchQuotaTask, polledTaskId, quotaTaskActive])
+
+    useEffect(() => {
+        const onVisible = () => {
+            if (document.hidden) {
+                return
+            }
+            void fetchData()
+            if (detailTab === 'quota') {
+                void fetchQuotaTasks()
+            }
+            if (polledTaskId) {
+                void fetchQuotaTask(polledTaskId)
+            }
+        }
+        document.addEventListener('visibilitychange', onVisible)
+        return () => document.removeEventListener('visibilitychange', onVisible)
+    }, [detailTab, fetchData, fetchQuotaTask, fetchQuotaTasks, polledTaskId])
 
     const handleIssuesOnlyChange = useCallback((checked: boolean) => {
         setIssuesOnly(checked)
@@ -871,10 +899,7 @@ function AccountInspectionSession({
     )
 
     const renderReason = useCallback(
-        (reason: string) =>
-            t(`credentials.inspection_reason_${reason}`, {
-                defaultValue: reason || '-',
-            }),
+        (reason: string) => translateLogToken('credentials.inspection_reason_', reason || '-', t),
         [t]
     )
 
@@ -901,11 +926,11 @@ function AccountInspectionSession({
                 hasAuthGeneration &&
                 Boolean(result.credential_digest && result.probe_revision) &&
                 Number.isFinite(Date.parse(result.checked_at))
-            const canEnable =
+            const canEnable = (result: AccountInspectionResult) =>
                 result.advice === 'enable_when_needed' &&
                 result.status === 'disabled' &&
                 result.probe_status === 'passed'
-            if (canEnable && hasBinding) {
+            if (canEnable(result) && hasBinding) {
                 return (
                     <Button
                         variant="secondary"
@@ -923,16 +948,14 @@ function AccountInspectionSession({
                                 const current = currentResults.find(
                                     candidate => rowKey(candidate) === key && candidate.provider === result.provider
                                 )
-                                if (
-                                    !current ||
-                                    current.advice !== 'enable_when_needed' ||
-                                    current.status !== 'disabled' ||
-                                    current.probe_status !== 'passed' ||
-                                    current.auth_generation !== result.auth_generation ||
-                                    current.credential_digest !== result.credential_digest ||
-                                    current.probe_revision !== result.probe_revision ||
-                                    current.checked_at !== result.checked_at
-                                ) {
+                                const stillEligible = current && canEnable(current)
+                                const sameCredential =
+                                    current?.auth_generation === result.auth_generation &&
+                                    current.credential_digest === result.credential_digest
+                                const sameProbe =
+                                    current?.probe_revision === result.probe_revision &&
+                                    current.checked_at === result.checked_at
+                                if (!stillEligible || !sameCredential || !sameProbe) {
                                     throw new Error(t('credentials.inspection_result_outdated_retry'))
                                 }
                                 try {
@@ -1209,14 +1232,15 @@ function AccountInspectionSession({
             {
                 key: 'result',
                 header: t('credentials.quota_task_result', { defaultValue: '结果' }),
-                cell: target => (
-                    <span className={styles.taskResult}>
-                        {target.error ||
-                            (target.shared_execution
-                                ? t('credentials.quota_task_shared_execution', { defaultValue: '复用同一目标刷新' })
-                                : '-')}
-                    </span>
-                ),
+                cell: target => {
+                    let result = target.error || '-'
+                    if (target.status === 'skipped') {
+                        result = t(quotaRefreshSkipKey(target.error))
+                    } else if (!target.error && target.shared_execution) {
+                        result = t('credentials.quota_task_shared_execution', { defaultValue: '复用同一目标刷新' })
+                    }
+                    return <span className={styles.taskResult}>{result}</span>
+                },
             },
             {
                 key: 'started_at',
@@ -1411,7 +1435,7 @@ function AccountInspectionSession({
                         >
                             {t('credentials.manual_token_refresh_all', { defaultValue: 'Refresh all tokens' })}
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={() => void fetchData()} loading={loading}>
+                        <Button variant="ghost" size="sm" onClick={fetchData} loading={loading}>
                             {t('common.refresh')}
                         </Button>
                     </div>
@@ -1588,7 +1612,7 @@ function AccountInspectionSession({
                                 type="button"
                                 variant="secondary"
                                 size="sm"
-                                onClick={() => void handleSaveQuotaConfig()}
+                                onClick={handleSaveQuotaConfig}
                                 disabled={
                                     !quotaConfigLoaded || dataGeneration !== authGeneration || Boolean(busyAction)
                                 }
@@ -1612,7 +1636,7 @@ function AccountInspectionSession({
                             <ToggleSwitch
                                 checked={status.schedule.enabled}
                                 disabled={inspectionScheduleDisabled}
-                                onChange={checked => void saveInspectionSchedule(checked)}
+                                onChange={saveInspectionSchedule}
                                 ariaLabel={t('credentials.inspection_schedule_enabled', { defaultValue: '定时巡检' })}
                             />
                         </div>
@@ -1690,7 +1714,7 @@ function AccountInspectionSession({
                     size="sm"
                 />
 
-                {detailTab === 'results' ? (
+                {detailTab === 'results' && (
                     <div className={styles.sectionCard}>
                         <div className={styles.tableControls}>
                             <Select
@@ -1760,15 +1784,16 @@ function AccountInspectionSession({
                             renderReadError(
                                 resultsRead,
                                 fetchResults,
-                                resultPage !== page
-                                    ? t('usage_stats.request_events_page_load_failed', {
+                                resultPage === page
+                                    ? undefined
+                                    : t('usage_stats.request_events_page_load_failed', {
                                           requested: page,
                                           shown: resultPage,
                                       })
-                                    : undefined
                             )}
                     </div>
-                ) : detailTab === 'quota' ? (
+                )}
+                {detailTab === 'quota' && (
                     <div className={styles.sectionCard}>
                         <div className={styles.tableControls}>
                             {quotaTasks.length > 0 && (
@@ -1935,7 +1960,8 @@ function AccountInspectionSession({
                             loadingText={t('common.loading')}
                         />
                     </div>
-                ) : (
+                )}
+                {detailTab === 'logs' && (
                     <div className={styles.sectionCard}>
                         {visibleLogs.length > 0 && renderReadError(reads.logs, fetchLogs)}
                         <Sheet
@@ -1967,12 +1993,7 @@ function AccountInspectionSession({
                                 </div>
                             }
                             toolbarContent={
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => void fetchLogs()}
-                                    loading={reads.logs?.loading}
-                                >
+                                <Button variant="ghost" size="sm" onClick={fetchLogs} loading={reads.logs?.loading}>
                                     {t('common.refresh')}
                                 </Button>
                             }

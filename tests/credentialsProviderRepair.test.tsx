@@ -451,11 +451,15 @@ test('the credentials deep link selects inspection and scrolls once its tab is r
         const activeTab = sourceInitializer(file, 'activeTab', { location })
         const panel = sourceExpression<ReactElement | false>(
             file,
-            (node, tree) =>
-                ts.isBinaryExpression(node) &&
-                node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
-                ts.isJsxSelfClosingElement(node.right) &&
-                node.right.tagName.getText(tree) === 'AccountInspectionPanel',
+            (node, tree) => {
+                if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken) {
+                    return false
+                }
+                return (
+                    ts.isJsxSelfClosingElement(node.right) &&
+                    node.right.tagName.getText(tree) === 'AccountInspectionPanel'
+                )
+            },
             {
                 activeTab,
                 React,

@@ -15,6 +15,7 @@ import {
     parseQuotaScalarNumber,
 } from '@/utils/quota/parsers'
 import { parseOffsetSecondsToMs, resolveResetMs } from '@/utils/quota/resetInstants'
+import { MINUTE_MS } from '@/utils/time/durations'
 import { expect, spyOn, test } from 'bun:test'
 import i18n, { createInstance } from 'i18next'
 import { readFileSync } from 'node:fs'
@@ -79,10 +80,10 @@ for (const provider of ['codex', 'kimi']) {
         const now = spyOn(Date, 'now').mockReturnValue(Date.parse(observed))
         try {
             const first = mapPayload(provider, raw, observed).value
-            now.mockReturnValue(Date.parse(observed) + 300_000)
+            now.mockReturnValue(Date.parse(observed) + 5 * MINUTE_MS)
             const later = mapPayload(provider, raw, observed).value
             const read = (value: typeof first) => (value.windows ?? value.rows ?? [])[0].resetAtMs
-            expect(read(first)).toBe(Date.parse(observed) + 60_000)
+            expect(read(first)).toBe(Date.parse(observed) + MINUTE_MS)
             expect(read(later)).toBe(read(first))
             expect(read(mapPayload(provider, raw, null).value)).toBeNull()
         } finally {
@@ -518,11 +519,10 @@ test('quota controls bind the actual draft and save action while the API consume
             path,
             (node, tree) => {
                 const opening = ts.isJsxElement(node) ? node.openingElement : node
-                return (
-                    (ts.isJsxOpeningElement(opening) || ts.isJsxSelfClosingElement(opening)) &&
-                    opening.tagName.getText(tree) === tagName &&
-                    opening.attributes.getText(tree).includes(term)
-                )
+                if (ts.isJsxOpeningElement(opening) || ts.isJsxSelfClosingElement(opening)) {
+                    return opening.tagName.getText(tree) === tagName && opening.attributes.getText(tree).includes(term)
+                }
+                return false
             },
             {
                 React,
@@ -673,11 +673,9 @@ for (const changed of [
         let writes = 0
         let current = true
         const jobs: Promise<unknown>[] = []
-        const fresh = {
-            ...boundProbe,
-            ...(['none', 'connection', 'server_409'].includes(changed)
-                ? {}
-                : { [changed]: changed === 'auth_generation' ? 3 : 'different' }),
+        const fresh: Record<string, unknown> = { ...boundProbe }
+        if (!['none', 'connection', 'server_409'].includes(changed)) {
+            fresh[changed] = changed === 'auth_generation' ? 3 : 'different'
         }
         const render = sourceCallback<(value: unknown) => { props: { onClick: () => void } }>(
             inspectionPath,

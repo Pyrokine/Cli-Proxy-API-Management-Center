@@ -1,7 +1,7 @@
 import type { ClaudeQuotaWindow, ClaudeUsageLimit, KimiQuotaRow } from '@/types'
 import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from '@/utils/time/durations'
 import { formatQuotaResetTime } from './formatters'
-import { parseQuotaRecord as asRecord } from './parsers'
+import { normalizeStringValue as stringValue, parseQuotaRecord as asRecord } from './parsers'
 import { parseIsoToMs, parseOffsetSecondsToMs, resolveResetMs } from './resetInstants'
 
 function numberValue(value: unknown): number | null {
@@ -18,17 +18,6 @@ function numberValue(value: unknown): number | null {
 function integerValue(value: unknown): number | null {
     const parsed = numberValue(value)
     return parsed === null ? null : Math.floor(parsed)
-}
-
-function stringValue(value: unknown): string | null {
-    if (typeof value === 'string') {
-        const trimmed = value.trim()
-        return trimmed || null
-    }
-    if (typeof value === 'number' && Number.isFinite(value)) {
-        return String(value)
-    }
-    return null
 }
 
 function formatKimiResetDuration(totalSeconds: number): string {
@@ -107,6 +96,23 @@ function kimiDurationToken(duration: number, rawUnit: unknown): string {
     return visibleUnit ? `${duration} ${visibleUnit}` : `${duration}m`
 }
 
+function kimiLabelHours(label?: string) {
+    const normalized = (label ?? '').toLowerCase()
+    if (normalized.includes('week')) {
+        return DAYS_PER_WEEK * HOURS_PER_DAY
+    }
+    if (normalized.includes('daily') || normalized.includes('day')) {
+        return HOURS_PER_DAY
+    }
+    if (normalized.includes('month')) {
+        return DAYS_PER_KIMI_MONTH * HOURS_PER_DAY
+    }
+    if (normalized.includes('5h') || normalized.includes('five hour')) {
+        return 5
+    }
+    return null
+}
+
 function kimiPeriodHours(label: string | undefined, duration: number | null, rawUnit: unknown): number | null {
     if (duration !== null && duration > 0) {
         switch (normalizeKimiTimeUnit(rawUnit)) {
@@ -125,20 +131,7 @@ function kimiPeriodHours(label: string | undefined, duration: number | null, raw
         }
     }
 
-    const normalized = (label ?? '').toLowerCase()
-    if (normalized.includes('weekly') || normalized.includes('week')) {
-        return DAYS_PER_WEEK * HOURS_PER_DAY
-    }
-    if (normalized.includes('daily') || normalized.includes('day')) {
-        return HOURS_PER_DAY
-    }
-    if (normalized.includes('monthly') || normalized.includes('month')) {
-        return DAYS_PER_KIMI_MONTH * HOURS_PER_DAY
-    }
-    if (normalized.includes('5h') || normalized.includes('five hour')) {
-        return 5
-    }
-    return null
+    return kimiLabelHours(label)
 }
 
 interface KimiResetInfo {
@@ -221,8 +214,7 @@ function toKimiRow(
     fallbackLabel: KimiRowLabel,
     id: string,
     nowMs: number | null,
-    duration: number | null = null,
-    timeUnit?: unknown
+    period?: { duration: number | null; timeUnit: unknown }
 ): KimiQuotaRow | null {
     const limit = integerValue(data.limit)
     if (limit === null || limit <= 0) {
@@ -249,8 +241,8 @@ function toKimiRow(
         resetAtMs: reset.resetAtMs,
         periodHours: kimiPeriodHours(
             explicitLabel ?? fallbackLabel.label ?? fallbackLabel.labelKey,
-            duration,
-            timeUnit
+            period?.duration ?? null,
+            period?.timeUnit
         ),
     }
 }
@@ -276,14 +268,10 @@ export function buildKimiQuotaRows(payload: unknown, nowMs: number | null = Date
                 item.time_unit ??
                 detail.timeUnit ??
                 detail.time_unit
-            const row = toKimiRow(
-                detail,
-                kimiLimitLabel(item, detail, window, index),
-                `limit-${index}`,
-                nowMs,
+            const row = toKimiRow(detail, kimiLimitLabel(item, detail, window, index), `limit-${index}`, nowMs, {
                 duration,
-                timeUnit
-            )
+                timeUnit,
+            })
             if (row) {
                 rows.push(row)
             }
@@ -319,7 +307,10 @@ export function buildKimiQuotaRows(payload: unknown, nowMs: number | null = Date
         return rows
     }
 
-    const legacyRows = Array.isArray(payload) ? payload : Array.isArray(root?.usages) ? root.usages : []
+    const legacyRows = Array.isArray(payload) ? payload : root?.usages
+    if (!Array.isArray(legacyRows)) {
+        return []
+    }
     return legacyRows.flatMap((rawRow, index) => {
         const row = asRecord(rawRow)
         if (!row) {
@@ -378,13 +369,42 @@ function findFableLimit(usage: Record<string, unknown>): ClaudeUsageLimit | null
         }
         const kind = stringValue(limit.kind)?.toLowerCase()
         const displayName = stringValue(asRecord(asRecord(limit.scope)?.model)?.display_name)?.toLowerCase()
-        return (
-            kind === 'weekly_scoped' &&
-            (displayName === 'fable' || displayName === 'fable 5') &&
-            numberValue(limit.percent) !== null
-        )
+        const fable = displayName === 'fable' || displayName === 'fable 5'
+        return kind === 'weekly_scoped' && fable && numberValue(limit.percent) !== null
     })
     return candidates.find(limit => limit.is_active === true) ?? candidates[0] ?? null
+}
+
+function claudeBalance(key: string, raw: unknown, translate: (key: string) => string): ClaudeQuotaWindow | undefined {
+    const balance = asRecord(raw)
+    if (!balance) {
+        return undefined
+    }
+    if (key !== 'iguana_necktie') {
+        const fields = ['limit_dollars', 'used_dollars', 'remaining_dollars', 'utilization', 'resets_at']
+        const knownWindow = claudeWindowDefinitions.some(definition => definition.key === key)
+        if (knownWindow || !fields.every(field => Object.prototype.hasOwnProperty.call(balance, field))) {
+            return undefined
+        }
+    }
+    const remaining = numberValue(balance.remaining_dollars)
+    const used = numberValue(balance.used_dollars)
+    const limit = numberValue(balance.limit_dollars)
+    if ([remaining, used, limit].every(amount => amount === null)) {
+        return undefined
+    }
+    const reset = stringValue(balance.resets_at)
+    const labelKey = key === 'iguana_necktie' ? 'claude_quota.cloud_session_credits' : 'claude_quota.dollar_balance'
+    return {
+        id: key === 'iguana_necktie' ? 'cloud-session-credits' : `dollar-${key}`,
+        label: translate(labelKey),
+        labelKey,
+        usedPercent: numberValue(balance.utilization),
+        resetLabel: formatQuotaResetTime(reset ?? undefined),
+        resetAtMs: resolveResetMs([reset]),
+        periodHours: null,
+        dollarAmounts: { remaining, used, limit },
+    }
 }
 
 export function buildClaudeQuotaWindows(
@@ -396,36 +416,11 @@ export function buildClaudeQuotaWindows(
     const balanceKeys = new Set<string>()
 
     for (const [key, raw] of Object.entries(usage)) {
-        const balance = asRecord(raw)
-        if (
-            !balance ||
-            (key !== 'iguana_necktie' &&
-                (claudeWindowDefinitions.some(definition => definition.key === key) ||
-                    !['limit_dollars', 'used_dollars', 'remaining_dollars', 'utilization', 'resets_at'].every(field =>
-                        Object.prototype.hasOwnProperty.call(balance, field)
-                    )))
-        ) {
-            continue
+        const balance = claudeBalance(key, raw, translate)
+        if (balance) {
+            balanceKeys.add(key)
+            windows.push(balance)
         }
-        const remaining = numberValue(balance.remaining_dollars)
-        const used = numberValue(balance.used_dollars)
-        const limit = numberValue(balance.limit_dollars)
-        if ([remaining, used, limit].every(amount => amount === null)) {
-            continue
-        }
-        const reset = stringValue(balance.resets_at)
-        const labelKey = key === 'iguana_necktie' ? 'claude_quota.cloud_session_credits' : 'claude_quota.dollar_balance'
-        balanceKeys.add(key)
-        windows.push({
-            id: key === 'iguana_necktie' ? 'cloud-session-credits' : `dollar-${key}`,
-            label: translate(labelKey),
-            labelKey,
-            usedPercent: numberValue(balance.utilization),
-            resetLabel: formatQuotaResetTime(reset ?? undefined),
-            resetAtMs: resolveResetMs([reset]),
-            periodHours: null,
-            dollarAmounts: { remaining, used, limit },
-        })
     }
 
     for (const definition of claudeWindowDefinitions) {

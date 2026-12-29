@@ -5,26 +5,17 @@ interface QuotaRecoveryCandidate {
     atMs: number
 }
 
-function pickSoonestRecoveryRowId(candidates: readonly QuotaRecoveryCandidate[], nowMs: number): string | null {
+export function pickUrgentRecoveryRowId(candidates: readonly QuotaRecoveryCandidate[], nowMs: number): string | null {
     let selected: QuotaRecoveryCandidate | null = null
     for (const candidate of candidates) {
-        if (!Number.isFinite(candidate.atMs) || candidate.atMs <= nowMs) {
+        const delay = candidate.atMs - nowMs
+        if (!(delay > 0 && delay < HOUR_MS)) {
             continue
         }
-        if (
-            selected === null ||
-            candidate.atMs < selected.atMs ||
-            (candidate.atMs === selected.atMs && candidate.rowId < selected.rowId)
-        ) {
+        const winsTie = selected && candidate.atMs === selected.atMs && candidate.rowId < selected.rowId
+        if (selected === null || candidate.atMs < selected.atMs || winsTie) {
             selected = candidate
         }
     }
     return selected?.rowId ?? null
-}
-
-export function pickUrgentRecoveryRowId(candidates: readonly QuotaRecoveryCandidate[], nowMs: number): string | null {
-    return pickSoonestRecoveryRowId(
-        candidates.filter(candidate => candidate.atMs - nowMs > 0 && candidate.atMs - nowMs < HOUR_MS),
-        nowMs
-    )
 }

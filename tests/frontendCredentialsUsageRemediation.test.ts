@@ -118,6 +118,7 @@ describe('frontend credential and usage remediation', () => {
                 rawQuery: '',
                 statusFilter,
                 quotaStatusMap: {},
+                quota: undefined,
                 filterAuthFiles,
                 vendor: { id: 'codex', label: 'Codex' },
                 t: (key: string) => key,

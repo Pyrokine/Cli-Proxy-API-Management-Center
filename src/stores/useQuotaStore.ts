@@ -93,11 +93,10 @@ const emptySubjectVersion = (): QuotaSubjectVersion => ({
 const withoutKeys = <T>(cache: Record<string, T>, keys: Set<string>): Record<string, T> => {
     let next: Record<string, T> | null = null
     for (const key of keys) {
-        if (!(key in cache)) {
-            continue
+        if (key in cache) {
+            next ??= { ...cache }
+            delete next[key]
         }
-        next ??= { ...cache }
-        delete next[key]
     }
     return next ?? cache
 }
@@ -119,6 +118,20 @@ const quotaDataKeys = (state: QuotaStoreState): Set<string> =>
         ...Object.keys(state.pluginQuota),
     ])
 
+const withoutQuotaData = (state: QuotaStoreState, keys: Set<string>) => ({
+    antigravityQuota: withoutKeys(state.antigravityQuota, keys),
+    claudeQuota: withoutKeys(state.claudeQuota, keys),
+    codexQuota: withoutKeys(state.codexQuota, keys),
+    copilotQuota: withoutKeys(state.copilotQuota, keys),
+    devinQuota: withoutKeys(state.devinQuota, keys),
+    googleUltraQuota: withoutKeys(state.googleUltraQuota, keys),
+    geminiCliQuota: withoutKeys(state.geminiCliQuota, keys),
+    kimiQuota: withoutKeys(state.kimiQuota, keys),
+    metaQuota: withoutKeys(state.metaQuota, keys),
+    xaiQuota: withoutKeys(state.xaiQuota, keys),
+    pluginQuota: withoutKeys(state.pluginQuota, keys),
+})
+
 const invalidateQuotaSubjects = (state: QuotaStoreState, keys: Set<string>): Partial<QuotaStoreState> => {
     const subjectVersions = { ...state.subjectVersions }
     for (const key of keys) {
@@ -135,17 +148,7 @@ const invalidateQuotaSubjects = (state: QuotaStoreState, keys: Set<string>): Par
     return {
         subjectVersions,
         quotaMetadata: withoutKeys(state.quotaMetadata, keys),
-        antigravityQuota: withoutKeys(state.antigravityQuota, keys),
-        claudeQuota: withoutKeys(state.claudeQuota, keys),
-        codexQuota: withoutKeys(state.codexQuota, keys),
-        copilotQuota: withoutKeys(state.copilotQuota, keys),
-        devinQuota: withoutKeys(state.devinQuota, keys),
-        googleUltraQuota: withoutKeys(state.googleUltraQuota, keys),
-        geminiCliQuota: withoutKeys(state.geminiCliQuota, keys),
-        kimiQuota: withoutKeys(state.kimiQuota, keys),
-        metaQuota: withoutKeys(state.metaQuota, keys),
-        xaiQuota: withoutKeys(state.xaiQuota, keys),
-        pluginQuota: withoutKeys(state.pluginQuota, keys),
+        ...withoutQuotaData(state, keys),
     }
 }
 
@@ -255,6 +258,43 @@ const hasQuotaData = (state: QuotaStoreState, key: string): boolean =>
         state.pluginQuota,
     ].some(cache => key in cache)
 
+function replaceQuotaData(state: QuotaStoreState, key: string, payload?: QuotaCachePayload) {
+    const next = withoutQuotaData(state, new Set([key]))
+    switch (payload?.provider) {
+        case 'antigravity':
+            next.antigravityQuota = { ...next.antigravityQuota, [key]: payload.value }
+            break
+        case 'claude':
+            next.claudeQuota = { ...next.claudeQuota, [key]: payload.value }
+            break
+        case 'codex':
+            next.codexQuota = { ...next.codexQuota, [key]: payload.value }
+            break
+        case 'copilot':
+            next.copilotQuota = { ...next.copilotQuota, [key]: payload.value }
+            break
+        case 'devin':
+            next.devinQuota = { ...next.devinQuota, [key]: payload.value }
+            break
+        case 'google-ultra':
+            next.googleUltraQuota = { ...next.googleUltraQuota, [key]: payload.value }
+            break
+        case 'gemini-cli':
+            next.geminiCliQuota = { ...next.geminiCliQuota, [key]: payload.value }
+            break
+        case 'kimi':
+            next.kimiQuota = { ...next.kimiQuota, [key]: payload.value }
+            break
+        case 'meta':
+            next.metaQuota = { ...next.metaQuota, [key]: payload.value }
+            break
+        case 'xai':
+            next.xaiQuota = { ...next.xaiQuota, [key]: payload.value }
+            break
+    }
+    return next
+}
+
 export const commitQuotaSnapshot = (
     claim: QuotaRequestClaim,
     connectionGeneration: number,
@@ -312,51 +352,6 @@ export const commitQuotaSnapshot = (
               }
             : snapshot.metadata
         const replaceData = bindingChanged || snapshot.clearData === true || snapshot.payload !== undefined
-        const keys = new Set([snapshot.key])
-        let antigravityQuota = replaceData ? withoutKeys(state.antigravityQuota, keys) : state.antigravityQuota
-        let claudeQuota = replaceData ? withoutKeys(state.claudeQuota, keys) : state.claudeQuota
-        let codexQuota = replaceData ? withoutKeys(state.codexQuota, keys) : state.codexQuota
-        let copilotQuota = replaceData ? withoutKeys(state.copilotQuota, keys) : state.copilotQuota
-        let devinQuota = replaceData ? withoutKeys(state.devinQuota, keys) : state.devinQuota
-        let googleUltraQuota = replaceData ? withoutKeys(state.googleUltraQuota, keys) : state.googleUltraQuota
-        let geminiCliQuota = replaceData ? withoutKeys(state.geminiCliQuota, keys) : state.geminiCliQuota
-        let kimiQuota = replaceData ? withoutKeys(state.kimiQuota, keys) : state.kimiQuota
-        let metaQuota = replaceData ? withoutKeys(state.metaQuota, keys) : state.metaQuota
-        let xaiQuota = replaceData ? withoutKeys(state.xaiQuota, keys) : state.xaiQuota
-        const pluginQuota = replaceData ? withoutKeys(state.pluginQuota, keys) : state.pluginQuota
-        switch (snapshot.payload?.provider) {
-            case 'antigravity':
-                antigravityQuota = { ...antigravityQuota, [snapshot.key]: snapshot.payload.value }
-                break
-            case 'claude':
-                claudeQuota = { ...claudeQuota, [snapshot.key]: snapshot.payload.value }
-                break
-            case 'codex':
-                codexQuota = { ...codexQuota, [snapshot.key]: snapshot.payload.value }
-                break
-            case 'copilot':
-                copilotQuota = { ...copilotQuota, [snapshot.key]: snapshot.payload.value }
-                break
-            case 'devin':
-                devinQuota = { ...devinQuota, [snapshot.key]: snapshot.payload.value }
-                break
-            case 'google-ultra':
-                googleUltraQuota = { ...googleUltraQuota, [snapshot.key]: snapshot.payload.value }
-                break
-            case 'gemini-cli':
-                geminiCliQuota = { ...geminiCliQuota, [snapshot.key]: snapshot.payload.value }
-                break
-            case 'kimi':
-                kimiQuota = { ...kimiQuota, [snapshot.key]: snapshot.payload.value }
-                break
-            case 'meta':
-                metaQuota = { ...metaQuota, [snapshot.key]: snapshot.payload.value }
-                break
-            case 'xai':
-                xaiQuota = { ...xaiQuota, [snapshot.key]: snapshot.payload.value }
-                break
-        }
-
         result = 'committed'
         return {
             subjectVersions: {
@@ -370,17 +365,7 @@ export const commitQuotaSnapshot = (
                 },
             },
             quotaMetadata: { ...state.quotaMetadata, [snapshot.key]: metadata },
-            antigravityQuota,
-            claudeQuota,
-            codexQuota,
-            copilotQuota,
-            devinQuota,
-            googleUltraQuota,
-            geminiCliQuota,
-            kimiQuota,
-            metaQuota,
-            xaiQuota,
-            pluginQuota,
+            ...(replaceData && replaceQuotaData(state, snapshot.key, snapshot.payload)),
         }
     })
     return result
@@ -423,12 +408,13 @@ export const markQuotaSnapshotRejected = (
     return changed
 }
 
-export const markQuotaRequestFailed = (
+function markQuotaFailures(
     claim: QuotaRequestClaim,
     connectionGeneration: number,
     error: string,
-    failedAt: string
-): boolean => {
+    failedAt: string,
+    seenKeys?: Set<string>
+): boolean {
     let changed = false
     useQuotaStore.setState(state => {
         if (!isQuotaRequestCurrent(claim, connectionGeneration)) {
@@ -438,7 +424,8 @@ export const markQuotaRequestFailed = (
         for (const [key, localGeneration] of Object.entries(claim.subjectGenerations)) {
             const current = state.subjectVersions[key] ?? emptySubjectVersion()
             const metadata = quotaMetadata[key]
-            if (current.localGeneration !== localGeneration || current.tombstone || !metadata) {
+            const active = current.localGeneration === localGeneration && !current.tombstone
+            if (!active || !metadata || seenKeys?.has(key)) {
                 continue
             }
             const lastKnownGood = hasQuotaData(state, key) || metadata.successfulEmpty
@@ -457,36 +444,26 @@ export const markQuotaRequestFailed = (
     return changed
 }
 
+export const markQuotaRequestFailed = (
+    claim: QuotaRequestClaim,
+    connectionGeneration: number,
+    error: string,
+    failedAt: string
+): boolean => {
+    return markQuotaFailures(claim, connectionGeneration, error, failedAt)
+}
+
 export const reconcileQuotaSubjects = (
     claim: QuotaRequestClaim,
     connectionGeneration: number,
     seenKeys: Set<string>,
     omittedAt = new Date().toISOString()
 ): boolean => {
-    let changed = false
-    useQuotaStore.setState(state => {
-        if (!isQuotaRequestCurrent(claim, connectionGeneration)) {
-            return state
-        }
-        const quotaMetadata = { ...state.quotaMetadata }
-        for (const [key, localGeneration] of Object.entries(claim.subjectGenerations)) {
-            const current = state.subjectVersions[key] ?? emptySubjectVersion()
-            const metadata = quotaMetadata[key]
-            if (seenKeys.has(key) || current.localGeneration !== localGeneration || current.tombstone || !metadata) {
-                continue
-            }
-            const lastKnownGood = hasQuotaData(state, key) || metadata.successfulEmpty
-            quotaMetadata[key] = {
-                ...metadata,
-                status: 'error',
-                freshness: lastKnownGood ? 'stale' : 'outdated',
-                lastError: 'Quota status response omitted this credential',
-                lastErrorAt: omittedAt,
-                antigravityVerification: undefined,
-            }
-            changed = true
-        }
-        return changed ? { quotaMetadata } : state
-    })
-    return changed
+    return markQuotaFailures(
+        claim,
+        connectionGeneration,
+        'Quota status response omitted this credential',
+        omittedAt,
+        seenKeys
+    )
 }
