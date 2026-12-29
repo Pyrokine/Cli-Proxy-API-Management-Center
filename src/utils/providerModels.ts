@@ -1,6 +1,18 @@
 import type { ModelEntry } from '@/components/ui/modelInputListUtils'
 import type { ModelInfo } from '@/utils/models'
 
+export function supportsTextProbe(entry: ModelEntry): boolean {
+    if (
+        entry.image ||
+        (entry.outputModalities?.length && !entry.outputModalities.some(value => value.trim().toLowerCase() === 'text'))
+    ) {
+        return false
+    }
+    return !/(?:^|\/)(?:gpt-image|chatgpt-image|dall-e|muse-image|grok-imagine-image|grok-2-image|imagen)(?:-|$)/i.test(
+        entry.name.trim()
+    )
+}
+
 export function buildProviderAutoFetchSignature(
     endpoint: string,
     credentialGeneration: number,

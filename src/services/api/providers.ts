@@ -13,6 +13,7 @@ import type {
     RequestScopedErrorRule,
 } from '@/types'
 import { getConnectionPoolError } from '@/utils/credentialConnectionPool'
+import { isRecord } from '@/utils/helpers'
 import {
     getUnknownModelMetadata,
     serializeModelMetadataForManagement,
@@ -49,9 +50,6 @@ export async function resolveProviderProbeProxy(
 
 const serializeHeaders = (headers?: Record<string, string>) =>
     headers && Object.keys(headers).length ? headers : undefined
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
 
 const extractArrayPayload = (data: unknown, key: string): unknown[] => {
     if (Array.isArray(data)) {
@@ -272,10 +270,10 @@ const serializeProviderKey = (config: ProviderKeyConfig, provider?: 'claude' | '
         payload.websockets = config.websockets
     }
     const models = serializeModelAliases(config.models)
-    if (models && models.length) {
+    if (models?.length) {
         payload.models = models
     }
-    if (config.excludedModels && config.excludedModels.length) {
+    if (config.excludedModels?.length) {
         payload['excluded-models'] = config.excludedModels
     }
     const cloak = serializeCloakConfig(config.cloak)
@@ -464,6 +462,9 @@ const serializeOpenAIProvider = (provider: OpenAIProviderConfig) => {
     if (provider.disabled !== undefined) {
         payload.disabled = provider.disabled
     }
+    if (provider.apiFormat !== undefined) {
+        payload['api-format'] = provider.apiFormat
+    }
     if (provider.supportPromptCacheKey !== undefined) {
         payload['support-prompt-cache-key'] = provider.supportPromptCacheKey
     }
@@ -591,6 +592,7 @@ const openAIProviderPatchFields = (provider: OpenAIProviderConfig) => ({
     priority: provider.priority === undefined ? 0 : Math.trunc(provider.priority),
     prefix: provider.prefix?.trim() || '',
     'base-url': provider.baseUrl.trim(),
+    ...(provider.apiFormat !== undefined && { 'api-format': provider.apiFormat }),
     disabled: Boolean(provider.disabled),
     ...(provider.supportPromptCacheKey !== undefined && { 'support-prompt-cache-key': provider.supportPromptCacheKey }),
     'api-key-entries': provider.apiKeyEntries.map(serializeApiKeyEntry),

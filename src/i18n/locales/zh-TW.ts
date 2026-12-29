@@ -4389,6 +4389,12 @@ export default {
     channels_tools: {
         provider: '限定供應商',
         provider_hint: '填入供應商識別碼或相容管道名稱，留空符合所有供應商',
+        protocol: '上游文字協定',
+        protocol_hint: '預設使用 Chat Completions，可為個別模型選擇協定，圖片和壓縮請求沿用各自的端點',
+        model_protocol: '模型協定',
+        inherit: '跟隨管道',
+        responses_probe: '使用目前的模型向 /responses 傳送一則簡短的文字請求',
+        text_only: '請選擇支援文字回覆的模型，圖片生成和編輯請使用圖片端點',
         added: '可新增的模型與推理等級',
         absent: '上游這次未列出的模型與別名，保留目前設定',
         retiring: '上游公布的退役日期',

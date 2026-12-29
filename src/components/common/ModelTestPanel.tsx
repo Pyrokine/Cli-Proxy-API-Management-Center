@@ -21,6 +21,7 @@ interface ModelTestPanelProps {
     /** Callback to run the test */
     onTest: () => void
     /** Additional disabled condition for the test button */
+    testHint?: string
     testButtonDisabled?: boolean
     /** Override the test button label (defaults to `{i18nPrefix}_test_action`) */
     testButtonLabel?: string
@@ -46,6 +47,7 @@ export function ModelTestPanel({
     disabled,
     i18nPrefix: translationPrefix,
     onTest,
+    testHint,
     testButtonDisabled,
     testButtonLabel,
     testButtonTitle,
@@ -61,7 +63,7 @@ export function ModelTestPanel({
             <div className={styles.modelTestPanel}>
                 <div className={styles.modelTestMeta}>
                     <label className={styles.modelTestLabel}>{t(`${translationPrefix}_test_title`)}</label>
-                    <span className={styles.modelTestHint}>{t(`${translationPrefix}_test_hint`)}</span>
+                    <span className={styles.modelTestHint}>{testHint ?? t(`${translationPrefix}_test_hint`)}</span>
                 </div>
                 <div className={styles.modelTestControls}>
                     <Select

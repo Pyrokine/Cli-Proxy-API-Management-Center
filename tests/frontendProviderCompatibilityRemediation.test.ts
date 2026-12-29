@@ -59,26 +59,24 @@ test('legacy boolean image mode decodes losslessly and writes a current mode onl
     }
 })
 
-test('model list refresh preserves custom and Auto connectivity model choices', () => {
-    for (const testModel of ['', 'custom-model', 'Listed']) {
-        for (const availableModels of [[], ['Listed'], ['replacement']]) {
-            const chosen: string[] = []
-            const effect = sourceCallback<() => void>(
-                'hooks/useProviderEditLayout.ts',
-                'useEffect',
-                {
-                    resolvedLoading: false,
-                    testModel,
-                    availableModels,
-                    setTestModel: (value: string) => chosen.push(value),
-                    setTestStatus: noop,
-                    setTestMessage: noop,
-                },
-                'availableModels.length === 0'
-            )
-            effect()
-            expect(chosen).toEqual([])
-        }
+test.each(['', 'custom-model', 'Listed'])('model list refresh preserves connectivity choice "%s"', testModel => {
+    for (const availableModels of [[], ['Listed'], ['replacement']]) {
+        const chosen: string[] = []
+        const effect = sourceCallback<() => void>(
+            'hooks/useProviderEditLayout.ts',
+            'useEffect',
+            {
+                resolvedLoading: false,
+                testModel,
+                availableModels,
+                setTestModel: (value: string) => chosen.push(value),
+                setTestStatus: noop,
+                setTestMessage: noop,
+            },
+            'availableModels.length === 0'
+        )
+        effect()
+        expect(chosen).toEqual([])
     }
 })
 

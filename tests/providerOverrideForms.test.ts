@@ -23,13 +23,11 @@ import * as headers from '@/utils/headers'
 import { getErrorMessage } from '@/utils/helpers'
 import { normalizeModelThinking } from '@/utils/modelMetadata'
 import { describe, expect, mock, spyOn, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import ts from 'typescript'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
 import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
-const transpiler = new Bun.Transpiler({ loader: 'tsx', tsconfig: { compilerOptions: { jsx: 'react' } } })
 const dependencies = {
     ...providerUtils,
     ...modelEntries,
@@ -51,30 +49,7 @@ const dependencies = {
 
 // 执行现有页面的表单配置和保存回调，不调用 React 页面中的网络或模型测试
 function pageBinding<T>(page: string, name: string, extra: Record<string, unknown> = {}): T {
-    const source = readFileSync(new URL(`../src/pages/${page}.tsx`, import.meta.url), 'utf8')
-    const tree = ts.createSourceFile(page, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-    let declaration: ts.VariableDeclaration | undefined
-    const visit = (node: ts.Node) => {
-        if (ts.isVariableDeclaration(node) && node.name.getText(tree) === name) {
-            declaration = node
-        }
-        ts.forEachChild(node, visit)
-    }
-    visit(tree)
-    if (!declaration?.initializer) {
-        throw new Error(`Missing page binding: ${page}.${name}`)
-    }
-    const globals = tree.statements
-        .filter(
-            node =>
-                ts.isVariableStatement(node) ||
-                (ts.isFunctionDeclaration(node) && !node.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword))
-        )
-        .map(node => node.getText(tree))
-        .join('\n')
-    const code = transpiler.transformSync(`${globals}\nconst selected = ${declaration.initializer.getText(tree)}`)
-    const scope = { ...dependencies, ...extra }
-    return new Function(...Object.keys(scope), `${code}; return selected`)(...Object.values(scope)) as T
+    return sourceInitializer<T>(`pages/${page}.tsx`, name, { ...dependencies, ...extra }, true)
 }
 
 const original = {

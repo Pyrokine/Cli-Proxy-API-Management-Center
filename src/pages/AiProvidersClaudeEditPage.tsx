@@ -88,19 +88,14 @@ export function AiProvidersClaudeEditPage() {
         { value: 'claude-code-cli', label: t('ai_providers.claude_fingerprint_profile_cli') },
         ...(invalidFingerprintProfile ? [{ value: fingerprintProfile, label: fingerprintProfile }] : []),
     ]
+    const controlsDisabled = saving || disableControls || isTesting
+    const invalidTarget = invalidIndexParam || invalidIndex || invalidFingerprintProfile
     const canSave =
-        !disableControls &&
-        !loading &&
-        !saving &&
-        !invalidIndexParam &&
-        !invalidIndex &&
-        !isTesting &&
-        !invalidFingerprintProfile &&
+        !(controlsDisabled || loading || invalidTarget) &&
         !getCredentialRetryValidationKey(form.requestRetry) &&
         !getModelEntriesValidationKey(form.modelEntries)
 
     const modelSelectOptions = useModelSelectOptions(form.modelEntries)
-    const controlsDisabled = saving || disableControls || isTesting
     const modelDiscovery = useMemo(() => resolveClaudeModelDiscovery(form.baseUrl ?? ''), [form.baseUrl])
     const modelFetchLabel = modelDiscovery
         ? t('ai_providers.provider_models_fetch_button')
@@ -174,20 +169,19 @@ export function AiProvidersClaudeEditPage() {
         if (authGeneration !== apiClient.getAuthGeneration() || isTesting || activeTestAbortRef.current) {
             return
         }
-        if (!credentialIdentityAvailable) {
-            const message = t('common.invalid_provider_index')
+        const showTestError = (message: string) => {
             setTestStatus('error')
             setTestMessage(message)
             showNotification(message, 'error')
+        }
+        if (!credentialIdentityAvailable) {
+            showTestError(t('common.invalid_provider_index'))
             return
         }
 
         const modelName = testModel.trim() || availableModels[0] || ''
         if (!modelName) {
-            const message = t('ai_providers.claude_test_model_required')
-            setTestStatus('error')
-            setTestMessage(message)
-            showNotification(message, 'error')
+            showTestError(t('ai_providers.claude_test_model_required'))
             return
         }
 
@@ -196,20 +190,16 @@ export function AiProvidersClaudeEditPage() {
         const hasApiKeyHeader = hasHeader(customHeaders, 'x-api-key')
         const hasAuthorization = hasHeader(customHeaders, 'authorization')
 
-        if (!apiKey && !hasApiKeyHeader && !hasAuthorization && !form.authIndex?.trim()) {
-            const message = t('ai_providers.claude_test_key_required')
-            setTestStatus('error')
-            setTestMessage(message)
-            showNotification(message, 'error')
+        const hasHeaderAuth = hasApiKeyHeader || hasAuthorization
+        const hasCredentials = apiKey || hasHeaderAuth || form.authIndex?.trim()
+        if (!hasCredentials) {
+            showTestError(t('ai_providers.claude_test_key_required'))
             return
         }
 
         const endpoint = buildClaudeMessagesEndpoint(form.baseUrl ?? '')
         if (!endpoint) {
-            const message = t('ai_providers.claude_test_endpoint_invalid')
-            setTestStatus('error')
-            setTestMessage(message)
-            showNotification(message, 'error')
+            showTestError(t('ai_providers.claude_test_endpoint_invalid'))
             return
         }
 
@@ -225,10 +215,7 @@ export function AiProvidersClaudeEditPage() {
                 maskedHeaderNames: maskedCredentialHeaderNames,
             })
         } catch (err: unknown) {
-            const message = `${t('ai_providers.claude_test_failed')}: ${getErrorMessage(err)}`
-            setTestStatus('error')
-            setTestMessage(message)
-            showNotification(message, 'error')
+            showTestError(`${t('ai_providers.claude_test_failed')}: ${getErrorMessage(err)}`)
             return
         }
         const headers: Record<string, string> = {
@@ -244,11 +231,21 @@ export function AiProvidersClaudeEditPage() {
         const requestId = activeTestRequestIdRef.current
         const controller = new AbortController()
         activeTestAbortRef.current = controller
+        const isCurrentTest = () =>
+            authGeneration === apiClient.getAuthGeneration() &&
+            requestId === activeTestRequestIdRef.current &&
+            !controller.signal.aborted
         setIsTesting(true)
         setTestStatus('loading')
         setTestMessage(t('ai_providers.claude_test_running'))
 
         try {
+            const proxyUrl = form.originalProxyUrl
+                ? await resolveProviderProbeProxy(form.proxyUrl, form.originalProxyUrl, controller.signal)
+                : form.proxyUrl?.trim() || undefined
+            if (!isCurrentTest()) {
+                return
+            }
             const result = await apiCallApi.request(
                 {
                     method: 'POST',
@@ -259,28 +256,19 @@ export function AiProvidersClaudeEditPage() {
                         max_tokens: 8,
                         messages: [{ role: 'user', content: 'Hi' }],
                     }),
-                    proxyUrl: form.originalProxyUrl
-                        ? await resolveProviderProbeProxy(form.proxyUrl, form.originalProxyUrl, controller.signal)
-                        : form.proxyUrl?.trim() || undefined,
+                    proxyUrl,
                     authIndex: form.authIndex?.trim() || undefined,
                     draftToken: preparedAuth.draftToken,
                 },
                 { timeout: CLAUDE_TEST_TIMEOUT_MS, signal: controller.signal }
             )
 
-            if (
-                authGeneration !== apiClient.getAuthGeneration() ||
-                requestId !== activeTestRequestIdRef.current ||
-                controller.signal.aborted
-            ) {
+            if (!isCurrentTest()) {
                 return
             }
             if (result.statusCode < 200 || result.statusCode >= 300) {
                 const detail = getApiCallErrorMessage(result) || t('common.unknown_error')
-                const errorMsg = `${t('ai_providers.claude_test_failed')}: ${detail}`
-                setTestStatus('error')
-                setTestMessage(errorMsg)
-                showNotification(errorMsg, 'error')
+                showTestError(`${t('ai_providers.claude_test_failed')}: ${detail}`)
             } else {
                 const message = t('ai_providers.claude_test_success')
                 setTestStatus('success')
@@ -291,21 +279,14 @@ export function AiProvidersClaudeEditPage() {
             const message = getErrorMessage(err)
             const errorCode =
                 typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: string }).code) : ''
-            if (
-                authGeneration !== apiClient.getAuthGeneration() ||
-                requestId !== activeTestRequestIdRef.current ||
-                controller.signal.aborted ||
-                errorCode === 'ERR_CANCELED'
-            ) {
+            if (!isCurrentTest() || errorCode === 'ERR_CANCELED') {
                 return
             }
             const isTimeout = errorCode === 'ECONNABORTED' || message.toLowerCase().includes('timeout')
             const resolvedMessage = isTimeout
                 ? t('ai_providers.claude_test_timeout', { seconds: CLAUDE_TEST_TIMEOUT_MS / 1000 })
                 : `${t('ai_providers.claude_test_failed')}: ${message || t('common.unknown_error')}`
-            setTestStatus('error')
-            setTestMessage(resolvedMessage)
-            showNotification(resolvedMessage, 'error')
+            showTestError(resolvedMessage)
         } finally {
             if (requestId === activeTestRequestIdRef.current) {
                 activeTestAbortRef.current = null
@@ -430,7 +411,7 @@ export function AiProvidersClaudeEditPage() {
                         isTesting={isTesting}
                         disabled={controlsDisabled}
                         i18nPrefix="ai_providers.claude"
-                        onTest={() => void runClaudeConnectivityTest()}
+                        onTest={runClaudeConnectivityTest}
                     />
                 </ModelConfigSection>
 
@@ -498,9 +479,6 @@ export function AiProvidersClaudeEditPage() {
                                                 ...restored,
                                                 mode,
                                                 strictMode: restored.strictMode ?? false,
-                                                ...(restored.cacheUserId !== undefined
-                                                    ? { cacheUserId: restored.cacheUserId }
-                                                    : {}),
                                                 sensitiveWords: restored.sensitiveWords ?? [],
                                             },
                                         }
@@ -514,7 +492,7 @@ export function AiProvidersClaudeEditPage() {
                     </div>
                     <div className={styles.sectionHint}>{t('ai_providers.claude_cloak_hint')}</div>
 
-                    {form.cloak ? (
+                    {form.cloak && (
                         <>
                             <div className="form-group">
                                 <label>{t('ai_providers.claude_cloak_mode_label')}</label>
@@ -558,11 +536,7 @@ export function AiProvidersClaudeEditPage() {
                             <div className="form-group">
                                 <label>{t('ai_providers.claude_cloak_cache_user_id_label')}</label>
                                 <Select
-                                    value={
-                                        form.cloak.cacheUserId === undefined || form.cloak.cacheUserId === null
-                                            ? 'inherit'
-                                            : String(form.cloak.cacheUserId)
-                                    }
+                                    value={String(form.cloak.cacheUserId ?? 'inherit')}
                                     options={[
                                         {
                                             value: 'inherit',
@@ -608,7 +582,7 @@ export function AiProvidersClaudeEditPage() {
                                 <div className="hint">{t('ai_providers.claude_cloak_sensitive_words_hint')}</div>
                             </div>
                         </>
-                    ) : null}
+                    )}
                 </div>
             </div>
         </ProviderEditShell>

@@ -86,14 +86,9 @@ const normalizeApiKeyEntries = (entries: ApiKeyEntry[]) =>
         const headers = normalizeKeyHeaders(entry?.headers)
         const weight = entry?.weight !== undefined && Number.isFinite(entry.weight) ? entry.weight : null
         const connectionPool = entry.connectionPool
-        if (
-            !apiKey &&
-            !proxyUrl &&
-            !authIndex &&
-            weight === null &&
-            headers.length === 0 &&
-            connectionPool === undefined
-        ) {
+        const hasIdentity = apiKey || proxyUrl || authIndex
+        const hasOptions = weight !== null || headers.length > 0 || connectionPool !== undefined
+        if (!hasIdentity && !hasOptions) {
             return acc
         }
         acc.push({ apiKey, proxyUrl, authIndex, weight, headers, connectionPool, disabled: Boolean(entry.disabled) })
@@ -107,6 +102,7 @@ const buildOpenAISignature = (form: OpenAIFormState, _testModel: string) =>
         prefix: String(form.prefix ?? '').trim(),
         baseUrl: String(form.baseUrl ?? '').trim(),
         disabled: Boolean(form.disabled),
+        apiFormat: form.apiFormat ?? 'chat',
         supportPromptCacheKey: Boolean(form.supportPromptCacheKey),
         disableCooling: form.disableCooling ?? null,
         requestRetry: form.requestRetry?.toString() ?? null,
@@ -179,6 +175,7 @@ export function AiProvidersOpenAIEditLayout() {
                   }))
                 : [buildApiKeyEntry({ authIndex: data.authIndex })],
             disabled: data.disabled ?? false,
+            apiFormat: data.apiFormat,
             supportPromptCacheKey: Boolean(data.supportPromptCacheKey),
         }
 
@@ -218,22 +215,13 @@ export function AiProvidersOpenAIEditLayout() {
                 showNotification(t('notification.openai_provider_required'), 'error')
                 return
             }
-            const retryError = getCredentialRetryValidationKey(form.requestRetry)
-            if (retryError) {
-                showNotification(t(retryError), 'error')
-                return
-            }
-            const modelError = getModelEntriesValidationKey(form.modelEntries)
-            if (modelError) {
-                showNotification(t(modelError), 'error')
-                return
-            }
-            const rulesError = getRequestScopedErrorsValidationKey(
-                form.requestScopedErrors,
-                editIndex !== null ? configs[editIndex]?.requestScopedErrors : undefined
-            )
-            if (rulesError) {
-                showNotification(t(rulesError), 'error')
+            const existing = editIndex === null ? undefined : configs[editIndex]
+            const validationError =
+                getCredentialRetryValidationKey(form.requestRetry) ??
+                getModelEntriesValidationKey(form.modelEntries) ??
+                getRequestScopedErrorsValidationKey(form.requestScopedErrors, existing?.requestScopedErrors)
+            if (validationError) {
+                showNotification(t(validationError), 'error')
                 return
             }
             const weightError = form.apiKeyEntries
@@ -251,6 +239,7 @@ export function AiProvidersOpenAIEditLayout() {
                     prefix: form.prefix?.trim() || undefined,
                     baseUrl,
                     disabled: form.disabled,
+                    apiFormat: form.apiFormat,
                     supportPromptCacheKey: Boolean(form.supportPromptCacheKey),
                     disableCooling: form.disableCooling,
                     requestRetry: form.requestRetry,
@@ -275,7 +264,6 @@ export function AiProvidersOpenAIEditLayout() {
                     payload.models = models
                 }
 
-                const existing = editIndex === null ? undefined : configs[editIndex]
                 if (editIndex !== null && !existing) {
                     showNotification(
                         `${t('notification.update_failed')}: ${t('common.invalid_provider_index')}`,
@@ -292,9 +280,11 @@ export function AiProvidersOpenAIEditLayout() {
                 }
 
                 showNotification(
-                    editIndex !== null
-                        ? t('notification.openai_provider_updated')
-                        : t('notification.openai_provider_added'),
+                    t(
+                        editIndex === null
+                            ? 'notification.openai_provider_added'
+                            : 'notification.openai_provider_updated'
+                    ),
                     'success'
                 )
                 setConfigs(syncedProviders)

@@ -127,7 +127,7 @@ export function ModelInputList({
     useLayoutEffect(() => {
         const list = viewportRef.current
         if (!list) {
-            return
+            return undefined
         }
         const previous = positionRef.current
         if (previous?.search === search && previous.page === currentPage) {
@@ -151,28 +151,23 @@ export function ModelInputList({
             lastEntryRef.current?.focus()
         }
     }, [entries])
-    const advancedFlags = ADVANCED_BOOLEAN_FIELDS.filter(({ field }) => {
-        switch (field) {
-            case 'forceMapping':
-                return true
-            case 'isCompat':
-                return provider !== 'vertex'
-            case 'supportConfigurationUpdate':
-                return provider === 'codex'
-            case 'image':
-                return provider === 'openai'
-            case 'openapi':
-                return provider === 'vertex' && vertexOpenAPIAvailable
+    const availableFlags = {
+        forceMapping: true,
+        isCompat: provider !== 'vertex',
+        supportConfigurationUpdate: provider === 'codex',
+        image: provider === 'openai',
+        openapi: provider === 'vertex' && vertexOpenAPIAvailable,
+    }
+    const advancedFlags = ADVANCED_BOOLEAN_FIELDS.filter(({ field }) => availableFlags[field])
+    const toggleRow = (index: number, open: boolean) => (previous: number[]) => {
+        if (previous.includes(index) === open) {
+            return previous
         }
-    })
+        return open ? [...previous, index] : previous.filter(value => value !== index)
+    }
 
     const updateMetadata = (index: number, patch: Partial<ModelEntry>) => {
         onChange(currentEntries.map((entry, idx) => (idx === index ? { ...entry, ...patch } : entry)))
-    }
-
-    const updateEntry = (index: number, field: 'name' | 'alias', value: string) => {
-        const next = currentEntries.map((entry, idx) => (idx === index ? { ...entry, [field]: value } : entry))
-        onChange(next)
     }
 
     const updateMaxContextLength = (index: number, value: string) => {
@@ -222,10 +217,9 @@ export function ModelInputList({
                     delete next.thinking
                 } else if (mode === 'empty') {
                     next.thinking = {}
-                } else if (entry.thinking && Object.keys(entry.thinking).length > 0) {
-                    next.thinking = { ...entry.thinking }
                 } else {
-                    next.thinking = { min: 0, max: 0 }
+                    const hasBudget = entry.thinking && Object.keys(entry.thinking).length > 0
+                    next.thinking = hasBudget ? { ...entry.thinking } : { min: 0, max: 0 }
                 }
                 return next
             })
@@ -302,7 +296,7 @@ export function ModelInputList({
                                     placeholder={namePlaceholder}
                                     aria-label={namePlaceholder}
                                     value={entry.name}
-                                    onChange={e => updateEntry(index, 'name', e.target.value)}
+                                    onChange={e => updateMetadata(index, { name: e.target.value })}
                                     disabled={disabled}
                                 />
                                 <span className="header-separator">→</span>
@@ -311,7 +305,7 @@ export function ModelInputList({
                                     placeholder={aliasPlaceholder}
                                     aria-label={aliasPlaceholder}
                                     value={entry.alias}
-                                    onChange={e => updateEntry(index, 'alias', e.target.value)}
+                                    onChange={e => updateMetadata(index, { alias: e.target.value })}
                                     disabled={disabled}
                                 />
                                 <Button
@@ -327,6 +321,27 @@ export function ModelInputList({
                                 </Button>
                                 {metadataEditing && provider === 'openai' && (
                                     <div className={styles.metadataFields}>
+                                        <label className={styles.metadataField}>
+                                            <span>{t('channels_tools.model_protocol')}</span>
+                                            <Select
+                                                ariaLabel={`${t('channels_tools.model_protocol')}: ${entry.name}`}
+                                                options={[
+                                                    { value: '', label: t('channels_tools.inherit') },
+                                                    { value: 'chat', label: 'Chat Completions' },
+                                                    { value: 'responses', label: 'Responses' },
+                                                ]}
+                                                value={entry.apiFormat ?? ''}
+                                                onChange={value =>
+                                                    updateMetadata(index, {
+                                                        apiFormat:
+                                                            value === 'chat' || value === 'responses'
+                                                                ? value
+                                                                : undefined,
+                                                    })
+                                                }
+                                                disabled={disabled}
+                                            />
+                                        </label>
                                         <label className={styles.metadataField}>
                                             <span>{tokenLimitFieldLabel}</span>
                                             <Select
@@ -362,14 +377,7 @@ export function ModelInputList({
                                             if (event.target !== event.currentTarget) {
                                                 return
                                             }
-                                            const open = event.currentTarget.open
-                                            setExpanded(previous =>
-                                                previous.includes(index) === open
-                                                    ? previous
-                                                    : open
-                                                      ? [...previous, index]
-                                                      : previous.filter(value => value !== index)
-                                            )
+                                            setExpanded(toggleRow(index, event.currentTarget.open))
                                         }}
                                     >
                                         <summary>{t('ai_providers.model_details_label')}</summary>
@@ -503,14 +511,7 @@ export function ModelInputList({
                                                 className={styles.advancedOptions}
                                                 open={advanced.includes(index)}
                                                 onToggle={event => {
-                                                    const open = event.currentTarget.open
-                                                    setAdvanced(previous =>
-                                                        previous.includes(index) === open
-                                                            ? previous
-                                                            : open
-                                                              ? [...previous, index]
-                                                              : previous.filter(value => value !== index)
-                                                    )
+                                                    setAdvanced(toggleRow(index, event.currentTarget.open))
                                                 }}
                                             >
                                                 <summary>{t('ai_providers.model_advanced_options_label')}</summary>

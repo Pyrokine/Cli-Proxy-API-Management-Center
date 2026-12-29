@@ -213,13 +213,11 @@ describe('Claude fingerprint profile drafts and YAML', () => {
         expect(layout).toContain('claude_fingerprint_profile_unknown')
     })
 
-    test('provides matching profile messages in all four languages', () => {
-        for (const locale of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
-            const strings = translations[locale].ai_providers
-            for (const key of ['label', 'default', 'cli', 'hint', 'unknown'] as const) {
-                expect(strings[`claude_fingerprint_profile_${key}`]).toBeString()
-            }
-            expect(strings.claude_fingerprint_profile_hint).toContain('OAuth')
+    test.each(['en', 'ru', 'zh-CN', 'zh-TW'] as const)('provides matching profile messages in %s', locale => {
+        const strings = translations[locale].ai_providers
+        for (const key of ['label', 'default', 'cli', 'hint', 'unknown'] as const) {
+            expect(strings[`claude_fingerprint_profile_${key}`]).toBeString()
         }
+        expect(strings.claude_fingerprint_profile_hint).toContain('OAuth')
     })
 })

@@ -545,6 +545,7 @@ const schema: YamlConfigSchema = {
         disabled: bool,
         'base-url': { ...hiddenText, defaultNote: 'required_address' },
         headers: byKey(hiddenText),
+        'api-format': { ...text, defaultValue: 'chat' },
         'support-prompt-cache-key': bool,
         'request-scoped-errors': errorRules,
         'disable-cooling': providerCommon['disable-cooling'],
@@ -561,6 +562,7 @@ const schema: YamlConfigSchema = {
         models: list(
             map({
                 ...completeModel,
+                'api-format': text,
                 'use-max-completion-tokens': bool,
                 image: bool,
                 'input-modalities': strings,

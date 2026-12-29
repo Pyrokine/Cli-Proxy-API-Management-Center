@@ -4383,6 +4383,12 @@ export default {
     channels_tools: {
         provider: '限定供应商',
         provider_hint: '填写供应商标识或兼容渠道名称，留空匹配所有供应商',
+        protocol: '上游文字协议',
+        protocol_hint: '默认使用 Chat Completions，模型可单独选择协议，图片和压缩请求沿用各自的接口',
+        model_protocol: '模型协议',
+        inherit: '跟随渠道',
+        responses_probe: '使用当前模型向 /responses 发送一条简短的文字请求',
+        text_only: '请选择支持文字回复的模型，图片生成和编辑请使用图片接口',
         added: '可新增的模型与推理档位',
         absent: '上游此次未列出的模型与别名，保留当前配置',
         retiring: '上游公布的退役日期',

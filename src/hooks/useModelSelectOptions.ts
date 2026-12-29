@@ -15,26 +15,19 @@ export function useModelSelectOptions(modelEntries: ModelEntry[]) {
                 return
             }
 
-            const key = value
-            const alias = entry.alias.trim()
-            const normalizedAlias = alias && alias !== value ? alias : ''
-            const existing = entries.get(key)
-
-            if (!existing) {
-                entries.set(key, { value, alias: normalizedAlias })
+            const existing = entries.get(value)
+            if (existing?.alias) {
                 return
             }
-
-            if (!existing.alias && normalizedAlias && normalizedAlias !== existing.value) {
-                entries.set(key, { ...existing, alias: normalizedAlias })
-            }
+            const alias = entry.alias.trim()
+            entries.set(value, { value, alias: alias === value ? '' : alias })
         })
 
         return Array.from(entries.values())
             .sort((a, b) => a.value.localeCompare(b.value, undefined, { sensitivity: 'base' }))
             .map(entry => ({
                 value: entry.value,
-                label: entry.alias && entry.alias !== entry.value ? `${entry.value} (${entry.alias})` : entry.value,
+                label: entry.alias ? `${entry.value} (${entry.alias})` : entry.value,
             }))
     }, [modelEntries])
 }

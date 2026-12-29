@@ -93,7 +93,7 @@ export function AiProvidersGeminiEditPage() {
             return {
                 apiKey: form.apiKey.trim(),
                 connectionPool: form.connectionPool,
-                priority: form.priority !== undefined ? Math.trunc(form.priority) : undefined,
+                priority: form.priority === undefined ? undefined : Math.trunc(form.priority),
                 weight: form.weight,
                 disableCooling: form.disableCooling,
                 requestRetry: form.requestRetry,
@@ -109,10 +109,10 @@ export function AiProvidersGeminiEditPage() {
         createConfig: config => providersApi.createGeminiKey(config),
         updateConfig: (index, config, original) => providersApi.patchGeminiKey(index, config, original),
         validateBeforeSave: (form, original) =>
-            !form.apiKey.trim()
-                ? 'ai_providers.api_key_required'
-                : (getCredentialWeightValidationKey(form.weight) ??
-                  getRequestScopedErrorsValidationKey(form.requestScopedErrors, original?.requestScopedErrors)),
+            form.apiKey.trim()
+                ? (getCredentialWeightValidationKey(form.weight) ??
+                  getRequestScopedErrorsValidationKey(form.requestScopedErrors, original?.requestScopedErrors))
+                : 'ai_providers.api_key_required',
         i18n: {
             editTitle: 'ai_providers.gemini_edit_modal_title',
             addTitle: 'ai_providers.gemini_add_modal_title',
@@ -169,7 +169,7 @@ export function AiProvidersGeminiEditPage() {
         const hasCustomGeminiKey = hasHeader(customHeaders, 'x-goog-api-key')
         const hasCustomAuthHeader = hasHeader(customHeaders, 'authorization')
 
-        if (!apiKey && !hasCustomGeminiKey && !hasCustomAuthHeader) {
+        if (!(apiKey || hasCustomGeminiKey || hasCustomAuthHeader)) {
             showTestError(t('ai_providers.gemini_test_key_required'))
             return
         }
@@ -240,16 +240,18 @@ export function AiProvidersGeminiEditPage() {
             canAutoFetch: (apiKey, headers) =>
                 Boolean(apiKey) || hasHeader(headers, 'x-goog-api-key') || hasHeader(headers, 'authorization'),
             buildErrorMessage: (err, { apiKey, headers }) => {
-                const message = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
-                const hasCustomXGoogApiKey = hasHeader(headers, 'x-goog-api-key')
-                const hasAuthorization = hasHeader(headers, 'authorization')
-                const shouldAttachDiag = message.toLowerCase().includes('api key') || message.includes('401')
-                const diag = shouldAttachDiag
-                    ? ` [diag: apiKeyField=${apiKey ? 'yes' : 'no'}, customXGoogApiKey=${
-                          hasCustomXGoogApiKey ? 'yes' : 'no'
-                      }, customAuthorization=${hasAuthorization ? 'yes' : 'no'}]`
-                    : ''
-                return `${t('ai_providers.gemini_models_fetch_error')}: ${message}${diag}`
+                const message = getErrorMessage(err)
+                const error = `${t('ai_providers.gemini_models_fetch_error')}: ${message}`
+                if (!message.toLowerCase().includes('api key') && !message.includes('401')) {
+                    return error
+                }
+                const apiKeyField = apiKey ? 'yes' : 'no'
+                const customKey = hasHeader(headers, 'x-goog-api-key') ? 'yes' : 'no'
+                const authorization = hasHeader(headers, 'authorization') ? 'yes' : 'no'
+                return (
+                    `${error} [diag: apiKeyField=${apiKeyField}, customXGoogApiKey=${customKey}, ` +
+                    `customAuthorization=${authorization}]`
+                )
             },
             normalizeName: stripGeminiModelResourceName,
             i18nPrefix: 'gemini',
@@ -304,7 +306,7 @@ export function AiProvidersGeminiEditPage() {
                     isTesting={isTesting}
                     disabled={controlsDisabled}
                     i18nPrefix="ai_providers.gemini"
-                    onTest={() => void runGeminiConnectivityTest()}
+                    onTest={runGeminiConnectivityTest}
                     allowEmptyModelTest
                 />
             </ProviderModelSection>

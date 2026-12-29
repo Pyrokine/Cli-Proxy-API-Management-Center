@@ -132,7 +132,7 @@ const inferEffectScope = (
     if (kind.includes('usage_limit') || kind.includes('rate_limit') || kind.includes('quota')) {
         return 'quota_family'
     }
-    if (model && (kind.includes('not_found') || kind.includes('unsupported') || kind.includes('unavailable'))) {
+    if (model && ['not_found', 'unsupported', 'unavailable'].some(error => kind.includes(error))) {
         return 'exact_model'
     }
     return undefined
@@ -158,6 +158,13 @@ const rawProviderDetails = (value: unknown): string | undefined => {
     }
 }
 
+function validCount(value: number | undefined, minimum = 0, maximum = Number.MAX_SAFE_INTEGER): number | undefined {
+    if (value === undefined || !Number.isSafeInteger(value)) {
+        return undefined
+    }
+    return value >= minimum && value <= maximum ? value : undefined
+}
+
 export function parseProviderError(value: unknown): ParsedProviderError | null {
     if (value === undefined || value === null || value === '') {
         return null
@@ -170,24 +177,15 @@ export function parseProviderError(value: unknown): ParsedProviderError | null {
     const model = firstValue(records, ['model', 'model_id', 'modelId'], stringValue)
     const observedAt = firstValue(records, ['observed_at', 'observedAt', 'updated_at', 'updatedAt'], instantValue)
     const resetsInSecondsRaw = firstValue(records, ['resets_in_seconds', 'resetsInSeconds'], numberValue)
-    const resetsInSeconds =
-        resetsInSecondsRaw !== undefined && Number.isSafeInteger(resetsInSecondsRaw) && resetsInSecondsRaw >= 0
-            ? resetsInSecondsRaw
-            : undefined
+    const resetsInSeconds = validCount(resetsInSecondsRaw)
     let resetAt = firstValue(records, ['resets_at', 'resetsAt', 'reset_at', 'resetAt'], instantValue)
     if (!resetAt && observedAt && resetsInSeconds !== undefined) {
         resetAt = millisecondsToISOString(Date.parse(observedAt) + resetsInSeconds * 1000)
     }
     const httpStatusRaw = firstValue(records, ['http_status', 'httpStatus', 'status_code', 'statusCode'], numberValue)
-    const httpStatus =
-        httpStatusRaw !== undefined && Number.isInteger(httpStatusRaw) && httpStatusRaw >= 100 && httpStatusRaw <= 599
-            ? httpStatusRaw
-            : undefined
+    const httpStatus = validCount(httpStatusRaw, 100, 599)
     const stateGenerationRaw = firstValue(records, ['state_generation', 'stateGeneration'], numberValue)
-    const stateGeneration =
-        stateGenerationRaw !== undefined && Number.isSafeInteger(stateGenerationRaw) && stateGenerationRaw >= 0
-            ? stateGenerationRaw
-            : undefined
+    const stateGeneration = validCount(stateGenerationRaw)
     const effectScope =
         firstValue(records, ['effect_scope', 'effectScope'], stringValue) ?? inferEffectScope(code, type, model)
     const effectKey =

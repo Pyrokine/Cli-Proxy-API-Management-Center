@@ -6,6 +6,7 @@ import type {
     ProviderKeyConfig,
     RequestScopedErrorRule,
 } from '@/types'
+import type { OpenAIAPIFormat } from '@/types/provider'
 import type { HeaderEntry } from '@/utils/headers'
 
 export type { ModelEntry } from '@/components/ui/modelInputListUtils'
@@ -22,6 +23,7 @@ export interface OpenAIFormState extends CredentialOverrides {
     apiKeyEntries: (ApiKeyEntry & { originalProxyUrl?: string })[]
     connectionPool?: unknown
     disabled?: boolean
+    apiFormat?: OpenAIAPIFormat
     supportPromptCacheKey?: boolean
 }
 

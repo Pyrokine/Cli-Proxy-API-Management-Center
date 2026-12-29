@@ -20,7 +20,7 @@ import { useAuthStore, useNotificationStore } from '@/stores'
 import type { BaseDraft, DraftSliceState } from '@/stores/createDraftSlice'
 import { getErrorMessage, parseIndexParam } from '@/utils/helpers'
 import type { ModelInfo } from '@/utils/models'
-import { mergeProviderModelEntries } from '@/utils/providerModels'
+import { mergeProviderModelEntries, supportsTextProbe } from '@/utils/providerModels'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -286,7 +286,7 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
         const seen = new Map<string, string>()
         ;(form as F & { modelEntries: ModelEntry[] }).modelEntries.forEach(entry => {
             const name = entry.name.trim()
-            if (!name) {
+            if (!name || !supportsTextProbe(entry)) {
                 return
             }
             const key = name
@@ -390,7 +390,8 @@ export function useProviderEditLayout<F, C, D extends BaseDraft>(
 
     /* ---- Resolved loading (config or draft not yet initialized) ---- */
     const draftRequired = !invalidIndexParam && !invalidIndex
-    const resolvedLoading = loading || !sourceLoaded || (draftRequired && !draft?.initialized)
+    const waitingForDraft = draftRequired && !draft?.initialized
+    const resolvedLoading = loading || !sourceLoaded || waitingForDraft
 
     /* ---- Dirty detection ---- */
     const currentSignature = useMemo(() => buildSignature(form, testModel), [buildSignature, form, testModel])

@@ -23,7 +23,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
-import { sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { jsxAttribute, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const base = {
     apiKey: 'synthetic-key',
@@ -324,24 +324,19 @@ describe('provider request-scoped error rules', () => {
         >(
             'components/providers/CredentialOverrideFields.tsx',
             (node, tree) => {
-                if (
-                    !ts.isArrowFunction(node) ||
-                    !ts.isJsxExpression(node.parent) ||
-                    !ts.isJsxAttribute(node.parent.parent)
-                ) {
+                const attribute = jsxAttribute(node)
+                if (!ts.isArrowFunction(node) || !attribute) {
                     return false
                 }
-                const attribute = node.parent.parent
                 return (
                     attribute.name.getText(tree) === 'onChange' &&
-                    attribute.parent.properties.some(
-                        prop =>
-                            ts.isJsxAttribute(prop) &&
-                            prop.name.getText(tree) === 'id' &&
-                            prop.initializer !== undefined &&
-                            ts.isJsxExpression(prop.initializer) &&
-                            prop.initializer.expression?.getText(tree) === 'statusId'
-                    )
+                    attribute.parent.properties.some(prop => {
+                        if (!ts.isJsxAttribute(prop) || prop.name.getText(tree) !== 'id') {
+                            return false
+                        }
+                        const id = prop.initializer
+                        return id !== undefined && ts.isJsxExpression(id) && id.expression?.getText(tree) === 'statusId'
+                    })
                 )
             },
             {
@@ -429,24 +424,19 @@ describe('provider request-scoped error rules', () => {
     test('all supported edit forms consume the rule field', () => {
         const shared = readFileSync(new URL('../src/pages/ProviderFormFields.tsx', import.meta.url), 'utf8')
         expect(shared).toContain('<RequestScopedErrorsField')
-        for (const name of ['Gemini', 'Interactions', 'Codex', 'XAI', 'Meta']) {
+        for (const name of ['Gemini', 'Interactions', 'Codex', 'XAI', 'Meta', 'Claude', 'OpenAI']) {
             const page = readFileSync(new URL(`../src/pages/AiProviders${name}EditPage.tsx`, import.meta.url), 'utf8')
-            expect(page).toContain('requestScopedErrors: form.requestScopedErrors')
-            expect(page).toContain('getRequestScopedErrorsValidationKey(')
-        }
-        for (const name of ['Claude', 'OpenAI']) {
-            const layout = readFileSync(
-                new URL(`../src/pages/AiProviders${name}EditLayout.tsx`, import.meta.url),
-                'utf8'
-            )
-            const page = readFileSync(new URL(`../src/pages/AiProviders${name}EditPage.tsx`, import.meta.url), 'utf8')
-            expect(layout).toContain('requestScopedErrors: form.requestScopedErrors')
-            expect(layout).toContain('getRequestScopedErrorsValidationKey(')
+            const owner =
+                name === 'Claude' || name === 'OpenAI'
+                    ? readFileSync(new URL(`../src/pages/AiProviders${name}EditLayout.tsx`, import.meta.url), 'utf8')
+                    : page
+            expect(owner).toContain('requestScopedErrors: form.requestScopedErrors')
+            expect(owner).toContain('getRequestScopedErrorsValidationKey(')
             if (name === 'Claude') {
                 expect(page).toContain('<ProviderConnectionFields')
                 expect(page).not.toContain('supportsErrorRules={false}')
                 expect(page).not.toContain('<RequestScopedErrorsField')
-            } else {
+            } else if (name === 'OpenAI') {
                 expect(page).toContain('<RequestScopedErrorsField')
             }
         }
@@ -454,11 +444,12 @@ describe('provider request-scoped error rules', () => {
         expect(vertex).toContain('<ProviderConnectionFields')
         expect(vertex).toContain('requestScopedErrors: form.requestScopedErrors')
         expect(vertex).not.toContain('supportsErrorRules={false}')
-        for (const locale of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
-            const strings = translations[locale].ai_providers
-            expect(strings.error_rules_title).toBeTruthy()
-            expect(strings.error_rules_invalid_status).toBeTruthy()
-        }
+    })
+
+    test.each(['en', 'ru', 'zh-CN', 'zh-TW'] as const)('provides request error rule messages in %s', locale => {
+        const strings = translations[locale].ai_providers
+        expect(strings.error_rules_title).toBeTruthy()
+        expect(strings.error_rules_invalid_status).toBeTruthy()
     })
 
     test('Meta retains rules on POST and explicit clearing on PATCH', async () => {
@@ -571,14 +562,15 @@ describe('provider-specific request behavior', () => {
         expect(page).toContain('checked={Boolean(form.supportPromptCacheKey)}')
     })
 
-    test('labels all supported behavior switches in the four shipped languages', () => {
-        const keys = ['codex_alpha_search', 'claude_rebuild_system_messages', 'openai_prompt_cache_key'] as const
-        for (const locale of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
-            const strings = translations[locale].ai_providers
-            for (const key of keys) {
-                expect(strings[`${key}_label`]).toBeTruthy()
-                expect(strings[`${key}_hint`]).toBeTruthy()
-            }
+    test.each(['en', 'ru', 'zh-CN', 'zh-TW'] as const)('labels all supported behavior switches in %s', locale => {
+        const strings = translations[locale].ai_providers
+        for (const key of [
+            'codex_alpha_search',
+            'claude_rebuild_system_messages',
+            'openai_prompt_cache_key',
+        ] as const) {
+            expect(strings[`${key}_label`]).toBeTruthy()
+            expect(strings[`${key}_hint`]).toBeTruthy()
         }
     })
 })

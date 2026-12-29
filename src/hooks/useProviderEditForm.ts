@@ -312,12 +312,11 @@ export function useProviderEditForm<TForm extends BaseFormState, TConfig extends
 
     // ---- Unsaved changes guard ----
 
-    const isEditorReady = !resolvedLoading && !saving && !invalidIndexParam && !invalidIndex
+    const isEditorReady = !(resolvedLoading || saving) && !(invalidIndexParam || invalidIndex)
     const canSave =
         isEditorReady &&
         !disableControls &&
-        !getCredentialRetryValidationKey(form.requestRetry) &&
-        !getModelEntriesValidationKey(form.modelEntries)
+        !(getCredentialRetryValidationKey(form.requestRetry) || getModelEntriesValidationKey(form.modelEntries))
     const canGuard = isDirty && isEditorReady
 
     const { allowNextNavigation } = useUnsavedChangesGuard({
@@ -341,24 +340,24 @@ export function useProviderEditForm<TForm extends BaseFormState, TConfig extends
         }
 
         const original = editIndex === null ? undefined : configs[editIndex]
-        if (config.validateBeforeSave) {
-            const validationError = config.validateBeforeSave(form, original)
-            if (validationError) {
-                showNotification(t(validationError), 'error')
-                return
-            }
+        const validationError = config.validateBeforeSave?.(form, original)
+        if (validationError) {
+            showNotification(t(validationError), 'error')
+            return
         }
 
+        const reportFailure = (message: string) => {
+            setError(message)
+            showNotification(`${t('notification.update_failed')}: ${message}`, 'error')
+        }
+        if (editIndex !== null && !original) {
+            reportFailure(t('common.invalid_provider_index'))
+            return
+        }
         setSaving(true)
         setError('')
         try {
             const payload = config.formToPayload(form)
-            if (editIndex !== null && !original) {
-                const message = t('common.invalid_provider_index')
-                setError(message)
-                showNotification(`${t('notification.update_failed')}: ${message}`, 'error')
-                return
-            }
 
             const nextList =
                 editIndex !== null && original
@@ -378,12 +377,9 @@ export function useProviderEditForm<TForm extends BaseFormState, TConfig extends
             setBaselineSignature(config.buildSignature(form))
             handleBack()
         } catch (err: unknown) {
-            if (!isCurrent()) {
-                return
+            if (isCurrent()) {
+                reportFailure(err instanceof Error ? err.message : '')
             }
-            const message = err instanceof Error ? err.message : ''
-            setError(message)
-            showNotification(`${t('notification.update_failed')}: ${message}`, 'error')
         } finally {
             if (isCurrent()) {
                 setSaving(false)

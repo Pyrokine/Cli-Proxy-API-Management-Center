@@ -13,6 +13,8 @@ export interface ModelThinking {
     [key: string]: unknown
 }
 
+export type OpenAIAPIFormat = 'chat' | 'responses'
+
 export interface ModelAlias {
     name: string
     alias?: string
@@ -24,6 +26,7 @@ export interface ModelAlias {
     forceMapping?: boolean
     isCompat?: boolean
     supportConfigurationUpdate?: boolean
+    apiFormat?: OpenAIAPIFormat
     useMaxCompletionTokens?: boolean
     image?: boolean
     inputModalities?: string[]
@@ -93,6 +96,7 @@ export interface ProviderKeyConfig extends CredentialOverrides {
     prefix?: string
     baseUrl?: string
     websockets?: boolean
+    httpToWebsockets?: boolean
     alphaSearch?: boolean
     interactions?: boolean
     openAPI?: boolean
@@ -120,6 +124,7 @@ export interface OpenAIProviderConfig extends CredentialOverrides {
     priority?: number
     testModel?: string
     disabled?: boolean
+    apiFormat?: OpenAIAPIFormat
     supportPromptCacheKey?: boolean
     authIndex?: string
 

@@ -687,49 +687,45 @@ describe('visible metric and log guidance: R-593 R-658 R-613', () => {
     )
 })
 
-describe('metadata Select consumers: R-221', () => {
-    function modelSelectors(entry: ModelEntry, provider = 'xai', disabled = false) {
-        let updated: ModelEntry[] = []
-        const Component = sourceCallback<(props: Record<string, unknown>) => ReactElement>(
-            modelFile,
-            'ModelInputList',
-            {
-                React,
-                Fragment: React.Fragment,
-                useTranslation: () => ({ t: translate }),
-                useState: (initial: unknown) => [initial, noop],
-                useRef: (initial: unknown) => ({ current: initial }),
-                useEffect: noop,
-                useLayoutEffect: noop,
-                usePageViewport: () => ({ viewportRef: { current: null }, viewportProps: {}, rememberPage: noop }),
-                MODEL_PAGE_SIZE: sourceInitializer(modelFile, 'MODEL_PAGE_SIZE', {}),
-                styles,
-                Button,
-                Input,
-                Pagination,
-                IconX: () => null,
-                Select,
-                THINKING_BOOLEAN_FIELDS: sourceInitializer(modelFile, 'THINKING_BOOLEAN_FIELDS', {}),
-                ADVANCED_BOOLEAN_FIELDS: sourceInitializer(modelFile, 'ADVANCED_BOOLEAN_FIELDS', {}),
-                normalizeModelThinking,
-                getModelEntriesValidationKey,
-                parseThinkingLevelsInput,
-                updateModelNumericField,
-            }
-        )
-        const tree = Component({
-            entries: [entry, { name: 'untouched', alias: '' }],
-            onChange: (value: ModelEntry[]) => {
-                updated = value
-            },
-            provider,
-            metadataEditing: true,
-            disabled,
-        })
-        const selectors = elements(tree).filter(element => element.type === Select)
-        return { tree, selectors, updated: () => updated }
-    }
+function modelSelectors(entry: ModelEntry, provider = 'xai', disabled = false) {
+    let updated: ModelEntry[] = []
+    const renderList = sourceCallback<(props: Record<string, unknown>) => ReactElement>(modelFile, 'ModelInputList', {
+        React,
+        Fragment: React.Fragment,
+        useTranslation: () => ({ t: translate }),
+        useState: (initial: unknown) => [initial, noop],
+        useRef: (initial: unknown) => ({ current: initial }),
+        useEffect: noop,
+        useLayoutEffect: noop,
+        usePageViewport: () => ({ viewportRef: { current: null }, viewportProps: {}, rememberPage: noop }),
+        MODEL_PAGE_SIZE: sourceInitializer(modelFile, 'MODEL_PAGE_SIZE', {}),
+        styles,
+        Button,
+        Input,
+        Pagination,
+        IconX: () => null,
+        Select,
+        THINKING_BOOLEAN_FIELDS: sourceInitializer(modelFile, 'THINKING_BOOLEAN_FIELDS', {}),
+        ADVANCED_BOOLEAN_FIELDS: sourceInitializer(modelFile, 'ADVANCED_BOOLEAN_FIELDS', {}),
+        normalizeModelThinking,
+        getModelEntriesValidationKey,
+        parseThinkingLevelsInput,
+        updateModelNumericField,
+    })
+    const tree = renderList({
+        entries: [entry, { name: 'untouched', alias: '' }],
+        onChange: (value: ModelEntry[]) => {
+            updated = value
+        },
+        provider,
+        metadataEditing: true,
+        disabled,
+    })
+    const selectors = elements(tree).filter(element => element.type === Select)
+    return { tree, selectors, updated: () => updated }
+}
 
+describe('metadata Select consumers: R-221', () => {
     test(
         'all three templates use shared Select with accessible names, ' +
             'disabled state and exact thinking-mode transitions',
@@ -742,7 +738,11 @@ describe('metadata Select consumers: R-221', () => {
                 thinkingMaxDraft: '9',
                 preserveImportedThinkingRange: true,
             }
-            for (const mode of ['inherit', 'empty', 'override']) {
+            for (const [mode, expected] of [
+                ['inherit', undefined],
+                ['empty', {}],
+                ['override', { min: 2, max: 9 }],
+            ] as const) {
                 const rendered = modelSelectors(original)
                 expect(elements(rendered.tree).some(element => element.type === 'select')).toBe(false)
                 const select = rendered.selectors.find(
@@ -751,9 +751,7 @@ describe('metadata Select consumers: R-221', () => {
                 expect(select).toBeDefined()
                 ;(select.props.onChange as (value: string) => void)(mode)
                 const [entry, untouched] = rendered.updated()
-                expect(entry.thinking).toEqual(
-                    mode === 'inherit' ? undefined : mode === 'empty' ? {} : { min: 2, max: 9 }
-                )
+                expect(entry.thinking).toEqual(expected)
                 expect(entry.thinkingMinDraft).toBeUndefined()
                 expect(entry.thinkingMaxDraft).toBeUndefined()
                 expect(untouched).toEqual({ name: 'untouched', alias: '' })

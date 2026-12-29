@@ -4778,6 +4778,14 @@ export default {
     channels_tools: {
         provider: 'Limit to provider',
         provider_hint: 'Provider ID or compatible channel name. Leave blank for all providers.',
+        protocol: 'Upstream text protocol',
+        protocol_hint:
+            'Chat Completions is the default. Individual models can override it. ' +
+            'Images and compaction keep their own endpoints.',
+        model_protocol: 'Model protocol',
+        inherit: 'Use channel setting',
+        responses_probe: 'Send a short text request to /responses using the selected model.',
+        text_only: 'Select a model that returns text. Use the image endpoints for generation and editing.',
         added: 'Models available to add and reasoning levels',
         absent: 'Models and aliases missing from this response (kept in your configuration)',
         retiring: 'Retirement dates reported by the provider',

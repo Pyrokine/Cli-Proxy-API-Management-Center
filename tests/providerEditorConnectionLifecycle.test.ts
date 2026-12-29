@@ -138,12 +138,14 @@ describe('provider editor connection lifecycle', () => {
                 })
                 const pending = Promise.withResolvers<unknown[]>()
                 const loadConfigs = mock(() => pending.promise)
-                const setConfigs = mock()
-                const setLoading = mock()
-                const setSaving = mock()
-                const setError = mock()
-                const setConfigGeneration = mock()
-                const setLoadedSource = mock()
+                const writes = {
+                    setConfigs: mock(),
+                    setLoading: mock(),
+                    setSaving: mock(),
+                    setError: mock(),
+                    setConfigGeneration: mock(),
+                    setLoadedSource: mock(),
+                }
                 const showNotification = mock()
                 const scope = {
                     isCurrent,
@@ -151,12 +153,7 @@ describe('provider editor connection lifecycle', () => {
                     editIndex: null,
                     t,
                     loadConfigs,
-                    setConfigs,
-                    setLoading,
-                    setSaving,
-                    setError,
-                    setConfigGeneration,
-                    setLoadedSource,
+                    ...writes,
                     showNotification,
                     setStoredForm: mock(),
                     setBaselineSignature: mock(),
@@ -169,9 +166,9 @@ describe('provider editor connection lifecycle', () => {
                 const cleanup = effect()
                 await flush()
                 expect(loadConfigs).toHaveBeenCalledTimes(1)
-                expect(setSaving).not.toHaveBeenCalled()
-                for (const fn of [setConfigs, setLoading, setSaving, setError, setConfigGeneration, setLoadedSource]) {
-                    fn.mockClear()
+                expect(writes.setSaving).not.toHaveBeenCalled()
+                for (const write of Object.values(writes)) {
+                    write.mockClear()
                 }
                 generation = 2
                 if (outcome === 'success') {
@@ -180,12 +177,9 @@ describe('provider editor connection lifecycle', () => {
                     pending.reject(new Error('old source failure'))
                 }
                 await flush()
-                expect(setConfigs).not.toHaveBeenCalled()
-                expect(setLoading).not.toHaveBeenCalled()
-                expect(setSaving).not.toHaveBeenCalled()
-                expect(setError).not.toHaveBeenCalled()
-                expect(setConfigGeneration).not.toHaveBeenCalled()
-                expect(setLoadedSource).not.toHaveBeenCalled()
+                for (const write of Object.values(writes)) {
+                    expect(write).not.toHaveBeenCalled()
+                }
                 expect(showNotification).not.toHaveBeenCalled()
                 cleanup()
             })
@@ -348,9 +342,14 @@ describe('provider editor connection lifecycle', () => {
         await handle()
         expect(onSave).toHaveBeenCalledTimes(1)
     })
+})
 
-    for (const provider of ['generic', 'claude', 'openai'] as const) {
-        const providerRoute = provider === 'generic' ? 'codex' : provider
+describe('provider saves after navigation', () => {
+    for (const [provider, providerRoute, file] of [
+        ['generic', 'codex', formFile],
+        ['claude', 'claude', 'pages/AiProvidersClaudeEditLayout.tsx'],
+        ['openai', 'openai', 'pages/AiProvidersOpenAIEditLayout.tsx'],
+    ] as const) {
         for (const edit of [false, true]) {
             const operation = edit ? 'edit' : 'create'
             const route = `/credentials/${providerRoute}/${edit ? '0' : 'new'}`
@@ -369,13 +368,14 @@ describe('provider editor connection lifecycle', () => {
                         const write = mock(() => pending.promise)
                         const reload = mock(async () => [])
                         const showNotification = mock()
-                        const setConfigs = mock()
                         const setSaving = mock()
-                        const setError = mock()
-                        const updateConfigValue = mock()
-                        const allowNextNavigation = mock()
-                        const updateBaselineSignature = mock()
-                        const handleBack = mock()
+                        const onSuccess = {
+                            setConfigs: mock(),
+                            updateConfigValue: mock(),
+                            allowNextNavigation: mock(),
+                            updateBaselineSignature: mock(),
+                            handleBack: mock(),
+                        }
                         const form = {
                             apiKey: 'fixture-key',
                             authIndex: 'fixture-auth',
@@ -394,19 +394,19 @@ describe('provider editor connection lifecycle', () => {
                             testModel: '',
                             editIndex: edit ? 0 : null,
                             configs,
-                            setConfigs,
+                            setConfigs: onSuccess.setConfigs,
                             setSaving,
-                            allowNextNavigation,
-                            updateBaselineSignature,
-                            handleBack,
+                            allowNextNavigation: onSuccess.allowNextNavigation,
+                            updateBaselineSignature: onSuccess.updateBaselineSignature,
+                            handleBack: onSuccess.handleBack,
                         }
                         const scope = {
                             ...context,
                             showNotification,
                             t,
-                            updateConfigValue,
-                            setError,
-                            setBaselineSignature: updateBaselineSignature,
+                            updateConfigValue: onSuccess.updateConfigValue,
+                            setError: mock(),
+                            setBaselineSignature: onSuccess.updateBaselineSignature,
                             canSave: true,
                             getCredentialWeightValidationKey: () => undefined,
                             getCredentialRetryValidationKey: () => undefined,
@@ -421,7 +421,7 @@ describe('provider editor connection lifecycle', () => {
                             buildClaudeSignature: () => 'signature',
                             buildOpenAISignature: () => 'signature',
                             getErrorMessage: (error: unknown) => (error instanceof Error ? error.message : ''),
-                            configHelpers: { updateConfigValue },
+                            configHelpers: { updateConfigValue: onSuccess.updateConfigValue },
                             config: {
                                 configKey: 'codex-api-key',
                                 formToPayload: () => form,
@@ -440,12 +440,6 @@ describe('provider editor connection lifecycle', () => {
                                 getOpenAIProviders: reload,
                             },
                         }
-                        const file =
-                            provider === 'generic'
-                                ? formFile
-                                : provider === 'claude'
-                                  ? 'pages/AiProvidersClaudeEditLayout.tsx'
-                                  : 'pages/AiProvidersOpenAIEditLayout.tsx'
                         const save = sourceCallback<(ctx?: typeof context) => Promise<void>>(
                             file,
                             provider === 'generic' ? 'handleSave' : 'onSave',
@@ -466,18 +460,16 @@ describe('provider editor connection lifecycle', () => {
                             await work
                             expect(reload).not.toHaveBeenCalled()
                             if (!leave && outcome === 'success') {
-                                expect(setConfigs).toHaveBeenCalledWith(saved)
-                                expect(updateConfigValue.mock.calls[0]?.[1]).toBe(saved)
-                                expect(allowNextNavigation).toHaveBeenCalledTimes(1)
-                                expect(updateBaselineSignature).toHaveBeenCalledWith('signature')
-                                expect(handleBack).toHaveBeenCalledTimes(1)
+                                expect(onSuccess.setConfigs).toHaveBeenCalledWith(saved)
+                                expect(onSuccess.updateConfigValue.mock.calls[0]?.[1]).toBe(saved)
+                                expect(onSuccess.allowNextNavigation).toHaveBeenCalledTimes(1)
+                                expect(onSuccess.updateBaselineSignature).toHaveBeenCalledWith('signature')
+                                expect(onSuccess.handleBack).toHaveBeenCalledTimes(1)
                                 expect(showNotification.mock.calls[0]?.[1]).toBe('success')
                             } else {
-                                expect(setConfigs).not.toHaveBeenCalled()
-                                expect(updateConfigValue).not.toHaveBeenCalled()
-                                expect(allowNextNavigation).not.toHaveBeenCalled()
-                                expect(updateBaselineSignature).not.toHaveBeenCalled()
-                                expect(handleBack).not.toHaveBeenCalled()
+                                for (const publish of Object.values(onSuccess)) {
+                                    expect(publish).not.toHaveBeenCalled()
+                                }
                                 if (leave) {
                                     expect(showNotification).not.toHaveBeenCalled()
                                 } else {

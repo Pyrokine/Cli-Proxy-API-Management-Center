@@ -84,7 +84,7 @@ export function AiProvidersVertexEditPage() {
         createConfig: config => providersApi.createVertexConfig(config),
         updateConfig: (index, config, original) => providersApi.patchVertexConfig(index, config, original),
         validateBeforeSave: form =>
-            !form.apiKey.trim() ? 'ai_providers.api_key_required' : getCredentialWeightValidationKey(form.weight),
+            form.apiKey.trim() ? getCredentialWeightValidationKey(form.weight) : 'ai_providers.api_key_required',
         i18n: {
             editTitle: 'ai_providers.vertex_edit_modal_title',
             addTitle: 'ai_providers.vertex_add_modal_title',

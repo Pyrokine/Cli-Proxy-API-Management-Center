@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { IconEye, IconEyeOff } from '@/components/ui/icons'
 import { Input } from '@/components/ui/Input'
 import { getModelEntriesValidationKey } from '@/components/ui/modelInputListUtils'
+import { Select } from '@/components/ui/Select'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { useEdgeSwipeBack } from '@/hooks/useEdgeSwipeBack'
 import { useEscapeKey } from '@/hooks/useEscapeKey'
@@ -89,10 +90,13 @@ export function AiProvidersOpenAIEditPage() {
     )
 
     const resolvedTestModel = availableModels.includes(testModel) ? testModel : (availableModels[0] ?? '')
-    const tokenLimitField = form.modelEntries.find(entry => entry.name.trim() === resolvedTestModel)
-        ?.useMaxCompletionTokens
-        ? 'max_completion_tokens'
-        : 'max_tokens'
+    const tokenLimitField = (() => {
+        const entry = form.modelEntries.find(model => model.name.trim() === resolvedTestModel)
+        if ((entry?.apiFormat ?? form.apiFormat) === 'responses') {
+            return 'max_output_tokens'
+        }
+        return entry?.useMaxCompletionTokens ? 'max_completion_tokens' : 'max_tokens'
+    })()
 
     const connectivityConfigSignature = useMemo(
         () =>
@@ -148,16 +152,12 @@ export function AiProvidersOpenAIEditPage() {
         setTestStatus,
     ])
 
+    const controlsDisabled = saving || disableControls || isTesting
+    const invalidTarget = invalidIndexParam || invalidIndex
     const canSave =
-        !disableControls &&
-        !loading &&
-        !saving &&
-        !invalidIndexParam &&
-        !invalidIndex &&
-        !isTesting &&
+        !(controlsDisabled || loading || invalidTarget) &&
         !getCredentialRetryValidationKey(form.requestRetry) &&
         !getModelEntriesValidationKey(form.modelEntries)
-    const controlsDisabled = saving || disableControls || isTesting
 
     const openOpenaiModelDiscovery = () => {
         const baseUrl = form.baseUrl.trim()
@@ -176,14 +176,26 @@ export function AiProvidersOpenAIEditPage() {
         }
 
         const baseUrl = form.baseUrl.trim()
-        const endpoint = baseUrl ? buildOpenAIChatCompletionsEndpoint(baseUrl) : ''
-        if (!endpoint || !resolvedTestModel) {
-            const message = t(
-                !endpoint ? 'notification.openai_test_url_required' : 'notification.openai_test_model_required'
-            )
+        const responses = tokenLimitField === 'max_output_tokens'
+        const reportError = (message: string) => {
             setTestStatus('error')
             setTestMessage(message)
             showNotification(message, 'error')
+        }
+        if (!baseUrl) {
+            reportError(t('notification.openai_test_url_required'))
+            return
+        }
+        const endpoint = responses
+            ? modelsApi.buildV1ModelsEndpoint(baseUrl).replace(/\/models$/i, '/responses')
+            : buildOpenAIChatCompletionsEndpoint(baseUrl)
+        if (!endpoint) {
+            reportError(t('notification.openai_test_url_required'))
+            return
+        }
+        if (!resolvedTestModel) {
+            const hasModel = form.modelEntries?.some(model => model.name.trim())
+            reportError(t(hasModel ? 'channels_tools.text_only' : 'notification.openai_test_model_required'))
             return
         }
 
@@ -191,10 +203,7 @@ export function AiProvidersOpenAIEditPage() {
         try {
             headerObject = buildHeaderObject(form.headers)
         } catch (err: unknown) {
-            const message = `${t('ai_providers.openai_test_failed')}: ${getErrorMessage(err)}`
-            setTestStatus('error')
-            setTestMessage(message)
-            showNotification(message, 'error')
+            reportError(`${t('ai_providers.openai_test_failed')}: ${getErrorMessage(err)}`)
             return
         }
 
@@ -203,10 +212,7 @@ export function AiProvidersOpenAIEditPage() {
             ? form.apiKeyEntries.map((_, index) => index)
             : [keyIndex ?? form.apiKeyEntries.findIndex(entry => entry.apiKey?.trim() || entry.authIndex?.trim())]
         if (!indices.length) {
-            const message = t('notification.openai_test_key_required')
-            setTestStatus('error')
-            setTestMessage(message)
-            showNotification(message, 'error')
+            reportError(t('notification.openai_test_key_required'))
             return
         }
 
@@ -263,11 +269,21 @@ export function AiProvidersOpenAIEditPage() {
                                     method: 'POST',
                                     url: endpoint,
                                     header: { 'Content-Type': 'application/json', ...preparedAuth.headers },
-                                    data: JSON.stringify({
-                                        model: resolvedTestModel,
-                                        messages: [{ role: 'user', content: 'Hi' }],
-                                        [limitField]: 8,
-                                    }),
+                                    data: JSON.stringify(
+                                        responses
+                                            ? {
+                                                  model: resolvedTestModel,
+                                                  input: 'Hi',
+                                                  stream: false,
+                                                  store: false,
+                                                  max_output_tokens: 16,
+                                              }
+                                            : {
+                                                  model: resolvedTestModel,
+                                                  messages: [{ role: 'user', content: 'Hi' }],
+                                                  [limitField]: 8,
+                                              }
+                                    ),
                                     proxyUrl,
                                     authIndex,
                                     draftToken: preparedAuth.draftToken,
@@ -277,10 +293,10 @@ export function AiProvidersOpenAIEditPage() {
                         const startedAt = performance.now()
                         let result = await sendProbe(tokenLimitField, OPENAI_TEST_TIMEOUT_MS)
                         const remainingTimeout = OPENAI_TEST_TIMEOUT_MS - Math.ceil(performance.now() - startedAt)
+                        const canRetry =
+                            tokenLimitField === 'max_tokens' && result.statusCode === 400 && remainingTimeout > 0
                         const adaptTokenLimit =
-                            tokenLimitField === 'max_tokens' &&
-                            result.statusCode === 400 &&
-                            remainingTimeout > 0 &&
+                            canRetry &&
                             isCurrentTest() &&
                             /\bmax_tokens\b.*\buse ['"]?max_completion_tokens['"]? instead\b/is.test(
                                 getApiCallErrorMessage(result)
@@ -288,7 +304,16 @@ export function AiProvidersOpenAIEditPage() {
                         if (adaptTokenLimit) {
                             result = await sendProbe('max_completion_tokens', remainingTimeout)
                         }
-                        if (result.statusCode >= 200 && result.statusCode < 300) {
+                        const body = result.body
+                        const response = body && typeof body === 'object' ? body : null
+                        const failed = response && 'error' in response && response.error
+                        const ok = result.statusCode >= 200 && result.statusCode < 300 && !failed
+                        const completed = response && 'status' in response && response.status === 'completed'
+                        const hasOutput = response && 'output' in response && Array.isArray(response.output)
+                        const completeResponse = completed && hasOutput
+                        if (ok && responses && !completeResponse) {
+                            message = t('ai_providers.codex_test_unfinished')
+                        } else if (ok) {
                             status = 'success'
                             message = t('ai_providers.openai_test_success')
                             if (adaptTokenLimit) {
@@ -547,9 +572,9 @@ export function AiProvidersOpenAIEditPage() {
                                 <Button
                                     variant={keyTestStatuses[index]?.status === 'error' ? 'danger' : 'secondary'}
                                     size="sm"
-                                    onClick={() => void runOpenAIConnectivityTest(index)}
+                                    onClick={() => runOpenAIConnectivityTest(index)}
                                     loading={keyTestStatuses[index]?.status === 'loading'}
-                                    disabled={controlsDisabled || isTesting}
+                                    disabled={controlsDisabled}
                                 >
                                     {t('ai_providers.openai_test_single_action')}
                                 </Button>
@@ -563,13 +588,14 @@ export function AiProvidersOpenAIEditPage() {
                                 </Button>
                                 {keyTestStatuses[index]?.message && (
                                     <div
-                                        className={`status-badge ${
-                                            keyTestStatuses[index]?.status === 'error'
-                                                ? 'error'
-                                                : keyTestStatuses[index]?.status === 'success'
-                                                  ? 'success'
-                                                  : 'muted'
-                                        } ${styles.keyTestStatusBadge}`}
+                                        className={[
+                                            'status-badge',
+                                            keyTestStatuses[index]?.status === 'error' ||
+                                            keyTestStatuses[index]?.status === 'success'
+                                                ? keyTestStatuses[index].status
+                                                : 'muted',
+                                            styles.keyTestStatusBadge,
+                                        ].join(' ')}
                                     >
                                         {keyTestStatuses[index]?.message}
                                     </div>
@@ -637,6 +663,23 @@ export function AiProvidersOpenAIEditPage() {
                     disabled={controlsDisabled}
                 />
                 <div className="form-group">
+                    <label htmlFor="openai-api-format">{t('channels_tools.protocol')}</label>
+                    <Select
+                        id="openai-api-format"
+                        ariaLabel={t('channels_tools.protocol')}
+                        value={form.apiFormat ?? 'chat'}
+                        options={[
+                            { value: 'chat', label: 'Chat Completions' },
+                            { value: 'responses', label: 'Responses' },
+                        ]}
+                        onChange={value =>
+                            setForm(prev => ({ ...prev, apiFormat: value === 'responses' ? 'responses' : 'chat' }))
+                        }
+                        disabled={controlsDisabled}
+                    />
+                    <div className="hint">{t('channels_tools.protocol_hint')}</div>
+                </div>
+                <div className="form-group">
                     <ToggleSwitch
                         label={t('ai_providers.openai_disabled_label')}
                         checked={Boolean(form.disabled)}
@@ -681,6 +724,14 @@ export function AiProvidersOpenAIEditPage() {
                 >
                     <ModelTestPanel
                         testModel={resolvedTestModel}
+                        testHint={
+                            !resolvedTestModel && form.modelEntries.some(model => model.name.trim())
+                                ? t('channels_tools.text_only')
+                                : resolvedTestModel && tokenLimitField === 'max_output_tokens'
+                                  ? t('channels_tools.responses_probe')
+                                  : undefined
+                        }
+
                         setTestModel={setTestModel}
                         testStatus={testStatus}
                         setTestStatus={setTestStatus}
@@ -691,7 +742,7 @@ export function AiProvidersOpenAIEditPage() {
                         isTesting={isTesting}
                         disabled={controlsDisabled}
                         i18nPrefix="ai_providers.openai"
-                        onTest={() => void runOpenAIConnectivityTest()}
+                        onTest={() => runOpenAIConnectivityTest()}
                     />
                 </ModelConfigSection>
 

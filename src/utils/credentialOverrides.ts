@@ -41,6 +41,24 @@ export const updateRequestScopedErrorRule = (
     return updated
 }
 
+function validErrorPatterns(rule: RequestScopedErrorRule, previous?: RequestScopedErrorRule, origin?: ErrorRuleOrigin) {
+    const fields = ['match', 'matchRegex'] as const
+    const hasPattern = fields.some(field => rule[field]?.some(value => value.length > 0))
+    const unchanged =
+        previous && fields.every(field => JSON.stringify(rule[field] ?? []) === JSON.stringify(previous[field] ?? []))
+    if (!hasPattern && !unchanged) {
+        return false
+    }
+    return fields.every(field =>
+        (rule[field] ?? []).every((value, index) => {
+            if (value.length) {
+                return true
+            }
+            return previous && (origin ? origin[field]?.[index] : previous[field]?.[index] === '')
+        })
+    )
+}
+
 export const getRequestScopedErrorsValidationKey = (
     rules?: RequestScopedErrorRule[],
     original?: RequestScopedErrorRule[]
@@ -64,26 +82,8 @@ export const getRequestScopedErrorsValidationKey = (
         if (!REQUEST_SCOPED_ERROR_ACTIONS.some(action => action === normalizedAction)) {
             return 'ai_providers.error_rules_invalid_action'
         }
-        if (
-            ![...(rule.match ?? []), ...(rule.matchRegex ?? [])].some(value => value.length > 0) &&
-            !(
-                previous &&
-                JSON.stringify(rule.match ?? []) === JSON.stringify(previous.match ?? []) &&
-                JSON.stringify(rule.matchRegex ?? []) === JSON.stringify(previous.matchRegex ?? [])
-            )
-        ) {
+        if (!validErrorPatterns(rule, previous, origin)) {
             return 'ai_providers.error_rules_invalid_match'
-        }
-        for (const field of ['match', 'matchRegex'] as const) {
-            if (
-                rule[field]?.some(
-                    (value, matchIndex) =>
-                        value.length === 0 &&
-                        !(previous && (origin ? origin[field]?.[matchIndex] : previous[field]?.[matchIndex] === ''))
-                )
-            ) {
-                return 'ai_providers.error_rules_invalid_match'
-            }
         }
     }
     return undefined

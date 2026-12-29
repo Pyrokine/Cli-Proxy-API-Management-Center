@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 type ProviderConnectivityTestStatus = 'idle' | 'loading' | 'success' | 'error'
 
-interface ProviderConnectivityTestSignatureInput {
+interface ConnectivityTestInput {
     authIndex?: string
     apiKey: string
     baseUrl?: string
@@ -29,7 +29,7 @@ interface ProviderConnectivityTestMessages {
     unknownError: string
 }
 
-export function buildProviderConnectivityTestSignature(input: ProviderConnectivityTestSignatureInput): string {
+export function buildProviderConnectivityTestSignature(input: ConnectivityTestInput): string {
     return JSON.stringify({
         authIndex: input.authIndex?.trim() ?? '',
         apiKey: input.apiKey.trim(),
@@ -71,7 +71,7 @@ export function useProviderConnectivityTestModel(
     }
 }
 
-export function useProviderConnectivityTestState(input: ProviderConnectivityTestSignatureInput) {
+export function useProviderConnectivityTestState(input: ConnectivityTestInput) {
     const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const configSignature = JSON.stringify([authGeneration, buildProviderConnectivityTestSignature(input)])
     const showNotification = useNotificationStore(state => state.showNotification)
@@ -139,11 +139,8 @@ export function useProviderConnectivityTestState(input: ProviderConnectivityTest
                 if (!isCurrentTest()) {
                     return
                 }
-                const bodyError =
-                    result.body !== null &&
-                    typeof result.body === 'object' &&
-                    'error' in result.body &&
-                    result.body.error
+                const body = result.body
+                const bodyError = body && typeof body === 'object' && 'error' in body ? body.error : undefined
                 if (result.statusCode < 200 || result.statusCode >= 300 || bodyError) {
                     const detail = getApiCallErrorMessage(result) || messages.unknownError
                     showTestError(`${messages.failed}: ${detail}`)

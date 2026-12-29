@@ -62,7 +62,7 @@ export function AiProvidersXAIEditPage() {
         formToPayload: form => ({
             apiKey: form.apiKey.trim(),
             connectionPool: form.connectionPool,
-            priority: form.priority !== undefined ? Math.trunc(form.priority) : undefined,
+            priority: form.priority === undefined ? undefined : Math.trunc(form.priority),
             weight: form.weight,
             prefix: form.prefix?.trim() || undefined,
             baseUrl: form.baseUrl?.trim() || undefined,

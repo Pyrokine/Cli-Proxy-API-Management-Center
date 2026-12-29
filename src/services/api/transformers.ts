@@ -241,116 +241,37 @@ export const normalizeClaudeFingerprintProfile = (value: unknown): string => {
     return normalized === 'oauth-cli' ? 'claude-code-cli' : normalized
 }
 
-const normalizeProviderKeyConfig = (item: unknown): ProviderKeyConfig | null => {
-    if (item === undefined || item === null) {
-        return null
-    }
-    const record = isRecord(item) ? item : null
-    const apiKey = record?.['api-key'] ?? (typeof item === 'string' ? item : '')
-    const trimmed = String(apiKey || '').trim()
-    if (!trimmed) {
-        return null
-    }
-
-    const config: ProviderKeyConfig = { apiKey: trimmed, ...normalizeProviderKeyBase(record) }
-    if (typeof record?.interactions === 'boolean') {
-        config.interactions = record.interactions
-    }
-    if (typeof record?.openapi === 'boolean') {
-        config.openAPI = record.openapi
-    }
-    const openAPILocation = record?.['openapi-location']
-    if (typeof openAPILocation === 'string' && openAPILocation.trim()) {
-        config.openAPILocation = openAPILocation.trim()
-    }
-    const proxyUrl = record?.['proxy-url']
-    const websockets = normalizeBoolean(record?.websockets)
-    if (websockets !== undefined) {
-        config.websockets = websockets
-    }
-    const alphaSearch = normalizeBoolean(record?.['alpha-search'])
-    if (alphaSearch !== undefined) {
-        config.alphaSearch = alphaSearch
-    }
-    const disableCodexCloaking = normalizeBoolean(record?.['disable-codex-cloaking'])
-    if (disableCodexCloaking !== undefined) {
-        config.disableCodexCloaking = disableCodexCloaking
-    }
-    const rebuildMidSystemMessage = normalizeBoolean(record?.['rebuild-mid-system-message'])
-    if (rebuildMidSystemMessage !== undefined) {
-        config.rebuildMidSystemMessage = rebuildMidSystemMessage
-    }
-    if (typeof record?.['native-tool-search'] === 'boolean') {
-        config.nativeToolSearch = record['native-tool-search']
-    }
-    if (proxyUrl) {
-        config.proxyUrl = String(proxyUrl)
-    }
-    const headers = normalizeHeaders(record?.headers)
-    if (headers) {
-        config.headers = headers
-    }
-    const models = normalizeModelAliases(record?.models)
-    if (models.length) {
-        config.models = models
-    }
-    const excludedModels = normalizeExcludedModels(record?.['excluded-models'])
-    if (excludedModels.length) {
-        config.excludedModels = excludedModels
-    }
-
-    if (record && Object.prototype.hasOwnProperty.call(record, 'fingerprint-profile')) {
-        config.fingerprintProfile = normalizeClaudeFingerprintProfile(record['fingerprint-profile'])
-    }
-
-    const cloakRaw = record?.cloak
-    if (isRecord(cloakRaw)) {
-        const additionalFields = Object.fromEntries(
-            Object.entries(cloakRaw).filter(
-                ([key]) => !['mode', 'strict-mode', 'cache-user-id', 'sensitive-words'].includes(key)
-            )
+function normalizeCloak(cloakRaw: Record<string, unknown>): CloakConfig | undefined {
+    const additionalFields = Object.fromEntries(
+        Object.entries(cloakRaw).filter(
+            ([key]) => !['mode', 'strict-mode', 'cache-user-id', 'sensitive-words'].includes(key)
         )
-        const cloak: CloakConfig = Object.keys(additionalFields).length ? { additionalFields } : {}
-        const mode = cloakRaw.mode
-        if (typeof mode === 'string' && mode.trim()) {
-            cloak.mode = mode.trim()
-        }
-        const strictMode = normalizeBoolean(cloakRaw['strict-mode'])
-        if (strictMode !== undefined) {
-            cloak.strictMode = strictMode
-        }
-        if (Object.prototype.hasOwnProperty.call(cloakRaw, 'cache-user-id')) {
-            const value = cloakRaw['cache-user-id']
-            if (value === null) {
-                cloak.cacheUserId = null
-            } else {
-                const enabled = normalizeBoolean(value)
-                if (enabled !== undefined) {
-                    cloak.cacheUserId = enabled
-                }
-            }
-        }
-        const sensitiveWords = normalizeExcludedModels(cloakRaw['sensitive-words'])
-        if (sensitiveWords.length) {
-            cloak.sensitiveWords = sensitiveWords
-        }
-        if (Object.keys(cloak).length) {
-            config.cloak = cloak
+    )
+    const cloak: CloakConfig = Object.keys(additionalFields).length ? { additionalFields } : {}
+    const mode = cloakRaw.mode
+    if (typeof mode === 'string' && mode.trim()) {
+        cloak.mode = mode.trim()
+    }
+    const strictMode = normalizeBoolean(cloakRaw['strict-mode'])
+    if (strictMode !== undefined) {
+        cloak.strictMode = strictMode
+    }
+    if (Object.prototype.hasOwnProperty.call(cloakRaw, 'cache-user-id')) {
+        const value = cloakRaw['cache-user-id']
+        if (value === null || typeof value === 'boolean') {
+            cloak.cacheUserId = value
         }
     }
-
-    return config
+    const sensitiveWords = normalizeExcludedModels(cloakRaw['sensitive-words'])
+    if (sensitiveWords.length) {
+        cloak.sensitiveWords = sensitiveWords
+    }
+    return Object.keys(cloak).length ? cloak : undefined
 }
 
 const normalizeGeminiKeyConfig = (item: unknown): GeminiKeyConfig | null => {
-    if (item === undefined || item === null) {
-        return null
-    }
     const record = isRecord(item) ? item : null
-    let apiKey = record?.['api-key']
-    if (!apiKey && typeof item === 'string') {
-        apiKey = item
-    }
+    const apiKey = record?.['api-key'] ?? (typeof item === 'string' ? item : '')
     const trimmed = String(apiKey || '').trim()
     if (!trimmed) {
         return null
@@ -361,19 +282,66 @@ const normalizeGeminiKeyConfig = (item: unknown): GeminiKeyConfig | null => {
     if (proxyUrl) {
         config.proxyUrl = String(proxyUrl)
     }
-    const models = normalizeModelAliases(record?.models)
-    if (models.length) {
-        config.models = models
-    }
     const headers = normalizeHeaders(record?.headers)
     if (headers) {
         config.headers = headers
+    }
+    const models = normalizeModelAliases(record?.models)
+    if (models.length) {
+        config.models = models
     }
     const excludedModels = normalizeExcludedModels(record?.['excluded-models'])
     if (excludedModels.length) {
         config.excludedModels = excludedModels
     }
     return config
+}
+
+const normalizeProviderKeyConfig = (item: unknown): ProviderKeyConfig | null => {
+    const config: ProviderKeyConfig | null = normalizeGeminiKeyConfig(item)
+    if (!config || !isRecord(item)) {
+        return config
+    }
+    const flags = {
+        interactions: 'interactions',
+        openAPI: 'openapi',
+        websockets: 'websockets',
+        httpToWebsockets: 'http-to-websockets',
+        alphaSearch: 'alpha-search',
+        disableCodexCloaking: 'disable-codex-cloaking',
+        rebuildMidSystemMessage: 'rebuild-mid-system-message',
+        nativeToolSearch: 'native-tool-search',
+    } as const
+    for (const field of Object.keys(flags) as Array<keyof typeof flags>) {
+        const value = item[flags[field]]
+        if (typeof value === 'boolean') {
+            config[field] = value
+        }
+    }
+    const location = item['openapi-location']
+    if (typeof location === 'string' && location.trim()) {
+        config.openAPILocation = location.trim()
+    }
+    if (Object.prototype.hasOwnProperty.call(item, 'fingerprint-profile')) {
+        config.fingerprintProfile = normalizeClaudeFingerprintProfile(item['fingerprint-profile'])
+    }
+    const cloak = isRecord(item.cloak) ? normalizeCloak(item.cloak) : undefined
+    if (cloak) {
+        config.cloak = cloak
+    }
+    return config
+}
+
+function readProviderApiKeys(provider: Record<string, unknown>): ApiKeyEntry[] {
+    const entries = provider['api-key-entries']
+    const keys = provider['api-keys']
+    if (Array.isArray(entries)) {
+        return entries.map(normalizeApiKeyEntry).filter(entry => entry !== null)
+    }
+    if (Array.isArray(keys)) {
+        return keys.map(key => normalizeApiKeyEntry({ 'api-key': key })).filter(entry => entry !== null)
+    }
+    return []
 }
 
 const normalizeOpenAIProvider = (provider: unknown): OpenAIProviderConfig | null => {
@@ -386,15 +354,6 @@ const normalizeOpenAIProvider = (provider: unknown): OpenAIProviderConfig | null
         return null
     }
 
-    let apiKeyEntries: ApiKeyEntry[] = []
-    if (Array.isArray(provider['api-key-entries'])) {
-        apiKeyEntries = provider['api-key-entries'].map(normalizeApiKeyEntry).filter(Boolean) as ApiKeyEntry[]
-    } else if (Array.isArray(provider['api-keys'])) {
-        apiKeyEntries = provider['api-keys']
-            .map(key => normalizeApiKeyEntry({ 'api-key': key }))
-            .filter(Boolean) as ApiKeyEntry[]
-    }
-
     const headers = normalizeHeaders(provider.headers)
     const models = normalizeModelAliases(provider.models)
     const priority = provider.priority
@@ -402,48 +361,28 @@ const normalizeOpenAIProvider = (provider: unknown): OpenAIProviderConfig | null
     const disabled = normalizeBoolean(provider.disabled)
     const supportPromptCacheKey = normalizeBoolean(provider['support-prompt-cache-key'])
     const authIndex = provider['auth-index']
-
-    const result: OpenAIProviderConfig = {
+    const requestScopedErrors = normalizeRequestScopedErrors(provider['request-scoped-errors'])
+    const prefix = normalizePrefix(provider.prefix)
+    const normalizedIndex =
+        typeof authIndex === 'string' || typeof authIndex === 'number' ? String(authIndex).trim() : ''
+    const format = provider['api-format']
+    return {
         ...normalizeCredentialOverrides(provider),
         name: String(name),
         baseUrl: String(baseUrl),
-        apiKeyEntries,
+        apiKeyEntries: readProviderApiKeys(provider),
         ...(provider['connection-pool'] != null && { connectionPool: provider['connection-pool'] }),
+        ...(requestScopedErrors !== undefined && { requestScopedErrors }),
+        ...(prefix && { prefix }),
+        ...(headers && { headers }),
+        ...(models.length > 0 && { models }),
+        ...(priority !== undefined && { priority: Number(priority) }),
+        ...(testModel ? { testModel: String(testModel) } : {}),
+        ...(disabled !== undefined && { disabled }),
+        ...((format === 'responses' || format === 'chat') && { apiFormat: format }),
+        ...(supportPromptCacheKey !== undefined && { supportPromptCacheKey }),
+        ...(normalizedIndex && { authIndex: normalizedIndex }),
     }
-    const requestScopedErrors = normalizeRequestScopedErrors(provider['request-scoped-errors'])
-    if (requestScopedErrors !== undefined) {
-        result.requestScopedErrors = requestScopedErrors
-    }
-
-    const prefix = normalizePrefix(provider.prefix ?? provider['prefix'])
-    if (prefix) {
-        result.prefix = prefix
-    }
-    if (headers) {
-        result.headers = headers
-    }
-    if (models.length) {
-        result.models = models
-    }
-    if (priority !== undefined) {
-        result.priority = Number(priority)
-    }
-    if (testModel) {
-        result.testModel = String(testModel)
-    }
-    if (disabled !== undefined) {
-        result.disabled = disabled
-    }
-    if (supportPromptCacheKey !== undefined) {
-        result.supportPromptCacheKey = supportPromptCacheKey
-    }
-    if (typeof authIndex === 'string' || typeof authIndex === 'number') {
-        const normalizedAuthIndex = String(authIndex).trim()
-        if (normalizedAuthIndex) {
-            result.authIndex = normalizedAuthIndex
-        }
-    }
-    return result
 }
 
 const normalizeOauthExcluded = (payload: unknown): Record<string, string[]> | undefined => {
@@ -607,12 +546,7 @@ const applyConfigAuthIndexes = (config: Config, payload: unknown): void => {
             provider.authIndex = fallbackAuthIndex
         }
         const providerEntryIndexes = Array.isArray(entryIndexes) ? entryIndexes[providerIndex] : undefined
-        provider.apiKeyEntries.forEach((entry, entryIndex) => {
-            const authIndex = authIndexAt(providerEntryIndexes, entryIndex)
-            if (authIndex) {
-                entry.authIndex = authIndex
-            }
-        })
+        applyList(provider.apiKeyEntries, providerEntryIndexes)
     })
 }
 

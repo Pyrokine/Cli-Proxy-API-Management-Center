@@ -59,7 +59,7 @@ export function AiProvidersInteractionsEditPage() {
         formToPayload: form => ({
             apiKey: form.apiKey.trim(),
             connectionPool: form.connectionPool,
-            priority: form.priority !== undefined ? Math.trunc(form.priority) : undefined,
+            priority: form.priority === undefined ? undefined : Math.trunc(form.priority),
             weight: form.weight,
             disableCooling: form.disableCooling,
             requestRetry: form.requestRetry,
@@ -74,10 +74,10 @@ export function AiProvidersInteractionsEditPage() {
         createConfig: config => providersApi.createInteractionsKey(config),
         updateConfig: (index, config, original) => providersApi.patchInteractionsKey(index, config, original),
         validateBeforeSave: (form, original) =>
-            !form.apiKey.trim()
-                ? 'ai_providers.api_key_required'
-                : (getCredentialWeightValidationKey(form.weight) ??
-                  getRequestScopedErrorsValidationKey(form.requestScopedErrors, original?.requestScopedErrors)),
+            form.apiKey.trim()
+                ? (getCredentialWeightValidationKey(form.weight) ??
+                  getRequestScopedErrorsValidationKey(form.requestScopedErrors, original?.requestScopedErrors))
+                : 'ai_providers.api_key_required',
         i18n: {
             editTitle: 'ai_providers.interactions_edit_modal_title',
             addTitle: 'ai_providers.interactions_add_modal_title',
@@ -130,7 +130,9 @@ export function AiProvidersInteractionsEditPage() {
         const hasGeminiKey = hasHeader(customHeaders, 'x-goog-api-key')
         const hasAuthorization = hasHeader(customHeaders, 'authorization')
 
-        if (!apiKey && !authIndex && !hasGeminiKey && !hasAuthorization) {
+        const hasHeaderAuth = hasGeminiKey || hasAuthorization
+        const hasCredentials = apiKey || authIndex || hasHeaderAuth
+        if (!hasCredentials) {
             showTestError(t('ai_providers.interactions_test_key_required'))
             return
         }
@@ -249,7 +251,7 @@ export function AiProvidersInteractionsEditPage() {
                     isTesting={isTesting}
                     disabled={controlsDisabled}
                     i18nPrefix="ai_providers.interactions"
-                    onTest={() => void runInteractionsConnectivityTest()}
+                    onTest={runInteractionsConnectivityTest}
                     allowEmptyModelTest
                 />
             </ProviderModelSection>

@@ -183,21 +183,12 @@ export function AiProvidersClaudeEditLayout() {
                 return
             }
             const { form, editIndex, configs, setConfigs, setSaving, handleBack } = ctx
-            const weightError = getCredentialWeightValidationKey(form.weight)
-            if (weightError) {
-                showNotification(t(weightError), 'error')
-                return
-            }
-
-            const retryError = getCredentialRetryValidationKey(form.requestRetry)
-            if (retryError) {
-                showNotification(t(retryError), 'error')
-                return
-            }
-
-            const modelError = getModelEntriesValidationKey(form.modelEntries)
-            if (modelError) {
-                showNotification(t(modelError), 'error')
+            const validationError =
+                getCredentialWeightValidationKey(form.weight) ??
+                getCredentialRetryValidationKey(form.requestRetry) ??
+                getModelEntriesValidationKey(form.modelEntries)
+            if (validationError) {
+                showNotification(t(validationError), 'error')
                 return
             }
 
@@ -211,7 +202,7 @@ export function AiProvidersClaudeEditLayout() {
             }
 
             const stableIndex =
-                editIndex !== null ? findProviderConfigIndexByAuthIndex(configs, form.authIndex ?? '') : -1
+                editIndex === null ? -1 : findProviderConfigIndexByAuthIndex(configs, form.authIndex ?? '')
             const rulesError = getRequestScopedErrorsValidationKey(
                 form.requestScopedErrors,
                 stableIndex >= 0 ? configs[stableIndex].requestScopedErrors : undefined
@@ -238,7 +229,7 @@ export function AiProvidersClaudeEditLayout() {
                     ...(toolSearchChanged ? { nativeToolSearch: nextToolSearch } : {}),
                     apiKey: form.apiKey.trim(),
                     connectionPool: form.connectionPool,
-                    priority: form.priority !== undefined ? Math.trunc(form.priority) : undefined,
+                    priority: form.priority === undefined ? undefined : Math.trunc(form.priority),
                     weight: form.weight,
                     disableCooling: form.disableCooling,
                     requestRetry: form.requestRetry,
@@ -274,9 +265,7 @@ export function AiProvidersClaudeEditLayout() {
                 }
 
                 showNotification(
-                    editIndex !== null
-                        ? t('notification.claude_config_updated')
-                        : t('notification.claude_config_added'),
+                    t(editIndex === null ? 'notification.claude_config_added' : 'notification.claude_config_updated'),
                     'success'
                 )
                 setConfigs(nextList)
@@ -319,13 +308,9 @@ export function AiProvidersClaudeEditLayout() {
     const originalApiKey = originalConfig?.apiKey.trim() ?? credentialDraft?.originalApiKey ?? ''
     const credentialIdentityAvailable =
         layout.editIndex === null || Boolean(formAuthIndex && originalAuthIndex === formAuthIndex)
-    const apiKeyIsMasked = Boolean(
-        credentialIdentityAvailable &&
-        formAuthIndex &&
-        originalApiKey &&
-        !credentialDraft?.apiKeyEdited &&
-        layout.form.apiKey.trim() === originalApiKey
-    )
+    const keyUnchanged =
+        originalApiKey && !credentialDraft?.apiKeyEdited && layout.form.apiKey.trim() === originalApiKey
+    const apiKeyIsMasked = Boolean(credentialIdentityAvailable && formAuthIndex && keyUnchanged)
     const maskedCredentialHeaderNames = useMemo(() => {
         if (!credentialIdentityAvailable || !formAuthIndex) {
             return []

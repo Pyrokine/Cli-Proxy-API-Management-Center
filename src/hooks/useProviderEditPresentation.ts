@@ -1,3 +1,4 @@
+import { isRecord } from '@/utils/helpers'
 import type { RefObject } from 'react'
 import type { Location } from 'react-router'
 import { useLocation } from 'react-router'
@@ -17,9 +18,6 @@ let fallbackTokenSequence = 0
 const PROVIDER_EDIT_PATH = new RegExp(
     '^/credentials/(?:gemini|interactions|codex|claude|xai|vertex|meta|openai)/' + '(?:new|\\d+)(?:/models)?/?$'
 )
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
 
 const createPresentationToken = (): string => {
     if (typeof globalThis.crypto?.randomUUID === 'function') {

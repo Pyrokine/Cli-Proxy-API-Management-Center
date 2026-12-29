@@ -1,4 +1,5 @@
 import type { ModelAlias, ModelThinking } from '@/types'
+import { isRecord } from './helpers'
 
 type ModelMetadata = Pick<
     ModelAlias,
@@ -8,6 +9,7 @@ type ModelMetadata = Pick<
     | 'forceMapping'
     | 'isCompat'
     | 'supportConfigurationUpdate'
+    | 'apiFormat'
     | 'useMaxCompletionTokens'
     | 'image'
     | 'inputModalities'
@@ -37,6 +39,8 @@ const MODEL_FIELDS = new Set([
     'displayName',
     'display-name',
     'display_name',
+    'apiFormat',
+    'api-format',
     ...BOOLEAN_MODEL_FIELDS.flat(),
     'inputModalities',
     'input-modalities',
@@ -50,9 +54,6 @@ const MODEL_FIELDS = new Set([
 
 export const getUnknownModelMetadata = (value: Record<string, unknown>): Record<string, unknown> =>
     Object.fromEntries(Object.entries(value).filter(([field]) => !MODEL_FIELDS.has(field)))
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
 
 const readOwnValue = (record: Record<string, unknown>, keys: readonly string[]): { found: boolean; value: unknown } => {
     for (const key of keys) {
@@ -137,12 +138,9 @@ export const normalizeModelMetadata = (value: unknown): ModelMetadata => {
     }
 
     const metadata: ModelMetadata = getUnknownModelMetadata(value)
-    const maxContextLength = readOwnValue(value, MAX_CONTEXT_LENGTH_KEYS)
-    if (maxContextLength.found) {
-        const normalized = normalizeMaxContextLength(maxContextLength.value)
-        if (normalized !== undefined) {
-            metadata.maxContextLength = normalized
-        }
+    const maxContextLength = normalizeMaxContextLength(readOwnValue(value, MAX_CONTEXT_LENGTH_KEYS).value)
+    if (maxContextLength !== undefined) {
+        metadata.maxContextLength = maxContextLength
     }
     const thinking = normalizeModelThinking(value.thinking)
     if (thinking) {
@@ -158,21 +156,18 @@ export const normalizeModelMetadata = (value: unknown): ModelMetadata => {
             metadata[field] = normalized
         }
     }
-    const inputModalities = readOwnValue(value, ['inputModalities', 'input-modalities'])
-    const outputModalities = readOwnValue(value, ['outputModalities', 'output-modalities'])
-    if (
-        inputModalities.found &&
-        Array.isArray(inputModalities.value) &&
-        inputModalities.value.every(item => typeof item === 'string')
-    ) {
-        metadata.inputModalities = [...inputModalities.value]
+    const apiFormat = readOwnValue(value, ['apiFormat', 'api-format']).value
+    if (apiFormat === 'chat' || apiFormat === 'responses') {
+        metadata.apiFormat = apiFormat
     }
-    if (
-        outputModalities.found &&
-        Array.isArray(outputModalities.value) &&
-        outputModalities.value.every(item => typeof item === 'string')
-    ) {
-        metadata.outputModalities = [...outputModalities.value]
+    for (const [field, wireName] of [
+        ['inputModalities', 'input-modalities'],
+        ['outputModalities', 'output-modalities'],
+    ] as const) {
+        const modalities = readOwnValue(value, [field, wireName]).value
+        if (Array.isArray(modalities) && modalities.every(item => typeof item === 'string')) {
+            metadata[field] = [...modalities]
+        }
     }
     return metadata
 }
@@ -276,6 +271,9 @@ export const serializeModelMetadataForManagement = (value: unknown): Record<stri
         if (metadata[field] !== undefined) {
             output[wireName] = metadata[field]
         }
+    }
+    if (metadata.apiFormat !== undefined) {
+        output['api-format'] = metadata.apiFormat
     }
     if (metadata.inputModalities !== undefined) {
         output['input-modalities'] = metadata.inputModalities
