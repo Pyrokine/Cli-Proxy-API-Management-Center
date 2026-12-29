@@ -2,6 +2,7 @@
  * API 密钥管理
  */
 
+import { isRecord } from '@/utils/helpers'
 import type { AxiosRequestConfig } from 'axios'
 import { apiClient } from './client'
 
@@ -32,12 +33,7 @@ export const apiKeyAliasApi = {
             params: { by: 'credential-ref' },
         })
         const aliases = data?.['aliases-by-ref']
-        if (
-            !aliases ||
-            typeof aliases !== 'object' ||
-            Array.isArray(aliases) ||
-            Object.values(aliases).some(alias => typeof alias !== 'string')
-        ) {
+        if (!isRecord(aliases) || !Object.values(aliases).every(alias => typeof alias === 'string')) {
             throw new Error('Invalid credential aliases response')
         }
         return aliases as Record<string, string>

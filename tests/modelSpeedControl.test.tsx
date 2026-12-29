@@ -74,6 +74,8 @@ test('actual model table renders channel-specific speed options and disables the
         styles: new Proxy({}, { get: (_, name) => String(name) }),
         isTreeSearchActive: false,
         effectiveCollapsedRows: new Set(),
+        SpeedObservations: ({ model }: { model: string }) => <button>observations:{model}</button>,
+        RoutingPreview: ({ model }: { model: string }) => <button>preview:{model}</button>,
         runtimeSummary: () => '',
         modelSubtitle: () => '',
         t,

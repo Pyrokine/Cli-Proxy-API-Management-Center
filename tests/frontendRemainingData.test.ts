@@ -508,11 +508,13 @@ test('compiled payload inputs, Select triggers and policy delete controls share 
     expect(body(visual, /\.visualEditor :global\(\.input\)\s*\{(?<body>[^}]+)}/)).not.toContain('min-height: 48px')
     const button = sourceExpression<ReactElement<{ size: string }>>(
         'components/config/VisualConfigEditorBlocks.tsx',
-        (node, tree) =>
-            ts.isJsxElement(node) &&
-            node.openingElement.tagName.getText(tree) === 'Button' &&
-            node.getText(tree).includes('setLimitDrafts') &&
-            node.getText(tree).includes('limit.id'),
+        (node, tree) => {
+            if (!ts.isJsxElement(node) || node.openingElement.tagName.getText(tree) !== 'Button') {
+                return false
+            }
+            const text = node.getText(tree)
+            return text.includes('setLimitDrafts') && text.includes('limit.id')
+        },
         {
             React,
             Button,

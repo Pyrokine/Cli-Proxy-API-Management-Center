@@ -1,5 +1,6 @@
 import { type DataStatusValue } from '@/components/common/DataStatusCard'
 import { Sheet, type SheetColumn } from '@/components/common/Sheet'
+import { RoutingPreview } from '@/components/config/RoutingPreview'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -1655,24 +1656,25 @@ export function ModelManagementPage() {
                     <td className={styles.centerCell}>
                         <div className={styles.centerContent}>
                             <div className={styles.rowActions}>
+                                <RoutingPreview model={row.model} disabled={Boolean(savingModel)} />
                                 <Button
                                     variant="secondary"
                                     size="xs"
                                     onClick={() => openEditModal(row)}
-                                    disabled={savingModel === row.model}
+                                    disabled={Boolean(savingModel)}
                                 >
                                     {t('common.edit')}
                                 </Button>
-                                {!row.runtimeOnly ? (
+                                {!row.runtimeOnly && (
                                     <Button
                                         variant="danger"
                                         size="xs"
                                         onClick={() => deleteModel(row)}
-                                        disabled={savingModel === row.model}
+                                        disabled={Boolean(savingModel)}
                                     >
                                         {t('common.delete')}
                                     </Button>
-                                ) : null}
+                                )}
                             </div>
                         </div>
                     </td>

@@ -64,7 +64,8 @@ test('the editor paginates search results with their original row indexes', () =
             usePagination: (items: typeof rows, size: number) => items.slice(size),
         }
     )
-    expect(result).toEqual(saved.slice(20).map((key, index) => ({ key, index: index + 20 })))
+    const pageSize = 20
+    expect(result).toEqual(saved.slice(pageSize).map((key, index) => ({ key, index: index + pageSize })))
 })
 
 test('the ordinary API key list uses the masked values and no search parameter', async () => {

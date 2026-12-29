@@ -145,13 +145,19 @@ describe('API key alias editor contracts', () => {
             'validateAlias',
             { visualT: (key: string) => key }
         )
-        for (const alias of ['', 'Primary_1', 'Primary-2', 'x'.repeat(20)]) {
-            expect(validate(alias)).toBeNull()
+        const maxLength = 20
+        for (const [alias, expected] of [
+            ['', null],
+            ['Primary_1', null],
+            ['Primary-2', null],
+            ['x'.repeat(maxLength), null],
+            ['two words', 'api_keys.alias_error_format'],
+            ['中文名称', 'api_keys.alias_error_format'],
+            ['<name>', 'api_keys.alias_error_format'],
+            ['x'.repeat(maxLength + 1), 'api_keys.alias_error_length'],
+        ] as const) {
+            expect(validate(alias)).toBe(expected)
         }
-        for (const alias of ['two words', '中文名称', '<name>']) {
-            expect(validate(alias)).toBe('api_keys.alias_error_format')
-        }
-        expect(validate('x'.repeat(21))).toBe('api_keys.alias_error_length')
     })
 
     test('a duplicate shared alias visibly rejects the entire key and alias draft change', () => {

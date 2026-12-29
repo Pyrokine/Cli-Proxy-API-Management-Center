@@ -101,10 +101,9 @@ function charsetSize(key: string): number {
 function isSequentialPair(previous: string, current: string): boolean {
     const previousLower = previous.toLowerCase()
     const currentLower = current.toLowerCase()
-    const sameClass =
-        (/[a-z]/.test(previousLower) && /[a-z]/.test(currentLower)) || (/[0-9]/.test(previous) && /[0-9]/.test(current))
-
-    if (!sameClass) {
+    const letters = /[a-z]/.test(previousLower) && /[a-z]/.test(currentLower)
+    const digits = /[0-9]/.test(previous) && /[0-9]/.test(current)
+    if (!letters && !digits) {
         return false
     }
 
@@ -152,17 +151,13 @@ function effectiveLength(key: string): number {
         if (current === previous) {
             total += REPEAT_WEIGHT
             sequenceRun = 1
-            continue
-        }
-
-        if (previous && isSequentialPair(previous, current)) {
+        } else if (previous && isSequentialPair(previous, current)) {
             ++sequenceRun
             total += sequenceRun >= 3 ? SEQUENCE_WEIGHT : 1
-            continue
+        } else {
+            sequenceRun = 1
+            total += 1
         }
-
-        sequenceRun = 1
-        total += 1
     }
 
     return total

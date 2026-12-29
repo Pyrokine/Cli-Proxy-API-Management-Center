@@ -55,6 +55,7 @@ import { Fragment, memo, type ReactNode, useCallback, useEffect, useId, useMemo,
 import { useTranslation } from 'react-i18next'
 import { isMap, parseDocument } from 'yaml'
 import { ApiKeyStrengthMeter } from './ApiKeyStrengthMeter'
+import { PolicyStorageHint, RoutingPreview } from './RoutingPreview'
 import styles from './VisualConfigEditor.module.scss'
 
 const CONFIG_SECRET_PLACEHOLDER = /^__CLI_PROXY_CONFIG_SECRET_[0-9a-f]{32}__$/
@@ -258,7 +259,7 @@ function highlightText(text: string, query: string): ReactNode {
         const matchIndex = lowerText.indexOf(lowerQuery, cursor)
         if (matchIndex === -1) {
             nodes.push(<Fragment key={`text-${cursor}`}>{text.slice(cursor)}</Fragment>)
-            break
+            return nodes
         }
         if (matchIndex > cursor) {
             nodes.push(<Fragment key={`text-${cursor}`}>{text.slice(cursor, matchIndex)}</Fragment>)
@@ -439,12 +440,14 @@ type ApiKeyLimitDraft = ApiKeyPolicyLimit & {
 
 const ApiKeyPolicyEditor = memo(function ApiKeyPolicyEditor({
     target,
+    savedAlias,
     rule,
     disabled,
     onClose,
     onSave,
 }: {
     target: string
+    savedAlias?: string
     rule?: ApiKeyModelRule
     disabled?: boolean
     onClose: () => void
@@ -500,7 +503,10 @@ const ApiKeyPolicyEditor = memo(function ApiKeyPolicyEditor({
             }
         >
             <div className={styles.apiKeyPolicyEditor}>
-                <div className={styles.modelLimitTarget}>{target}</div>
+                <div className={styles.blockHeaderRow}>
+                    <div className={styles.modelLimitTarget}>{target}</div>
+                    <RoutingPreview initialAlias={savedAlias} disabled={disabled} />
+                </div>
                 <div className={styles.modelLimitHint}>{visualT('api_keys.policy_hint')}</div>
                 {error ? <div className="error-box">{error}</div> : null}
 
@@ -650,6 +656,7 @@ const ApiKeyPolicyEditor = memo(function ApiKeyPolicyEditor({
                             {visualT('common.add')}
                         </Button>
                     </div>
+                    {limitDrafts.length > 0 && <PolicyStorageHint />}
                     {limitDrafts.length === 0 ? (
                         <div className={styles.storeAuthEmpty}>{visualT('api_keys.policy_limits_empty')}</div>
                     ) : (
@@ -1681,6 +1688,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                 <ApiKeyPolicyEditor
                     key={policyKey}
                     target={currentPolicyTitle}
+                    savedAlias={CONFIG_SECRET_PLACEHOLDER.test(policyKey) ? aliases[policyKey] : undefined}
                     rule={modelRules[policyKey]}
                     disabled={disabled}
                     onClose={() => setPolicyKey(null)}

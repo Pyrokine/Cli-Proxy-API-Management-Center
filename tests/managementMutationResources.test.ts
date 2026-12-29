@@ -445,34 +445,97 @@ test('reading quota returns the query result without checking for a confirmed wr
     expect(calls).toEqual(['post /quota/fetch'])
 })
 
+function providerReadback(readback?: ts.Expression) {
+    if (!readback) {
+        return false
+    }
+    if (ts.isArrowFunction(readback)) {
+        return true
+    }
+    return (
+        ts.isPropertyAccessExpression(readback) &&
+        readback.expression.getText() === 'providersApi' &&
+        readback.name.text.startsWith('get')
+    )
+}
+
+function requestOptions(node: ts.CallExpression, method: string): ts.Expression | undefined {
+    const argument = node.arguments[method === 'delete' ? 1 : 2]
+    if (!argument || !ts.isIdentifier(argument)) {
+        return argument
+    }
+    for (let scope = node.parent; scope; scope = scope.parent) {
+        if (ts.isBlock(scope)) {
+            const declaration = scope.statements
+                .flatMap(statement =>
+                    statement.pos < node.pos && ts.isVariableStatement(statement)
+                        ? statement.declarationList.declarations
+                        : []
+                )
+                .find(candidate => ts.isIdentifier(candidate.name) && candidate.name.text === argument.text)
+            if (declaration) {
+                return declaration.initializer
+            }
+        }
+    }
+}
+
+function hasReceiptConsumer(name: string, path: string, options?: ts.Expression) {
+    if (!options || !ts.isObjectLiteralExpression(options)) {
+        return false
+    }
+    const specialized = ['/config.yaml', '/auth-files/status', 'OAUTH_MODEL_ALIAS_ENDPOINT'].includes(path)
+    const expected = specialized ? 'onMutationReceipt' : 'mutationReadback'
+    return options.properties.some(property => {
+        if (ts.isPropertyAssignment(property) && property.name.getText() === expected) {
+            const readback = property.initializer
+            if (ts.isArrowFunction(readback)) {
+                return true
+            }
+            if (!specialized && ts.isCallExpression(readback)) {
+                const factory = readback.expression.getText()
+                if (name === 'plugins.ts') {
+                    return factory === 'readPluginList'
+                }
+                return (
+                    name === 'oauth.ts' &&
+                    factory === 'readBackStartedSession' &&
+                    ['/oauth/start', '/oauth/siwc/bind'].includes(path)
+                )
+            }
+        }
+        return false
+    })
+}
+
 test('every ordinary management write registers resource readback or its specialized receipt consumer', () => {
     const directory = new URL('../src/services/api/', import.meta.url)
-    const readonlyPosts = new Set(['/api-call', '/config.yaml/validate', '/quota/fetch'])
+    const readonlyPosts = new Set([
+        '/api-call',
+        '/config.yaml/validate',
+        '/quota/fetch',
+        '/routing/preview',
+        '/usage/recalculate-costs/preview',
+    ])
     const missing: string[] = []
     let registered = 0
     let providerReadbackRegistered = false
     for (const name of readdirSync(directory).filter(file => file.endsWith('.ts'))) {
         const text = readFileSync(new URL(name, directory), 'utf8')
         const tree = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true)
-        const visit = (node: ts.Node) => {
-            if (name === 'providers.ts' && ts.isCallExpression(node)) {
-                const expression = node.expression
+        const checkCall = (node: ts.CallExpression) => {
+            const expression = node.expression
+            if (name === 'providers.ts') {
                 if (ts.isIdentifier(expression) && expression.text === 'saveProviderConfig') {
                     const [method, endpoint, , readback] = node.arguments
-                    if (
-                        method &&
-                        ts.isStringLiteralLike(method) &&
-                        ['post', 'patch'].includes(method.text) &&
-                        readback &&
-                        (ts.isArrowFunction(readback) ||
-                            (ts.isPropertyAccessExpression(readback) &&
-                                readback.expression.getText(tree) === 'providersApi' &&
-                                readback.name.text.startsWith('get')))
-                    ) {
+                    const supported =
+                        method && ts.isStringLiteralLike(method) && ['post', 'patch'].includes(method.text)
+                    if (supported && providerReadback(readback)) {
                         registered += 1
                     } else {
                         missing.push(`${name}: ${endpoint?.getText(tree) ?? expression.text}`)
                     }
+                    return
                 }
                 if (ts.isElementAccessExpression(expression) && expression.getText(tree) === 'apiClient[method]') {
                     const options = node.arguments[2]
@@ -485,74 +548,38 @@ test('every ordinary management write registers resource readback or its special
                                 property.name.getText(tree) === 'mutationReadback' &&
                                 ts.isArrowFunction(property.initializer)
                         )
+                    return
                 }
             }
-            if (
-                ts.isCallExpression(node) &&
-                ts.isPropertyAccessExpression(node.expression) &&
-                node.expression.expression.getText(tree) === 'apiClient' &&
-                ['post', 'put', 'patch', 'delete', 'postForm'].includes(node.expression.name.text)
-            ) {
-                const endpoint = node.arguments[0]
-                const path = ts.isStringLiteralLike(endpoint) ? endpoint.text : endpoint.getText(tree)
-                const pluginQuotaRead =
-                    name === 'quota.ts' &&
-                    node.expression.name.text === 'post' &&
-                    path === '`/plugins/${encodeURIComponent(options.pluginId)}/quota`'
-                if (!readonlyPosts.has(path) && !pluginQuotaRead) {
-                    const argument = node.arguments[node.expression.name.text === 'delete' ? 1 : 2]
-                    let options: ts.Expression | undefined = argument
-                    if (argument && ts.isIdentifier(argument)) {
-                        options = undefined
-                        for (let scope: ts.Node | undefined = node.parent; scope && !options; scope = scope.parent) {
-                            if (ts.isBlock(scope)) {
-                                const declaration = scope.statements
-                                    .flatMap(statement =>
-                                        statement.pos < node.pos && ts.isVariableStatement(statement)
-                                            ? statement.declarationList.declarations
-                                            : []
-                                    )
-                                    .find(
-                                        candidate =>
-                                            ts.isIdentifier(candidate.name) && candidate.name.text === argument.text
-                                    )
-                                options = declaration?.initializer
-                            }
-                        }
-                    }
-                    const specialized =
-                        path === '/config.yaml' ||
-                        path === '/auth-files/status' ||
-                        path === 'OAUTH_MODEL_ALIAS_ENDPOINT'
-                    const expected = specialized ? 'onMutationReceipt' : 'mutationReadback'
-                    if (
-                        options &&
-                        ts.isObjectLiteralExpression(options) &&
-                        options.properties.some(property => {
-                            if (!ts.isPropertyAssignment(property) || property.name.getText(tree) !== expected) {
-                                return false
-                            }
-                            const readback = property.initializer
-                            if (ts.isArrowFunction(readback)) {
-                                return true
-                            }
-                            if (expected !== 'mutationReadback' || !ts.isCallExpression(readback)) {
-                                return false
-                            }
-                            const factory = readback.expression.getText(tree)
-                            return (
-                                (name === 'plugins.ts' && factory === 'readPluginList') ||
-                                (name === 'oauth.ts' &&
-                                    factory === 'readBackStartedSession' &&
-                                    (path === '/oauth/start' || path === '/oauth/siwc/bind'))
-                            )
-                        })
-                    ) {
-                        registered += 1
-                    } else {
-                        missing.push(`${name}: ${path}`)
-                    }
-                }
+            if (!ts.isPropertyAccessExpression(expression) || expression.expression.getText(tree) !== 'apiClient') {
+                return
+            }
+            const method = expression.name.text
+            if (!['post', 'put', 'patch', 'delete', 'postForm'].includes(method)) {
+                return
+            }
+            const endpoint = node.arguments[0]
+            if (endpoint === undefined) {
+                missing.push(`${name}: ${expression.getText(tree)} without endpoint`)
+                return
+            }
+            const path = ts.isStringLiteralLike(endpoint) ? endpoint.text : endpoint.getText(tree)
+            const pluginQuotaRead =
+                name === 'quota.ts' &&
+                method === 'post' &&
+                path === '`/plugins/${encodeURIComponent(options.pluginId)}/quota`'
+            if (readonlyPosts.has(path) || pluginQuotaRead) {
+                return
+            }
+            if (hasReceiptConsumer(name, path, requestOptions(node, method))) {
+                registered += 1
+            } else {
+                missing.push(`${name}: ${path}`)
+            }
+        }
+        const visit = (node: ts.Node) => {
+            if (ts.isCallExpression(node)) {
+                checkCall(node)
             }
             ts.forEachChild(node, visit)
         }

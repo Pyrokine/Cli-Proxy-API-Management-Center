@@ -1,4 +1,5 @@
 import { type ApiKeyModelRule, type ApiKeyPolicyLimit, EMPTY_API_KEY_MODEL_RULE } from '@/types/visualConfig'
+import { normalizeExcludedModelRules } from './excludedModels'
 
 const MAX_POLICY_LIMIT = 9223372036854775807n
 const MAX_POLICY_LIMIT_DIGITS = MAX_POLICY_LIMIT.toString().length
@@ -36,28 +37,28 @@ export function cloneApiKeyModelRule(rule?: ApiKeyModelRule): ApiKeyModelRule {
 }
 
 export function isApiKeyPolicyConfigured(rule?: ApiKeyModelRule): boolean {
-    return Boolean(
-        rule &&
-        (rule.providers.length > 0 ||
-            rule.canonicalModels.length > 0 ||
-            Object.keys(rule.modelMappings).length > 0 ||
-            rule.policyProfile.trim() ||
-            rule.reservationTtl.trim() ||
-            rule.limits.length > 0)
-    )
+    if (!rule) {
+        return false
+    }
+    const hasModels = rule.providers.length || rule.canonicalModels.length || Object.keys(rule.modelMappings).length
+    const hasLimits = rule.policyProfile.trim() || rule.reservationTtl.trim() || rule.limits.length
+    return Boolean(hasModels || hasLimits)
 }
 
-function normalizePolicyStringList(values: string[]): string[] {
-    const seen = new Set<string>()
-    return values.flatMap(value => {
-        const trimmed = value.trim()
-        const key = trimmed.toLowerCase()
-        if (!trimmed || seen.has(key)) {
-            return []
+function durationFraction(digits: string, factor: bigint): bigint {
+    const radix = 10n
+    let fractionDigits = 0n
+    let fractionScale = 1
+    for (const digit of digits) {
+        const next = fractionDigits * radix + BigInt(digit)
+        if (next > MAX_NEGATIVE_DURATION_MAGNITUDE) {
+            break
         }
-        seen.add(key)
-        return [trimmed]
-    })
+        fractionDigits = next
+        fractionScale *= Number(radix)
+    }
+    // 按 Go time.ParseDuration 的有效分数位和 float64 舍入计算
+    return BigInt(Math.trunc(Number(fractionDigits) * (Number(factor) / fractionScale)))
 }
 
 export function parseGoDuration(value: string): bigint | null {
@@ -86,22 +87,7 @@ export function parseGoDuration(value: string): bigint | null {
             return null
         }
         const whole = BigInt(wholeRaw || '0')
-        let fractionDigits = 0n
-        let fractionScale = 1
-        for (const digit of fractionRaw) {
-            if (fractionDigits > MAX_POLICY_LIMIT / 10n) {
-                break
-            }
-            const next = fractionDigits * 10n + BigInt(digit)
-            if (next > MAX_NEGATIVE_DURATION_MAGNITUDE) {
-                break
-            }
-            fractionDigits = next
-            fractionScale *= 10
-        }
-        // 按 Go time.ParseDuration 的有效分数位和 float64 舍入计算
-        const fraction = BigInt(Math.trunc(Number(fractionDigits) * (Number(factor) / fractionScale)))
-        total += whole * factor + fraction
+        total += whole * factor + durationFraction(fractionRaw, factor)
         if (total > maximum) {
             return null
         }
@@ -128,6 +114,44 @@ function parsePolicyLimitInteger(value: string): bigint | null {
     }
     const parsed = BigInt(trimmed)
     return parsed <= MAX_POLICY_LIMIT ? parsed : null
+}
+
+function readPolicyLimits(limitDrafts: ApiKeyPolicyLimit[]): ApiKeyPolicyLimit[] | ApiKeyPolicyValidationErrorCode {
+    const limits: ApiKeyPolicyLimit[] = []
+    const windows = new Set<bigint>()
+    for (const limit of limitDrafts) {
+        const window = limit.window.trim()
+        const requestsRaw = limit.requests.trim()
+        const tokensRaw = limit.tokens.trim()
+        const costMicroRaw = limit.costMicro.trim()
+        if (![window, requestsRaw, tokensRaw, costMicroRaw].some(Boolean)) {
+            continue
+        }
+        const requests = parsePolicyLimitInteger(requestsRaw)
+        const tokens = parsePolicyLimitInteger(tokensRaw)
+        const costMicro = parsePolicyLimitInteger(costMicroRaw)
+        if (requests === null || tokens === null || costMicro === null) {
+            return 'integer'
+        }
+        const windowValue = parsePositiveGoDuration(window)
+        if (windowValue === null) {
+            return 'window'
+        }
+        if (windows.has(windowValue)) {
+            return 'window_duplicate'
+        }
+        windows.add(windowValue)
+        if (!(requests || tokens || costMicro)) {
+            return 'empty_limit'
+        }
+        limits.push({
+            window,
+            requests: requestsRaw,
+            tokens: tokensRaw,
+            costMicro: costMicroRaw,
+        })
+    }
+    return limits
 }
 
 export function validateApiKeyPolicyDraft(
@@ -163,46 +187,16 @@ export function validateApiKeyPolicyDraft(
         modelMappings[source] = target
     }
 
-    const limits: ApiKeyPolicyLimit[] = []
-    const windows = new Set<bigint>()
-    for (const limit of limitDrafts) {
-        const window = limit.window.trim()
-        const requestsRaw = limit.requests.trim()
-        const tokensRaw = limit.tokens.trim()
-        const costMicroRaw = limit.costMicro.trim()
-        if (!window && !requestsRaw && !tokensRaw && !costMicroRaw) {
-            continue
-        }
-        const requests = parsePolicyLimitInteger(requestsRaw)
-        const tokens = parsePolicyLimitInteger(tokensRaw)
-        const costMicro = parsePolicyLimitInteger(costMicroRaw)
-        if (requests === null || tokens === null || costMicro === null) {
-            return { error: 'integer' }
-        }
-        const windowValue = parsePositiveGoDuration(window)
-        if (windowValue === null) {
-            return { error: 'window' }
-        }
-        if (windows.has(windowValue)) {
-            return { error: 'window_duplicate' }
-        }
-        windows.add(windowValue)
-        if (requests === 0n && tokens === 0n && costMicro === 0n) {
-            return { error: 'empty_limit' }
-        }
-        limits.push({
-            window,
-            requests: requestsRaw,
-            tokens: tokensRaw,
-            costMicro: costMicroRaw,
-        })
+    const limits = readPolicyLimits(limitDrafts)
+    if (typeof limits === 'string') {
+        return { error: limits }
     }
 
     return {
         rule: {
             ...cloneApiKeyModelRule(draftRule),
-            providers: normalizePolicyStringList(draftRule.providers),
-            canonicalModels: normalizePolicyStringList(draftRule.canonicalModels),
+            providers: normalizeExcludedModelRules(draftRule.providers),
+            canonicalModels: normalizeExcludedModelRules(draftRule.canonicalModels),
             modelMappings,
             policyProfile: profile,
             reservationTtl: ttl,

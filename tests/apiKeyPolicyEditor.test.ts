@@ -64,20 +64,23 @@ describe('API key policy editor', () => {
     })
 
     test('accepts long compound Go durations and keeps signed overflow validation', () => {
-        expect(parseGoDuration('1ns'.repeat(43))).toBe(43n)
-        expect(parseGoDuration(`${'0s'.repeat(64)}30s`)).toBe(30_000_000_000n)
-        expect(parseGoDuration(`-${'0s'.repeat(64)}3h`)).toBe(-10_800_000_000_000n)
-        expect(parseGoDuration(`${'0s'.repeat(64)}9223372036854775807ns`)).toBe(9223372036854775807n)
-        expect(parseGoDuration(`-${'0s'.repeat(64)}9223372036854775808ns`)).toBe(-9223372036854775808n)
-        expect(parseGoDuration(`${'0s'.repeat(64)}9223372036854775808ns`)).toBeNull()
-        expect(parseGoDuration(`-${'0s'.repeat(64)}9223372036854775809ns`)).toBeNull()
-        expect(parseGoDuration(`${'0s'.repeat(64)}1d`)).toBeNull()
+        const compoundNanos = '1ns'.repeat(43)
+        const zeroPrefix = '0s'.repeat(64)
+        const compoundWindow = `${zeroPrefix}30s`
+        expect(parseGoDuration(compoundNanos)).toBe(43n)
+        expect(parseGoDuration(compoundWindow)).toBe(30_000_000_000n)
+        expect(parseGoDuration(`-${zeroPrefix}3h`)).toBe(-10_800_000_000_000n)
+        expect(parseGoDuration(`${zeroPrefix}9223372036854775807ns`)).toBe(9223372036854775807n)
+        expect(parseGoDuration(`-${zeroPrefix}9223372036854775808ns`)).toBe(-9223372036854775808n)
+        expect(parseGoDuration(`${zeroPrefix}9223372036854775808ns`)).toBeNull()
+        expect(parseGoDuration(`-${zeroPrefix}9223372036854775809ns`)).toBeNull()
+        expect(parseGoDuration(`${zeroPrefix}1d`)).toBeNull()
         const result = validateApiKeyPolicyDraft(
-            policyRule({ reservationTtl: '1ns'.repeat(43) }),
+            policyRule({ reservationTtl: compoundNanos }),
             [],
             [
                 {
-                    window: `${'0s'.repeat(64)}30s`,
+                    window: compoundWindow,
                     requests: '1',
                     tokens: '',
                     costMicro: '',
@@ -85,14 +88,14 @@ describe('API key policy editor', () => {
             ]
         )
         expect(result.error).toBeUndefined()
-        expect(result.rule?.reservationTtl).toBe('1ns'.repeat(43))
-        expect(result.rule?.limits[0]?.window).toBe(`${'0s'.repeat(64)}30s`)
+        expect(result.rule?.reservationTtl).toBe(compoundNanos)
+        expect(result.rule?.limits[0]?.window).toBe(compoundWindow)
         expect(
             validateApiKeyPolicyDraft(
                 policyRule(),
                 [],
                 [
-                    { window: '1ns'.repeat(43), requests: '1', tokens: '', costMicro: '' },
+                    { window: compoundNanos, requests: '1', tokens: '', costMicro: '' },
                     { window: '43ns', requests: '1', tokens: '', costMicro: '' },
                 ]
             ).error
@@ -200,8 +203,7 @@ describe('API key policy editor', () => {
         }
     })
 
-    test('keeps policy locale key sets aligned', async () => {
-        const originalLanguage = i18n.language
+    test.each(LOCALES)('checks policy messages in %s', locale => {
         const requiredKeys = [
             'policy_button',
             'policy_title',
@@ -240,15 +242,12 @@ describe('API key policy editor', () => {
             'policy_error_empty_limit',
         ]
 
-        for (const locale of LOCALES) {
-            await i18n.changeLanguage(locale)
-            for (const key of requiredKeys) {
-                const path = `config_management.visual.api_keys.${key}`
-                expect(i18n.exists(path)).toBe(true)
-                expect(i18n.t(path)).not.toBe(path)
-            }
+        const options = { lng: locale, fallbackLng: false } as const
+        for (const key of requiredKeys) {
+            const path = `config_management.visual.api_keys.${key}`
+            expect(i18n.exists(path, options)).toBe(true)
+            expect(i18n.t(path, options)).not.toBe(path)
         }
-        await i18n.changeLanguage(originalLanguage)
     })
 
     test('connects the policy editor to API key cards and preserves model limits', () => {

@@ -35,8 +35,7 @@ describe('ApiKeyStrengthMeter', () => {
         expect(weakMarkup).not.toContain(weakSecret)
     })
 
-    test('keeps all strength locale key sets aligned', async () => {
-        const originalLanguage = i18n.language
+    test.each(LOCALES)('checks strength messages in %s', locale => {
         const requiredKeys = [
             'label',
             'patterns_title',
@@ -65,16 +64,12 @@ describe('ApiKeyStrengthMeter', () => {
             'suggestions.replace_masked_value',
         ]
 
-        for (const locale of LOCALES) {
-            await i18n.changeLanguage(locale)
-            for (const key of requiredKeys) {
-                const path = `config_management.visual.api_keys.strength.${key}`
-                expect(i18n.exists(path)).toBe(true)
-                expect(i18n.t(path)).not.toBe(path)
-            }
+        const options = { lng: locale, fallbackLng: false } as const
+        for (const key of requiredKeys) {
+            const path = `config_management.visual.api_keys.strength.${key}`
+            expect(i18n.exists(path, options)).toBe(true)
+            expect(i18n.t(path, options)).not.toBe(path)
         }
-
-        await i18n.changeLanguage(originalLanguage)
     })
 
     test('integrates as display-only guidance and does not block save', () => {

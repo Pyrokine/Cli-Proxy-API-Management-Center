@@ -1,0 +1,42 @@
+.results {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    overflow-wrap: anywhere;
+}
+
+.tableWrap {
+    overflow-x: auto;
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    caption {
+        font-weight: 600;
+        text-align: start;
+        padding-bottom: 6px;
+    }
+
+    th,
+    td {
+        padding: 8px;
+        border-bottom: 1px solid var(--border-color);
+        text-align: start;
+        vertical-align: top;
+        min-width: 6em;
+    }
+
+    th {
+        color: var(--text-secondary);
+        font-weight: 500;
+    }
+
+    .amount {
+        text-align: end;
+        white-space: nowrap;
+    }
+}

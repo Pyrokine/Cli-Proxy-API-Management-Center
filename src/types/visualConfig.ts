@@ -198,14 +198,11 @@ export const EMPTY_API_KEY_MODEL_RULE: ApiKeyModelRule = {
     limits: [],
 }
 
-export const isApiKeyModelRuleEmpty = (rule: ApiKeyModelRule): boolean =>
-    rule.blockedModels.length === 0 &&
-    rule.providers.length === 0 &&
-    rule.canonicalModels.length === 0 &&
-    Object.keys(rule.modelMappings).length === 0 &&
-    !rule.policyProfile.trim() &&
-    !rule.reservationTtl.trim() &&
-    rule.limits.length === 0
+export const isApiKeyModelRuleEmpty = (rule: ApiKeyModelRule): boolean => {
+    const models = rule.blockedModels.length || rule.providers.length || rule.canonicalModels.length
+    const policy = rule.policyProfile.trim() || rule.reservationTtl.trim() || rule.limits.length
+    return !models && !policy && Object.keys(rule.modelMappings).length === 0
+}
 
 export type PluginStoreAuthRule = {
     id: string

@@ -565,11 +565,15 @@ class ApiClient {
                     config.url = config.url.replace(/\/generative-language-api-key\b/g, '/gemini-api-key')
                 }
 
-                const trackedWrite = ['post', 'put', 'patch', 'delete'].includes(config.method ?? '')
                 const path = config.url?.split(/[?#]/, 1)[0] ?? ''
+                const preview =
+                    config.method === 'post' &&
+                    (path === '/routing/preview' || path === '/usage/recalculate-costs/preview')
+                const trackedWrite = !preview && ['post', 'put', 'patch', 'delete'].includes(config.method ?? '')
                 const createsOAuthSession = OAUTH_CREATION_PATHS.has(path)
                 const readsBackMutation = typeof authScopedConfig.mutationReadback === 'function'
-                if (trackedWrite || (config.method === 'get' && (createsOAuthSession || readsBackMutation))) {
+                const trackedGet = config.method === 'get' && (createsOAuthSession || readsBackMutation)
+                if (trackedWrite || trackedGet) {
                     const bytes = crypto.getRandomValues(new Uint8Array(16))
                     bytes[6] = (bytes[6] & UUID_VERSION_RANDOM_BITS) | UUID_V4_VERSION_BITS
                     bytes[8] = (bytes[8] & UUID_VARIANT_RANDOM_BITS) | UUID_RFC_VARIANT_BITS
