@@ -47,14 +47,14 @@ describe('frontend remediation shared contracts', () => {
     })
 
     test('clamps a filtered or deleted final page before slicing its items', () => {
-        let call = 0
+        const pages = [3]
         const updates: number[] = []
         const paginate = sourceCallback<(items: number[]) => { currentPage: number; currentItems: number[] }>(
             'hooks/usePagination.ts',
             'usePagination',
             {
                 DEFAULT_PAGE_SIZE: sourceInitializer<number>('hooks/usePagination.ts', 'DEFAULT_PAGE_SIZE', {}),
-                useState: (initial: number) => [call++ === 0 ? 3 : initial, (value: number) => updates.push(value)],
+                useState: (initial: number) => [pages.shift() ?? initial, (value: number) => updates.push(value)],
                 useMemo: (fn: () => unknown) => fn(),
                 usePageViewport: () => ({ viewportProps: {}, rememberPage: () => {} }),
             }
@@ -64,11 +64,12 @@ describe('frontend remediation shared contracts', () => {
     })
 
     test('fits the actual dropdown box inside a narrow short viewport', () => {
+        const viewportWidth = 240
         let position: { left: number; width: number; top: number; up: boolean; maxHeight: number } | undefined
         const calculate = sourceCallback<() => void>('components/ui/useDropdown.ts', 'calcPos', {
             wrapRef: { current: { getBoundingClientRect: () => ({ top: 98, bottom: 132, left: 190, width: 180 }) } },
             dropdownRef: { current: null },
-            window: { innerWidth: 240, innerHeight: 150 },
+            window: { innerWidth: viewportWidth, innerHeight: 150 },
             optionCount: 20,
             maxHeight: 240,
             // noinspection JSUnusedGlobalSymbols
@@ -79,7 +80,7 @@ describe('frontend remediation shared contracts', () => {
         calculate()
         expect(position).toMatchObject({ up: true, maxHeight: 84 })
         expect(position!.left).toBeGreaterThanOrEqual(8)
-        expect(position!.left + position!.width).toBeLessThanOrEqual(232)
+        expect(position!.left + position!.width).toBeLessThanOrEqual(viewportWidth - 8)
         expect(position!.top - position!.maxHeight).toBeGreaterThanOrEqual(8)
     })
 

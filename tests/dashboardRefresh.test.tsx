@@ -246,14 +246,18 @@ test('the header reports a current refresh failure and ignores results from an o
     await request
     expect(notices).toHaveBeenCalledWith('notification.refresh_failed: synthetic dashboard failure', 'error')
     notices.mockClear()
-    for (const change of [() => ++generation, () => (shared.refreshRouteKey.current = 'config')]) {
+    for (const change of ['connection', 'route']) {
         const gate = Promise.withResolvers<void>()
         const stale = sourceInitializer<() => Promise<void>>('components/layout/MainLayout.tsx', 'handleRefreshAll', {
             ...shared,
             fetchConfig: () => gate.promise,
             triggerHeaderRefresh: async () => {},
         })()
-        change()
+        if (change === 'connection') {
+            ++generation
+        } else {
+            shared.refreshRouteKey.current = 'config'
+        }
         gate.resolve()
         await stale
     }

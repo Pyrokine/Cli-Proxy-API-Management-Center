@@ -1,6 +1,7 @@
 import { useEdgeSwipeBack } from '@/hooks/useEdgeSwipeBack'
+import { useEscapeKey } from '@/hooks/useEscapeKey'
 import { resolveProviderEditModalState } from '@/hooks/useProviderEditPresentation'
-import { useCallback, useEffect } from 'react'
+import { useCallback } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 type LocationState = { fromAiProviders?: boolean } | null
@@ -25,18 +26,7 @@ export function useEditPageNavigation(fallbackPath = '/credentials') {
 
     const swipeRef = useEdgeSwipeBack({ onBack: handleBack })
 
-    useEffect(() => {
-        if (modalPresentation) {
-            return
-        }
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                handleBack()
-            }
-        }
-        window.addEventListener('keydown', handleKeyDown)
-        return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [handleBack, modalPresentation])
+    useEscapeKey(handleBack, !modalPresentation)
 
     return { handleBack, swipeRef }
 }

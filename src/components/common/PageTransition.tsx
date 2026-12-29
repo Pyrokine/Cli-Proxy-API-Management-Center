@@ -66,11 +66,6 @@ function animateTransitionLayers({
         const exitToXPercent = isForward ? IOS_EXIT_TO_X_PERCENT_FORWARD : IOS_EXIT_TO_X_PERCENT_BACKWARD
         const enterFromXPercent = isForward ? IOS_ENTER_FROM_X_PERCENT : IOS_ENTER_FROM_X_PERCENT_BACKWARD
 
-        if (exitingLayerEl) {
-            exitingLayerEl.style.transform = buildIosTransform(0, exitBaseY)
-            exitingLayerEl.style.opacity = '1'
-        }
-
         currentLayerEl.style.transform = buildIosTransform(enterFromXPercent, 0)
         currentLayerEl.style.opacity = '1'
 
@@ -80,6 +75,8 @@ function animateTransitionLayers({
         }
 
         if (exitingLayerEl) {
+            exitingLayerEl.style.transform = buildIosTransform(0, exitBaseY)
+            exitingLayerEl.style.opacity = '1'
             activeAnimations.push(
                 animate(
                     exitingLayerEl,
@@ -272,17 +269,27 @@ export const PageTransition = memo(function PageTransition({
             return undefined
         }
 
-        if (!currentLayerRef.current) {
-            // Element not available — complete immediately to prevent isAnimating from staying stuck
-            const nextLayers = nextLayersRef.current
-            nextLayersRef.current = null
-            setLayers(prev => nextLayers ?? prev.filter(l => l.status !== 'exiting'))
-            setIsAnimating(false)
-            return undefined
-        }
-
         const currentLayerEl = currentLayerRef.current
         const exitingLayerEl = exitingLayerRef.current
+        let settled = false
+        const completeTransition = () => {
+            if (settled) {
+                return
+            }
+            settled = true
+            const nextLayers = nextLayersRef.current
+            nextLayersRef.current = null
+            setLayers(prev => nextLayers ?? prev.filter(layer => layer.status !== 'exiting'))
+            setIsAnimating(false)
+
+            clearLayerStyles(currentLayerEl)
+            clearLayerStyles(exitingLayerEl)
+        }
+
+        if (!currentLayerEl) {
+            completeTransition()
+            return undefined
+        }
         const transitionVariant = transitionVariantRef.current
 
         clearLayerStyles(currentLayerEl)
@@ -298,23 +305,6 @@ export const PageTransition = memo(function PageTransition({
         const transitionDirection = transitionDirectionRef.current
         const isForward = transitionDirection === 'forward'
         const exitBaseY = enterScrollOffset - exitScrollOffset
-        let cancelled = false
-        let completed = false
-        const completeTransition = () => {
-            if (completed) {
-                return
-            }
-            completed = true
-
-            const nextLayers = nextLayersRef.current
-            nextLayersRef.current = null
-            setLayers(prev => nextLayers ?? prev.filter(layer => layer.status !== 'exiting'))
-            setIsAnimating(false)
-
-            clearLayerStyles(currentLayerEl)
-            clearLayerStyles(exitingLayerEl)
-        }
-
         if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
             completeTransition()
             return undefined
@@ -331,22 +321,18 @@ export const PageTransition = memo(function PageTransition({
         // 浏览器在后台 tab 中会节流 WAAPI 动画，导致 .finished 永远不 resolve
         // 增加超时保底，确保转场在预期时间内一定完成
         const duration = transitionVariant === 'ios' ? IOS_TRANSITION_DURATION : VERTICAL_TRANSITION_DURATION
-        const safetyTimeout = window.setTimeout(
-            () => {
-                if (cancelled) {
-                    return
-                }
+        const stopTransition = () => {
+            if (!settled) {
                 activeAnimations.forEach(animation => animation.stop())
                 completeTransition()
-            },
-            (duration + 0.15) * 1000
-        )
+            }
+        }
+        const safetyTimeout = window.setTimeout(stopTransition, (duration + 0.15) * 1000)
 
         const handleVisibilityChange = () => {
-            if (document.visibilityState === 'visible' && !cancelled) {
+            if (document.visibilityState === 'visible') {
                 clearTimeout(safetyTimeout)
-                activeAnimations.forEach(a => a.stop())
-                completeTransition()
+                stopTransition()
             }
         }
         document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -354,14 +340,12 @@ export const PageTransition = memo(function PageTransition({
         Promise.allSettled(activeAnimations.map(animation => animation.finished))
             .then(() => {
                 clearTimeout(safetyTimeout)
-                if (!cancelled) {
-                    completeTransition()
-                }
+                completeTransition()
             })
             .catch(error => console.error('Failed to complete page transition', error))
 
         return () => {
-            cancelled = true
+            settled = true
             clearTimeout(safetyTimeout)
             document.removeEventListener('visibilitychange', handleVisibilityChange)
             activeAnimations.forEach(animation => animation.stop())

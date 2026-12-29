@@ -12,35 +12,31 @@ const clock: TimerClock = {
 
 export function createNotificationTimer(duration: number, onExpire: () => void, timing: TimerClock = clock) {
     let remaining = duration
-    let startedAt = 0
+    let startedAt: number | undefined
     let handle: unknown
-    let running = false
     let active = false
     let finished = false
     const pauses = new Set<string>()
 
     function stopCountdown() {
-        if (!running) {
+        if (startedAt === undefined) {
             return
         }
         remaining = Math.max(0, remaining - Math.max(0, timing.now() - startedAt))
         timing.cancel(handle)
-        running = false
+        startedAt = undefined
     }
 
     function resumeCountdown() {
-        const canStart = active && !finished && !running
+        const canStart = active && startedAt === undefined && !finished
         const canExpire = duration > 0 && pauses.size === 0
         if (!canStart || !canExpire) {
             return
         }
         startedAt = timing.now()
-        running = true
         handle = timing.schedule(() => {
-            running = false
-            active = false
+            startedAt = undefined
             finished = true
-            remaining = 0
             onExpire()
         }, remaining)
     }
@@ -67,7 +63,6 @@ export function createNotificationTimer(duration: number, onExpire: () => void, 
             stopCountdown()
         },
         dispose() {
-            active = false
             finished = true
             stopCountdown()
             pauses.clear()

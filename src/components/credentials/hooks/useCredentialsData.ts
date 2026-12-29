@@ -115,7 +115,7 @@ export function useCredentialsData(vendors: VendorDefinition[]): UseCredentialsD
                 const files = authFilesResponse.files ?? []
                 authFilesRef.current = files
                 setAuthFiles(files)
-                setSummaryCount(files.length)
+                setSummaryCount(files)
                 setError(null)
             } catch (err: unknown) {
                 if (!requestTrackerRef.current.isCurrent(token, apiClient.getAuthGeneration())) {
@@ -156,7 +156,7 @@ export function useCredentialsData(vendors: VendorDefinition[]): UseCredentialsD
             useQuotaStore.getState().advanceQuotaSubjects(Array.from(statusQuotaKeys))
             authFilesRef.current = nextFiles
             setAuthFiles(nextFiles)
-            setSummaryCount(nextFiles.length)
+            setSummaryCount(nextFiles)
             setLoading(false)
             setRefreshing(false)
             await loadAll({ background: true })

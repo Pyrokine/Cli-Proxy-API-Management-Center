@@ -29,11 +29,11 @@ export function useEdgeSwipeBack({
 
     useEffect(() => {
         if (!enabled) {
-            return
+            return undefined
         }
         const el = containerRef.current
         if (!el) {
-            return
+            return undefined
         }
 
         const reset = () => {

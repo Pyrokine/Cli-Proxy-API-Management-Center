@@ -247,15 +247,13 @@ for (const variant of ['vertical', 'ios']) {
             )
             const cleanup = effect()
             expect(controls).toHaveLength(2)
-            if (completion === 'finished') {
-                controls.forEach(control => control.finish())
-            } else if (completion === 'visible') {
-                listeners.get('visibilitychange')!()
-            } else if (completion === 'timeout') {
-                timeout!()
-            } else {
-                cleanup()
+            const finish = {
+                finished: () => controls.forEach(control => control.finish()),
+                visible: () => listeners.get('visibilitychange')!(),
+                timeout: () => timeout!(),
+                unmount: cleanup,
             }
+            finish[completion]()
             await Promise.all(controls.map(control => control.finished))
             await Promise.resolve()
             if (completion === 'unmount') {

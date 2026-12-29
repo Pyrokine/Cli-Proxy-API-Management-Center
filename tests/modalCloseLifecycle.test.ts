@@ -38,7 +38,9 @@ test('a pending animation closes once with the current parent callback', () => {
 })
 
 test('route modal scroll waits for loaded content and snapshots the live body before unmount', () => {
-    const bodyScrollRef = { current: 640 }
+    const savedTop = 640
+    const scrolledTop = 815
+    const bodyScrollRef = { current: savedTop }
     const body = { scrollTop: 0 }
     const scope = { open: true, bodyRef: { current: body }, bodyScrollRef, bodyScrollReady: false }
     const restore = () =>
@@ -50,16 +52,16 @@ test('route modal scroll waits for loaded content and snapshots the live body be
         )()
     expect(restore()).toBeUndefined()
     expect(body.scrollTop).toBe(0)
-    expect(bodyScrollRef.current).toBe(640)
+    expect(bodyScrollRef.current).toBe(savedTop)
     scope.bodyScrollReady = true
     const cleanup = restore()!
-    expect(body.scrollTop).toBe(640)
-    body.scrollTop = 815
+    expect(body.scrollTop).toBe(savedTop)
+    body.scrollTop = scrolledTop
     cleanup()
-    expect(bodyScrollRef.current).toBe(815)
+    expect(bodyScrollRef.current).toBe(scrolledTop)
     body.scrollTop = 0
     restore()!()
-    expect(body.scrollTop).toBe(815)
+    expect(body.scrollTop).toBe(scrolledTop)
     scope.open = false
     expect(restore()).toBeUndefined()
 })

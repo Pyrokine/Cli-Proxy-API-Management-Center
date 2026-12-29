@@ -154,7 +154,7 @@ export function useUnsavedChangesGuard(options: UseUnsavedChangesGuardOptions) {
     useEffect(() => {
         if (!guardEnabled) {
             removeGuard(guardIDRef.current)
-            return
+            return undefined
         }
 
         upsertGuard({
@@ -169,7 +169,7 @@ export function useUnsavedChangesGuard(options: UseUnsavedChangesGuardOptions) {
 
     useEffect(() => {
         if (!guardEnabled) {
-            return
+            return undefined
         }
         const dirty =
             typeof shouldBlock === 'function'
@@ -180,7 +180,7 @@ export function useUnsavedChangesGuard(options: UseUnsavedChangesGuardOptions) {
                   })
                 : shouldBlock
         if (!dirty) {
-            return
+            return undefined
         }
 
         const handleBeforeUnload = (event: BeforeUnloadEvent) => {

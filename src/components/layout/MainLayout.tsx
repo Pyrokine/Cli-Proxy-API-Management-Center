@@ -6,6 +6,7 @@ import { countCredentialCards } from '@/components/credentials/hooks/useVendorRe
 import { Button } from '@/components/ui/Button'
 import {
     IconBot,
+    IconLogIn,
     IconSidebarAuthFiles,
     IconSidebarConfig,
     IconSidebarDashboard,
@@ -26,9 +27,20 @@ import { useAuthFilesSummaryStore } from '@/stores/useAuthFilesSummaryStore'
 import type { Theme } from '@/types'
 import { LANGUAGE_LABEL_KEYS, LANGUAGE_ORDER } from '@/utils/constants'
 import { isSupportedLanguage } from '@/utils/language'
-import { ReactNode, SVGProps, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+    type KeyboardEvent as ReactKeyboardEvent,
+    ReactNode,
+    SVGProps,
+    useCallback,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
-import { type Location, NavLink, useLocation } from 'react-router'
+import { Link, type Location, NavLink, useLocation } from 'react-router'
 
 const sidebarIcons: Record<string, ReactNode> = {
     dashboard: <IconSidebarDashboard size={18} />,
@@ -198,6 +210,15 @@ const THEME_CARDS: Array<{
     },
 ]
 
+function openMenuOnArrow(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        if (event.currentTarget.getAttribute('aria-expanded') !== 'true') {
+            event.currentTarget.click()
+        }
+    }
+}
+
 export function MainLayout() {
     const { t } = useTranslation()
     const showNotification = useNotificationStore(state => state.showNotification)
@@ -210,6 +231,8 @@ export function MainLayout() {
     const pluginsFeatureEnabled = useAuthStore(state => state.serverFeatures.plugins === true)
     const logout = useAuthStore(state => state.logout)
     const authFilesCount = useAuthFilesSummaryStore(state => state.count)
+    const signInCount = useAuthFilesSummaryStore(state => state.signInCount)
+    const summaryFailed = useAuthFilesSummaryStore(state => Boolean(state.error))
     const refreshAuthFilesCount = useAuthFilesSummaryStore(state => state.refresh)
     const clearAuthFilesCount = useAuthFilesSummaryStore(state => state.clear)
 
@@ -225,11 +248,13 @@ export function MainLayout() {
 
     const [sidebarOpen, setSidebarOpen] = useState(false)
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+    const compactNavigation = sidebarCollapsed && !sidebarOpen
     const [sidebarHintVisible, setSidebarHintVisible] = useState(false)
     const sidebarHintRef = useRef<HTMLDivElement | null>(null)
     const sidebarHintId = useId()
-    const [languageMenuOpen, setLanguageMenuOpen] = useState(false)
-    const [themeMenuOpen, setThemeMenuOpen] = useState(false)
+    const [menu, setMenu] = useState<'language' | 'theme' | null>(null)
+    const languageMenuOpen = menu === 'language'
+    const themeMenuOpen = menu === 'theme'
     const [brandExpanded, setBrandExpanded] = useState(true)
     const contentRef = useRef<HTMLDivElement | null>(null)
     const languageMenuRef = useRef<HTMLDivElement | null>(null)
@@ -396,56 +421,56 @@ export function MainLayout() {
     }, [])
 
     useEffect(() => {
-        if (!languageMenuOpen) {
+        if (!menu) {
             return
         }
-
-        const handlePointerDown = (event: MouseEvent) => {
-            if (!languageMenuRef.current?.contains(event.target as Node)) {
-                setLanguageMenuOpen(false)
+        const container = menu === 'language' ? languageMenuRef.current : themeMenuRef.current
+        const items = Array.from(container?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])
+        const trigger = container?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')
+        const selected = items.find(item => item.getAttribute('aria-checked') === 'true') ?? items[0]
+        selected?.focus()
+        const dismissOutside = (event: Event) => {
+            if (!container?.contains(event.target as Node)) {
+                setMenu(null)
             }
         }
-
-        const handleEscape = (event: KeyboardEvent) => {
+        const navigate = (event: KeyboardEvent) => {
+            if (event.defaultPrevented || !container?.contains(event.target as Node)) {
+                return
+            }
             if (event.key === 'Escape') {
-                setLanguageMenuOpen(false)
+                event.preventDefault()
+                setMenu(null)
+                trigger?.focus()
+                return
+            }
+            const index = items.indexOf(event.target as HTMLButtonElement)
+            if (index < 0) {
+                return
+            }
+            const indices: Record<string, number> = {
+                ArrowDown: index + 1,
+                ArrowRight: index + 1,
+                ArrowUp: index - 1,
+                ArrowLeft: index - 1,
+                Home: 0,
+                End: items.length - 1,
+            }
+            const next = indices[event.key]
+            if (typeof next === 'number') {
+                event.preventDefault()
+                items[(next + items.length) % items.length].focus()
             }
         }
-
-        document.addEventListener('mousedown', handlePointerDown)
-        document.addEventListener('keydown', handleEscape)
-
+        document.addEventListener('pointerdown', dismissOutside)
+        document.addEventListener('focusin', dismissOutside)
+        document.addEventListener('keydown', navigate)
         return () => {
-            document.removeEventListener('mousedown', handlePointerDown)
-            document.removeEventListener('keydown', handleEscape)
+            document.removeEventListener('pointerdown', dismissOutside)
+            document.removeEventListener('focusin', dismissOutside)
+            document.removeEventListener('keydown', navigate)
         }
-    }, [languageMenuOpen])
-
-    useEffect(() => {
-        if (!themeMenuOpen) {
-            return
-        }
-
-        const handlePointerDown = (event: MouseEvent) => {
-            if (!themeMenuRef.current?.contains(event.target as Node)) {
-                setThemeMenuOpen(false)
-            }
-        }
-
-        const handleEscape = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                setThemeMenuOpen(false)
-            }
-        }
-
-        document.addEventListener('mousedown', handlePointerDown)
-        document.addEventListener('keydown', handleEscape)
-
-        return () => {
-            document.removeEventListener('mousedown', handlePointerDown)
-            document.removeEventListener('keydown', handleEscape)
-        }
-    }, [themeMenuOpen])
+    }, [menu])
 
     const handleBrandClick = useCallback(() => {
         if (!brandExpanded) {
@@ -460,20 +485,11 @@ export function MainLayout() {
         }
     }, [brandExpanded])
 
-    const toggleLanguageMenu = useCallback(() => {
-        setLanguageMenuOpen(prev => !prev)
-        setThemeMenuOpen(false)
-    }, [])
-
-    const toggleThemeMenu = useCallback(() => {
-        setThemeMenuOpen(prev => !prev)
-        setLanguageMenuOpen(false)
-    }, [])
-
     const handleThemeSelect = useCallback(
         (nextTheme: Theme) => {
             setTheme(nextTheme)
-            setThemeMenuOpen(false)
+            setMenu(null)
+            themeMenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
         },
         [setTheme]
     )
@@ -484,7 +500,8 @@ export function MainLayout() {
                 return
             }
             setLanguage(nextLanguage)
-            setLanguageMenuOpen(false)
+            setMenu(null)
+            languageMenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
         },
         [setLanguage]
     )
@@ -767,36 +784,66 @@ export function MainLayout() {
                             {sidebarOpen ? headerIcons.close : headerIcons.menu}
                         </Button>
                         <img src={INLINE_LOGO_JPEG} alt="CPAMC logo" className="brand-logo" />
-                        <div
+                        <button
+                            type="button"
+                            aria-label={fullBrandName}
                             className={`brand-header ${brandExpanded ? 'expanded' : 'collapsed'}`}
                             onClick={handleBrandClick}
                             title={brandExpanded ? undefined : fullBrandName}
                         >
                             <span className="brand-full">{fullBrandName}</span>
                             <span className="brand-abbr">{abbrBrandName}</span>
-                        </div>
+                        </button>
                     </div>
 
                     <div className="right">
                         <div className="connection">
                             <span className={`status-badge ${statusClass}`}>
-                                {t(
-                                    connectionStatus === 'connected'
-                                        ? 'common.connected_status'
-                                        : connectionStatus === 'connecting'
-                                          ? 'common.connecting_status'
-                                          : 'common.disconnected_status'
-                                )}
+                                {connectionStatus === 'error'
+                                    ? t('daily_tools.connection_error')
+                                    : t(`common.${connectionStatus}_status`)}
                             </span>
                             <span className="base">{apiBase || '-'}</span>
                         </div>
 
                         <div className="header-actions">
+                            {connectionStatus === 'connected' && signInCount !== null && signInCount > 0 && (
+                                <Link
+                                    to="/credentials?status=sign-in-required"
+                                    className="sign-in-notice"
+                                    title={t('daily_tools.sign_in_count', { total: signInCount })}
+                                    aria-label={t('daily_tools.sign_in_count', { total: signInCount })}
+                                    onClick={() => setSidebarOpen(false)}
+                                >
+                                    <IconLogIn size={16} aria-hidden="true" />
+                                    <span className="notice-label">{t('daily_tools.sign_in')}</span>
+                                    {signInCount}
+                                </Link>
+                            )}
+                            {connectionStatus === 'connected' && summaryFailed && (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="sign-in-notice"
+                                    title={t('daily_tools.account_retry')}
+                                    aria-label={t('daily_tools.account_retry')}
+                                    onClick={() => void refreshAuthFilesCount()}
+                                >
+                                    <IconLogIn size={16} aria-hidden="true" />
+                                    <span className="notice-label">{t('common.retry')}</span>
+                                </Button>
+                            )}
                             <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={handleRefreshAll}
+                                onClick={() => {
+                                    if (connectionStatus === 'connected' && pageLocation.pathname !== '/credentials') {
+                                        void refreshAuthFilesCount()
+                                    }
+                                    void handleRefreshAll()
+                                }}
                                 title={t('header.refresh_all')}
+                                aria-label={t('header.refresh_all')}
                             >
                                 {headerIcons.refresh}
                             </Button>
@@ -805,7 +852,8 @@ export function MainLayout() {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={toggleLanguageMenu}
+                                    onClick={() => setMenu(languageMenuOpen ? null : 'language')}
+                                    onKeyDown={openMenuOnArrow}
                                     title={t('language.switch')}
                                     aria-label={t('language.switch')}
                                     aria-haspopup="menu"
@@ -826,6 +874,7 @@ export function MainLayout() {
                                                 className={`language-menu-option ${language === lang ? 'active' : ''}`}
                                                 onClick={() => handleLanguageSelect(lang)}
                                                 role="menuitemradio"
+                                                tabIndex={-1}
                                                 aria-checked={language === lang}
                                             >
                                                 <span>{t(LANGUAGE_LABEL_KEYS[lang])}</span>
@@ -841,7 +890,8 @@ export function MainLayout() {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={toggleThemeMenu}
+                                    onClick={() => setMenu(themeMenuOpen ? null : 'theme')}
+                                    onKeyDown={openMenuOnArrow}
                                     title={t('theme.switch')}
                                     aria-label={t('theme.switch')}
                                     aria-haspopup="menu"
@@ -868,6 +918,7 @@ export function MainLayout() {
                                                 className={`theme-card ${theme === tc.key ? 'active' : ''}`}
                                                 onClick={() => handleThemeSelect(tc.key)}
                                                 role="menuitemradio"
+                                                tabIndex={-1}
                                                 aria-checked={theme === tc.key}
                                             >
                                                 <div
@@ -913,7 +964,13 @@ export function MainLayout() {
                                     </div>
                                 )}
                             </div>
-                            <Button variant="ghost" size="sm" onClick={logout} title={t('header.logout')}>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={logout}
+                                title={t('header.logout')}
+                                aria-label={t('header.logout')}
+                            >
                                 {headerIcons.logout}
                             </Button>
                         </div>
@@ -931,11 +988,19 @@ export function MainLayout() {
                     tabIndex={sidebarOpen ? 0 : -1}
                 />
 
-                <aside className={`sidebar ${sidebarOpen ? 'open' : ''} ${sidebarCollapsed ? 'collapsed' : ''}`}>
+                <aside
+                    className={`sidebar ${sidebarOpen ? 'open' : ''} ${compactNavigation ? 'collapsed' : ''}`}
+                    onKeyDown={event => {
+                        if (sidebarOpen && event.key === 'Escape') {
+                            setSidebarOpen(false)
+                            headerRef.current?.querySelector<HTMLButtonElement>('.mobile-menu-btn')?.focus()
+                        }
+                    }}
+                >
                     <nav className="nav-sections" aria-label={t('nav.primary_navigation')}>
                         {navSections.map(section => (
                             <div className="nav-section" key={section.key}>
-                                {!sidebarCollapsed && <div className="nav-section-title">{section.label}</div>}
+                                {!compactNavigation && <div className="nav-section-title">{section.label}</div>}
                                 <div className="nav-section-items">
                                     {section.items.map(item => (
                                         <NavLink
@@ -944,11 +1009,16 @@ export function MainLayout() {
                                             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
                                             onClick={() => setSidebarOpen(false)}
                                             title={item.label}
+                                            aria-label={compactNavigation ? item.label : undefined}
                                         >
                                             <span className="nav-icon">{item.icon}</span>
-                                            {!sidebarCollapsed && <span className="nav-label">{item.label}</span>}
+                                            {!compactNavigation && <span className="nav-label">{item.label}</span>}
                                             {typeof item.badge === 'number' && (
-                                                <span className="nav-badge" aria-label={`${item.label}: ${item.badge}`}>
+                                                <span
+                                                    className="nav-badge"
+                                                    title={t('daily_tools.credential_cards')}
+                                                    aria-label={`${t('daily_tools.credential_cards')}: ${item.badge}`}
+                                                >
                                                     {item.badge}
                                                 </span>
                                             )}

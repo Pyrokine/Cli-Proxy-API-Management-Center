@@ -141,7 +141,8 @@ export function Modal({
 
     useLayoutEffect(() => {
         const body = bodyRef.current
-        if (!open || !body || !bodyScrollRef || !bodyScrollReady) {
+        const ready = open && bodyScrollReady
+        if (!ready || !body || !bodyScrollRef) {
             return undefined
         }
         body.scrollTop = bodyScrollRef.current

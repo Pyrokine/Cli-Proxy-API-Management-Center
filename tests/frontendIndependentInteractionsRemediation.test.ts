@@ -386,20 +386,11 @@ test(
             scope.sidebarCollapsed = collapsed
             return sourceExpression<Help>(
                 'components/layout/MainLayout.tsx',
-                (node, tree) =>
-                    ts.isJsxElement(node) &&
-                    node.openingElement.attributes.properties.some(
-                        attribute =>
-                            ts.isJsxAttribute(attribute) &&
-                            attribute.name.getText(tree) === 'className' &&
-                            attribute.initializer !== undefined &&
-                            ts.isStringLiteral(attribute.initializer) &&
-                            attribute.initializer.text === 'sidebar-toggle-wrap'
-                    ),
+                node => hasClass(node, 'sidebar-toggle-wrap'),
                 scope
             )
         }
-        let help = render()
+        const help = render()
         expect(help.props.children[1].props.hidden).toBe(true)
         help.props.children[0].props.onFocus()
         expect(render().props.children[1].props.hidden).toBe(false)
@@ -412,25 +403,23 @@ test(
         help.props.children[0].props.onClick()
         expect(collapsed).toBe(true)
         expect(visible).toBe(true)
-        help = render()
-        expect(renderToStaticMarkup(help)).toContain('Ctrl+B')
-        expect(help.props.children[0].props['aria-describedby']).toBe('shortcut-help')
+        const expanded = render()
+        expect(renderToStaticMarkup(expanded)).toContain('Ctrl+B')
+        expect(expanded.props.children[0].props['aria-describedby']).toBe('shortcut-help')
     }
 )
 
 test('sidebar help dismisses on outside pointer and Escape and removes listeners on cleanup', () => {
     const listeners = new Map<string, (event: { target?: object; key?: string }) => void>()
     const inside = {}
-    let visible = true
+    const setSidebarHintVisible = mock()
     const cleanup = sourceCallback<() => () => void>(
         'components/layout/MainLayout.tsx',
         'useEffect',
         {
             sidebarHintVisible: true,
             sidebarHintRef: { current: { contains: (value: object) => value === inside } },
-            setSidebarHintVisible: (value: boolean) => {
-                visible = value
-            },
+            setSidebarHintVisible,
             document: {
                 addEventListener: (type: string, fn: (event: { target?: object; key?: string }) => void) =>
                     listeners.set(type, fn),
@@ -440,12 +429,11 @@ test('sidebar help dismisses on outside pointer and Escape and removes listeners
         'handleSidebarHintOutside'
     )()
     listeners.get('pointerdown')?.({ target: inside })
-    expect(visible).toBe(true)
+    expect(setSidebarHintVisible).not.toHaveBeenCalled()
     listeners.get('pointerdown')?.({ target: {} })
-    expect(visible).toBe(false)
-    visible = true
+    expect(setSidebarHintVisible.mock.calls).toEqual([[false]])
     listeners.get('keydown')?.({ key: 'Escape' })
-    expect(visible).toBe(false)
+    expect(setSidebarHintVisible.mock.calls).toEqual([[false], [false]])
     cleanup()
     expect(listeners.size).toBe(0)
 })

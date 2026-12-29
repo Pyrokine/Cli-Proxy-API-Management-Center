@@ -4758,6 +4758,9 @@ export default {
         invalid_address:
             'Enter a reachable HTTP or HTTPS address. ' +
             'Keep the reverse proxy path and remove any username and password.',
+        sign_in: 'Sign-in required',
+        sign_in_count: 'View enabled accounts that need to sign in again ({{total}})',
+        account_retry: 'Could not read account status. Retry',
         compatible_services: 'OpenAI-compatible services',
         service_keys: 'Keys: {{keys}} · Anonymous services: {{anonymous}}',
         client_guide: 'Connect a client',

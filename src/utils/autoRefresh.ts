@@ -48,13 +48,8 @@ interface UsageEventsAutoRefreshState {
 }
 
 export function shouldRefreshUsageEvents(state: UsageEventsAutoRefreshState): boolean {
-    return (
-        state.activePreset === '24h' &&
-        state.enabled &&
-        state.page === 1 &&
-        state.sortField === 'timestampMs' &&
-        state.sortDir === 'desc' &&
-        state.pageVisible &&
-        !state.busy
-    )
+    const latestPage = state.activePreset === '24h' && state.page === 1
+    const newestFirst = state.sortField === 'timestampMs' && state.sortDir === 'desc'
+    const ready = state.enabled && state.pageVisible && !state.busy
+    return latestPage && newestFirst && ready
 }

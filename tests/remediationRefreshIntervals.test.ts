@@ -8,7 +8,7 @@ import {
 } from '@/utils/autoRefresh'
 import { describe, expect, mock, test } from 'bun:test'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { jsxAttribute, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const logsFile = 'pages/LogsPage.tsx'
 const eventsFile = 'components/usage/RequestEventsDetailsCard.tsx'
@@ -23,22 +23,16 @@ function refreshControl<T>(file: string, component: string, prop: string, scope:
     return sourceExpression<T>(
         file,
         (node, tree) => {
-            if (
-                !node.parent ||
-                !ts.isJsxExpression(node.parent) ||
-                !ts.isJsxAttribute(node.parent.parent) ||
-                node.parent.parent.name.getText(tree) !== prop
-            ) {
+            const attribute = jsxAttribute(node)
+            if (attribute?.name.getText(tree) !== prop) {
                 return false
             }
-            const control = node.parent.parent.parent.parent
-            return (
-                (ts.isJsxSelfClosingElement(control) || ts.isJsxOpeningElement(control)) &&
-                control.tagName.getText(tree) === component &&
-                control.attributes
-                    .getText(tree)
-                    .includes(component === 'Select' ? 'RefreshInterval' : 'checked={autoRefresh}')
-            )
+            const control = attribute.parent.parent
+            if (ts.isJsxSelfClosingElement(control) || ts.isJsxOpeningElement(control)) {
+                const marker = component === 'Select' ? 'RefreshInterval' : 'checked={autoRefresh}'
+                return control.tagName.getText(tree) === component && control.attributes.getText(tree).includes(marker)
+            }
+            return false
         },
         scope
     )

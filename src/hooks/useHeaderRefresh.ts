@@ -17,7 +17,7 @@ export const useHeaderRefresh = (pageHandler?: HeaderRefreshHandler | null) => {
     const handler = !layer || layer.status === 'current' ? pageHandler : null
     useEffect(() => {
         if (!handler) {
-            return
+            return undefined
         }
 
         activeHeaderRefreshHandler = handler

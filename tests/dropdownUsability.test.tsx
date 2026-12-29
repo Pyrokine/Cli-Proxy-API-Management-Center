@@ -1,5 +1,5 @@
 import type { DropdownPos } from '@/components/ui/useDropdown'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
 import React from 'react'
 import { compile } from 'sass'
 import { sourceCallback } from './sourceCallbacks'
@@ -39,16 +39,19 @@ describe('dropdown readable options', () => {
     })
 
     test('repositions an open menu when equal-count labels grow and disconnects on close', () => {
-        let width = 200
+        const bounds = { width: 200 }
+        const viewportWidth = 1000
+        const rightEdge = viewportWidth - 8
         let position: DropdownPos | undefined
-        let notifyResize: () => void = () => undefined
-        let disconnected = false
-        const panel = { getBoundingClientRect: () => ({ width }) }
+        let notifyResize!: () => void
+        const observe = mock()
+        const disconnect = mock()
+        const panel = { getBoundingClientRect: () => bounds }
         const dropdownRef = { current: panel }
         const calcPos = sourceCallback<() => void>('components/ui/useDropdown.ts', 'calcPos', {
             wrapRef: { current: { getBoundingClientRect: () => ({ top: 50, bottom: 86, width: 120, left: 850 }) } },
             dropdownRef,
-            window: { innerWidth: 1000, innerHeight: 900 },
+            window: { innerWidth: viewportWidth, innerHeight: 900 },
             optionCount: 2,
             maxHeight: 280,
             setPos: (value: DropdownPos) => {
@@ -64,23 +67,19 @@ describe('dropdown readable options', () => {
                     notifyResize = callback
                 }
 
-                observe(value: unknown) {
-                    expect(value).toBe(panel)
-                }
-
-                disconnect() {
-                    disconnected = true
-                }
+                observe = observe
+                disconnect = disconnect
             },
         })
         const cleanup = effect()
-        expect(position?.left).toBe(792)
-        width = 360
+        expect(observe).toHaveBeenCalledWith(panel)
+        expect(position?.left).toBe(rightEdge - bounds.width)
+        bounds.width = 360
         notifyResize()
-        expect(position?.left).toBe(632)
-        expect((position?.left ?? 0) + width).toBeLessThanOrEqual(992)
+        expect(position?.left).toBe(rightEdge - bounds.width)
+        expect((position?.left ?? 0) + bounds.width).toBeLessThanOrEqual(rightEdge)
         cleanup()
-        expect(disconnected).toBe(true)
+        expect(disconnect).toHaveBeenCalledTimes(1)
     })
 
     test('menus rendered in a portal stay above the modal that contains their trigger', () => {
@@ -95,7 +94,7 @@ describe('dropdown readable options', () => {
     })
 
     test('panel uses the label width with a viewport bound instead of trigger width', () => {
-        const Panel = sourceCallback<(props: Record<string, unknown>) => React.ReactElement>(
+        const renderPanel = sourceCallback<(props: Record<string, unknown>) => React.ReactElement>(
             'components/ui/DropdownPanel.tsx',
             'DropdownPanel',
             {
@@ -105,7 +104,7 @@ describe('dropdown readable options', () => {
                 window: { innerHeight: 900 },
             }
         )
-        const result = Panel({
+        const result = renderPanel({
             dropdownRef: { current: null },
             pos: { top: 100, left: 8, width: 180, maxHeight: 280, up: false },
             className: 'panel',

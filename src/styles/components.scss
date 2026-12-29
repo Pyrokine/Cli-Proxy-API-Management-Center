@@ -32,9 +32,14 @@
         color: var(--primary-contrast, #fff);
         border-color: var(--primary-color);
 
-        &:hover {
+        &:hover:not(:disabled) {
             background-color: var(--primary-hover);
             border-color: var(--primary-hover);
+        }
+
+        &:active:not(:disabled) {
+            background-color: var(--primary-active);
+            border-color: var(--primary-active);
         }
     }
 
@@ -92,8 +97,9 @@
     }
 }
 
-[data-theme='dark'] .btn {
-    color: #fff;
+.btn:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
 }
 
 [data-theme='dark'] .btn.btn-secondary,
@@ -263,19 +269,19 @@ textarea {
     }
 
     &.success {
-        color: $success-color;
+        color: var(--success-badge-text);
         border-color: rgba($success-color, 0.35);
         background: rgba($success-color, 0.08);
     }
 
     &.warning {
-        color: $warning-color;
+        color: var(--warning-text);
         border-color: rgba($warning-color, 0.35);
         background: rgba($warning-color, 0.08);
     }
 
     &.error {
-        color: $error-color;
+        color: var(--failure-badge-text);
         border-color: rgba($error-color, 0.35);
         background: rgba($error-color, 0.08);
     }

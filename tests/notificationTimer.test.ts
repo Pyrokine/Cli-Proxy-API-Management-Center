@@ -1,6 +1,6 @@
 import { createNotificationTimer } from '@/components/common/notificationTimer'
 import { useNotificationStore } from '@/stores/useNotificationStore'
-import { afterEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { sourceInitializer } from './sourceCallbacks'
 
@@ -54,9 +54,9 @@ function createClock() {
     const clock = {
         now: () => now,
         schedule: (callback: () => void, delay: number) => {
-            const id = ++nextId
-            scheduled.set(id, { callback, at: now + delay })
-            return id
+            ++nextId
+            scheduled.set(nextId, { callback, at: now + delay })
+            return nextId
         },
         cancel: (handle: unknown) => {
             scheduled.delete(handle as number)
@@ -72,13 +72,13 @@ function createClock() {
                     .filter(([, entry]) => entry.at <= end)
                     .sort((a, b) => a[1].at - b[1].at)[0]
                 if (!due) {
-                    break
+                    now = end
+                    return
                 }
                 now = due[1].at
                 scheduled.delete(due[0])
                 due[1].callback()
             }
-            now = end
         },
     }
 }
@@ -89,27 +89,27 @@ const ELAPSED_WHILE_INACTIVE_MS = 10_000
 describe('notification readable-time expiry', () => {
     test('does not schedule while being created and expires exactly once after start', () => {
         const clock = createClock()
-        let expired = 0
-        const timer = createNotificationTimer(TIMER_DURATION_MS, () => ++expired, clock.clock)
+        const expired = mock()
+        const timer = createNotificationTimer(TIMER_DURATION_MS, expired, clock.clock)
         expect(clock.pending()).toBe(0)
         timer.start()
         timer.start()
         expect(clock.pending()).toBe(1)
         clock.advance(TIMER_DURATION_MS - 1)
-        expect(expired).toBe(0)
+        expect(expired).not.toHaveBeenCalled()
         clock.advance(1)
-        expect(expired).toBe(1)
+        expect(expired).toHaveBeenCalledTimes(1)
         timer.start()
         timer.setPaused('hover', false)
         clock.advance(ELAPSED_WHILE_INACTIVE_MS)
-        expect(expired).toBe(1)
+        expect(expired).toHaveBeenCalledTimes(1)
         expect(clock.pending()).toBe(0)
     })
 
     test('overlapping hover, focus and hidden pauses resume only when all are cleared', () => {
         const clock = createClock()
-        let expired = 0
-        const timer = createNotificationTimer(TIMER_DURATION_MS, () => ++expired, clock.clock)
+        const expired = mock()
+        const timer = createNotificationTimer(TIMER_DURATION_MS, expired, clock.clock)
         timer.start()
         const elapsedBeforePause = 250
         clock.advance(elapsedBeforePause)
@@ -123,19 +123,19 @@ describe('notification readable-time expiry', () => {
         timer.setPaused('hidden', false)
         timer.setPaused('hidden', false)
         expect(clock.pending()).toBe(0)
-        expect(expired).toBe(0)
+        expect(expired).not.toHaveBeenCalled()
         timer.setPaused('focus', false)
         expect(clock.pending()).toBe(1)
         clock.advance(TIMER_DURATION_MS - elapsedBeforePause - 1)
-        expect(expired).toBe(0)
+        expect(expired).not.toHaveBeenCalled()
         clock.advance(1)
-        expect(expired).toBe(1)
+        expect(expired).toHaveBeenCalledTimes(1)
     })
 
     test('effect cleanup and restart retain the remaining time', () => {
         const clock = createClock()
-        let expired = 0
-        const timer = createNotificationTimer(TIMER_DURATION_MS, () => ++expired, clock.clock)
+        const expired = mock()
+        const timer = createNotificationTimer(TIMER_DURATION_MS, expired, clock.clock)
         timer.start()
         const elapsedBeforeStop = 400
         clock.advance(elapsedBeforeStop)
@@ -146,28 +146,28 @@ describe('notification readable-time expiry', () => {
         timer.stop()
         timer.start()
         clock.advance(TIMER_DURATION_MS - elapsedBeforeStop - 1)
-        expect(expired).toBe(0)
+        expect(expired).not.toHaveBeenCalled()
         clock.advance(1)
-        expect(expired).toBe(1)
+        expect(expired).toHaveBeenCalledTimes(1)
     })
 
     test('starting in a hidden tab does not consume readable time', () => {
         const clock = createClock()
-        let expired = 0
-        const timer = createNotificationTimer(TIMER_DURATION_MS, () => ++expired, clock.clock)
+        const expired = mock()
+        const timer = createNotificationTimer(TIMER_DURATION_MS, expired, clock.clock)
         timer.setPaused('hidden', true)
         timer.start()
         clock.advance(ELAPSED_WHILE_INACTIVE_MS)
-        expect(expired).toBe(0)
+        expect(expired).not.toHaveBeenCalled()
         timer.setPaused('hidden', false)
         clock.advance(TIMER_DURATION_MS)
-        expect(expired).toBe(1)
+        expect(expired).toHaveBeenCalledTimes(1)
     })
 
     test('dispose cancels pending expiry and prevents restart', () => {
         const clock = createClock()
-        let expired = 0
-        const timer = createNotificationTimer(TIMER_DURATION_MS, () => ++expired, clock.clock)
+        const expired = mock()
+        const timer = createNotificationTimer(TIMER_DURATION_MS, expired, clock.clock)
         timer.start()
         clock.advance(300)
         timer.dispose()
@@ -175,20 +175,20 @@ describe('notification readable-time expiry', () => {
         timer.setPaused('focus', false)
         clock.advance(ELAPSED_WHILE_INACTIVE_MS)
         expect(clock.pending()).toBe(0)
-        expect(expired).toBe(0)
+        expect(expired).not.toHaveBeenCalled()
     })
 
     test('persistent notifications never create automatic removal timers', () => {
         for (const duration of [0, -1]) {
             const clock = createClock()
-            let expired = 0
-            const timer = createNotificationTimer(duration, () => ++expired, clock.clock)
+            const expired = mock()
+            const timer = createNotificationTimer(duration, expired, clock.clock)
             timer.start()
             timer.setPaused('hover', true)
             timer.setPaused('hover', false)
             clock.advance(ELAPSED_WHILE_INACTIVE_MS)
             expect(clock.pending()).toBe(0)
-            expect(expired).toBe(0)
+            expect(expired).not.toHaveBeenCalled()
         }
     })
 

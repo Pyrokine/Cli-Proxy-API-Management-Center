@@ -33,7 +33,9 @@ export function useAutoRefresh(refreshFn: () => void | Promise<void>, intervalMs
     }, [refreshFn])
 
     // 手动刷新（供外部调用）
-    const refresh = useCallback(() => void doRefresh(), [doRefresh])
+    const refresh = useCallback(() => {
+        doRefresh()
+    }, [doRefresh])
 
     // 标记初始刷新时间
     const markRefreshed = useCallback(() => {
@@ -44,7 +46,7 @@ export function useAutoRefresh(refreshFn: () => void | Promise<void>, intervalMs
 
     useEffect(() => {
         if (intervalMs <= 0) {
-            return
+            return undefined
         }
 
         const handleVisibilityOrFocus = () => {
@@ -53,7 +55,7 @@ export function useAutoRefresh(refreshFn: () => void | Promise<void>, intervalMs
             }
             const elapsed = Date.now() - lastRefreshTimestampRef.current
             if (elapsed >= intervalMs) {
-                void doRefresh()
+                refresh()
             }
         }
 
@@ -64,7 +66,7 @@ export function useAutoRefresh(refreshFn: () => void | Promise<void>, intervalMs
             document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
             window.removeEventListener('focus', handleVisibilityOrFocus)
         }
-    }, [intervalMs, doRefresh])
+    }, [intervalMs, refresh])
 
     return { lastRefreshedAt, isRefreshing, refresh, markRefreshed }
 }

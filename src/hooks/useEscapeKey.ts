@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 export function useEscapeKey(onEscape: () => void, enabled = true) {
     useEffect(() => {
         if (!enabled) {
-            return
+            return undefined
         }
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {

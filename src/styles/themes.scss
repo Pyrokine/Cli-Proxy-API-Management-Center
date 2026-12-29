@@ -23,9 +23,9 @@
     --border-secondary: var(--border-color);
     --border-primary: #d5d2cb;
     --border-hover: #cecac4;
-    --primary-color: #8b8680; // 行动色（主色）
-    --primary-hover: #7f7a74;
-    --primary-active: #726d67;
+    --primary-color: #6b655e; // 行动色（主色）
+    --primary-hover: #5f5952;
+    --primary-active: #514b45;
     --primary-contrast: #ffffff;
     --success-color: #10b981;
     --warning-color: #e07b2a;
@@ -34,7 +34,7 @@
     --info-color: var(--primary-color);
     --warning-bg: rgba(224, 123, 42, 0.12);
     --warning-border: rgba(224, 123, 42, 0.35);
-    --warning-text: var(--warning-color);
+    --warning-text: #874608;
     --success-badge-bg: #d1fae5;
     --success-badge-text: #065f46;
     --success-badge-border: #6ee7b7;
@@ -105,8 +105,10 @@
     --border-color: #3a3530;
     --border-primary: #4a453f;
     --border-hover: #5a544d;
-    --primary-hover: #9a948e;
-    --primary-active: #a6a099;
+    --primary-color: #969088;
+    --primary-contrast: #151412;
+    --primary-hover: #a19b94;
+    --primary-active: #b5afa7;
     --warning-color: #e8915a;
     --warning-bg: rgba(232, 145, 90, 0.22);
     --warning-border: rgba(232, 145, 90, 0.45);

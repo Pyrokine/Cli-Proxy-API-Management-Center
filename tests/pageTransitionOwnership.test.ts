@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import React, { type ReactElement } from 'react'
 import type { Location } from 'react-router'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { jsxAttribute, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const component = 'components/common/PageTransition.tsx'
 const inspection: Location = {
@@ -57,11 +57,7 @@ test('page transitions use document scroll on mobile and content scroll on deskt
     })
     const getScrollContainer = sourceExpression<GetScrollContainer>(
         layout,
-        node =>
-            ts.isIdentifier(node) &&
-            ts.isJsxExpression(node.parent) &&
-            ts.isJsxAttribute(node.parent.parent) &&
-            node.parent.parent.name.getText() === 'getScrollContainer',
+        node => ts.isIdentifier(node) && jsxAttribute(node)?.name.getText() === 'getScrollContainer',
         { getPageScrollContainer }
     )
     const resolveScrollContainer = sourceCallback<GetScrollContainer>(component, 'resolveScrollContainer', {
