@@ -98,12 +98,11 @@ function staticTranslationKeys(file: string, source: string): string[] {
             if (prefix !== undefined && node.arguments[0]) {
                 addKey(node.arguments[0], prefix)
             }
-        } else if (
-            ts.isPropertyAssignment(node) &&
-            (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
-            translationKeyFields.has(node.name.text)
-        ) {
-            addKey(node.initializer)
+        } else if (ts.isPropertyAssignment(node)) {
+            const { name } = node
+            if ((ts.isIdentifier(name) || ts.isStringLiteral(name)) && translationKeyFields.has(name.text)) {
+                addKey(node.initializer)
+            }
         }
         ts.forEachChild(node, visit)
     }
@@ -320,17 +319,15 @@ const quotaResetKeys = [
 ]
 
 describe('global i18n contract', () => {
-    test('keeps leaf keys, values, and interpolation parameters aligned', () => {
-        localeNames.forEach(localeName => {
-            const locale = flatLocales[localeName]
-            expect(Object.keys(locale).sort()).toEqual(referenceKeys)
-            Object.entries(locale).forEach(([key, value]) => {
-                expect(value.trim(), `${localeName}:${key}`).not.toBe('')
-                expect(referenceKeySet.has(value.trim()), `${localeName}:${key}`).toBeFalse()
-                expect(interpolationNames(value), `${localeName}:${key}`).toEqual(
-                    interpolationNames(flatLocales.en[key] ?? '')
-                )
-            })
+    test.each(localeNames)('keeps leaf keys, values, and interpolation parameters aligned for %s', localeName => {
+        const locale = flatLocales[localeName]
+        expect(Object.keys(locale).sort()).toEqual(referenceKeys)
+        Object.entries(locale).forEach(([key, value]) => {
+            expect(value.trim(), `${localeName}:${key}`).not.toBe('')
+            expect(referenceKeySet.has(value.trim()), `${localeName}:${key}`).toBeFalse()
+            expect(interpolationNames(value), `${localeName}:${key}`).toEqual(
+                interpolationNames(flatLocales.en[key] ?? '')
+            )
         })
     })
 
@@ -360,11 +357,9 @@ describe('global i18n contract', () => {
         expect(missing).toEqual([])
     })
 
-    test('keeps dynamic source keys in an explicit manifest', () => {
-        localeNames.forEach(localeName => {
-            dynamicKeyManifest.forEach(key => {
-                expect(flatLocales[localeName][key]?.trim(), `${localeName}:${key}`).toBeTruthy()
-            })
+    test.each(localeNames)('keeps dynamic source keys in an explicit manifest for %s', localeName => {
+        dynamicKeyManifest.forEach(key => {
+            expect(flatLocales[localeName][key]?.trim(), `${localeName}:${key}`).toBeTruthy()
         })
     })
 
@@ -423,21 +418,19 @@ describe('global i18n contract', () => {
         })
     })
 
-    test('renders quota reset confirmation text in every locale', async () => {
-        for (const localeName of localeNames) {
-            const instance = createInstance()
-            await instance.init({
-                lng: localeName,
-                fallbackLng: false,
-                resources: { [localeName]: { translation: translations[localeName] } },
-                interpolation: { escapeValue: false },
-            })
-            quotaResetKeys.forEach(key => {
-                const value = instance.t(key, { name: 'credential.json', message: 'failure' })
-                expect(value, `${localeName}:${key}`).not.toBe(key)
-                expect(value, `${localeName}:${key}`).not.toContain('{{')
-            })
-        }
+    test.each(localeNames)('renders quota reset confirmation text in %s', async localeName => {
+        const instance = createInstance()
+        await instance.init({
+            lng: localeName,
+            fallbackLng: false,
+            resources: { [localeName]: { translation: translations[localeName] } },
+            interpolation: { escapeValue: false },
+        })
+        quotaResetKeys.forEach(key => {
+            const value = instance.t(key, { name: 'credential.json', message: 'failure' })
+            expect(value, `${localeName}:${key}`).not.toBe(key)
+            expect(value, `${localeName}:${key}`).not.toContain('{{')
+        })
     })
 
     test('names the single reset count and requires explicit consumption confirmation in every locale', () => {

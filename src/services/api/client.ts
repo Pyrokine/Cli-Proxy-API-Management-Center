@@ -49,7 +49,7 @@ function isMutationEffect(value: unknown): boolean {
         return false
     }
     const { kind, target } = value as Record<string, unknown>
-    return typeof kind === 'string' && kind.length > 0 && typeof target === 'string' && target.length > 0
+    return [kind, target].every(field => typeof field === 'string' && field.length > 0)
 }
 
 export function parseManagementMutationResult(
@@ -60,15 +60,13 @@ export function parseManagementMutationResult(
         return undefined
     }
     const result = value as Record<string, unknown>
-    if (
-        result.mutation_id !== mutationId ||
-        typeof result.request_id !== 'string' ||
-        !result.request_id.trim() ||
-        typeof result.outcome !== 'string' ||
-        !['succeeded', 'rejected', 'partial', 'uncertain'].includes(result.outcome) ||
-        typeof result.confirmed_effect !== 'boolean' ||
-        typeof result.audit_available !== 'boolean'
-    ) {
+    const validRequest = typeof result.request_id === 'string' && result.request_id.trim()
+    const validOutcome =
+        typeof result.outcome === 'string' && ['succeeded', 'rejected', 'partial', 'uncertain'].includes(result.outcome)
+    if (result.mutation_id !== mutationId || !validRequest || !validOutcome) {
+        return undefined
+    }
+    if (typeof result.confirmed_effect !== 'boolean' || typeof result.audit_available !== 'boolean') {
         return undefined
     }
     if (!Array.isArray(result.effects) || !result.effects.every(isMutationEffect)) {
@@ -136,6 +134,34 @@ function usageBackupMissingMessage(url?: string): string | undefined {
     if (path === '/usage/events' && new URLSearchParams(query).get('export') === 'true') {
         return 'usage event export key unavailable'
     }
+}
+
+function responseErrorMessage(body: Record<string, unknown> | null, fallback: string): string {
+    const message = typeof body?.message === 'string' ? body.message : undefined
+    const error = body?.error
+    if (typeof error === 'string') {
+        return message?.trim() && message !== error ? `${error}: ${message}` : error
+    }
+    if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+        return error.message
+    }
+    return message ?? (fallback || 'Request failed')
+}
+
+function retryTiming(responseRecord: Record<string, unknown> | null, header: string | null) {
+    const bodyRetryAfter = finiteNonNegativeNumber(responseRecord?.retry_after_seconds)
+    const headerRetryAfter = parseRetryAfterSeconds(header)
+    const retryAfterSeconds = Math.max(
+        bodyRetryAfter === undefined ? 0 : Math.ceil(bodyRetryAfter),
+        headerRetryAfter ?? 0
+    )
+    const retryAt = retryAfterSeconds > 0 ? new Date(Date.now() + retryAfterSeconds * 1000) : undefined
+    const retryDate = retryAt && Number.isFinite(retryAt.getTime()) ? retryAt.toISOString() : undefined
+    const bannedUntil =
+        typeof responseRecord?.banned_until === 'string' && responseRecord.banned_until.trim()
+            ? responseRecord.banned_until
+            : retryDate
+    return { retryAfterSeconds: retryAfterSeconds > 0 ? retryAfterSeconds : undefined, rateLimitUntil: bannedUntil }
 }
 
 class ApiClient {
@@ -422,16 +448,10 @@ class ApiClient {
         const lacksConfirmedEffect = result?.confirmed_effect === false && result.effects.length === 0
         const unchangedTarget =
             targetState === MUTATION_TARGET_REACHED && result?.outcome === 'uncertain' && lacksConfirmedEffect
-        const confirmedPartial =
-            status === HttpStatusCode.MultiStatus &&
-            !current.recovery &&
-            result?.outcome === 'partial' &&
-            targetState === MUTATION_PARTIAL_CONFIRMED
-        const unconfirmedMutation =
-            current.metadata_present &&
-            !unchangedTarget &&
-            !confirmedPartial &&
-            (current.recovery || result?.outcome !== 'succeeded')
+        const partialResponse = status === HttpStatusCode.MultiStatus && result?.outcome === 'partial'
+        const confirmedPartial = partialResponse && !current.recovery && targetState === MUTATION_PARTIAL_CONFIRMED
+        const needsConfirmation = current.metadata_present && (current.recovery || result?.outcome !== 'succeeded')
+        const unconfirmedMutation = needsConfirmation && !unchangedTarget && !confirmedPartial
         if (error || readbackError || unconfirmedMutation) {
             const failure = error ?? mutationReceiptError(current)
             failure.mutation = current
@@ -656,56 +676,25 @@ class ApiClient {
      * 错误处理
      */
     private handleError(error: unknown): ApiError {
-        const isRecord = (value: unknown): value is Record<string, unknown> =>
-            value !== null && typeof value === 'object'
-
         if (axios.isAxiosError(error)) {
             const responseData: unknown = error.response?.data
-            const responseRecord = isRecord(responseData) ? responseData : null
-            const errorValue = responseRecord?.error
-            const responseMessage = typeof responseRecord?.message === 'string' ? responseRecord.message : undefined
-            let message = responseMessage ?? (error.message || 'Request failed')
-            if (typeof errorValue === 'string') {
-                message =
-                    responseMessage?.trim() && responseMessage !== errorValue
-                        ? `${errorValue}: ${responseMessage}`
-                        : errorValue
-            } else if (isRecord(errorValue) && typeof errorValue.message === 'string') {
-                message = errorValue.message
-            }
-            const apiError = new Error(message) as ApiError
-            const bodyRetryAfter = finiteNonNegativeNumber(responseRecord?.retry_after_seconds)
-            const headerRetryAfter = parseRetryAfterSeconds(
-                this.readHeader(error.response?.headers as Record<string, unknown> | undefined, ['Retry-After'])
-            )
-            const retryAfterSeconds = Math.max(
-                bodyRetryAfter === undefined ? 0 : Math.ceil(bodyRetryAfter),
-                headerRetryAfter ?? 0
-            )
-            const retryAt = retryAfterSeconds > 0 ? new Date(Date.now() + retryAfterSeconds * 1000) : undefined
-            const retryDate = retryAt && Number.isFinite(retryAt.getTime()) ? retryAt.toISOString() : undefined
-            const bannedUntil =
-                typeof responseRecord?.banned_until === 'string' && responseRecord.banned_until.trim()
-                    ? responseRecord.banned_until
-                    : retryDate
+            const responseRecord =
+                responseData && typeof responseData === 'object' ? (responseData as Record<string, unknown>) : null
+            const apiError = new Error(responseErrorMessage(responseRecord, error.message)) as ApiError
+            const headers = error.response?.headers as Record<string, unknown> | undefined
+            const timing = retryTiming(responseRecord, this.readHeader(headers, ['Retry-After']))
             apiError.name = 'ApiError'
             apiError.status = error.response?.status
             apiError.code = error.code
             apiError.backendCode = typeof responseRecord?.code === 'string' ? responseRecord.code : undefined
-            apiError.retryAfterSeconds = retryAfterSeconds > 0 ? retryAfterSeconds : undefined
-            apiError.rateLimitUntil = bannedUntil
+            apiError.retryAfterSeconds = timing.retryAfterSeconds
+            apiError.rateLimitUntil = timing.rateLimitUntil
             apiError.details = responseData
             apiError.data = responseData
-            apiError.mutation = this.mutationReceipt(
-                error.config as AuthScopedRequestConfig | undefined,
-                error.response?.headers as Record<string, unknown> | undefined
-            )
+            apiError.mutation = this.mutationReceipt(error.config as AuthScopedRequestConfig | undefined, headers)
             apiError.requestId =
                 apiError.mutation?.request_id ??
-                this.readHeader(error.response?.headers as Record<string, unknown> | undefined, [
-                    'X-Request-ID',
-                    'X-CPA-Request-ID',
-                ]) ??
+                this.readHeader(headers, ['X-Request-ID', 'X-CPA-Request-ID']) ??
                 undefined
 
             // 只有当前认证会话的 401 可以使会话失效
@@ -718,7 +707,8 @@ class ApiClient {
                 const missingBackupPassword = usageBackupMissingMessage(error.config?.url)
                 if (
                     missingBackupPassword &&
-                    (apiError.backendCode === 'usage_backup_password_required' || errorValue === missingBackupPassword)
+                    (apiError.backendCode === 'usage_backup_password_required' ||
+                        responseRecord?.error === missingBackupPassword)
                 ) {
                     return apiError
                 }

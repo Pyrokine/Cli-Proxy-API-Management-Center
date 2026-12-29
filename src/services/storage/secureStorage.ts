@@ -41,12 +41,9 @@ class SecureStorageService {
         if (!this.canCommit(options)) {
             return 'cancelled'
         }
-        if (value === null || value === undefined) {
-            return this.removeItem(key, options) ? 'removed' : 'memory-only'
-        }
 
         try {
-            const stringValue = JSON.stringify(value)
+            const stringValue = value == null ? undefined : JSON.stringify(value)
             if (!stringValue) {
                 return this.removeItem(key, options) ? 'removed' : 'memory-only'
             }
@@ -126,11 +123,7 @@ class SecureStorageService {
             if (!this.canCommit(options)) {
                 return { status: 'cancelled', value: null }
             }
-            if (error instanceof InvalidEncryptedStorageValueError) {
-                this.removeStoredValue(source, key, raw)
-                return { status: 'invalid', value: null }
-            }
-            if (requiresMigration) {
+            if (error instanceof InvalidEncryptedStorageValueError || requiresMigration) {
                 this.removeStoredValue(source, key, raw)
                 return { status: 'invalid', value: null }
             }
@@ -156,6 +149,16 @@ class SecureStorageService {
             return { status: 'invalid', value: null }
         }
 
+        return this.commitRead(key, value, { source, target, raw, decoded, requiresMigration }, options)
+    }
+
+    private async commitRead<T>(
+        key: string,
+        value: T,
+        input: { source: Storage; target: Storage; raw: string; decoded: string; requiresMigration: boolean },
+        options: StorageOptions
+    ): Promise<SecureStorageReadResult<T>> {
+        const { source, target, raw, decoded, requiresMigration } = input
         let protectedValue = raw
         if (requiresMigration) {
             try {

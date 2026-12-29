@@ -4,15 +4,17 @@ import { Card } from '@/components/ui/Card'
 import '@/i18n'
 import { apiClient } from '@/services/api/client'
 import { type BannedIPEntry, type RateLimitEventEntry, rateLimitsApi } from '@/services/api/rateLimits'
+import type { ManagementMutationResult } from '@/types/api'
 import { formatDateTime } from '@/utils/format'
 import { getErrorMessage } from '@/utils/helpers'
 import { redactSensitiveText } from '@/utils/redaction'
 import type { AxiosInstance } from 'axios'
 import { describe, expect, mock, test } from 'bun:test'
-import React, { type ReactElement, type ReactNode } from 'react'
+import React, { type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { compile } from 'sass'
 import ts from 'typescript'
+import { elements } from './reactElements'
 import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const file = 'pages/SystemPage.tsx'
@@ -32,16 +34,6 @@ const history: RateLimitEventEntry[] = Array.from({ length: 10003 }, (_, index) 
     banned_until: banned.banned_until,
     ban_count: index + 1,
 }))
-
-function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
-    if (Array.isArray(node)) {
-        return node.flatMap(elements)
-    }
-    if (!React.isValidElement<Record<string, unknown>>(node)) {
-        return []
-    }
-    return [node, ...elements(node.props.children as ReactNode)]
-}
 
 function columns(unban = noop, unbanning: string | null = null) {
     const active = sourceInitializer<SheetColumn<BannedIPEntry>[]>(file, 'bannedIPColumns', {
@@ -244,21 +236,20 @@ describe('rate limit action and error preservation', () => {
                 rate_limit_events: [{ ...history[2], ip: banned.ip }],
             }
             let mutationId: string | undefined
+            const effects: ManagementMutationResult['effects'] = []
+            if (outcome === 'succeeded' || outcome === 'partial') {
+                effects.push({ kind: 'security.runtime_applied', target: 'security' })
+            }
+            if (outcome === 'succeeded') {
+                effects.push({ kind: 'security.persisted', target: 'security' })
+            }
             const result = () => ({
                 mutation_id: mutationId,
                 request_id: 'fixture',
                 outcome: outcome === 'unchanged' ? 'uncertain' : outcome,
                 confirmed_effect: outcome === 'succeeded' || outcome === 'partial',
                 audit_available: true,
-                effects:
-                    outcome === 'succeeded'
-                        ? [
-                              { kind: 'security.runtime_applied', target: 'security' },
-                              { kind: 'security.persisted', target: 'security' },
-                          ]
-                        : outcome === 'partial'
-                          ? [{ kind: 'security.runtime_applied', target: 'security' }]
-                          : [],
+                effects,
             })
             apiClient.setConfig({ apiBase: 'https://fixture.invalid', sessionToken: '' })
             instance.defaults.adapter = async config => {

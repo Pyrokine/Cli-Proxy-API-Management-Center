@@ -9,10 +9,11 @@ import { isSecureStorageProtected } from '@/services/storage/secureStorage'
 import { useAuthStore, useLanguageStore, useNotificationStore } from '@/stores'
 import { hasSavedManagementSession } from '@/stores/useAuthStore'
 import type { ApiError } from '@/types'
-import { detectApiBaseFromLocation, normalizeApiBase, resolveApiBase } from '@/utils/connection'
+import { detectApiBaseFromLocation, normalizeManagementBase } from '@/utils/connection'
 import { LANGUAGE_LABEL_KEYS, LANGUAGE_ORDER } from '@/utils/constants'
 import { formatDateTime } from '@/utils/format'
 import { isSupportedLanguage } from '@/utils/language'
+import { redactSensitiveText } from '@/utils/redaction'
 import { type SubmitEvent, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, type To, useLocation } from 'react-router'
@@ -32,12 +33,8 @@ const loginDestination = (state: unknown): To => {
     }
     try {
         const target = decodeURIComponent(pathname)
-        if (
-            target.startsWith('//') ||
-            target.includes('\\') ||
-            /^\/login(?:\/|$)/i.test(target) ||
-            target.split('/').some(segment => segment === '.' || segment === '..')
-        ) {
+        const invalidPath = target.startsWith('//') || target.includes('\\') || /^\/login(?:\/|$)/i.test(target)
+        if (invalidPath || target.split('/').some(segment => segment === '.' || segment === '..')) {
             return '/'
         }
     } catch {
@@ -119,7 +116,8 @@ function getLocalizedErrorMessage(error: unknown, t: Translate): string {
     } else if (typeof error === 'string') {
         message = error
     }
-    const backendDetail = readBackendErrorDetail(apiError?.details) || readBackendErrorDetail(apiError?.data) || message
+    const detail = readBackendErrorDetail(apiError?.details) || readBackendErrorDetail(apiError?.data) || message
+    const backendDetail = /^\s*</.test(detail) ? '' : redactSensitiveText(detail)
 
     if (apiError?.backendCode === 'management_session_unsupported') {
         return t('login.error_session_unsupported')
@@ -130,30 +128,31 @@ function getLocalizedErrorMessage(error: unknown, t: Translate): string {
     if (status === 429) {
         return t('login.error_rate_limited')
     }
-    if (status === 401) {
-        return appendBackendDetail(t('login.error_unauthorized'), backendDetail)
+    const responseErrors: Partial<Record<number, string>> = {
+        401: 'login.error_unauthorized',
+        403: 'login.error_forbidden',
+        404: 'login.error_not_found',
     }
-    if (status === 403) {
-        return appendBackendDetail(t('login.error_forbidden'), backendDetail)
-    }
-    if (status === 404) {
-        return appendBackendDetail(t('login.error_not_found'), backendDetail)
+    const responseError = status === undefined ? undefined : responseErrors[status]
+    if (responseError) {
+        return appendBackendDetail(t(responseError), backendDetail)
     }
     if (status && status >= 500) {
         return appendBackendDetail(t('login.error_server'), backendDetail)
     }
 
-    if (code === 'ECONNABORTED' || message.toLowerCase().includes('timeout')) {
+    const normalized = message.toLowerCase()
+    if (code === 'ECONNABORTED' || normalized.includes('timeout')) {
         return appendBackendDetail(t('login.error_timeout'), backendDetail)
     }
-    if (code === 'ERR_NETWORK' || message.toLowerCase().includes('network error')) {
+    if (code === 'ERR_NETWORK' || normalized.includes('network error')) {
         return appendBackendDetail(t('login.error_network'), backendDetail)
     }
-    if (code === 'ERR_CERT_AUTHORITY_INVALID' || message.toLowerCase().includes('certificate')) {
+    if (code === 'ERR_CERT_AUTHORITY_INVALID' || normalized.includes('certificate')) {
         return appendBackendDetail(t('login.error_ssl'), backendDetail)
     }
 
-    if (message.toLowerCase().includes('cors') || message.toLowerCase().includes('cross-origin')) {
+    if (normalized.includes('cors') || normalized.includes('cross-origin')) {
         return appendBackendDetail(t('login.error_cors'), backendDetail)
     }
 
@@ -176,7 +175,7 @@ export function LoginPage() {
 
     const [customBase, setApiBase] = useState<string | null>(null)
     const [managementKey, setManagementKey] = useState('')
-    const [showCustomBase, setShowCustomBase] = useState(false)
+    const [customEnabled, setShowCustomBase] = useState<boolean | null>(null)
     const [showKey, setShowKey] = useState(false)
     const [remember, setRememberPassword] = useState<boolean | null>(null)
     const [loading, setLoading] = useState(false)
@@ -203,7 +202,9 @@ export function LoginPage() {
 
     const detectedBase = useMemo(() => detectApiBaseFromLocation(), [])
     const insecureStorage = useMemo(() => !isSecureStorageProtected(), [])
-    const apiBase = customBase ?? resolveApiBase(storedBase, detectedBase)
+    const address = customBase ?? (storedBase || detectedBase)
+    const showCustomBase = customEnabled ?? Boolean(storedBase && storedBase !== detectedBase)
+    const apiBase = showCustomBase ? normalizeManagementBase(address) : detectedBase
     const rememberPassword = !insecureStorage && (remember ?? storedRememberPassword)
     const languageOptions = useMemo(
         () =>
@@ -266,7 +267,7 @@ export function LoginPage() {
 
     useEffect(() => {
         let active = true
-        void restoreSession().then(
+        restoreSession().then(
             restored => {
                 if (active) {
                     presentRestoreResult(restored)
@@ -294,17 +295,20 @@ export function LoginPage() {
                 return
             }
 
-            const baseToUse = normalizeApiBase(apiBase) || detectedBase
+            if (!apiBase) {
+                setError(t('daily_tools.invalid_address'))
+                return
+            }
             submitting.current = true
             setManagementKey('')
             setLoading(true)
             setError('')
             try {
-                if (await restoreSession()) {
+                if ((await restoreSession()) && useAuthStore.getState().apiBase === apiBase) {
                     return
                 }
                 await login({
-                    apiBase: baseToUse,
+                    apiBase,
                     managementKey: managementKey.trim(),
                     rememberPassword,
                 })
@@ -326,6 +330,7 @@ export function LoginPage() {
                         if ((error as Partial<ApiError> | null | undefined)?.status === 401) {
                             throw error
                         }
+                        console.warn('Could not read previous login failure notices')
                         return null
                     })
                 const failedLoginNotices = rateLimitStatus?.failed_login_notices ?? []
@@ -386,7 +391,6 @@ export function LoginPage() {
             addPersistentNotification,
             apiBase,
             applyLoginError,
-            detectedBase,
             insecureStorage,
             login,
             managementKey,
@@ -415,7 +419,7 @@ export function LoginPage() {
 
             {/* 右侧功能交互区 */}
             <div className={styles.formPanel}>
-                {autoLoading ? (
+                {autoLoading && (
                     /* 恢复管理会话 */
                     <div className={styles.splashContent} role="status">
                         <img src={INLINE_LOGO_JPEG} alt="CPAMC" className={styles.splashLogo} />
@@ -425,7 +429,8 @@ export function LoginPage() {
                             <div className={styles.splashLoaderBar} />
                         </div>
                     </div>
-                ) : (
+                )}
+                {!autoLoading && (
                     /* 登录表单 */
                     <div className={styles.formContent}>
                         {/* Logo */}
@@ -450,13 +455,18 @@ export function LoginPage() {
 
                             <div className={styles.connectionBox}>
                                 <div className={styles.label}>{t('login.connection_current')}</div>
-                                <div className={styles.value}>{apiBase || detectedBase}</div>
-                                <div className={styles.hint}>{t('login.connection_auto_hint')}</div>
+                                <div className={styles.value}>{apiBase || '—'}</div>
+                                <div className={styles.hint}>
+                                    {apiBase === detectedBase
+                                        ? t('login.connection_auto_hint')
+                                        : t('daily_tools.custom_address_hint', { address: detectedBase })}
+                                </div>
                             </div>
 
                             <div className={styles.toggleAdvanced}>
                                 <SelectionCheckbox
                                     checked={showCustomBase}
+                                    disabled={loading}
                                     onChange={setShowCustomBase}
                                     ariaLabel={t('login.custom_connection_label')}
                                     label={t('login.custom_connection_label')}
@@ -468,7 +478,12 @@ export function LoginPage() {
                                 <Input
                                     label={t('login.custom_connection_label')}
                                     placeholder={t('login.custom_connection_placeholder')}
-                                    value={apiBase}
+                                    value={address}
+                                    autoComplete="off"
+                                    spellCheck={false}
+                                    autoCapitalize="none"
+                                    disabled={loading}
+                                    error={apiBase ? undefined : t('daily_tools.invalid_address')}
                                     onChange={e => setApiBase(e.target.value)}
                                     hint={t('login.custom_connection_hint')}
                                 />

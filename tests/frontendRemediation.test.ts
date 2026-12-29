@@ -329,7 +329,7 @@ describe('frontend remediation shared contracts', () => {
                     },
                 },
             })
-            const Input = sourceCallback<(props: object) => ReturnType<typeof createElement>>(
+            const renderInput = sourceCallback<(props: object) => ReturnType<typeof createElement>>(
                 'components/ui/Input.tsx',
                 'Input',
                 {
@@ -343,7 +343,7 @@ describe('frontend remediation shared contracts', () => {
                     IconEyeOff: () => null,
                 }
             )
-            const html = renderToStaticMarkup(Input({ secret: true, label: 'Credential' }))
+            const html = renderToStaticMarkup(renderInput({ secret: true, label: 'Credential' }))
             expect(html).toContain(`aria-label="${translation.t('common.show_value')}"`)
             expect(html).toContain('for="secret"')
         }

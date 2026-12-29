@@ -528,20 +528,25 @@ export function MainLayout() {
             return
         }
 
+        // 面板与管理服务可独立部署，版本检测始终读取当前页面，排除查询串和路由
+        const panelUrl = globalThis.location?.href?.split(/[?#]/, 1)[0] || './management.html'
+        const controller = new AbortController()
         const checkVersion = async () => {
             try {
-                const resp = await fetch('/management.html', { cache: 'no-cache' })
-                if (!resp.ok) {
+                const resp = await fetch(panelUrl, { cache: 'no-cache', signal: controller.signal })
+                if (!resp.ok || controller.signal.aborted) {
                     return
                 }
-                // 对比 Last-Modified 作为版本指纹
-                const lastModified = resp.headers.get('last-modified') || ''
+                const fingerprint = resp.headers.get('last-modified') || resp.headers.get('etag')
+                if (!fingerprint) {
+                    return
+                }
                 const stored = versionBaselineRef.current
                 if (stored === null) {
-                    versionBaselineRef.current = lastModified
+                    versionBaselineRef.current = fingerprint
                     return
                 }
-                if (lastModified && lastModified !== stored && !versionNotifiedRef.current) {
+                if (fingerprint !== stored && !versionNotifiedRef.current) {
                     versionNotifiedRef.current = true
                     addPersistentNotification(
                         t('notifications.panel_updated', {
@@ -552,13 +557,18 @@ export function MainLayout() {
                     )
                 }
             } catch {
-                // ignore
+                if (!controller.signal.aborted) {
+                    console.warn('Unable to check the management panel version')
+                }
             }
         }
 
         void checkVersion()
         const id = setInterval(checkVersion, 5 * 60 * 1000) // 5 minutes
-        return () => clearInterval(id)
+        return () => {
+            controller.abort()
+            clearInterval(id)
+        }
     }, [addPersistentNotification, t])
 
     const statusClass =

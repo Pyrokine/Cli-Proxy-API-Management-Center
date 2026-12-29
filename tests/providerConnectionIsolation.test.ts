@@ -91,13 +91,14 @@ for (const method of ['get', 'post', 'put', 'patch', 'delete', 'getRaw', 'postFo
         }
         apiClient.setConfig({ apiBase: 'https://fixture-a.invalid', sessionToken: 'fixture-key-a' })
         try {
-            // noinspection ES6MissingAwait
-            const work =
-                method === 'get' || method === 'delete' || method === 'getRaw'
-                    ? apiClient[method]('/fixture')
-                    : method === 'postForm'
-                      ? apiClient.postForm('/fixture', new FormData())
-                      : apiClient[method]('/fixture', {})
+            let work: Promise<unknown>
+            if (method === 'get' || method === 'delete' || method === 'getRaw') {
+                work = apiClient[method]('/fixture')
+            } else if (method === 'postForm') {
+                work = apiClient.postForm('/fixture', new FormData())
+            } else {
+                work = apiClient[method]('/fixture', {})
+            }
             apiClient.setConfig({ apiBase: 'https://fixture-b.invalid', sessionToken: 'fixture-key-b' })
             await expect(work).rejects.toThrow()
             expect(dispatched).toBe(0)

@@ -480,10 +480,11 @@ export function SystemPage() {
                         banned_until: entry.banned_until,
                         ban_count: entry.ban_count,
                     }))
+                const maxNoticesPerKind = 5
                 nextBanned
                     .map(entry => ({ entry, key: `security:ip-banned:${entry.ip}:${entry.banned_until}` }))
                     .filter(({ key }) => !notifiedRateLimitEventKeys.current.has(key))
-                    .slice(0, 5)
+                    .slice(0, maxNoticesPerKind)
                     .forEach(({ entry, key }) => {
                         notifiedRateLimitEventKeys.current.add(key)
                         addPersistentNotification(
@@ -504,7 +505,7 @@ export function SystemPage() {
                         key: `security:ip-unbanned:${entry.type}:${entry.ip}:${entry.occurred_at}`,
                     }))
                     .filter(({ key }) => !notifiedRateLimitEventKeys.current.has(key))
-                    .slice(0, 5)
+                    .slice(0, maxNoticesPerKind)
                     .forEach(({ entry, key }) => {
                         notifiedRateLimitEventKeys.current.add(key)
                         addPersistentNotification(
@@ -561,14 +562,15 @@ export function SystemPage() {
                     setUnbanning({ ip, generation: authGeneration })
                     let readback: RateLimitStatusResponse | undefined
                     let result: RateLimitUnbanResult | undefined
-                    let failure: ApiError | undefined
+                    let failure: { error: unknown; mutation?: ApiError['mutation'] } | undefined
                     try {
                         result = await rateLimitsApi.unban(ip, status => {
                             readback = status
                         })
                     } catch (err: unknown) {
-                        failure = err as ApiError
-                        result = failure.data as RateLimitUnbanResult | undefined
+                        const response = err as ApiError | null
+                        failure = { error: err, mutation: response?.mutation }
+                        result = response?.data as RateLimitUnbanResult | undefined
                     } finally {
                         if (isCurrent()) {
                             setUnbanning(null)
@@ -590,14 +592,18 @@ export function SystemPage() {
                     }
                     if (result?.unbanned && result.persistence_pending) {
                         showNotification(t('system_info.rate_limit_unban_persistence_pending', { ip }), 'warning')
-                    } else if (failure) {
+                        return
+                    }
+                    if (failure) {
                         showNotification(
-                            getErrorMessage(failure) || t('system_info.rate_limit_unban_failed'),
+                            getErrorMessage(failure.error) || t('system_info.rate_limit_unban_failed'),
                             failure.mutation?.result?.outcome === 'uncertain' || failure.mutation?.recovery
                                 ? 'warning'
                                 : 'error'
                         )
-                    } else if (!noLongerBanned) {
+                        return
+                    }
+                    if (!noLongerBanned) {
                         showNotification(t('common.mutation_uncertain'), 'warning')
                     } else if (result?.unbanned === false) {
                         showNotification(t('system_info.rate_limit_already_unbanned', { ip }), 'info')
@@ -1254,13 +1260,17 @@ export function SystemPage() {
 
                         <div className={styles.infoTile}>
                             <div className={styles.tileLabel}>{t('connection.status')}</div>
-                            <div className={styles.tileValue}>{t(`common.${auth.connectionStatus}_status`)}</div>
+                            <div className={styles.tileValue} role="status">
+                                {auth.connectionStatus === 'error'
+                                    ? t('daily_tools.connection_error')
+                                    : t(`common.${auth.connectionStatus}_status`)}
+                            </div>
                             {connectionAddress ? (
                                 <button
                                     type="button"
                                     className={styles.tileSub}
                                     aria-label={t('system_info.copy_value', { value: connectionAddress })}
-                                    onClick={() => void copyValue(connectionAddress)}
+                                    onClick={() => copyValue(connectionAddress)}
                                 >
                                     {connectionAddress}
                                     <IconCopy size={14} />
@@ -1729,7 +1739,7 @@ export function SystemPage() {
                         <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => void fetchRateLimitStatus()}
+                            onClick={() => fetchRateLimitStatus()}
                             disabled={rateLimitLoading}
                         >
                             {t('system_info.rate_limit_refresh')}
@@ -1737,23 +1747,22 @@ export function SystemPage() {
                     }
                 >
                     <p className={styles.sectionDescription}>{t('system_info.rate_limit_desc')}</p>
-                    {rateLimitLoadState === 'unavailable' ? (
+                    {(rateLimitLoadState === 'unavailable' || (rateLimitLoadState === 'loaded' && rateLimitStale)) && (
                         <div className={styles.emptyStatePanel} role="alert">
-                            <div className={styles.emptyStateTitle}>{t('system_info.rate_limit_unavailable')}</div>
-                            {rateLimitError ? (
+                            <div className={styles.emptyStateTitle}>
+                                {t(
+                                    rateLimitLoadState === 'unavailable'
+                                        ? 'system_info.rate_limit_unavailable'
+                                        : 'system_info.rate_limit_stale'
+                                )}
+                            </div>
+                            {rateLimitError && (
                                 <p className={styles.emptyStateText}>{redactSensitiveText(rateLimitError)}</p>
-                            ) : null}
+                            )}
                         </div>
-                    ) : rateLimitLoadState === 'loading' ? null : (
+                    )}
+                    {rateLimitLoadState === 'loaded' && (
                         <>
-                            {rateLimitStale ? (
-                                <div className={styles.emptyStatePanel} role="alert">
-                                    <div className={styles.emptyStateTitle}>{t('system_info.rate_limit_stale')}</div>
-                                    {rateLimitError ? (
-                                        <p className={styles.emptyStateText}>{redactSensitiveText(rateLimitError)}</p>
-                                    ) : null}
-                                </div>
-                            ) : null}
                             <div className={styles.rateLimitHistory}>
                                 <div className={styles.rateLimitHistoryTitle}>
                                     {t('system_info.rate_limit_diagnostics')}
@@ -1764,11 +1773,11 @@ export function SystemPage() {
                                 <p className={styles.emptyStateText}>
                                     {t('system_info.rate_limit_client_source')}: {rateLimitClientSource || '-'}
                                 </p>
-                                {rateLimitPersistenceAvailable === false ? (
+                                {rateLimitPersistenceAvailable === false && (
                                     <p className={styles.emptyStateText}>
                                         {t('system_info.rate_limit_persistence_unavailable')}
                                     </p>
-                                ) : null}
+                                )}
                             </div>
                             <section className={styles.rateLimitHistory} aria-labelledby="rate-limit-active-title">
                                 <h3 id="rate-limit-active-title" className={styles.rateLimitHistoryTitle}>

@@ -81,9 +81,10 @@ if (scenario === 'old-backend') {
     }
     if (scenario === 'late-network-failure') {
         deletion.reject(new TypeError('Synthetic network failure'))
+    } else if (scenario === 'late-401') {
+        deletion.resolve(new Response(null, { status: 401 }))
     } else {
-        const status = scenario === 'late-401' ? 401 : scenario === 'unsupported-logout' ? 404 : 204
-        deletion.resolve(new Response(null, { status }))
+        deletion.resolve(new Response(null, { status: scenario === 'unsupported-logout' ? 404 : 204 }))
     }
     await finished
     assert.equal(requests.filter(({ options }) => options.method === 'DELETE').length, 1)

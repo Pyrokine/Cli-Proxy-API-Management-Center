@@ -65,7 +65,7 @@ export const rateLimitsApi = {
             mutationReadback: async (data, receipt) => {
                 const status = await rateLimitsApi.getStatus()
                 if (receipt.authGeneration !== apiClient.getAuthGeneration()) {
-                    return
+                    return undefined
                 }
                 onReadback?.(status)
                 if (
@@ -75,6 +75,7 @@ export const rateLimitsApi = {
                 ) {
                     return MUTATION_TARGET_REACHED
                 }
+                return undefined
             },
         }),
 }

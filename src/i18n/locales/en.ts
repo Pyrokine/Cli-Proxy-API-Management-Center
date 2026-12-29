@@ -4691,6 +4691,13 @@ export default {
             'Set to 0 to disable.',
         reserve_error: 'Enter an integer from 0 to 99.',
     },
+    daily_tools: {
+        connection_error: 'Connection error',
+        custom_address_hint: 'The address you enter takes priority. This panel is hosted at {{address}}.',
+        invalid_address:
+            'Enter a reachable HTTP or HTTPS address. ' +
+            'Keep the reverse proxy path and remove any username and password.',
+    },
     channels_tools: {
         provider: 'Limit to provider',
         provider_hint: 'Provider ID or compatible channel name. Leave blank for all providers.',

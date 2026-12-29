@@ -26,7 +26,7 @@ export const useLanguageStore = create<LanguageState>()(
                     return
                 }
                 // 切换 i18next 语言
-                void i18n.changeLanguage(language)
+                i18n.changeLanguage(language).catch(() => console.warn('Failed to change language'))
                 set({ language })
             },
         }),

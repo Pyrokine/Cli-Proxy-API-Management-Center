@@ -36,12 +36,8 @@ export function isProtectedStorageValue(payload: string): boolean {
 }
 
 function hasSecureWebCrypto(): boolean {
-    return (
-        typeof window !== 'undefined' &&
-        window.isSecureContext &&
-        typeof crypto !== 'undefined' &&
-        typeof crypto.subtle !== 'undefined'
-    )
+    const secure = typeof window !== 'undefined' && window.isSecureContext
+    return secure && typeof crypto !== 'undefined' && typeof crypto.subtle !== 'undefined'
 }
 
 export function isSecureStorageEncryptionAvailable(): boolean {
@@ -106,15 +102,13 @@ async function getStorageKey(create: boolean): Promise<CryptoKey> {
             // The write transaction checks again before adding the key shared by this origin
             key = await readOrStoreKey(db, candidate)
         }
-        if (
-            !(key instanceof CryptoKey) ||
-            key.type !== 'secret' ||
-            key.extractable ||
-            key.algorithm.name !== GCM_KEY.name ||
-            (key.algorithm as AesKeyAlgorithm).length !== GCM_KEY.length ||
-            !key.usages.includes('encrypt') ||
-            !key.usages.includes('decrypt')
-        ) {
+        if (!(key instanceof CryptoKey) || key.type !== 'secret' || key.extractable) {
+            throw new Error('The browser storage key is missing or invalid')
+        }
+        const algorithm = key.algorithm as AesKeyAlgorithm
+        const matches = algorithm.name === GCM_KEY.name && algorithm.length === GCM_KEY.length
+        const usable = key.usages.includes('encrypt') && key.usages.includes('decrypt')
+        if (!matches || !usable) {
             throw new Error('The browser storage key is missing or invalid')
         }
         return key
@@ -149,7 +143,7 @@ async function deriveLegacyKey(): Promise<CryptoKey> {
     return cachedLegacyKey
 }
 
-function toBase64(bytes: Uint8Array): string {
+function encodeStoredBytes(bytes: Uint8Array): string {
     let binary = ''
     for (let i = 0; i < bytes.length; i++) {
         binary += String.fromCharCode(bytes[i])
@@ -157,8 +151,8 @@ function toBase64(bytes: Uint8Array): string {
     return btoa(binary)
 }
 
-function fromBase64(base64: string): Uint8Array {
-    const binary = atob(base64)
+function decodeStoredBytes(encoded: string): Uint8Array {
+    const binary = atob(encoded)
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i)
@@ -188,10 +182,23 @@ export async function encryptData(value: string): Promise<string> {
         combined.set(iv, 0)
         combined.set(new Uint8Array(ciphertext), iv.length)
 
-        return `${ENC_V3_PREFIX}${toBase64(combined)}`
+        return `${ENC_V3_PREFIX}${encodeStoredBytes(combined)}`
     } catch {
         throw new Error('Storage value could not be encrypted')
     }
+}
+
+function readEnvelope(encoded: string): Uint8Array {
+    let combined: Uint8Array
+    try {
+        combined = decodeStoredBytes(encoded)
+    } catch {
+        throw new InvalidEncryptedStorageValueError('Encrypted storage value is malformed')
+    }
+    if (combined.byteLength < IV_SIZE + GCM_TAG_SIZE) {
+        throw new InvalidEncryptedStorageValueError('Encrypted storage value is malformed')
+    }
+    return combined
 }
 
 export async function decryptData(payload: string): Promise<string> {
@@ -209,15 +216,7 @@ export async function decryptData(payload: string): Promise<string> {
             throw new Error('Encrypted storage is unavailable')
         }
 
-        let combined: Uint8Array
-        try {
-            combined = fromBase64(payload.slice((current ? ENC_V3_PREFIX : ENC_V2_PREFIX).length))
-        } catch {
-            throw new InvalidEncryptedStorageValueError('Encrypted storage value is malformed')
-        }
-        if (combined.byteLength < IV_SIZE + GCM_TAG_SIZE) {
-            throw new InvalidEncryptedStorageValueError('Encrypted storage value is malformed')
-        }
+        const combined = readEnvelope(payload.slice((current ? ENC_V3_PREFIX : ENC_V2_PREFIX).length))
 
         try {
             const key = await (current ? getStorageKey(false) : deriveLegacyKey())
@@ -234,7 +233,7 @@ export async function decryptData(payload: string): Promise<string> {
         try {
             const enc = new TextEncoder()
             const keyBytes = enc.encode(getKeyMaterial())
-            const encrypted = fromBase64(payload.slice(ENC_V1_PREFIX.length))
+            const encrypted = decodeStoredBytes(payload.slice(ENC_V1_PREFIX.length))
             const result = new Uint8Array(encrypted.length)
             for (let i = 0; i < encrypted.length; i++) {
                 result[i] = encrypted[i] ^ keyBytes[i % keyBytes.length]

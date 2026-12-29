@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/Button'
 import { apiClient } from '@/services/api/client'
 import type { ApiError } from '@/types'
+import { MINUTE_MS, SECOND_MS } from '@/utils/time/durations'
 import { describe, expect, mock, test } from 'bun:test'
 import React from 'react'
 import ts from 'typescript'
@@ -8,7 +9,10 @@ import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCal
 
 const file = 'pages/LoginPage.tsx'
 const initialTime = Date.parse('2026-12-05T10:00:00Z')
-const bannedUntil = new Date(initialTime + 30 * 60_000).toISOString()
+const retrySeconds = 30
+const retryAt = initialTime + retrySeconds * SECOND_MS
+const banDuration = 30 * MINUTE_MS
+const bannedUntil = new Date(initialTime + banDuration).toISOString()
 const t = (key: string) => key
 const noop = () => {}
 
@@ -35,7 +39,7 @@ describe('management login recovery countdown', () => {
             { code: 'management_rate_limited', banned_until: bannedUntil, retry_after_seconds: 30 },
             { 'Retry-After': '30' }
         )
-        expect(failure.retryAfterSeconds).toBe(30)
+        expect(failure.retryAfterSeconds).toBe(retrySeconds)
         expect(failure.rateLimitUntil).toBe(bannedUntil)
         let clock = initialTime
         let deadline: number | null = null
@@ -49,11 +53,11 @@ describe('management login recovery countdown', () => {
         const setError = (value: string) => {
             message = value
         }
-        const Date = { now: () => clock, parse: globalThis.Date.parse }
+        const fakeDate = { now: mock(() => initialTime), parse: Date.parse }
         const rateLimitDeadlineFromError = sourceInitializer<(error: unknown) => number | null>(
             file,
             'rateLimitDeadlineFromError',
-            { Date }
+            { Date: fakeDate }
         )
         const applyLoginError = sourceCallback<(error: unknown) => number | null>(file, 'applyLoginError', {
             rateLimitDeadlineFromError,
@@ -62,9 +66,9 @@ describe('management login recovery countdown', () => {
             setError,
             getLocalizedErrorMessage: () => 'rate limited',
             t,
-            Date,
+            Date: fakeDate,
         })
-        expect(applyLoginError(failure)).toBe(initialTime + 30_000)
+        expect(applyLoginError(failure)).toBe(retryAt)
         const remaining = () =>
             sourceInitializer<number>(file, 'rateLimitRemaining', { rateLimitUntil: deadline, clock })
         const button = () =>
@@ -102,7 +106,7 @@ describe('management login recovery countdown', () => {
             'useEffect',
             {
                 rateLimitUntil: deadline,
-                Date,
+                Date: fakeDate,
                 setClock,
                 setRateLimitUntil,
                 setError,
@@ -117,15 +121,15 @@ describe('management login recovery countdown', () => {
             'if (rateLimitUntil === null)'
         )
         const cleanup = startCountdown()
-        expect(remaining()).toBe(30)
+        expect(remaining()).toBe(retrySeconds)
         expect(button().props.disabled).toBe(true)
-        clock = initialTime + 29_000
+        fakeDate.now.mockReturnValue(retryAt - SECOND_MS)
         tick!()
         expect(remaining()).toBe(1)
         expect(button().props.disabled).toBe(true)
         await submit()
         expect(login).not.toHaveBeenCalled()
-        clock = initialTime + 30_000
+        fakeDate.now.mockReturnValue(retryAt)
         tick!()
         expect(deadline).toBeNull()
         expect(message).toBe('')
@@ -146,10 +150,10 @@ describe('management login recovery countdown', () => {
             Date: { now: () => initialTime, parse: Date.parse },
         })
         const headerOnly = await loginError({ banned_until: bannedUntil }, { 'Retry-After': '30' })
-        expect(deadline(headerOnly)).toBe(initialTime + 30_000)
+        expect(deadline(headerOnly)).toBe(retryAt)
         const legacy = await loginError({ banned_until: bannedUntil })
         expect(legacy.retryAfterSeconds).toBeUndefined()
-        expect(deadline(legacy)).toBe(initialTime + 30 * 60_000)
+        expect(deadline(legacy)).toBe(initialTime + banDuration)
         expect(deadline({ status: 429, rateLimitUntil: 'invalid' })).toBeNull()
         expect(deadline({ status: 429, rateLimitUntil: new Date(initialTime - 1000).toISOString() })).toBeNull()
         expect(deadline({ status: 401, retryAfterSeconds: 30, rateLimitUntil: bannedUntil })).toBeNull()

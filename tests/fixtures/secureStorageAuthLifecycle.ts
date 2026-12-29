@@ -31,7 +31,7 @@ try {
         rememberPassword: true,
     })
 
-    let state = useAuthStore.getState()
+    const state = useAuthStore.getState()
     assert.equal(state.isAuthenticated, true)
     assert.equal(state.sessionToken, tokenFor('memory-key'))
     assert.equal(state.rememberPassword, false)
@@ -65,10 +65,10 @@ try {
         assert.equal(sessionStorage.getItem(key), null)
     }
     assert.equal(localStorage.getItem('isLoggedIn'), null)
-    state = useAuthStore.getState()
-    assert.equal(state.sessionToken, '')
-    assert.equal(state.sessionRestoreStatus, 'failed')
-    assert.equal(await state.restoreSession(), false)
+    const signedOut = useAuthStore.getState()
+    assert.equal(signedOut.sessionToken, '')
+    assert.equal(signedOut.sessionRestoreStatus, 'failed')
+    assert.equal(await signedOut.restoreSession(), false)
 
     assert.equal(await secureStorage.setItem('managementKey', 'expired-key', { persistent: true }), 'stored')
     localStorage.setItem('isLoggedIn', 'true')
@@ -79,7 +79,7 @@ try {
         },
     })
     await assert.rejects(
-        state.login({
+        signedOut.login({
             apiBase: 'https://example.test',
             managementKey: 'expired-key',
             rememberPassword: true,

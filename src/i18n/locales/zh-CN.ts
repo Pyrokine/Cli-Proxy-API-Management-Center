@@ -4308,6 +4308,11 @@ export default {
         reserve_hint: '填 5 时，可用额度不超过 5% 的账号暂停分配对应请求；仅依据有效的额度数据，填 0 关闭',
         reserve_error: '请输入 0 到 99 的整数',
     },
+    daily_tools: {
+        connection_error: '连接出错',
+        custom_address_hint: '登录时优先使用手填地址，当前面板地址为 {{address}}',
+        invalid_address: '请填写可访问的 HTTP 或 HTTPS 服务地址，保留反向代理路径，移除用户名和密码',
+    },
     channels_tools: {
         provider: '限定供应商',
         provider_hint: '填写供应商标识或兼容渠道名称，留空匹配所有供应商',

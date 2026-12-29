@@ -376,6 +376,37 @@ async function runEncodedPrefixKeyScenario(): Promise<void> {
     assert.equal(useAuthStore.getState().sessionToken, tokenFor(managementKey))
 }
 
+function pauseFirstWrite() {
+    const crypto = globalThis.crypto
+    const started = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<void>()
+    let paused = false
+    const subtle = new Proxy(crypto.subtle, {
+        get(target, property) {
+            const value = Reflect.get(target, property, target)
+            if (property === 'encrypt') {
+                return async (...args: Parameters<SubtleCrypto['encrypt']>) => {
+                    if (!paused) {
+                        paused = true
+                        started.resolve()
+                        await gate.promise
+                    }
+                    return Reflect.apply(value, target, args)
+                }
+            }
+            return typeof value === 'function' ? value.bind(target) : value
+        },
+    })
+    const restore = installSubtleCrypto(crypto, subtle)
+    return {
+        started: started.promise,
+        release() {
+            restore()
+            gate.resolve()
+        },
+    }
+}
+
 async function runSameGenerationWriteScenario(): Promise<void> {
     const { secureStorage } = await import('../../src/services/storage/secureStorage')
     const { useAuthStore } = await loadAuthStore()
@@ -385,39 +416,13 @@ async function runSameGenerationWriteScenario(): Promise<void> {
         rememberPassword: false,
     })
 
-    const originalCrypto = globalThis.crypto
-    let releaseFirst = () => {}
-    let markStarted = () => {}
-    const firstStarted = new Promise<void>(resolve => {
-        markStarted = resolve
-    })
-    const firstGate = new Promise<void>(resolve => {
-        releaseFirst = resolve
-    })
-    let encryptCallCount = 0
-    const subtle = new Proxy(originalCrypto.subtle, {
-        get: (target, property) => {
-            const value = Reflect.get(target, property, target)
-            if (property === 'encrypt') {
-                return async (...args: Parameters<SubtleCrypto['encrypt']>) => {
-                    ++encryptCallCount
-                    if (encryptCallCount === 1) {
-                        markStarted()
-                        await firstGate
-                    }
-                    return Reflect.apply(value, target, args)
-                }
-            }
-            return typeof value === 'function' ? value.bind(target) : value
-        },
-    })
-    installSubtleCrypto(originalCrypto, subtle)
+    const write = pauseFirstWrite()
 
     const firstWrite = useAuthStore.setState({ serverVersion: 'stale-version' }) as unknown as Promise<void>
-    await firstStarted
+    await write.started
     const currentWrite = useAuthStore.setState({ serverVersion: 'current-version' }) as unknown as Promise<void>
     await currentWrite
-    releaseFirst()
+    write.release()
     await firstWrite
 
     const raw = await secureStorage.getItem<string>('cli-proxy-auth', {
@@ -492,53 +497,22 @@ async function prepareAtomicCredentialWrite(): Promise<ReloadPayload> {
         }
     })
 
-    const originalCrypto = globalThis.crypto
-    let releaseWrite = () => {}
-    let markWriteStarted = () => {}
-    const writeStarted = new Promise<void>(resolve => {
-        markWriteStarted = resolve
-    })
-    const writeGate = new Promise<void>(resolve => {
-        releaseWrite = resolve
-    })
-    let encryptCallCount = 0
-    const subtle = new Proxy(originalCrypto.subtle, {
-        get: (target, property) => {
-            const value = Reflect.get(target, property, target)
-            if (property === 'encrypt') {
-                return async (...args: Parameters<SubtleCrypto['encrypt']>) => {
-                    ++encryptCallCount
-                    if (encryptCallCount === 1) {
-                        markWriteStarted()
-                        await writeGate
-                    }
-                    return Reflect.apply(value, target, args)
-                }
-            }
-            return typeof value === 'function' ? value.bind(target) : value
-        },
-    })
-    installSubtleCrypto(originalCrypto, subtle)
+    const write = pauseFirstWrite()
 
     const firstLogin = useAuthStore.getState().login({
         apiBase: 'https://first.test',
         managementKey: 'first-key',
         rememberPassword: true,
     })
-    await writeStarted
+    await write.started
     const secondLogin = useAuthStore.getState().login({
         apiBase: 'https://second.test',
         managementKey: 'second-key',
         rememberPassword: true,
     })
-    releaseWrite()
+    write.release()
     await assert.rejects(firstLogin, /superseded/)
     await assert.rejects(secondLogin, (error: unknown) => error === storageError)
-    Object.defineProperty(globalThis, 'crypto', {
-        configurable: true,
-        writable: true,
-        value: originalCrypto,
-    })
 
     for (const [key, value] of Object.entries(snapshots)) {
         assert.equal(localStorage.getItem(key), value, key)
@@ -580,12 +554,7 @@ async function runAtomicCredentialWriteReload(payload: ReloadPayload): Promise<v
 }
 
 async function prepareProtectedLoginFailure(): Promise<ReloadPayload> {
-    let loginError: Error | null = null
-    const { useAuthStore, useConfigStore } = await loadAuthStore(async () => {
-        if (loginError) {
-            throw loginError
-        }
-    })
+    const { useAuthStore, useConfigStore } = await loadAuthStore()
     await useAuthStore.getState().login({
         apiBase: 'https://old.test',
         managementKey: 'old-key',
@@ -597,7 +566,7 @@ async function prepareProtectedLoginFailure(): Promise<ReloadPayload> {
     assert.ok(committedToken)
     assert.equal(localStorage.getItem('cli-proxy-auth:intent'), committedToken)
 
-    loginError = new Error('temporary network failure')
+    const loginError = new Error('temporary network failure')
     useConfigStore.setState({
         fetchConfig: async () => {
             throw loginError
@@ -1139,40 +1108,14 @@ async function runMemoryOnlySuccessfulRetry(): Promise<void> {
     const { secureStorage, useAuthStore } = await loginWithoutCrypto()
 
     browserWindow.isSecureContext = true
-    const originalCrypto = globalThis.crypto
-    let releaseWrites = () => {}
-    let markWritesStarted = () => {}
-    const writesStarted = new Promise<void>(resolve => {
-        markWritesStarted = resolve
-    })
-    const writeGate = new Promise<void>(resolve => {
-        releaseWrites = resolve
-    })
-    let encryptCallCount = 0
-    const subtle = new Proxy(originalCrypto.subtle, {
-        get: (target, property) => {
-            const value = Reflect.get(target, property, target)
-            if (property === 'encrypt') {
-                return async (...args: Parameters<SubtleCrypto['encrypt']>) => {
-                    ++encryptCallCount
-                    if (encryptCallCount === 1) {
-                        markWritesStarted()
-                        await writeGate
-                    }
-                    return Reflect.apply(value, target, args)
-                }
-            }
-            return typeof value === 'function' ? value.bind(target) : value
-        },
-    })
-    installSubtleCrypto(originalCrypto, subtle)
+    const write = pauseFirstWrite()
 
     const retry = useAuthStore.getState().login({
         apiBase: 'https://retry.test',
         managementKey: 'current-key',
         rememberPassword: false,
     })
-    await writesStarted
+    await write.started
     useAuthStore.setState({ serverVersion: 'interleaving-update' })
     await delay()
     assert.equal(localStorage.getItem('cli-proxy-auth'), null)
@@ -1180,7 +1123,7 @@ async function runMemoryOnlySuccessfulRetry(): Promise<void> {
     assert.equal(sessionStorage.getItem('cli-proxy-auth:credentials'), null)
     assert.equal(sessionStorage.getItem('managementKey'), null)
 
-    releaseWrites()
+    write.release()
     await retry
     await delay()
     const authRaw = await secureStorage.getItem<string>('cli-proxy-auth', {
@@ -1204,12 +1147,7 @@ async function runMemoryOnlySuccessfulRetry(): Promise<void> {
 
 async function runMemoryOnlyRetryScenario(): Promise<void> {
     browserWindow.isSecureContext = false
-    let nextError: Error | null = null
-    const { useAuthStore, useConfigStore } = await loadAuthStore(async () => {
-        if (nextError) {
-            throw nextError
-        }
-    })
+    const { useAuthStore, useConfigStore } = await loadAuthStore()
     await useAuthStore.getState().login({
         apiBase: 'https://memory.test',
         managementKey: 'memory-key',
@@ -1218,7 +1156,7 @@ async function runMemoryOnlyRetryScenario(): Promise<void> {
     assert.equal(useAuthStore.getState().storagePersistenceFailed, true)
 
     browserWindow.isSecureContext = true
-    nextError = new Error('temporary network failure')
+    const nextError = new Error('temporary network failure')
     useConfigStore.setState({
         fetchConfig: async () => {
             throw nextError
