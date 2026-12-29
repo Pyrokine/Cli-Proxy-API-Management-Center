@@ -8,7 +8,12 @@ import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { CostRecalculationCard } from '@/components/usage/CostRecalculationCard'
+import { CostRecalculationReview } from '@/components/usage/CostRecalculationReview'
+import { SpeedObservations } from '@/components/usage/SpeedObservations'
+import { apiClient } from '@/services/api/client'
 import {
+    type CostReview,
+    type ModelBillingPrice,
     type ModelCatalogApplyDecision,
     type ModelCatalogDefaultUpdateChange,
     type ModelCatalogDefaultUpdatePreview,
@@ -21,7 +26,8 @@ import {
     modelsApi,
 } from '@/services/api/models'
 import { REQUEST_SPEEDS } from '@/services/api/usage'
-import { useNotificationStore } from '@/stores'
+import { useAuthStore, useNotificationStore } from '@/stores'
+import type { ApiError } from '@/types'
 import {
     buildModelTree,
     getCatalogModelGrouping,
@@ -31,7 +37,15 @@ import {
 } from '@/utils/modelTree'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
+import {
+    type DefaultChoice,
+    defaultDecisions,
+    hasDefinitionChange,
+    matchesUpdate,
+    selectMissingPrices,
+    type UpdateFilter,
+} from './modelMaintenance'
 import styles from './ModelManagementPage.module.scss'
 import {
     parsePriceRules,
@@ -44,6 +58,13 @@ import {
 import { ModelPriceRulesEditor } from './ModelPriceRulesEditor'
 
 type ModelRow = {
+    revision?: string
+    selected: boolean
+    runtimeIDs: string[]
+    billingPrices: ModelBillingPrice[]
+    eligibleKeys: number
+    blockedKeys: number
+    excludedCredentials: number
     id: string
     model: string
     displayName: string
@@ -85,6 +106,8 @@ type ModelTreeTableRow = {
 }
 
 type EditDraft = {
+    revision?: string
+    billingOnly: boolean
     originalModel: string
     model: string
     displayName: string
@@ -135,6 +158,13 @@ type SpeedRateDraft = Omit<ModelCatalogSpeedRate, 'multiplier' | 'multipliers'> 
     multipliers: Partial<Record<SpeedRateBucket, string>>
 }
 
+const PRICE_SHORT_LABELS: Partial<Record<SpeedRateBucket, string>> = {
+    prompt: '输入',
+    completion: '输出',
+    cache_read: '读缓存',
+    cache_write: '写缓存',
+}
+
 const SPEED_RATE_BUCKETS = [
     ['prompt', 'prompt_price'],
     ['completion', 'completion_price'],
@@ -181,11 +211,10 @@ function uniqueSorted(models: Iterable<string>): string[] {
     for (const model of models) {
         const trimmed = model.trim()
         const key = modelKey(trimmed)
-        if (!trimmed || seen.has(key)) {
-            continue
+        if (trimmed && !seen.has(key)) {
+            seen.add(key)
+            out.push(trimmed)
         }
-        seen.add(key)
-        out.push(trimmed)
     }
     return out.sort((left, right) => left.localeCompare(right))
 }
@@ -294,15 +323,11 @@ function parseSpeedRates(rules: SpeedRateDraft[]): ModelCatalogSpeedRate[] | nul
         const effectiveUntil = rule.effective_until?.trim() || ''
         const from = priceBoundary(effectiveFrom, false)
         const until = priceBoundary(effectiveUntil, true)
-        if (
-            !REQUEST_SPEEDS.some(speed => speed !== 'unknown' && speed === rule.speed) ||
-            !rule.multiplier.trim() ||
-            !Number.isFinite(multiplier) ||
-            multiplier <= 0 ||
-            from === null ||
-            until === null ||
-            (from !== undefined && until !== undefined && from >= until)
-        ) {
+        const validSpeed = REQUEST_SPEEDS.some(speed => speed !== 'unknown' && speed === rule.speed)
+        const validMultiplier = Number.isFinite(multiplier) && multiplier > 0
+        const invalidRange =
+            from === null || until === null || (from !== undefined && until !== undefined && from >= until)
+        if (!validSpeed || !validMultiplier || invalidRange) {
             return null
         }
         const multipliers: NonNullable<ModelCatalogSpeedRate['multipliers']> = {}
@@ -463,32 +488,20 @@ function priceTooltip(price: ModelCatalogPrice, t: ReturnType<typeof useTranslat
     if (price.status === 'unpriced') {
         parts.push(t('model_management.price_status_unpriced'))
     }
-    if (typeof price.prompt === 'number') {
-        parts.push(`${t('model_management.prompt_price')}: $${price.prompt.toFixed(4)}`)
-    }
-    if (typeof price.completion === 'number') {
-        parts.push(`${t('model_management.completion_price')}: $${price.completion.toFixed(4)}`)
-    }
-    const cacheRead = price.cache_read ?? price.cache
-    if (typeof cacheRead === 'number') {
-        parts.push(`${t('model_management.cache_read_price')}: $${cacheRead.toFixed(4)}`)
-    }
-    if (typeof price.cache_write === 'number') {
-        parts.push(`${t('model_management.cache_write_price')}: $${price.cache_write.toFixed(4)}`)
-    }
-    if (typeof price.cache_write_5m === 'number') {
-        parts.push(`${t('model_management.cache_write_5m_price')}: $${price.cache_write_5m.toFixed(4)}`)
-    }
-    if (typeof price.cache_write_1h === 'number') {
-        parts.push(`${t('model_management.cache_write_1h_price')}: $${price.cache_write_1h.toFixed(4)}`)
-    }
-    for (const [bucket, key, fallback] of [
-        ['cache_write_30m', 'cache_write_30m_price', '30 分钟缓存写入'],
-        ['cache_write_12h', 'cache_write_12h_price', '12 小时缓存写入'],
+    for (const [bucket, value, fallback] of [
+        ['prompt', price.prompt],
+        ['completion', price.completion],
+        ['cache_read', price.cache_read ?? price.cache],
+        ['cache_write', price.cache_write],
+        ['cache_write_5m', price.cache_write_5m],
+        ['cache_write_1h', price.cache_write_1h],
+        ['cache_write_30m', price.cache_write_30m, '30 分钟缓存写入'],
+        ['cache_write_12h', price.cache_write_12h, '12 小时缓存写入'],
     ] as const) {
-        const value = price[bucket]
         if (typeof value === 'number') {
-            parts.push(`${t(`model_management.${key}`, { defaultValue: fallback })}: $${value.toFixed(4)}`)
+            const key = `model_management.${bucket}_price`
+            const label = fallback ? t(key, { defaultValue: fallback }) : t(key)
+            parts.push(`${label}: $${value.toFixed(4)}`)
         }
     }
     for (const rule of price.speed_rates ?? []) {
@@ -611,9 +624,9 @@ function getModelTreePageContext(rows: readonly ModelTreeTableRow[], start: numb
     return context
 }
 
-function filterTreeTableRows(rows: ModelTreeTableRow[], keyword: string): ModelTreeTableRow[] {
+function filterTreeTableRows(rows: ModelTreeTableRow[], keyword: string, unpricedOnly = false): ModelTreeTableRow[] {
     const query = keyword.trim().toLowerCase()
-    if (!query) {
+    if (!query && !unpricedOnly) {
         return rows
     }
     const matchesRow = (row: ModelTreeTableRow) =>
@@ -625,10 +638,25 @@ function filterTreeTableRows(rows: ModelTreeTableRow[], keyword: string): ModelT
             row.row?.generation ?? '',
             row.row?.family ?? '',
             row.row?.aliases.join(' ') ?? '',
+            row.row?.runtimeIDs?.join(' ') ?? '',
+            row.row?.billingPrices?.map(price => price.name).join(' ') ?? '',
         ].some(value => value.toLowerCase().includes(query))
 
     const visit = (row: ModelTreeTableRow): ModelTreeTableRow | null => {
         const children = row.children?.map(visit).filter((child): child is ModelTreeTableRow => child !== null)
+        if (unpricedOnly) {
+            const model = row.row
+            if (!model && !children?.length) {
+                return null
+            }
+            if (
+                model?.price &&
+                model.price.status !== 'unpriced' &&
+                model.billingPrices.every(item => item.price && item.price.status !== 'unpriced')
+            ) {
+                return null
+            }
+        }
         if (matchesRow(row) || children?.length) {
             const leafCount = children ? children.reduce((count, child) => count + child.leafCount, 0) : row.leafCount
             return { ...row, children, leafCount }
@@ -662,8 +690,8 @@ function mergeCollapsedRows(
 }
 
 function modelSubtitle(row: ModelRow): string {
-    const family = row.family.toLowerCase() !== row.generation.toLowerCase() ? row.family : ''
-    const labels = [row.displayName !== row.model ? row.displayName : '', family]
+    const family = row.family.toLowerCase() === row.generation.toLowerCase() ? '' : row.family
+    const labels = [row.displayName === row.model ? '' : row.displayName, family]
         .map(label => label.trim())
         .filter(Boolean)
     return uniqueSorted(labels).join(' · ')
@@ -707,25 +735,23 @@ function stringifyValue(value: unknown): string {
     return String(value)
 }
 
-function primaryActionForChange(change: ModelCatalogDefaultUpdateChange): ModelCatalogApplyDecision['action'] {
-    if (change.type === 'restore_removed_default') {
-        return 'restore'
-    }
-    if (change.type === 'default_removed_upstream') {
-        return 'remove_default'
-    }
-    if (change.type === 'changed_default') {
-        return 'use_default'
-    }
-    return 'adopt'
-}
-
 function secondaryActionForChange(change: ModelCatalogDefaultUpdateChange): ModelCatalogApplyDecision['action'] {
     return change.type === 'changed_default' || change.type === 'default_removed_upstream' ? 'keep_current' : 'skip'
 }
 
 export function ModelManagementPage() {
+    const generation = useAuthStore(() => apiClient.getAuthGeneration())
+    return <ModelManagement key={generation} generation={generation} />
+}
+
+function ModelManagement({ generation }: { generation: number }) {
     const navigate = useNavigate()
+    const location = useLocation()
+    const unpricedOnly = new URLSearchParams(location.search).get('unpriced') === '1'
+    const [selected, setSelected] = useState(() => new Set<string>())
+    const [priceReview, setPriceReview] = useState<ModelCatalogPatchRequest | null>(null)
+    const [updateFilter, setUpdateFilter] = useState<UpdateFilter>('all')
+    const [choices, setChoices] = useState(() => new Map<string, DefaultChoice>())
     const { t } = useTranslation()
     const { showNotification, showConfirmation } = useNotificationStore()
 
@@ -755,6 +781,7 @@ export function ModelManagementPage() {
     const [recalculationRefresh, setRecalculationRefresh] = useState(0)
 
     const applyCatalogResponse = useCallback((catalog: ModelCatalogResponse) => {
+        setSelected(new Set())
         setCatalogRows(catalog.models ?? [])
         setCatalogMeta(catalog.meta)
     }, [])
@@ -839,6 +866,13 @@ export function ModelManagementPage() {
                     }
                     return {
                         id: catalogRow.id || `model:${modelKey(model)}`,
+                        revision: catalogMeta?.revision,
+                        selected: selected.has(model),
+                        runtimeIDs: catalogRow.runtime_ids ?? [],
+                        billingPrices: catalogRow.billing_prices ?? [],
+                        eligibleKeys: catalogRow.api_key_eligible_count ?? 0,
+                        blockedKeys: catalogRow.api_key_blocked_count ?? 0,
+                        excludedCredentials: catalogRow.credential_excluded_count ?? 0,
                         model,
                         displayName: catalogRow.display_name?.trim() || model,
                         provider,
@@ -867,7 +901,7 @@ export function ModelManagementPage() {
                     }
                 })
                 .filter(row => row.model),
-        [catalogRows]
+        [catalogRows, catalogMeta, selected]
     )
 
     const modelTree = useMemo(
@@ -890,16 +924,22 @@ export function ModelManagementPage() {
         () => mergeCollapsedRows(defaultCollapsedRows, collapsedRows, expandedRows),
         [collapsedRows, defaultCollapsedRows, expandedRows]
     )
-    const isTreeSearchActive = searchValue.trim().length > 0
+    const isTreeSearchActive = unpricedOnly || searchValue.trim().length > 0
     const filteredTreeTableRows = useMemo(
-        () => filterTreeTableRows(treeTableRows, searchValue),
-        [searchValue, treeTableRows]
+        () => filterTreeTableRows(treeTableRows, searchValue, unpricedOnly),
+        [searchValue, treeTableRows, unpricedOnly]
     )
     const visibleTreeTableRows = useMemo(
         () => flattenTreeTableRows(filteredTreeTableRows, isTreeSearchActive ? new Set() : effectiveCollapsedRows),
         [effectiveCollapsedRows, filteredTreeTableRows, isTreeSearchActive]
     )
 
+    const filteredNames = useMemo(
+        () =>
+            flattenTreeTableRows(filteredTreeTableRows, new Set()).flatMap(item => (item.row ? [item.row.model] : [])),
+        [filteredTreeTableRows]
+    )
+    const selectedRows = modelRows.filter(row => row.selected)
     const runtimeReadyCount = modelRows.filter(row => row.runtimeReady).length
     const enabledCount = modelRows.filter(row => row.enabled).length
     const disabledCount = modelRows.length - enabledCount
@@ -952,9 +992,10 @@ export function ModelManagementPage() {
         [applyCatalogResponse, showNotification, t]
     )
 
-    const openEditModal = useCallback((row: ModelRow) => {
+    const openEditModal = useCallback((row: ModelRow, billing?: ModelBillingPrice) => {
+        const price = billing ? (billing.price ?? null) : row.price
         const original = {
-            displayName: row.displayName !== row.model ? row.displayName : '',
+            displayName: row.displayName === row.model ? '' : row.displayName,
             provider: row.provider,
             channel: row.channel,
             group: row.catalogGroup,
@@ -962,122 +1003,204 @@ export function ModelManagementPage() {
         }
         setEditDraft({
             ...original,
-            ...priceToInputs(row.price),
+            ...priceToInputs(price),
             original,
             originalModel: row.model,
-            model: row.model,
+            revision: row.revision,
+            billingOnly: Boolean(billing),
+            model: billing?.name ?? row.model,
             aliases: row.aliases,
-            originalPrice: row.price,
-            speedRates: speedRatesToInputs(row.price?.speed_rates),
-            priceRules: priceRulesToInputs(row.price, !row.price),
+            originalPrice: price,
+            speedRates: speedRatesToInputs(price?.speed_rates),
+            priceRules: priceRulesToInputs(price, !price),
             userCreated: row.userCreated,
             runtimeAvailable: row.runtimeAvailable,
             runtimeOnly: row.runtimeOnly,
         })
     }, [])
 
-    const saveEdit = useCallback(async () => {
-        if (!editDraft) {
-            return
-        }
-        const parsedPrice = parseOptionalPrice(editDraft, editDraft.originalPrice)
-        if (!parsedPrice.ok) {
-            showNotification(
-                t('model_management.price_invalid', { defaultValue: '价格必须是大于等于 0 的数字' }),
-                'error'
-            )
-            return
-        }
-        const speedRates = parseSpeedRates(editDraft.speedRates)
-        if (!speedRates) {
-            showNotification(t('model_management.speed_rates_invalid'), 'error')
-            return
-        }
-        const parsedRules = parsePriceRules(editDraft.priceRules)
-        if (!parsedRules.ok) {
-            showNotification(t(`model_management.${parsedRules.section}_invalid`), 'error')
-            return
-        }
-        const price = withPriceRules(parsedPrice.price, parsedRules.price, editDraft.originalPrice)
-        if (!price && speedRates.length > 0) {
-            showNotification(t('model_management.speed_rates_require_price'), 'error')
-            return
-        }
-        const priceRulesChanged =
-            Boolean(price) !== Boolean(editDraft.originalPrice) ||
-            priceRulesSignature(price) !== priceRulesSignature(editDraft.originalPrice)
-        const speedRatesChanged =
-            speedRatesSignature(speedRates) !== speedRatesSignature(editDraft.originalPrice?.speed_rates)
-        const request: ModelCatalogPatchRequest = { name: editDraft.originalModel }
-        const { original, runtimeOnly } = editDraft
-        const provider = editDraft.provider.trim()
-        const channel = editDraft.channel.trim().toLowerCase()
-        const group = editDraft.group.trim()
-        const displayName = editDraft.displayName.trim()
-        if (runtimeOnly || provider !== original.provider) {
-            request.provider = provider
-        }
-        if (runtimeOnly || channel !== original.channel) {
-            request.channel = channel
-        }
-        if (runtimeOnly || group !== original.group) {
-            request.group = group
-        }
-        if (runtimeOnly || displayName !== original.displayName) {
-            request.display_name = displayName
-        }
-        if (editDraft.enabled !== original.enabled) {
-            request.enabled = editDraft.enabled
-        }
-        if (priceRulesChanged || speedRatesChanged) {
-            if (price) {
-                request.price = { ...price, speed_rates: speedRates }
-            } else {
-                request.clear_price = true
-            }
-        }
-        if (Object.keys(request).length === 1) {
-            setEditDraft(null)
-            return
-        }
-        const showSaveFailure = (message: string) => {
-            showNotification(`${t('notification.update_failed')}${message ? `: ${message}` : ''}`, 'error')
-        }
-        setSavingModel(editDraft.originalModel)
-        try {
-            const catalog = await modelsApi.patchModelCatalogModel(request)
-            const savedPrice = catalog.models.find(
-                row => modelKey(row.name) === modelKey(editDraft.originalModel)
-            )?.price
-            if (speedRatesChanged && speedRatesSignature(savedPrice?.speed_rates) !== speedRatesSignature(speedRates)) {
-                showSaveFailure(t('model_management.speed_rates_not_saved'))
+    const saveEdit = useCallback(
+        async (mode: 'future' | 'review' | 'legacy' = 'legacy', review?: CostReview) => {
+            if (!editDraft) {
                 return
             }
-            if (
-                (priceRulesChanged && priceRulesSignature(savedPrice) !== priceRulesSignature(price)) ||
-                (request.price?.auto_apply !== undefined &&
-                    (savedPrice?.auto_apply ?? false) !== request.price.auto_apply) ||
-                (request.clear_price && savedPrice)
-            ) {
-                showSaveFailure(
-                    t('model_management.price_rules_not_saved', {
-                        defaultValue: '服务器返回的价格规则与本次保存内容不一致，请刷新后核对',
-                    })
+            const parsedPrice = parseOptionalPrice(editDraft, editDraft.originalPrice)
+            if (!parsedPrice.ok) {
+                showNotification(
+                    t('model_management.price_invalid', { defaultValue: '价格必须是大于等于 0 的数字' }),
+                    'error'
                 )
                 return
             }
-            applyCatalogResponse(catalog)
-            setEditDraft(null)
-            showNotification(t('model_management.save_success', { defaultValue: '模型配置已保存' }), 'success')
-            if (catalog.recalculation_pending) {
-                observePriceRecalculation()
+            const speedRates = parseSpeedRates(editDraft.speedRates)
+            if (!speedRates) {
+                showNotification(t('model_management.speed_rates_invalid'), 'error')
+                return
             }
-        } catch (err: unknown) {
-            showSaveFailure(err instanceof Error ? err.message : '')
-        } finally {
-            setSavingModel(null)
-        }
-    }, [applyCatalogResponse, editDraft, observePriceRecalculation, showNotification, t])
+            const parsedRules = parsePriceRules(editDraft.priceRules)
+            if (!parsedRules.ok) {
+                showNotification(t(`model_management.${parsedRules.section}_invalid`), 'error')
+                return
+            }
+            const price = withPriceRules(parsedPrice.price, parsedRules.price, editDraft.originalPrice)
+            if (!price && speedRates.length > 0) {
+                showNotification(t('model_management.speed_rates_require_price'), 'error')
+                return
+            }
+            const priceRulesChanged =
+                Boolean(price) !== Boolean(editDraft.originalPrice) ||
+                priceRulesSignature(price) !== priceRulesSignature(editDraft.originalPrice)
+            const speedRatesChanged =
+                speedRatesSignature(speedRates) !== speedRatesSignature(editDraft.originalPrice?.speed_rates)
+            const request: ModelCatalogPatchRequest = {
+                name: editDraft.billingOnly ? editDraft.model : editDraft.originalModel,
+            }
+            const onlyPrice = mode === 'future' || editDraft.billingOnly
+            const { original, runtimeOnly } = editDraft
+            const provider = editDraft.provider.trim()
+            const channel = editDraft.channel.trim().toLowerCase()
+            const group = editDraft.group.trim()
+            const displayName = editDraft.displayName.trim()
+            if (!onlyPrice) {
+                if (runtimeOnly || provider !== original.provider) {
+                    request.provider = provider
+                }
+                if (runtimeOnly || channel !== original.channel) {
+                    request.channel = channel
+                }
+                if (runtimeOnly || group !== original.group) {
+                    request.group = group
+                }
+                if (runtimeOnly || displayName !== original.displayName) {
+                    request.display_name = displayName
+                }
+                if (editDraft.enabled !== original.enabled) {
+                    request.enabled = editDraft.enabled
+                }
+            }
+            if (priceRulesChanged || speedRatesChanged) {
+                if (price) {
+                    request.price = { ...price, speed_rates: speedRates }
+                    const rates = [price.conditional_rates, price.charge_rates, price.modality_rates]
+                    const hasPrice =
+                        Object.values(priceToInputs(price)).some(Boolean) || rates.some(rule => rule?.length)
+                    if (price.status === 'unpriced' && priceRulesChanged && hasPrice) {
+                        request.price = {
+                            ...request.price,
+                            status: 'complete',
+                            auto_apply: true,
+                            source: undefined,
+                            checked_at: undefined,
+                            unpriced_reason: undefined,
+                            limitations: undefined,
+                        }
+                    }
+                } else {
+                    request.clear_price = true
+                }
+            }
+            if (Object.keys(request).length === 1) {
+                if (onlyPrice) {
+                    showNotification(t('prices_tools.no_price_change'), 'info')
+                } else {
+                    setEditDraft(null)
+                }
+                return
+            }
+            if (editDraft.revision) {
+                request.revision = editDraft.revision
+            }
+            if (request.price || request.clear_price) {
+                if (mode !== 'legacy' || onlyPrice) {
+                    request.recalculate_costs = false
+                }
+                if (mode === 'review' && !review) {
+                    setPriceReview(request)
+                    return
+                }
+            }
+            const showSaveFailure = (message: string) => {
+                showNotification(`${t('notification.update_failed')}${message ? `: ${message}` : ''}`, 'error')
+            }
+            setSavingModel(editDraft.originalModel)
+            try {
+                const catalog = await modelsApi.patchModelCatalogModel(request)
+                const savedRow = catalog.models.find(row => modelKey(row.name) === modelKey(editDraft.originalModel))
+                const savedPrice = editDraft.billingOnly
+                    ? savedRow?.billing_prices?.find(item => modelKey(item.name) === modelKey(request.name))?.price
+                    : savedRow?.price
+                if (
+                    speedRatesChanged &&
+                    speedRatesSignature(savedPrice?.speed_rates) !== speedRatesSignature(speedRates)
+                ) {
+                    showSaveFailure(t('model_management.speed_rates_not_saved'))
+                    return
+                }
+                const rulesMismatch =
+                    priceRulesChanged && priceRulesSignature(savedPrice) !== priceRulesSignature(price)
+                const incomplete =
+                    editDraft.originalPrice?.status === 'unpriced' &&
+                    request.price?.status === 'complete' &&
+                    savedPrice?.status !== 'complete'
+                const autoApplyMismatch =
+                    request.price?.auto_apply !== undefined &&
+                    (savedPrice?.auto_apply ?? false) !== request.price.auto_apply
+                const priceMismatch = rulesMismatch || incomplete || autoApplyMismatch
+                if (priceMismatch || (request.clear_price && savedPrice)) {
+                    showSaveFailure(
+                        t('model_management.price_rules_not_saved', {
+                            defaultValue: '服务器返回的价格规则与本次保存内容不一致，请刷新后核对',
+                        })
+                    )
+                    return
+                }
+                applyCatalogResponse(catalog)
+                setEditDraft(null)
+                if (onlyPrice && catalog.recalculation_pending) {
+                    setRecalculationRefresh(value => value + 1)
+                    showNotification(t('prices_tools.unexpected_history'), 'warning')
+                    return
+                }
+                if (review && review.preview.changed_events > 0) {
+                    const savedOnly = (message: string) =>
+                        showNotification(`${t('prices_tools.saved_only')}: ${message}`, 'error')
+                    if (
+                        generation !== apiClient.getAuthGeneration() ||
+                        !catalog.meta.revision ||
+                        catalog.recalculation_pending
+                    ) {
+                        savedOnly(t('prices_tools.stale'))
+                        return
+                    }
+                    try {
+                        await modelsApi.confirmCosts({ ...review, catalog_revision: catalog.meta.revision })
+                        observePriceRecalculation()
+                    } catch (err: unknown) {
+                        savedOnly(err instanceof Error ? err.message : String(err))
+                    }
+                    return
+                }
+                showNotification(
+                    onlyPrice
+                        ? t('prices_tools.saved_future')
+                        : t('model_management.save_success', { defaultValue: '模型配置已保存' }),
+                    'success'
+                )
+                if (catalog.recalculation_pending) {
+                    observePriceRecalculation()
+                }
+            } catch (err: unknown) {
+                const message = err instanceof Error ? err.message : ''
+                showSaveFailure((err as ApiError)?.status === 412 ? t('prices_tools.stale') : message)
+            } finally {
+                if (review) {
+                    setPriceReview(null)
+                }
+                setSavingModel(null)
+            }
+        },
+        [applyCatalogResponse, editDraft, generation, observePriceRecalculation, showNotification, t]
+    )
 
     const handleAddModel = useCallback(async () => {
         if (!addDraft) {
@@ -1097,10 +1220,9 @@ export function ModelManagementPage() {
         }
         const channel = addDraft.channel.trim().toLowerCase()
         const aliases = parseAliases(addDraft.aliasesText)
-        if (
-            aliases.length > 0 &&
-            (!channel || /\s/.test(channel) || ['other', 'gemini', 'openai-compatibility'].includes(channel))
-        ) {
+        const invalidChannel =
+            !channel || /\s/.test(channel) || ['other', 'gemini', 'openai-compatibility'].includes(channel)
+        if (aliases.length > 0 && invalidChannel) {
             showNotification(
                 t('model_management.alias_channel_required', {
                     defaultValue: '填写支持 OAuth 别名的接入类型，例如 codex 或 claude',
@@ -1147,6 +1269,7 @@ export function ModelManagementPage() {
                 ...(aliases.length ? { aliases, alias_channel: channel } : {}),
                 ...(price
                     ? {
+                          recalculate_costs: false,
                           price: {
                               ...price,
                               speed_rates: speedRates,
@@ -1232,7 +1355,79 @@ export function ModelManagementPage() {
         [applyCatalogResponse, showConfirmation, showNotification, t]
     )
 
+    const reviewEnabled = (enabled: boolean) => {
+        const targets = selectedRows.filter(row => row.enabled !== enabled)
+        const revision = catalogMeta?.impact_revision
+        if (!revision || !targets.length) {
+            return
+        }
+        showConfirmation({
+            title: enabled ? t('prices_tools.enable') : t('prices_tools.disable'),
+            message: (
+                <div className={styles.reviewList}>
+                    <strong>{t('prices_tools.global_scope', { count: targets.length })}</strong>
+                    {targets.map(row => (
+                        <div key={row.id}>
+                            <strong>{row.model}</strong> ·{' '}
+                            {row.runtimeProviders.join(', ') || row.channel || t('common.not_set')}
+                            <div>
+                                {t('prices_tools.impact', {
+                                    keys: row.eligibleKeys,
+                                    blocked: row.blockedKeys,
+                                    excluded: row.excludedCredentials,
+                                })}
+                            </div>
+                            {row.runtimeOnly && <span>{t('prices_tools.persist_model')}</span>}
+                        </div>
+                    ))}
+                </div>
+            ),
+            variant: enabled ? 'primary' : 'danger',
+            confirmText: enabled ? t('prices_tools.enable') : t('prices_tools.disable'),
+            onConfirm: async () => {
+                if (generation !== apiClient.getAuthGeneration()) {
+                    return
+                }
+                setSavingModel(targets[0].model)
+                try {
+                    const catalog = await modelsApi.setModelsEnabled(
+                        targets.map(row => row.model),
+                        enabled,
+                        revision
+                    )
+                    if (generation !== apiClient.getAuthGeneration()) {
+                        return
+                    }
+                    applyCatalogResponse(catalog)
+                    if (
+                        !targets.every(item =>
+                            catalog.models.some(row => item.id === row.id && row.enabled === enabled)
+                        )
+                    ) {
+                        showNotification(t('prices_tools.stale'), 'error')
+                        return
+                    }
+                    showNotification(t('prices_tools.updated', { count: targets.length }), 'success')
+                } catch (err: unknown) {
+                    if ((err as ApiError)?.status === 412) {
+                        showNotification(t('prices_tools.stale'), 'error')
+                        await loadAll()
+                    } else {
+                        showNotification(
+                            `${t('notification.update_failed')}: ${err instanceof Error ? err.message : String(err)}`,
+                            'error'
+                        )
+                    }
+                } finally {
+                    setSavingModel(null)
+                }
+            },
+        })
+    }
+
     const openDefaultUpdateModal = useCallback(() => {
+        setChoices(new Map())
+        setUpdateFilter('all')
         setUpdateModalOpen(true)
         setSkippedUpdateIds(new Set())
         setUpdatePage(0)
@@ -1240,21 +1435,27 @@ export function ModelManagementPage() {
     }, [loadDefaultUpdatePreview])
 
     const updateChanges = useMemo(
-        () => updatePreview?.changes.filter(change => !skippedUpdateIds.has(change.id)) ?? [],
-        [skippedUpdateIds, updatePreview]
+        () =>
+            updatePreview?.changes.filter(
+                change => !skippedUpdateIds.has(change.id) && matchesUpdate(change, updateFilter)
+            ) ?? [],
+        [skippedUpdateIds, updateFilter, updatePreview]
     )
 
     const applyDefaultUpdate = useCallback(
-        async (change: ModelCatalogDefaultUpdateChange, action: ModelCatalogApplyDecision['action']) => {
+        async (
+            change: ModelCatalogDefaultUpdateChange,
+            action: ModelCatalogApplyDecision['action'],
+            batch?: ModelCatalogApplyDecision[]
+        ) => {
             if (!updatePreview?.revision || updateApplying) {
                 return
             }
             setUpdateApplying(true)
             try {
-                const response = await modelsApi.applyDefaultUpdate(
-                    [{ name: change.name, action }],
-                    updatePreview.revision
-                )
+                const response = batch
+                    ? await modelsApi.applyDefaultUpdate(batch, updatePreview.revision, false)
+                    : await modelsApi.applyDefaultUpdate([{ name: change.name, action }], updatePreview.revision)
                 if (action === 'keep_current' || action === 'skip') {
                     setSkippedUpdateIds(previous => new Set([...previous, change.id]))
                     setUpdatePage(page => Math.min(page, Math.max(updateChanges.length - 2, 0)))
@@ -1271,10 +1472,12 @@ export function ModelManagementPage() {
                     if (response.catalog.recalculation_pending) {
                         observePriceRecalculation()
                     }
+                    setChoices(new Map())
+                    setUpdatePage(0)
                     await loadDefaultUpdatePreview(skippedUpdateIds)
                 }
             } catch (err: unknown) {
-                if (err && typeof err === 'object' && 'status' in err && err.status === 412) {
+                if ((err as ApiError)?.status === 412) {
                     setUpdatePreview(null)
                     setUpdateError(
                         t('model_management.default_update_conflict', {
@@ -1302,15 +1505,49 @@ export function ModelManagementPage() {
         ]
     )
 
+    const decisions = defaultDecisions(updatePreview?.changes ?? [], choices)
+    const reviewDefaults = () => {
+        const first = updatePreview?.changes.find(change => change.name === decisions[0]?.name)
+        if (!first || !updatePreview?.selective) {
+            return
+        }
+        const actionLabels: Partial<Record<ModelCatalogApplyDecision['action'], string>> = {
+            use_price: 'prices_tools.use_price',
+            use_definition: 'prices_tools.use_definition',
+            remove_definition: 'prices_tools.retire',
+            remove_default: 'prices_tools.retire_price',
+        }
+        showConfirmation({
+            title: t('prices_tools.review_defaults', { count: decisions.length }),
+            message: (
+                <div className={styles.reviewList}>
+                    <strong>{t('prices_tools.future_hint')}</strong>
+                    {decisions.map(({ name, action }) => (
+                        <div key={name}>
+                            <strong>{name}</strong> · {t(actionLabels[action] ?? 'prices_tools.use_both')}
+                        </div>
+                    ))}
+                </div>
+            ),
+            confirmText: t('model_management.default_update_use_default'),
+            onConfirm: async () => {
+                if (apiClient.getAuthGeneration() === generation) {
+                    await applyDefaultUpdate(first, decisions[0].action, decisions)
+                }
+            },
+        })
+    }
+
     const initialLoading = loading && !catalogMeta
     const refreshing = Boolean(savingModel) || (loading && catalogMeta !== null)
-    const status: DataStatusValue = initialLoading
-        ? 'loading'
-        : error !== null && !catalogMeta
-          ? 'error'
-          : modelRows.length === 0
-            ? 'empty'
-            : 'ready'
+    let status: DataStatusValue
+    if (initialLoading) {
+        status = 'loading'
+    } else if (error !== null && !catalogMeta) {
+        status = 'error'
+    } else {
+        status = modelRows.length === 0 ? 'empty' : 'ready'
+    }
     const treeStatus: DataStatusValue = status === 'ready' && visibleTreeTableRows.length === 0 ? 'empty' : status
     const treeEmptyText =
         isTreeSearchActive && modelRows.length > 0
@@ -1396,12 +1633,11 @@ export function ModelManagementPage() {
     const renderModelTreeRow = useCallback(
         (item: ModelTreeTableRow) => {
             const row = item.row
-            const expandable = Boolean(item.children?.length)
-            const expanded = isTreeSearchActive || !effectiveCollapsedRows.has(item.key)
-            const rowClassName = row
-                ? styles.modelRow
-                : `${styles.groupRow} ${item.depth === 0 ? styles.providerRow : styles.groupLevelRow}`
             if (!row) {
+                const expandable = Boolean(item.children?.length)
+                const expanded = isTreeSearchActive || !effectiveCollapsedRows.has(item.key)
+                const levelClass = item.depth === 0 ? styles.providerRow : styles.groupLevelRow
+                const rowClassName = `${styles.groupRow} ${levelClass}`
                 return (
                     <tr className={rowClassName} onClick={expandable ? () => toggleTreeRow(item) : undefined}>
                         <td colSpan={modelColumns.length}>
@@ -1416,7 +1652,7 @@ export function ModelManagementPage() {
                                         toggleTreeRow(item)
                                     }}
                                 >
-                                    {expandable ? (expanded ? '▾' : '▸') : ''}
+                                    {expandable && (expanded ? '▾' : '▸')}
                                 </button>
                                 <div className={styles.groupTitleCell}>
                                     <span className={styles.groupName}>{item.label}</span>
@@ -1444,14 +1680,41 @@ export function ModelManagementPage() {
                       defaultValue: notRequestableFallback(row.notReadyReason, t),
                   })
                 : ''
-            const cacheRead = row.price?.cache_read ?? row.price?.cache
+            const notReadyStatus =
+                row.notReadyReason === 'ambiguous_alias'
+                    ? t('model_management.requestable_unknown', { defaultValue: '待确认' })
+                    : t('common.no')
+            const ruleCount =
+                (row.price?.conditional_rates?.length ?? 0) +
+                (row.price?.modality_rates?.length ?? 0) +
+                (row.price?.charge_rates?.length ?? 0)
             const priceSource = row.price ? priceSourceLabel(row.price, t) : ''
             const priceDetails = row.price ? priceTooltip(row.price, t) : ''
             return (
-                <tr className={rowClassName}>
+                <tr className={styles.modelRow}>
                     <td>
                         <div className={styles.treeCell} style={{ paddingLeft: item.depth * 14 }}>
-                            <span className={styles.matrixExpandSpacer} />
+                            {row.revision ? (
+                                <input
+                                    type="checkbox"
+                                    checked={row.selected}
+                                    disabled={Boolean(savingModel)}
+                                    aria-label={t('prices_tools.select', { model: row.model })}
+                                    onChange={() =>
+                                        setSelected(previous => {
+                                            const next = new Set(previous)
+                                            if (next.has(row.model)) {
+                                                next.delete(row.model)
+                                            } else {
+                                                next.add(row.model)
+                                            }
+                                            return next
+                                        })
+                                    }
+                                />
+                            ) : (
+                                <span className={styles.matrixExpandSpacer} />
+                            )}
                             <div className={styles.modelCell}>
                                 <span className={styles.modelNameRow}>
                                     <span className={styles.modelName}>{row.model}</span>
@@ -1467,6 +1730,25 @@ export function ModelManagementPage() {
                                     ) : null}
                                 </span>
                                 <span className={styles.modelMeta}>{modelSubtitle(row)}</span>
+                                {row.runtimeIDs?.length > 0 && (
+                                    <span className={styles.modelMeta}>
+                                        {t('prices_tools.public_id')}: {row.runtimeIDs.join(', ')}
+                                    </span>
+                                )}
+                                {row.billingPrices?.map(item => (
+                                    <button
+                                        type="button"
+                                        className={styles.billingPrice}
+                                        key={item.name}
+                                        disabled={Boolean(savingModel)}
+                                        onClick={() => openEditModal(row, item)}
+                                    >
+                                        {t('prices_tools.billing_id')}: {item.name} ·{' '}
+                                        {!item.price || item.price.status === 'unpriced'
+                                            ? t('model_management.price_status_unpriced')
+                                            : t('common.edit')}
+                                    </button>
+                                ))}
                                 <span className={styles.runtimeMeta} title={runtimeLabel}>
                                     {runtimeLabel}
                                 </span>
@@ -1478,9 +1760,9 @@ export function ModelManagementPage() {
                             <div className={styles.switchCell}>
                                 <ToggleSwitch
                                     checked={row.enabled}
-                                    disabled={savingModel === row.model}
+                                    disabled={Boolean(savingModel)}
                                     ariaLabel={t('model_management.enable_toggle', { defaultValue: '启用开关' })}
-                                    onChange={value => void handleSetModelEnabled(row, value)}
+                                    onChange={value => handleSetModelEnabled(row, value)}
                                 />
                             </div>
                         </div>
@@ -1493,11 +1775,7 @@ export function ModelManagementPage() {
                                         row.runtimeReady ? styles.requestableYes : styles.requestableNo
                                     }`}
                                 >
-                                    {row.runtimeReady
-                                        ? t('common.yes')
-                                        : row.notReadyReason === 'ambiguous_alias'
-                                          ? t('model_management.requestable_unknown', { defaultValue: '待确认' })
-                                          : t('common.no')}
+                                    {row.runtimeReady ? t('common.yes') : notReadyStatus}
                                 </span>
                                 {notReadyLabel ? (
                                     <span className={styles.requestableReason}>{notReadyLabel}</span>
@@ -1517,17 +1795,18 @@ export function ModelManagementPage() {
                                         }))}
                                         ariaLabel={`${row.model} ${t('model_management.speed')}`}
                                         disabled={Boolean(savingModel)}
-                                        onChange={value => void handleSetModelSpeed(row, value)}
+                                        onChange={value => handleSetModelSpeed(row, value)}
                                     />
                                     <span className={styles.muted}>
                                         {row.channel}
-                                        {row.speed === 'ultrafast' ? ' · Responses' : ''}
+                                        {row.speed === 'ultrafast' && ' · Responses'}
                                     </span>
+                                    <SpeedObservations model={row.model} />
                                 </div>
                             ) : (
                                 <span className={styles.muted}>
                                     {t('model_management.speed_unavailable')}
-                                    {row.channel ? ` · ${row.channel}` : ''}
+                                    {row.channel && ` · ${row.channel}`}
                                 </span>
                             )}
                         </div>
@@ -1537,9 +1816,9 @@ export function ModelManagementPage() {
                             {firstAlias ? (
                                 <div className={styles.aliasCell} title={row.aliases.join('\n')}>
                                     <span>{firstAlias}</span>
-                                    {row.aliases.length > 1 ? (
+                                    {row.aliases.length > 1 && (
                                         <span className={styles.aliasMore}>+{row.aliases.length - 1}</span>
-                                    ) : null}
+                                    )}
                                 </div>
                             ) : (
                                 <span className={styles.muted}>{t('common.not_set')}</span>
@@ -1555,78 +1834,32 @@ export function ModelManagementPage() {
                                             {t('model_management.price_status_unpriced')}
                                         </span>
                                     )}
-                                    {typeof row.price.prompt === 'number' ? (
-                                        <span className={styles.priceItem}>
-                                            <span>
-                                                {t('model_management.prompt_price_short', {
-                                                    defaultValue: '输入',
-                                                })}
-                                            </span>
-                                            <strong>${row.price.prompt.toFixed(4)}</strong>
-                                        </span>
-                                    ) : null}
-                                    {typeof row.price.completion === 'number' ? (
-                                        <span className={styles.priceItem}>
-                                            <span>
-                                                {t('model_management.completion_price_short', { defaultValue: '输出' })}
-                                            </span>
-                                            <strong>${row.price.completion.toFixed(4)}</strong>
-                                        </span>
-                                    ) : null}
-                                    {typeof cacheRead === 'number' ? (
-                                        <span className={styles.priceItem}>
-                                            <span>
-                                                {t('model_management.cache_read_price_short', {
-                                                    defaultValue: '读缓存',
-                                                })}
-                                            </span>
-                                            <strong>${cacheRead.toFixed(4)}</strong>
-                                        </span>
-                                    ) : null}
-                                    {typeof row.price.cache_write === 'number' ? (
-                                        <span className={styles.priceItem}>
-                                            <span>
-                                                {t('model_management.cache_write_price_short', {
-                                                    defaultValue: '写缓存',
-                                                })}
-                                            </span>
-                                            <strong>${row.price.cache_write.toFixed(4)}</strong>
-                                        </span>
-                                    ) : null}
-                                    {typeof row.price.cache_write_5m === 'number' ? (
-                                        <span className={styles.priceItem}>
-                                            <span>{t('model_management.cache_write_5m_price_short')}</span>
-                                            <strong>${row.price.cache_write_5m.toFixed(4)}</strong>
-                                        </span>
-                                    ) : null}
-                                    {typeof row.price.cache_write_1h === 'number' ? (
-                                        <span className={styles.priceItem}>
-                                            <span>{t('model_management.cache_write_1h_price_short')}</span>
-                                            <strong>${row.price.cache_write_1h.toFixed(4)}</strong>
-                                        </span>
-                                    ) : null}
-                                    {(['cache_write_30m', 'cache_write_12h'] as const).map(bucket => {
-                                        const value = row.price?.[bucket]
-                                        return typeof value === 'number' ? (
+                                    {SPEED_RATE_BUCKETS.map(([bucket, label]) => {
+                                        const value =
+                                            row.price?.[bucket] ??
+                                            (bucket === 'cache_read' ? row.price?.cache : undefined)
+                                        if (typeof value !== 'number') {
+                                            return null
+                                        }
+                                        return (
                                             <span className={styles.priceItem} key={bucket}>
-                                                <span>{t(`model_management.${bucket}_price_short`)}</span>
+                                                <span>
+                                                    {t(`model_management.${label}_short`, {
+                                                        defaultValue: PRICE_SHORT_LABELS[bucket],
+                                                    })}
+                                                </span>
                                                 <strong>${value.toFixed(4)}</strong>
                                             </span>
-                                        ) : null
+                                        )
                                     })}
-                                    {row.price.conditional_rates?.length ||
-                                    row.price.modality_rates?.length ||
-                                    row.price.charge_rates?.length ? (
+                                    {ruleCount > 0 && (
                                         <span className={styles.muted}>
                                             {t('model_management.price_rules_count', {
                                                 defaultValue: '{{count}} 条条件或附加费用规则',
-                                                count:
-                                                    (row.price.conditional_rates?.length ?? 0) +
-                                                    (row.price.modality_rates?.length ?? 0) +
-                                                    (row.price.charge_rates?.length ?? 0),
+                                                count: ruleCount,
                                             })}
                                         </span>
-                                    ) : null}
+                                    )}
                                     {row.price.speed_rates && row.price.speed_rates.length > 0 && (
                                         <span className={styles.muted}>
                                             {t('model_management.speed_rates_count', {
@@ -1634,7 +1867,7 @@ export function ModelManagementPage() {
                                             })}
                                         </span>
                                     )}
-                                    {row.price.source ? (
+                                    {row.price.source && (
                                         <a
                                             className={styles.priceSource}
                                             href={row.price.source}
@@ -1644,7 +1877,7 @@ export function ModelManagementPage() {
                                         >
                                             {priceSource || t('model_management.price_source')}
                                         </a>
-                                    ) : null}
+                                    )}
                                 </div>
                             ) : (
                                 <span className={styles.unconfigured}>
@@ -1696,14 +1929,191 @@ export function ModelManagementPage() {
     )
 
     const currentUpdateChange = updateChanges[updatePage] ?? null
+    const currentChoice = currentUpdateChange ? choices.get(currentUpdateChange.id) : undefined
+    const changeChoice = (field: keyof DefaultChoice, checked: boolean) => {
+        if (!currentUpdateChange) {
+            return
+        }
+        setChoices(previous =>
+            new Map(previous).set(currentUpdateChange.id, {
+                definition: false,
+                price: false,
+                ...previous.get(currentUpdateChange.id),
+                [field]: checked,
+            })
+        )
+    }
+    const definitionEdited =
+        editDraft &&
+        (['provider', 'channel', 'group', 'displayName', 'enabled'] as const).some(
+            field => editDraft[field] !== editDraft.original[field]
+        )
     const showModelChange =
-        currentUpdateChange &&
-        currentUpdateChange.type !== 'changed_default' &&
-        (currentUpdateChange.current || currentUpdateChange.default)
+        currentUpdateChange?.type !== 'changed_default' &&
+        (currentUpdateChange?.current || currentUpdateChange?.default)
     const modelChange = showModelChange
         ? { model: { current: currentUpdateChange.current, default: currentUpdateChange.default } }
         : undefined
     const updateFields = { ...modelChange, ...currentUpdateChange?.fields }
+
+    const renderUpdate = () => {
+        if (updateLoading) {
+            return (
+                <div className={styles.inlineHint} role="status">
+                    {t('common.loading')}
+                </div>
+            )
+        }
+        if (updateError !== null) {
+            return (
+                <div className={styles.recoveryWarning} role="alert">
+                    <strong>
+                        {t('model_management.default_update_preview_failed', {
+                            defaultValue: '无法读取默认更新预览',
+                        })}
+                    </strong>
+                    {updateError && <span>{updateError}</span>}
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                            setChoices(new Map())
+                            setUpdatePage(0)
+                            setSkippedUpdateIds(new Set())
+                            return loadDefaultUpdatePreview()
+                        }}
+                    >
+                        {t('common.retry')}
+                    </Button>
+                </div>
+            )
+        }
+        if (currentUpdateChange) {
+            const retiring = currentUpdateChange.type === 'default_removed_upstream'
+            return (
+                <div className={styles.updateCard}>
+                    <div className={styles.updateHeader}>
+                        <h3>{currentUpdateChange.name}</h3>
+                        <span className={styles.countBadge}>
+                            {t('model_management.default_update_page', {
+                                defaultValue: '{{current}} / {{total}}',
+                                current: updatePage + 1,
+                                total: updateChanges.length,
+                            })}
+                        </span>
+                    </div>
+                    <div className={styles.bulkTools}>
+                        <span>{t(`prices_tools.${currentUpdateChange.type}`)}</span>
+                        {currentUpdateChange.custom && <strong>{t('prices_tools.custom')}</strong>}
+                        {currentUpdateChange.unpriced && <strong>{t('model_management.price_status_unpriced')}</strong>}
+                        {updatePreview?.selective && hasDefinitionChange(currentUpdateChange) && (
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    disabled={updateApplying}
+                                    checked={currentChoice?.definition ?? false}
+                                    onChange={event => changeChoice('definition', event.target.checked)}
+                                />
+                                {retiring ? t('prices_tools.retire') : t('prices_tools.use_definition')}
+                            </label>
+                        )}
+                        {updatePreview?.selective && Boolean(currentUpdateChange.fields?.price?.default) && (
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    disabled={updateApplying}
+                                    checked={currentChoice?.price ?? false}
+                                    onChange={event => changeChoice('price', event.target.checked)}
+                                />
+                                {t('prices_tools.use_price')}
+                            </label>
+                        )}
+                    </div>
+                    <div className={styles.fieldChanges}>
+                        <div className={styles.fieldChangeHeader}>
+                            <span>{t('model_management.field_property', { defaultValue: '配置项' })}</span>
+                            <span>{t('model_management.current_value', { defaultValue: '当前' })}</span>
+                            <span>{t('model_management.default_value', { defaultValue: '默认' })}</span>
+                        </div>
+                        {Object.entries(updateFields).map(([field, change]) => (
+                            <div className={styles.fieldChange} key={field}>
+                                <span className={styles.fieldName}>
+                                    {field === 'model'
+                                        ? t('model_management.model', { defaultValue: '模型' })
+                                        : fieldFallback(field, t)}
+                                </span>
+                                <pre>{stringifyValue(change.current)}</pre>
+                                <pre>{stringifyValue(change.default)}</pre>
+                            </div>
+                        ))}
+                    </div>
+                    <div className={styles.updateDecisionBar}>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setChoices(previous => {
+                                    const next = new Map(previous)
+                                    next.delete(currentUpdateChange.id)
+                                    return next
+                                })
+                                return applyDefaultUpdate(
+                                    currentUpdateChange,
+                                    secondaryActionForChange(currentUpdateChange)
+                                )
+                            }}
+                            loading={updateApplying}
+                        >
+                            {t('model_management.default_update_keep')}
+                        </Button>
+                        {!updatePreview?.selective && (
+                            <Button
+                                variant="primary"
+                                className={styles.updatePrimaryAction}
+                                onClick={() =>
+                                    showConfirmation({
+                                        title: currentUpdateChange.name,
+                                        message: t('prices_tools.legacy'),
+                                        onConfirm: () =>
+                                            applyDefaultUpdate(
+                                                currentUpdateChange,
+                                                retiring ? 'remove_default' : 'use_default'
+                                            ),
+                                    })
+                                }
+                                loading={updateApplying}
+                            >
+                                {retiring
+                                    ? t('model_management.default_update_remove')
+                                    : t('model_management.default_update_use_default')}
+                            </Button>
+                        )}
+                    </div>
+                </div>
+            )
+        }
+        if (updateFilter !== 'all') {
+            return <div className={styles.inlineHint}>{t('model_management.search_empty')}</div>
+        }
+        if (skippedUpdateIds.size > 0) {
+            return (
+                <div className={styles.inlineHint} role="status">
+                    {t('model_management.default_update_reviewed', {
+                        defaultValue: '本次查看的默认更新已处理完毕',
+                    })}
+                </div>
+            )
+        }
+        return (
+            <div className={styles.inlineHint}>
+                <strong>{t('model_management.default_update_empty', { defaultValue: '没有默认模型更新' })}</strong>
+                <span>
+                    {t('model_management.default_update_empty_hint', {
+                        defaultValue: '当前 models.json 已经覆盖最新默认基线',
+                    })}
+                </span>
+            </div>
+        )
+    }
 
     return (
         <div className={styles.page}>
@@ -1713,7 +2123,7 @@ export function ModelManagementPage() {
                     <p>{t('model_management.subtitle')}</p>
                 </div>
                 <div className={styles.headerActions}>
-                    <Button variant="secondary" onClick={() => void navigate('/models/oauth-aliases')}>
+                    <Button variant="secondary" onClick={() => navigate('/models/oauth-aliases')}>
                         {t('config_management.oauth_aliases_title')}
                     </Button>
                     <Button variant="secondary" onClick={loadAll} loading={loading}>
@@ -1752,7 +2162,7 @@ export function ModelManagementPage() {
 
             <CostRecalculationCard refreshKey={recalculationRefresh} />
 
-            {catalogMeta?.recovered_from_previous ? (
+            {catalogMeta?.recovered_from_previous && (
                 <div className={styles.recoveryWarning} role="status">
                     <strong>{t('model_management.recovery_warning_title')}</strong>
                     <span>{t('model_management.recovery_warning_detail')}</span>
@@ -1762,7 +2172,7 @@ export function ModelManagementPage() {
                         </code>
                     ) : null}
                 </div>
-            ) : null}
+            )}
 
             <div className={styles.statsGrid}>
                 <Card
@@ -1853,7 +2263,7 @@ export function ModelManagementPage() {
                     pagination
                     defaultPageSize={25}
                     getPageContext={getModelTreePageContext}
-                    pageScope={searchValue.trim().toLowerCase()}
+                    pageScope={`${unpricedOnly}:${searchValue.trim().toLowerCase()}`}
                     columns={modelColumns}
                     rowKey={item => item.key}
                     status={treeStatus}
@@ -1885,12 +2295,70 @@ export function ModelManagementPage() {
                         </div>
                     }
                     toolbarContent={
-                        <div className={styles.matrixSearch}>
-                            <Input
-                                value={searchValue}
-                                onChange={event => setSearchValue(event.target.value)}
-                                placeholder={t('model_management.search_placeholder')}
-                            />
+                        <div className={styles.bulkTools}>
+                            <div className={styles.matrixSearch}>
+                                <Input
+                                    value={searchValue}
+                                    onChange={event => setSearchValue(event.target.value)}
+                                    placeholder={t('model_management.search_placeholder')}
+                                />
+                            </div>
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={unpricedOnly}
+                                    onChange={event => {
+                                        const query = new URLSearchParams(location.search)
+                                        if (event.target.checked) {
+                                            query.set('unpriced', '1')
+                                        } else {
+                                            query.delete('unpriced')
+                                        }
+                                        void navigate({ search: query.toString() }, { replace: true })
+                                    }}
+                                />{' '}
+                                {t('prices_tools.unpriced')}
+                            </label>
+                            {catalogMeta?.impact_revision && (
+                                <>
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        disabled={!filteredNames.length || refreshing}
+                                        onClick={() =>
+                                            setSelected(previous => new Set([...previous, ...filteredNames]))
+                                        }
+                                    >
+                                        {t('prices_tools.select_all', { count: filteredNames.length })}
+                                    </Button>
+                                    {selectedRows.length > 0 && (
+                                        <>
+                                            <span role="status">
+                                                {t('prices_tools.selected', { count: selectedRows.length })}
+                                            </span>
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                disabled={refreshing || selectedRows.every(row => row.enabled)}
+                                                onClick={() => reviewEnabled(true)}
+                                            >
+                                                {t('prices_tools.enable')}
+                                            </Button>
+                                            <Button
+                                                variant="danger"
+                                                size="sm"
+                                                disabled={refreshing || selectedRows.every(row => !row.enabled)}
+                                                onClick={() => reviewEnabled(false)}
+                                            >
+                                                {t('prices_tools.disable')}
+                                            </Button>
+                                            <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+                                                {t('prices_tools.clear')}
+                                            </Button>
+                                        </>
+                                    )}
+                                </>
+                            )}
                         </div>
                     }
                     tableWrapClassName={styles.modelMatrixWrap}
@@ -1923,44 +2391,77 @@ export function ModelManagementPage() {
                         <Button variant="secondary" onClick={() => setEditDraft(null)} disabled={Boolean(savingModel)}>
                             {t('common.cancel')}
                         </Button>
-                        <Button variant="primary" onClick={saveEdit} loading={Boolean(savingModel)}>
-                            {t('common.save')}
+                        <Button
+                            variant="secondary"
+                            disabled={Boolean(definitionEdited) || Boolean(savingModel)}
+                            onClick={() => saveEdit('future')}
+                        >
+                            {t('prices_tools.future')}
+                        </Button>
+                        <Button
+                            variant="primary"
+                            onClick={() => {
+                                if (editDraft?.revision) {
+                                    return saveEdit('review')
+                                }
+                                showConfirmation({
+                                    title: t('prices_tools.review_title'),
+                                    message: t('prices_tools.legacy'),
+                                    onConfirm: () => saveEdit('legacy'),
+                                })
+                            }}
+                            loading={Boolean(savingModel)}
+                        >
+                            {editDraft?.billingOnly ? t('prices_tools.preview') : t('prices_tools.save_review')}
                         </Button>
                     </div>
                 }
             >
-                {editDraft ? (
+                {editDraft && (
                     <div className={styles.modalBody}>
                         <Input
-                            label={t('model_management.model')}
+                            label={editDraft.billingOnly ? t('prices_tools.billing_id') : t('model_management.model')}
                             value={editDraft.model}
                             disabled
                             onChange={() => {}}
                         />
-                        <div className={styles.formGrid}>
-                            <Input
-                                label={t('model_management.display_name', { defaultValue: '页面显示名' })}
-                                value={editDraft.displayName}
-                                placeholder={editDraft.model}
-                                onChange={event => updateEditDraft({ displayName: event.target.value })}
-                            />
-                            <Input
-                                label={t('model_management.provider', { defaultValue: '供应商' })}
-                                value={editDraft.provider}
-                                onChange={event => updateEditDraft({ provider: event.target.value })}
-                            />
-                            <Input
-                                label={t('model_management.channel', { defaultValue: '接入类型' })}
-                                value={editDraft.channel}
-                                onChange={event => updateEditDraft({ channel: event.target.value })}
-                            />
-                            <Input
-                                label={t('model_management.model_group', { defaultValue: '模型分组' })}
-                                value={editDraft.group}
-                                list="model-management-group-options"
-                                onChange={event => updateEditDraft({ group: event.target.value })}
-                            />
-                        </div>
+                        <span className={styles.muted}>{t('prices_tools.future_hint')}</span>
+                        {editDraft.originalPrice?.status === 'unpriced' && (
+                            <div className={styles.inlineHint}>
+                                <strong>{t('model_management.price_status_unpriced')}</strong>
+                                {editDraft.originalPrice.unpriced_reason}
+                                <span>{t('prices_tools.custom_price')}</span>
+                            </div>
+                        )}
+                        {definitionEdited && (
+                            <span className={styles.muted}>{t('prices_tools.definition_edited')}</span>
+                        )}
+                        {!editDraft.billingOnly && (
+                            <div className={styles.formGrid}>
+                                <Input
+                                    label={t('model_management.display_name', { defaultValue: '页面显示名' })}
+                                    value={editDraft.displayName}
+                                    placeholder={editDraft.model}
+                                    onChange={event => updateEditDraft({ displayName: event.target.value })}
+                                />
+                                <Input
+                                    label={t('model_management.provider', { defaultValue: '供应商' })}
+                                    value={editDraft.provider}
+                                    onChange={event => updateEditDraft({ provider: event.target.value })}
+                                />
+                                <Input
+                                    label={t('model_management.channel', { defaultValue: '接入类型' })}
+                                    value={editDraft.channel}
+                                    onChange={event => updateEditDraft({ channel: event.target.value })}
+                                />
+                                <Input
+                                    label={t('model_management.model_group', { defaultValue: '模型分组' })}
+                                    value={editDraft.group}
+                                    list="model-management-group-options"
+                                    onChange={event => updateEditDraft({ group: event.target.value })}
+                                />
+                            </div>
+                        )}
                         <div className={styles.formGrid}>
                             <Input
                                 label={`${t('model_management.prompt_price')} ($/1M)`}
@@ -2045,45 +2546,69 @@ export function ModelManagementPage() {
                             disabled={Boolean(savingModel)}
                             t={t}
                         />
-                        <div className={styles.inlineHint}>
-                            <strong>{t('model_management.alias', { defaultValue: '别名' })}</strong>
-                            <span>{editDraft.aliases.join(', ') || t('common.not_set')}</span>
-                            <span>
-                                {t('model_management.alias_edit_hint', {
-                                    defaultValue: '在「OAuth 模型别名」页面按接入类型编辑别名',
-                                })}
-                            </span>
-                        </div>
-                        <div className={styles.inlineHint}>
-                            <strong>
-                                {editDraft.runtimeOnly
-                                    ? t('model_management.status_runtime_only', { defaultValue: '运行时发现' })
-                                    : editDraft.userCreated
-                                      ? t('model_management.status_user_created', { defaultValue: '用户新增' })
-                                      : t('model_management.status_default_model', { defaultValue: '默认模型' })}
-                            </strong>
-                            <span>
-                                {editDraft.runtimeOnly
-                                    ? t('model_management.runtime_only_save_hint', {
-                                          defaultValue: '保存后会把当前运行时模型写入 models.json',
-                                      })
-                                    : editDraft.runtimeAvailable
-                                      ? t('model_management.enable_runtime_hint', {
-                                            defaultValue: '启用且有可用凭证时，模型会显示运行就绪',
-                                        })
-                                      : t('model_management.enable_not_runtime_hint', {
-                                            defaultValue: '当前服务暂不可请求；仍可先保存启用状态',
+                        {!editDraft.billingOnly && (
+                            <>
+                                <div className={styles.inlineHint}>
+                                    <strong>{t('model_management.alias', { defaultValue: '别名' })}</strong>
+                                    <span>{editDraft.aliases.join(', ') || t('common.not_set')}</span>
+                                    <span>
+                                        {t('model_management.alias_edit_hint', {
+                                            defaultValue: '在「OAuth 模型别名」页面按接入类型编辑别名',
                                         })}
-                            </span>
-                            <ToggleSwitch
-                                checked={editDraft.enabled}
-                                label={t('model_management.enable_toggle', { defaultValue: '启用开关' })}
-                                onChange={value => updateEditDraft({ enabled: value })}
-                            />
-                        </div>
+                                    </span>
+                                </div>
+                                <div className={styles.inlineHint}>
+                                    {editDraft.runtimeOnly ? (
+                                        <>
+                                            <strong>
+                                                {t('model_management.status_runtime_only', {
+                                                    defaultValue: '运行时发现',
+                                                })}
+                                            </strong>
+                                            <span>{t('prices_tools.runtime_hint')}</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <strong>
+                                                {editDraft.userCreated
+                                                    ? t('model_management.status_user_created', {
+                                                          defaultValue: '用户新增',
+                                                      })
+                                                    : t('model_management.status_default_model', {
+                                                          defaultValue: '默认模型',
+                                                      })}
+                                            </strong>
+                                            <span>
+                                                {editDraft.runtimeAvailable
+                                                    ? t('model_management.enable_runtime_hint', {
+                                                          defaultValue: '启用且有可用凭证时，模型会显示运行就绪',
+                                                      })
+                                                    : t('model_management.enable_not_runtime_hint', {
+                                                          defaultValue: '当前服务暂不可请求；仍可先保存启用状态',
+                                                      })}
+                                            </span>
+                                        </>
+                                    )}
+                                    <ToggleSwitch
+                                        checked={editDraft.enabled}
+                                        label={t('model_management.enable_toggle', { defaultValue: '启用开关' })}
+                                        onChange={value => updateEditDraft({ enabled: value })}
+                                    />
+                                </div>
+                            </>
+                        )}
                     </div>
-                ) : null}
+                )}
             </Modal>
+
+            {priceReview && (
+                <CostRecalculationReview
+                    candidate={priceReview}
+                    onClose={() => setPriceReview(null)}
+                    onConfirm={review => saveEdit('review', review)}
+                    saving={Boolean(savingModel)}
+                />
+            )}
 
             <Modal
                 open={addDraft !== null}
@@ -2260,6 +2785,11 @@ export function ModelManagementPage() {
                         <Button variant="secondary" onClick={() => setUpdateModalOpen(false)} disabled={updateApplying}>
                             {t('common.close')}
                         </Button>
+                        {updatePreview?.selective && (
+                            <Button disabled={updateApplying || decisions.length === 0} onClick={reviewDefaults}>
+                                {t('prices_tools.review_defaults', { count: decisions.length })}
+                            </Button>
+                        )}
                         {currentUpdateChange ? (
                             <div className={styles.updatePager}>
                                 <Button
@@ -2284,106 +2814,53 @@ export function ModelManagementPage() {
                 }
             >
                 <div className={styles.modalBody}>
-                    {updateLoading ? (
-                        <div className={styles.inlineHint} role="status">
-                            {t('common.loading')}
-                        </div>
-                    ) : updateError !== null ? (
-                        <div className={styles.recoveryWarning} role="alert">
-                            <strong>
-                                {t('model_management.default_update_preview_failed', {
-                                    defaultValue: '无法读取默认更新预览',
-                                })}
-                            </strong>
-                            {updateError && <span>{updateError}</span>}
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => void loadDefaultUpdatePreview(skippedUpdateIds)}
-                            >
-                                {t('common.retry')}
-                            </Button>
-                        </div>
-                    ) : currentUpdateChange ? (
-                        <div className={styles.updateCard}>
-                            <div className={styles.updateHeader}>
-                                <h3>{currentUpdateChange.name}</h3>
-                                <span className={styles.countBadge}>
-                                    {t('model_management.default_update_page', {
-                                        defaultValue: '{{current}} / {{total}}',
-                                        current: updatePage + 1,
-                                        total: updateChanges.length,
-                                    })}
-                                </span>
-                            </div>
-                            <div className={styles.fieldChanges}>
-                                <div className={styles.fieldChangeHeader}>
-                                    <span>{t('model_management.field_property', { defaultValue: '配置项' })}</span>
-                                    <span>{t('model_management.current_value', { defaultValue: '当前' })}</span>
-                                    <span>{t('model_management.default_value', { defaultValue: '默认' })}</span>
-                                </div>
-                                {Object.entries(updateFields).map(([field, change]) => (
-                                    <div className={styles.fieldChange} key={field}>
-                                        <span className={styles.fieldName}>
-                                            {field === 'model'
-                                                ? t('model_management.model', { defaultValue: '模型' })
-                                                : fieldFallback(field, t)}
-                                        </span>
-                                        <pre>{stringifyValue(change.current)}</pre>
-                                        <pre>{stringifyValue(change.default)}</pre>
-                                    </div>
-                                ))}
-                            </div>
-                            <div className={styles.updateDecisionBar}>
-                                <Button
-                                    variant="secondary"
-                                    onClick={() =>
-                                        void applyDefaultUpdate(
-                                            currentUpdateChange,
-                                            secondaryActionForChange(currentUpdateChange)
-                                        )
-                                    }
-                                    loading={updateApplying}
-                                >
-                                    {t('model_management.default_update_keep', { defaultValue: '保持当前' })}
-                                </Button>
-                                <Button
-                                    variant="primary"
-                                    className={styles.updatePrimaryAction}
-                                    onClick={() =>
-                                        void applyDefaultUpdate(
-                                            currentUpdateChange,
-                                            primaryActionForChange(currentUpdateChange)
-                                        )
-                                    }
-                                    loading={updateApplying}
-                                >
-                                    {currentUpdateChange.type === 'default_removed_upstream'
-                                        ? t('model_management.default_update_remove', { defaultValue: '移除默认项' })
-                                        : t('model_management.default_update_use_default', {
-                                              defaultValue: '采用默认',
-                                          })}
-                                </Button>
-                            </div>
-                        </div>
-                    ) : skippedUpdateIds.size > 0 ? (
-                        <div className={styles.inlineHint} role="status">
-                            {t('model_management.default_update_reviewed', {
-                                defaultValue: '本次查看的默认更新已处理完毕',
-                            })}
-                        </div>
-                    ) : (
-                        <div className={styles.inlineHint}>
-                            <strong>
-                                {t('model_management.default_update_empty', { defaultValue: '没有默认模型更新' })}
-                            </strong>
-                            <span>
-                                {t('model_management.default_update_empty_hint', {
-                                    defaultValue: '当前 models.json 已经覆盖最新默认基线',
-                                })}
-                            </span>
+                    {updatePreview && updatePreview.changes.length > 0 && (
+                        <div className={styles.bulkTools}>
+                            <Select
+                                value={updateFilter}
+                                ariaLabel={t('prices_tools.filter')}
+                                options={(
+                                    [
+                                        'all',
+                                        'unpriced',
+                                        'new_default',
+                                        'changed_default',
+                                        'custom',
+                                        'restore_removed_default',
+                                        'default_removed_upstream',
+                                    ] as const
+                                ).map(value => ({ value, label: t(`prices_tools.${value}`) }))}
+                                disabled={updateApplying}
+                                onChange={value => {
+                                    setUpdateFilter(value as UpdateFilter)
+                                    setUpdatePage(0)
+                                }}
+                            />
+                            {updatePreview.selective && (
+                                <>
+                                    <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        disabled={updateApplying || !updateChanges.length}
+                                        onClick={() =>
+                                            setChoices(previous => selectMissingPrices(updateChanges, previous))
+                                        }
+                                    >
+                                        {t('prices_tools.select_missing')}
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        disabled={updateApplying || !decisions.length}
+                                        onClick={() => setChoices(new Map())}
+                                    >
+                                        {t('prices_tools.clear')}
+                                    </Button>
+                                </>
+                            )}
                         </div>
                     )}
+                    {renderUpdate()}
                 </div>
             </Modal>
 

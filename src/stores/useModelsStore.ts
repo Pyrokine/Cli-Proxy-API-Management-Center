@@ -4,6 +4,7 @@
 
 import { modelsApi } from '@/services/api/models'
 import { getCacheExpiryMs } from '@/utils/constants'
+import { getErrorMessage } from '@/utils/helpers'
 import type { ModelInfo } from '@/utils/models'
 import { create } from 'zustand'
 
@@ -66,14 +67,15 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
             return publicRequest.promise
         }
 
-        if (canUseCache && !forceRefresh && isCacheValid(apiBase, 'public') && cache) {
+        const cached = canUseCache && !forceRefresh && isCacheValid(apiBase, 'public') ? cache : null
+        if (cached) {
             if (publicRequest) {
                 ++publicRequestGeneration
                 publicRequest.controller.abort()
                 publicRequest = null
             }
-            set({ models: cache.data, loading: false, error: null })
-            return cache.data
+            set({ models: cached.data, loading: false, error: null })
+            return cached.data
         }
 
         publicRequest?.controller.abort()
@@ -91,24 +93,21 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
 
         try {
             const list = await requestPromise
-            const now = Date.now()
 
             if (requestGeneration === publicRequestGeneration) {
                 set({
                     models: list,
                     loading: false,
                     error: null,
-                    cache: canUseCache ? { data: list, timestamp: now, apiBase, scope: 'public' } : null,
+                    cache: canUseCache ? { data: list, timestamp: Date.now(), apiBase, scope: 'public' } : null,
                 })
             }
 
             return list
         } catch (error: unknown) {
-            const message =
-                error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to fetch models'
             if (requestGeneration === publicRequestGeneration) {
                 set({
-                    error: message,
+                    error: getErrorMessage(error, 'Failed to fetch models'),
                     loading: false,
                     models: [],
                 })
@@ -158,11 +157,9 @@ export const useModelsStore = create<ModelsState>((set, get) => ({
             }
             return list
         } catch (error: unknown) {
-            const message =
-                error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to fetch models'
             if (requestGeneration === runtimeRequestGeneration) {
                 set({
-                    runtimeError: message,
+                    runtimeError: getErrorMessage(error, 'Failed to fetch models'),
                     runtimeLoading: false,
                     runtimeModels: [],
                 })

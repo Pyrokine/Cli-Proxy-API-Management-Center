@@ -150,6 +150,9 @@ export type ModelCatalogRow = ModelCatalogFileModel & {
     requestable: boolean
     speed_options?: string[]
     not_requestable_reason?: string
+    api_key_eligible_count?: number
+    runtime_ids?: string[]
+    billing_prices?: ModelBillingPrice[]
     api_key_blocked_count?: number
     credential_excluded_count?: number
     credential_configured_count?: number
@@ -157,7 +160,11 @@ export type ModelCatalogRow = ModelCatalogFileModel & {
 
 export type ModelCatalogLoadSource = 'current' | 'previous' | 'initialized'
 
+export type ModelBillingPrice = { name: string; price?: ModelCatalogPrice }
+
 export type ModelCatalogMeta = {
+    revision?: string
+    impact_revision?: string
     models_config: string
     previous_models_config: string
     load_source: ModelCatalogLoadSource
@@ -222,12 +229,15 @@ export type ModelCatalogDefaultUpdateChange = {
     id: string
     name: string
     type: 'new_default' | 'changed_default' | 'restore_removed_default' | 'default_removed_upstream'
+    custom?: boolean
+    unpriced?: boolean
     current?: ModelCatalogFileModel
     default?: ModelCatalogFileModel
     fields?: Record<string, ModelCatalogFieldChange>
 }
 
 export type ModelCatalogDefaultUpdatePreview = {
+    selective?: boolean
     current_defaults_version: string
     latest_defaults_version: string
     revision?: string
@@ -236,7 +246,16 @@ export type ModelCatalogDefaultUpdatePreview = {
 
 export type ModelCatalogApplyDecision = {
     name: string
-    action: 'use_default' | 'restore' | 'adopt' | 'remove_default' | 'keep_current' | 'skip'
+    action:
+        | 'use_default'
+        | 'restore'
+        | 'adopt'
+        | 'remove_default'
+        | 'keep_current'
+        | 'skip'
+        | 'use_price'
+        | 'use_definition'
+        | 'remove_definition'
 }
 
 export type ModelCatalogApplyResult = {
@@ -552,10 +571,10 @@ export const modelsApi = {
         return apiClient.get<ModelCatalogDefaultUpdatePreview>('/model-catalog/default-update')
     },
 
-    async applyDefaultUpdate(decisions: ModelCatalogApplyDecision[], revision?: string) {
+    async applyDefaultUpdate(decisions: ModelCatalogApplyDecision[], revision?: string, recalculateCosts?: boolean) {
         return apiClient.post<ModelCatalogApplyDefaultUpdateResponse>(
             '/model-catalog/default-update/apply',
-            { decisions },
+            { decisions, ...(recalculateCosts === undefined ? {} : { recalculate_costs: recalculateCosts }) },
             {
                 ...(revision ? { headers: { 'If-Match': revision } } : {}),
                 mutationReadback: async data => {

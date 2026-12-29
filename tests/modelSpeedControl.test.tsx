@@ -114,6 +114,8 @@ test('actual model table renders channel-specific speed options and disables the
     }
     const html = renderToStaticMarkup(renderRow({ row, depth: 3, key: row.model }))
     expect(html).toContain('codex')
+    expect(html).toContain(`observations:${row.model}`)
+    expect(html).toContain(`preview:${row.model}`)
     expect(html).toContain('model_management.speed_ultrafast')
     expect(control?.value).toBe('ultrafast')
     expect(control?.disabled).toBe(true)
@@ -124,4 +126,5 @@ test('actual model table renders channel-specific speed options and disables the
     const unsupported = renderToStaticMarkup(renderRow({ row: { ...row, speedOptions: [] }, depth: 3, key: row.model }))
     expect(unsupported).toContain('model_management.speed_unavailable')
     expect(unsupported).not.toContain('<select')
+    expect(unsupported).not.toContain('observations:')
 })

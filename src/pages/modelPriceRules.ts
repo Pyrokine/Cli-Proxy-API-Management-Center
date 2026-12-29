@@ -77,6 +77,7 @@ function tokenRatesToInputs(rates: Partial<Record<TokenBucket, number>>): Record
 }
 
 export function priceRulesToInputs(price: ModelCatalogPrice | null, newPrice = false): PriceRulesDraft {
+    const defaultScope = newPrice ? 'true' : ''
     return {
         conditionalRates: (price?.conditional_rates ?? []).map(rule => ({
             ...rule,
@@ -95,9 +96,7 @@ export function priceRulesToInputs(price: ModelCatalogPrice | null, newPrice = f
         requestScoped:
             typeof price?.request_scoped === 'boolean'
                 ? (String(price.request_scoped) as 'true' | 'false')
-                : newPrice
-                  ? 'true'
-                  : '',
+                : defaultScope,
         coverageGaps: (price?.coverage_gaps ?? []).map(gap => ({ ...gap })),
     }
 }
@@ -150,15 +149,10 @@ function parseTokenRates(inputs: TokenInputs) {
     return rates
 }
 
-export function parsePriceRules(draft: PriceRulesDraft):
-    | { ok: true; price: PriceRules }
-    | {
-          ok: false
-          section: 'conditional_rates' | 'modality_rates' | 'charge_rates' | 'coverage_gaps'
-      } {
+function parseConditionalRates(rules: ConditionalRateDraft[]) {
     const conditional: ModelCatalogConditionalRate[] = []
     const ids = new Set<string>()
-    for (const rule of draft.conditionalRates) {
+    for (const rule of rules) {
         const rates = parseTokenRates(rule)
         const min = rule.min_input_tokens.trim() ? Number(rule.min_input_tokens) : undefined
         const max = rule.max_input_tokens.trim() ? Number(rule.max_input_tokens) : undefined
@@ -168,30 +162,41 @@ export function parsePriceRules(draft: PriceRulesDraft):
         const from = priceBoundary(fromText, false)
         const until = priceBoundary(untilText, true)
         const unpriced = [...new Set((rule.unpriced_buckets ?? []).map(bucket => bucket.trim()).filter(Boolean))].sort()
-        const hasRate = rates && Object.values(rates).some(value => value !== undefined)
+        if (!rates) {
+            return null
+        }
         const id = rule.id?.trim() || ''
-        if (
-            !rates ||
-            [min, max].some(value => value !== undefined && (!Number.isSafeInteger(value) || value < 0)) ||
-            (min !== undefined && max !== undefined && min > max) ||
-            (rule.speed && !REQUEST_SPEEDS.some(speed => speed !== 'unknown' && speed === rule.speed)) ||
-            from === null ||
-            until === null ||
-            (from !== undefined && until !== undefined && from >= until) ||
-            (id && ids.has(id)) ||
-            unpriced.some(
-                bucket =>
-                    !TOKEN_RATE_FIELDS.some(([known]) => known === bucket) || rates[bucket as TokenBucket] !== undefined
-            ) ||
-            (multiplier !== undefined &&
-                (!Number.isFinite(multiplier) ||
-                    multiplier <= 0 ||
-                    !rule.region?.trim() ||
-                    hasRate ||
-                    unpriced.length > 0)) ||
-            (!hasRate && multiplier === undefined && unpriced.length === 0)
-        ) {
-            return { ok: false, section: 'conditional_rates' }
+        const invalidTokens = [min, max].some(
+            value => value !== undefined && (!Number.isSafeInteger(value) || value < 0)
+        )
+        const reversedTokens = min !== undefined && max !== undefined && min > max
+        const invalidSpeed = rule.speed && !REQUEST_SPEEDS.some(speed => speed !== 'unknown' && speed === rule.speed)
+        if (invalidTokens || reversedTokens) {
+            return null
+        }
+        if (invalidSpeed || (id && ids.has(id))) {
+            return null
+        }
+        if (from === null || until === null || (from !== undefined && until !== undefined && from >= until)) {
+            return null
+        }
+        const invalidBucket = unpriced.some(
+            bucket =>
+                !TOKEN_RATE_FIELDS.some(([known]) => known === bucket) || rates[bucket as TokenBucket] !== undefined
+        )
+        if (invalidBucket) {
+            return null
+        }
+        const hasBuckets = unpriced.length > 0 || Object.values(rates).some(value => value !== undefined)
+        if (multiplier === undefined) {
+            if (!hasBuckets) {
+                return null
+            }
+        } else {
+            const validMultiplier = Number.isFinite(multiplier) && multiplier > 0
+            if (hasBuckets || !rule.region?.trim() || !validMultiplier) {
+                return null
+            }
         }
         if (id) {
             ids.add(id)
@@ -212,30 +217,34 @@ export function parsePriceRules(draft: PriceRulesDraft):
             source: rule.source?.trim() || undefined,
         })
     }
+    return conditional
+}
+
+function parseModalityRates(rules: ModalityRateDraft[]) {
     const modalities: ModelCatalogModalityRate[] = []
     const seenModalities = new Set<string>()
-    for (const rule of draft.modalityRates) {
+    for (const rule of rules) {
         const rates = parseTokenRates(rule)
-        if (
-            !MODALITIES.includes(rule.modality) ||
-            seenModalities.has(rule.modality) ||
-            !rates ||
-            !Object.values(rates).some(value => value !== undefined)
-        ) {
-            return { ok: false, section: 'modality_rates' }
+        const validModality = MODALITIES.includes(rule.modality) && !seenModalities.has(rule.modality)
+        if (!validModality || !rates || !Object.values(rates).some(value => value !== undefined)) {
+            return null
         }
         seenModalities.add(rule.modality)
         modalities.push({ ...rule, ...rates })
     }
+    return modalities
+}
+
+function parseChargeRates(rules: ChargeRateDraft[]) {
     const charges: ModelCatalogChargeRate[] = []
     const seenCharges = new Set<string>()
-    for (const rule of draft.chargeRates) {
+    for (const rule of rules) {
         const price = Number(rule.price)
         const perUnits = Number(rule.per_units)
         const speedText = rule.speed?.trim().toLowerCase() || ''
         const speed = REQUEST_SPEEDS.find(known => known === speedText)
         if (speed === 'unknown' || (speedText && speed === undefined)) {
-            return { ok: false, section: 'charge_rates' }
+            return null
         }
         const normalized = {
             ...rule,
@@ -257,21 +266,37 @@ export function parsePriceRules(draft: PriceRulesDraft):
             normalized.speed,
             normalized.resolution,
         ])
-        if (
-            !normalized.kind ||
-            !normalized.unit ||
-            !rule.price.trim() ||
-            !Number.isFinite(price) ||
-            price < 0 ||
-            !rule.per_units.trim() ||
-            !Number.isFinite(perUnits) ||
-            perUnits <= 0 ||
-            seenCharges.has(key)
-        ) {
-            return { ok: false, section: 'charge_rates' }
+        const validPrice = rule.price.trim() && Number.isFinite(price) && price >= 0
+        const validUnits = rule.per_units.trim() && Number.isFinite(perUnits) && perUnits > 0
+        if (!normalized.kind || !normalized.unit || seenCharges.has(key)) {
+            return null
+        }
+        if (!validPrice || !validUnits) {
+            return null
         }
         seenCharges.add(key)
         charges.push(normalized)
+    }
+    return charges
+}
+
+export function parsePriceRules(draft: PriceRulesDraft):
+    | { ok: true; price: PriceRules }
+    | {
+          ok: false
+          section: 'conditional_rates' | 'modality_rates' | 'charge_rates' | 'coverage_gaps'
+      } {
+    const conditional = parseConditionalRates(draft.conditionalRates)
+    if (!conditional) {
+        return { ok: false, section: 'conditional_rates' }
+    }
+    const modalities = parseModalityRates(draft.modalityRates)
+    if (!modalities) {
+        return { ok: false, section: 'modality_rates' }
+    }
+    const charges = parseChargeRates(draft.chargeRates)
+    if (!charges) {
+        return { ok: false, section: 'charge_rates' }
     }
     if (draft.coverageGaps.some(gap => !COVERAGE_DIMENSIONS.includes(gap.dimension) || !gap.reason.trim())) {
         return { ok: false, section: 'coverage_gaps' }
@@ -293,17 +318,12 @@ export function withPriceRules(
     rules: PriceRules,
     original: ModelCatalogPrice | null = null
 ): ModelCatalogPrice | null {
-    if (
-        !base &&
-        !rules.conditional_rates?.length &&
-        !rules.modality_rates?.length &&
-        !rules.charge_rates?.length &&
-        !rules.coverage_gaps?.length
-    ) {
-        return null
-    }
     const metadata = { ...original }
     if (!base) {
+        const sections = [rules.conditional_rates, rules.modality_rates, rules.charge_rates, rules.coverage_gaps]
+        if (!sections.some(section => section?.length)) {
+            return null
+        }
         for (const [bucket] of TOKEN_RATE_FIELDS) {
             delete metadata[bucket]
         }

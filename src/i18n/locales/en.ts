@@ -4685,6 +4685,23 @@ export default {
         unlimited: 'Unlimited',
     },
     speed_tools: {
+        open: 'Speed history',
+        title: '{{model}} · Last 24 hours',
+        scope: 'Successful generations with a recorded outbound Fast or Ultrafast tier',
+        channel: 'Provider and tier',
+        sent: 'Sent',
+        confirmed: 'Confirmed',
+        different: 'Other tier',
+        missing: 'Not reported',
+        unrecognized: 'Unrecognized',
+        reference: 'Estimated at requested tier',
+        reference_hint:
+            'When the provider did not confirm the tier, some estimates used the requested tier. ' +
+            'Multipliers come from the original pricing record. Check your provider invoice for actual charges.',
+        unavailable: 'Speed history requires persistent request records.',
+        empty: 'No matching Fast or Ultrafast requests during this period.',
+        details: 'View all successful requests for this model during this period',
+        error: 'Could not load speed history. Check the connection and server version.',
         reserve: 'Quota reserve (%)',
         reserve_hint:
             'At 5, accounts with 5% or less remaining pause for affected requests. Only fresh readings count. ' +
@@ -4944,7 +4961,47 @@ export default {
         available: 'Available',
     },
     prices_tools: {
+        all: 'All changes',
+        unpriced: 'Unpriced',
+        new_default: 'New',
+        changed_default: 'Changed',
+        custom: 'Custom or locally different',
+        restore_removed_default: 'Previously deleted',
+        default_removed_upstream: 'Retired from defaults',
+        filter: 'Filter default changes',
+        select_missing: 'Select missing prices, skipping custom and deleted items',
         review_defaults: 'Review {{count}} selected changes',
+        use_price: 'Use default price',
+        use_definition: 'Use default definition',
+        use_both: 'Use default definition and price',
+        retire: 'Remove model and aliases, keep price',
+        retire_price: 'Remove model and aliases, use default price',
+        billing_id: 'Billing ID',
+        public_id: 'Public model ID',
+        select: 'Select {{model}}',
+        select_all: 'Select all {{count}} matches across pages',
+        selected: 'Selected: {{count}} models',
+        clear: 'Clear selection',
+        enable: 'Enable globally',
+        disable: 'Disable globally',
+        global_scope:
+            'Change the global setting for {{count}} models. ' +
+            'Credential, OAuth and API key restrictions stay in place. ' +
+            'Availability also depends on credential status.',
+        impact:
+            'API keys matching model and channel rules: {{keys}} · explicitly blocked: {{blocked}} · ' +
+            'excluded credentials: {{excluded}}',
+        persist_model: 'This runtime model will be saved to the catalog',
+        updated: 'Updated {{count}} models',
+        future: 'Save price for new requests only',
+        future_hint: 'Prices apply to new requests. Preview and confirm separately to update past costs.',
+        custom_price: 'Entering rates sets a custom estimate. Blank means unknown, 0 means free.',
+        definition_edited: 'Undo definition edits to save just the price.',
+        no_price_change: 'Price unchanged',
+        save_review: 'Save model or review price changes',
+        save_recalculate: 'Save and recalculate reviewed requests',
+        saved_future: 'Price saved for new requests only',
+        saved_only: 'Price saved. Check task status before retrying the unconfirmed recalculation.',
         review_title: 'Review historical costs',
         review_all: 'Estimate past costs at current rates. Leave dates blank to include all past requests.',
         review_model:
@@ -4968,6 +5025,8 @@ export default {
             'Continuing uses the legacy operation for all historical requests.',
         confirm_all: 'Recalculate all past requests',
         stale: 'Configuration or history changed. Refresh and preview again.',
+        runtime_hint:
+            'Saving just the price keeps this model runtime-only. Saving the model adds its definition to the catalog.',
         unexpected_history: 'The server saved the price and started a historical recalculation. Check task status.',
     },
     login_tools: {

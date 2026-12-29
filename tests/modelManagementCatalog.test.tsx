@@ -7,13 +7,12 @@ import {
     type ModelCatalogPatchRequest,
     modelsApi,
 } from '@/services/api/models'
-import { REQUEST_SPEEDS } from '@/services/api/usage'
 import type { AxiosInstance } from 'axios'
 import { expect, spyOn, test } from 'bun:test'
 import assert from 'node:assert/strict'
 import React, { type ReactElement } from 'react'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { sourceCallback, sourceExpression } from './sourceCallbacks'
 
 const file = 'pages/ModelManagementPage.tsx'
 const noop = () => undefined
@@ -22,12 +21,10 @@ const scope: Record<string, unknown> = {
     React,
     Button,
     t,
-    REQUEST_SPEEDS,
     parsePriceRules,
     priceRulesSignature,
     priceRulesToInputs,
     withPriceRules,
-    SPEED_RATE_BUCKETS: sourceInitializer(file, 'SPEED_RATE_BUCKETS', {}),
     styles: { recoveryWarning: 'catalog-warning', inlineHint: 'inline-hint' },
 }
 for (const name of [
@@ -192,11 +189,16 @@ test('MAF-06: a failed refresh preserves catalogue rows and provides a separate 
     const staleAlert = () =>
         sourceExpression<ReactElement<{ role: string; children: ReactElement[] }> | false | null>(
             file,
-            (node, tree) =>
-                node.parent !== undefined &&
-                ts.isJsxExpression(node.parent) &&
-                ts.isJsxElement(node.parent.parent) &&
-                node.getText(tree).includes('model_management.refresh_failed_stale'),
+            (node, tree) => {
+                const parent = node.parent
+                if (parent && ts.isJsxExpression(parent)) {
+                    return (
+                        ts.isJsxElement(parent.parent) &&
+                        node.getText(tree).includes('model_management.refresh_failed_stale')
+                    )
+                }
+                return false
+            },
             {
                 ...scope,
                 error: state.error,

@@ -841,12 +841,8 @@ export function SystemPage() {
     }, [])
 
     const handleCatalogRefresh = useCallback(async () => {
-        if (
-            catalogInFlight.current !== null ||
-            pageLayerStatus !== 'current' ||
-            auth.connectionStatus !== 'connected' ||
-            authGeneration !== apiClient.getAuthGeneration()
-        ) {
+        const active = pageLayerStatus === 'current' && auth.connectionStatus === 'connected'
+        if (!active || catalogInFlight.current !== null || authGeneration !== apiClient.getAuthGeneration()) {
             return
         }
         ++catalogRequest.current
@@ -908,7 +904,8 @@ export function SystemPage() {
             if (failure) {
                 await fetchCatalogMeta(isCurrent)
             }
-            if (isCurrent() && (published || (!failure && results.length === 0))) {
+            const legacySuccess = !failure && results.length === 0
+            if (isCurrent() && (published || legacySuccess)) {
                 await fetchRuntimeModels({ forceRefresh: true })
             }
         } finally {
@@ -1444,20 +1441,20 @@ export function SystemPage() {
                                 })}
                             </p>
                             {displayedCatalogRefreshResults.map(result => {
-                                const status =
-                                    result.status === 'refreshed'
-                                        ? t('system_info.catalog_source_refreshed', { defaultValue: 'Refreshed' })
-                                        : result.status === 'skipped'
-                                          ? t('system_info.catalog_source_skipped', { defaultValue: 'Skipped' })
-                                          : t('system_info.catalog_source_failed', { defaultValue: 'Refresh failed' })
+                                let status: string
+                                if (result.status === 'refreshed') {
+                                    status = t('system_info.catalog_source_refreshed', { defaultValue: 'Refreshed' })
+                                } else if (result.status === 'skipped') {
+                                    status = t('system_info.catalog_source_skipped', { defaultValue: 'Skipped' })
+                                } else {
+                                    status = t('system_info.catalog_source_failed', { defaultValue: 'Refresh failed' })
+                                }
                                 const publishedSource = result.status === 'refreshed' ? result.source : undefined
                                 const sourceURL = safeExternalUrl(publishedSource)
                                 const url = sourceURL ? new URL(sourceURL) : null
-                                const source = url
-                                    ? `${url.origin}${url.pathname}`
-                                    : publishedSource === 'embed'
-                                      ? t('system_info.catalog_source_embed')
-                                      : ''
+                                const embedded =
+                                    publishedSource === 'embed' ? t('system_info.catalog_source_embed') : ''
+                                const source = url ? `${url.origin}${url.pathname}` : embedded
                                 const summary = source ? `${status} · ${redactSensitiveText(source)}` : status
                                 return (
                                     <div className={styles.metaRow} key={result.id}>
@@ -1574,7 +1571,7 @@ export function SystemPage() {
                                                     key={model.name}
                                                     className={styles.modelTag}
                                                     aria-label={t('system_info.copy_value', { value: model.name })}
-                                                    onClick={() => void copyValue(model.name)}
+                                                    onClick={() => copyValue(model.name)}
                                                     title={[model.name, model.description].filter(Boolean).join(' · ')}
                                                 >
                                                     <span className={styles.modelName}>

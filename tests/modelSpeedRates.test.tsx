@@ -15,10 +15,11 @@ import { type ModelCatalogPrice, type ModelCatalogSpeedRate, modelsApi } from '@
 import { REQUEST_SPEEDS } from '@/services/api/usage'
 import { expect, spyOn, test } from 'bun:test'
 import { createInstance } from 'i18next'
-import React, { type ReactElement, type ReactNode } from 'react'
+import React, { type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { compile } from 'sass'
 import ts from 'typescript'
+import { elements } from './reactElements'
 import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const file = 'pages/ModelManagementPage.tsx'
@@ -152,16 +153,6 @@ const draft = (price: ModelCatalogPrice | null = original): Draft => ({
     priceRules: priceRulesToInputs(price, !price),
     speedRates: toInputs(price?.speed_rates),
 })
-
-function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
-    if (Array.isArray(node)) {
-        return node.flatMap(elements)
-    }
-    if (!React.isValidElement<Record<string, unknown>>(node)) {
-        return []
-    }
-    return [node, ...elements(node.props.children as ReactNode)]
-}
 
 function editor(rules: RateDraft[], onChange: (rules: RateDraft[]) => void, translate: unknown = t, disabled = false) {
     return sourceCallback<(props: object) => ReactElement>(file, 'SpeedRateEditor', {

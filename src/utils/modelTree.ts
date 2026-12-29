@@ -52,45 +52,24 @@ function titleCase(value: string): string {
         .join(' ')
 }
 
+const providerPatterns: Array<[string, RegExp]> = [
+    ['GPT', /^codex-|gpt|openai|\bo\d+/],
+    ['Claude', /claude/],
+    ['Gemini', /gemini|^imagen-|\bgai\b/],
+    ['Meta', /\bmuse(?:[-/\s]|$)/],
+    ['Kimi', /kimi/],
+    ['Qwen', /qwen|^(?:coder|vision)-model$/],
+    ['GLM', /glm/],
+    ['Grok', /grok/],
+    ['DeepSeek', /deepseek/],
+    ['MiniMax', /minimax|abab/],
+    ['Xiaomi', /xiaomi|\bmimo\b|小米/],
+    ['StepFun', /stepfun|\bstep[-_.]?(?:\d|r1|audio|1o|tts|asr|router)|阶跃|階躍/],
+]
+
 export function getModelProvider(model: string): string {
     const lower = model.toLowerCase()
-    if (lower.startsWith('codex-') || /gpt|openai|\bo\d+/.test(lower)) {
-        return 'GPT'
-    }
-    if (lower.includes('claude')) {
-        return 'Claude'
-    }
-    if (lower.includes('gemini') || lower.startsWith('imagen-') || /\bgai\b/i.test(lower)) {
-        return 'Gemini'
-    }
-    if (/\bmuse(?:[-/\s]|$)/i.test(lower)) {
-        return 'Meta'
-    }
-    if (lower.includes('kimi')) {
-        return 'Kimi'
-    }
-    if (lower.includes('qwen') || lower === 'coder-model' || lower === 'vision-model') {
-        return 'Qwen'
-    }
-    if (lower.includes('glm') || lower.includes('chatglm')) {
-        return 'GLM'
-    }
-    if (lower.includes('grok')) {
-        return 'Grok'
-    }
-    if (lower.includes('deepseek')) {
-        return 'DeepSeek'
-    }
-    if (lower.includes('minimax') || lower.includes('abab')) {
-        return 'MiniMax'
-    }
-    if (/xiaomi|\bmimo\b|小米/i.test(lower)) {
-        return 'Xiaomi'
-    }
-    if (/stepfun|\bstep[-_.]?(?:\d|r1|audio|1o|tts|asr|router)|阶跃|階躍/i.test(lower)) {
-        return 'StepFun'
-    }
-    return 'Other'
+    return providerPatterns.find(([, pattern]) => pattern.test(lower))?.[0] ?? 'Other'
 }
 
 function claudeGeneration(lower: string): string | null {
@@ -223,36 +202,39 @@ function qwenFamily(lower: string): string | null {
     return null
 }
 
+const providerMetadata = new Map([
+    ['Claude', { generation: claudeGeneration, family: claudeFamily }],
+    ['GPT', { generation: gptGeneration, family: gptFamily }],
+    ['Gemini', { generation: geminiGeneration, family: geminiFamily }],
+    ['Qwen', { generation: qwenGeneration, family: qwenFamily }],
+])
+
+function grokMetadata(lower: string): ModelMetadata {
+    const provider = 'Grok'
+    if (lower.startsWith('grok-imagine-image')) {
+        return { provider, generation: 'Grok Imagine', family: 'Image' }
+    }
+    if (lower.startsWith('grok-imagine-video')) {
+        return { provider, generation: 'Grok Imagine', family: 'Video' }
+    }
+    const generation = lower.match(/^grok-(?<version>\d+(?:\.\d+)?)/)?.groups?.version
+    return {
+        provider,
+        generation: generation ? `Grok ${generation}` : 'Grok',
+        family: generation ? `Grok ${generation}` : 'Grok',
+    }
+}
+
 export function getModelMetadata(model: string): ModelMetadata {
     const lower = model.toLowerCase()
     const provider = getModelProvider(model)
 
-    if (provider === 'Claude') {
+    const metadata = providerMetadata.get(provider)
+    if (metadata) {
         return {
             provider,
-            generation: claudeGeneration(lower) ?? 'Claude',
-            family: claudeFamily(lower) ?? 'Claude',
-        }
-    }
-    if (provider === 'GPT') {
-        return {
-            provider,
-            generation: gptGeneration(lower) ?? 'GPT',
-            family: gptFamily(lower) ?? 'GPT',
-        }
-    }
-    if (provider === 'Gemini') {
-        return {
-            provider,
-            generation: geminiGeneration(lower) ?? 'Gemini',
-            family: geminiFamily(lower) ?? 'Gemini',
-        }
-    }
-    if (provider === 'Qwen') {
-        return {
-            provider,
-            generation: qwenGeneration(lower) ?? 'Qwen',
-            family: qwenFamily(lower) ?? 'Qwen',
+            generation: metadata.generation(lower) ?? provider,
+            family: metadata.family(lower) ?? provider,
         }
     }
     if (provider === 'DeepSeek') {
@@ -267,18 +249,7 @@ export function getModelMetadata(model: string): ModelMetadata {
         }
     }
     if (provider === 'Grok') {
-        if (lower.startsWith('grok-imagine-image')) {
-            return { provider, generation: 'Grok Imagine', family: 'Image' }
-        }
-        if (lower.startsWith('grok-imagine-video')) {
-            return { provider, generation: 'Grok Imagine', family: 'Video' }
-        }
-        const generation = lower.match(/^grok-(?<version>\d+(?:\.\d+)?)/)?.groups?.version
-        return {
-            provider,
-            generation: generation ? `Grok ${generation}` : 'Grok',
-            family: generation ? `Grok ${generation}` : 'Grok',
-        }
+        return grokMetadata(lower)
     }
     if (provider === 'Kimi') {
         const version = lower.match(/^kimi-k(?<version>\d+(?:\.\d+)?)/)?.groups?.version
@@ -339,50 +310,37 @@ export function getCatalogModelGrouping(entry: {
     const name = catalogModelName(entry.name)
     const byName = catalogModelMetadata(name)
     const byDisplayName = catalogModelMetadata(catalogModelName(entry.display_name ?? ''))
-    const {
-        provider: inferredProvider,
-        generation,
-        family,
-    } = (byName.generation === byName.provider || byName.generation === `${byName.provider} Other`) &&
-    (byName.provider === 'Other' || byName.provider === byDisplayName.provider)
-        ? byDisplayName
-        : byName
+    const genericName = byName.generation === byName.provider || byName.generation === `${byName.provider} Other`
+    const compatible = byName.provider === 'Other' || byName.provider === byDisplayName.provider
+    const { provider: inferredProvider, generation, family } = genericName && compatible ? byDisplayName : byName
     const storedProvider = entry.provider?.trim() ?? ''
     const configuredProvider =
         modelProviderOrder.find(item => item.toLowerCase() === storedProvider.toLowerCase()) ?? storedProvider
     // A runtime-only provider can be derived solely from the protocol channel.
     const knownRuntimeProvider = entry.runtime_only && modelProviderOrder.includes(configuredProvider)
-    const provider =
-        inferredProvider !== 'Other' ? inferredProvider : knownRuntimeProvider ? 'Other' : configuredProvider || 'Other'
+    const fallbackProvider = knownRuntimeProvider ? 'Other' : configuredProvider || 'Other'
+    const provider = inferredProvider === 'Other' ? fallbackProvider : inferredProvider
     const storedGroup = entry.group?.trim() ?? ''
     const groupKey = storedGroup.toLowerCase()
     const groupProvider = (configuredProvider || provider).toLowerCase()
     const gptVersion =
         provider === 'GPT' ? groupKey.match(/^gpt[- ](?<version>\d+(?:\.\d+)?)$/)?.groups?.version : undefined
-    const claudeFamilyGroup =
-        (inferredProvider === 'Claude' && groupKey === family.toLowerCase()) ||
-        (groupProvider === 'claude' && groupKey === claudeFamily(name)?.toLowerCase())
+    const inferredClaudeFamily = inferredProvider === 'Claude' && groupKey === family.toLowerCase()
+    const namedClaudeFamily = groupProvider === 'claude' && groupKey === claudeFamily(name)?.toLowerCase()
     const dashedMajor = name.match(dashedCatalogVersion)?.groups?.major
-    const dashedMajorGroup = dashedMajor
-        ? inferredProvider === 'DeepSeek'
-            ? `v${dashedMajor}`
-            : `${inferredProvider.toLowerCase()} ${dashedMajor}`
-        : undefined
-
-    if (
-        storedGroup &&
-        groupKey !== provider.toLowerCase() &&
-        groupKey !== groupProvider &&
-        groupKey !== `${groupProvider} other` &&
-        !claudeFamilyGroup &&
-        !(gptVersion && generation.startsWith(`GPT-${gptVersion}.`)) &&
-        groupKey !== dashedMajorGroup
-    ) {
+    const groupPrefix = inferredProvider === 'DeepSeek' ? 'v' : `${inferredProvider.toLowerCase()} `
+    const dashedMajorGroup = dashedMajor ? `${groupPrefix}${dashedMajor}` : undefined
+    const defaultGroup = [provider.toLowerCase(), groupProvider, `${groupProvider} other`, dashedMajorGroup].includes(
+        groupKey
+    )
+    const gptMajorGroup = gptVersion && generation.startsWith(`GPT-${gptVersion}.`)
+    const inferredGroup = inferredClaudeFamily || namedClaudeFamily || gptMajorGroup
+    if (storedGroup && !defaultGroup && !inferredGroup) {
         return { provider, group: gptVersion ? `GPT-${gptVersion}` : storedGroup }
     }
 
-    const group =
-        generation !== inferredProvider ? generation : provider === 'Other' ? 'Other Models' : `${provider} Other`
+    const fallbackGroup = provider === 'Other' ? 'Other Models' : `${provider} Other`
+    const group = generation === inferredProvider ? fallbackGroup : generation
     return { provider, group }
 }
 

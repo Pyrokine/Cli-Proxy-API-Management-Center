@@ -20,6 +20,7 @@ import { createInstance } from 'i18next'
 import React, { type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
+import { elements } from './reactElements'
 import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const file = 'pages/ModelManagementPage.tsx'
@@ -220,28 +221,20 @@ async function save(
     return { patches, notices, busy, closed, applied, recalculated }
 }
 
-function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
-    if (Array.isArray(node)) {
-        return node.flatMap(elements)
-    }
-    if (!React.isValidElement<Record<string, unknown>>(node)) {
-        return []
-    }
-    if (typeof node.type === 'function' && node.type.name === 'TokenRateFields') {
-        return elements((node.type as (props: Record<string, unknown>) => ReactNode)(node.props))
-    }
-    return [node, ...elements(node.props.children as ReactNode)]
-}
-
 function controls(value: PriceRulesDraft, onChange: (value: PriceRulesDraft) => void, disabled = false) {
-    return elements(ModelPriceRulesEditor({ value, onChange, disabled, t }))
+    const editor = ModelPriceRulesEditor({ value, onChange, disabled, t })
+    return elements(editor).flatMap(element => {
+        if (typeof element.type === 'function' && element.type.name === 'TokenRateFields') {
+            const renderFields = element.type as (props: Record<string, unknown>) => ReactNode
+            return elements(renderFields(element.props))
+        }
+        return [element]
+    })
 }
 
 function control(nodes: ReturnType<typeof controls>, type: unknown, key: string, index = 0) {
     const matches = nodes.filter(
-        element =>
-            element.type === type &&
-            (element.props.label === key || element.props.ariaLabel === key || element.props.children === key)
+        ({ type: kind, props }) => kind === type && [props.label, props.ariaLabel, props.children].includes(key)
     )
     expect(matches[index]).toBeDefined()
     return matches[index].props
@@ -827,8 +820,10 @@ test('actual controls add, edit and remove conditional, modality, preset/custom 
         ;(control(nodes(), Button, 'model_management.price_rule_remove').onClick as () => void)()
     }
     expect(value.chargeRates).toEqual([])
-    value = priceRulesToInputs(original)
-    const disabled = controls(value, change, true)
+})
+
+test('the disabled price editor locks every fieldset, action and selector', () => {
+    const disabled = controls(priceRulesToInputs(original), noop, true)
     expect(disabled.filter(element => element.type === 'fieldset').every(element => element.props.disabled)).toBe(true)
     expect(
         disabled
@@ -896,11 +891,15 @@ test('both actual dialogs initialize and consume the shared structured editor an
     }
     const openAdd = sourceExpression<() => void>(
         file,
-        (node, tree) =>
-            ts.isArrowFunction(node) &&
-            ts.isCallExpression(node.body) &&
-            node.body.expression.getText(tree) === 'setAddDraft' &&
-            /\bpriceRulesToInputs\(\s*null\s*,\s*true\s*\)/.test(node.body.getText(tree)),
+        (node, tree) => {
+            if (!ts.isArrowFunction(node) || !ts.isCallExpression(node.body)) {
+                return false
+            }
+            return (
+                node.body.expression.getText(tree) === 'setAddDraft' &&
+                /\bpriceRulesToInputs\(\s*null\s*,\s*true\s*\)/.test(node.body.getText(tree))
+            )
+        },
         {
             ...scope,
             setAddDraft: (value: Draft) => {
@@ -914,18 +913,19 @@ test('both actual dialogs initialize and consume the shared structured editor an
     expect(input.cacheWrite12h).toBe('')
 })
 
-test('creation accepts conditional-only prices and keeps drafts open when the server loses rules', async () => {
+async function createModel(result: 'complete' | 'missing speed' | 'missing rules' | 'invalid charge') {
     const input = draft(null)
     input.priceRules.conditionalRates = [{ min_input_tokens: '0', max_input_tokens: '0', multiplier: '', prompt: '0' }]
     input.priceRules.modalityRates = [{ modality: 'video', completion: '0' }]
     input.priceRules.chargeRates = [
         { kind: 'custom-tool', unit: 'request', price: '0', per_units: '1', speed: 'ultrafast' },
     ]
+    if (result === 'invalid charge') {
+        input.priceRules.chargeRates[0].price = ''
+    }
     let patch: ModelCatalogPatchRequest | undefined
     let closed = false
     let applied = false
-    let dropRules = false
-    let dropSpeed = false
     const notices: string[] = []
     const add = sourceCallback<() => Promise<void>>(file, 'handleAddModel', {
         ...scope,
@@ -938,10 +938,11 @@ test('creation accepts conditional-only prices and keeps drafts open when the se
             patchModelCatalogModel: async (request: ModelCatalogPatchRequest) => {
                 patch = wire(request)
                 const price = wire(request.price)
-                if (dropSpeed) {
+                if (result === 'missing speed') {
                     delete price!.charge_rates![0].speed
                 }
-                return { models: [{ name: 'fixture-model', price: dropRules ? { request_scoped: true } : price }] }
+                const saved = result === 'missing rules' ? { request_scoped: true } : price
+                return { models: [{ name: 'fixture-model', price: saved }] }
             },
         },
         applyCatalogResponse: () => {
@@ -953,7 +954,13 @@ test('creation accepts conditional-only prices and keeps drafts open when the se
         observePriceRecalculation: noop,
     })
     await add()
-    expect(closed && applied).toBe(true)
+    return { patch, closed, applied, notice: notices[notices.length - 1] }
+}
+
+test('creation accepts conditional-only prices', async () => {
+    const { patch, closed, applied } = await createModel('complete')
+    expect(closed).toBe(true)
+    expect(applied).toBe(true)
     expect(patch?.price).toMatchObject({
         request_scoped: true,
         conditional_rates: [
@@ -967,22 +974,21 @@ test('creation accepts conditional-only prices and keeps drafts open when the se
     })
     expect(patch?.price).not.toHaveProperty('cache_read')
     expect(patch?.price).not.toHaveProperty('completion')
-    closed = false
-    applied = false
-    dropSpeed = true
-    await add()
-    expect(closed || applied).toBe(false)
-    expect(notices[notices.length - 1]).toBe('notification.update_failed: model_management.price_rules_not_saved')
-    dropSpeed = false
-    dropRules = true
-    await add()
-    expect(closed || applied).toBe(false)
-    expect(notices[notices.length - 1]).toBe('notification.update_failed: model_management.price_rules_not_saved')
-    patch = undefined
-    input.priceRules.chargeRates[0].price = ''
-    await add()
+})
+
+for (const result of ['missing speed', 'missing rules'] as const) {
+    test(`creation keeps the draft open when stored prices have ${result}`, async () => {
+        const { closed, applied, notice } = await createModel(result)
+        expect(closed).toBe(false)
+        expect(applied).toBe(false)
+        expect(notice).toBe('notification.update_failed: model_management.price_rules_not_saved')
+    })
+}
+
+test('creation rejects a charge without a price before saving', async () => {
+    const { patch, notice } = await createModel('invalid charge')
     expect(patch).toBeUndefined()
-    expect(notices[notices.length - 1]).toBe('model_management.charge_rates_invalid')
+    expect(notice).toBe('model_management.charge_rates_invalid')
 })
 
 test('actual catalog wire and mutation readback carry every rule and both added cache TTL buckets', async () => {

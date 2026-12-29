@@ -21,7 +21,7 @@ import { buildHeaderObject, hasHeader } from '@/utils/headers'
 import { getErrorMessage } from '@/utils/helpers'
 import { parseXaiQuotaPayload } from '@/utils/quota/xaiBilling'
 import { safeExternalUrl } from '@/utils/validation'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
 import { createInstance } from 'i18next'
 import React, { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -222,36 +222,25 @@ describe('remaining frontend remediation contracts', () => {
         )
         expect(initial).toEqual({ value: '30000', error: 'storage denied' })
         let current = initial
-        let fail = true
-        let reloads = 0
+        const setItem = mock(noop).mockImplementationOnce(() => {
+            throw new Error('write denied')
+        })
+        const reload = mock()
         const change = sourceInitializer<(value: string) => void>('pages/SystemPage.tsx', 'changeModelsCacheExpiry', {
-            localStorage: {
-                setItem: () => {
-                    if (fail) {
-                        throw new Error('write denied')
-                    }
-                },
-            },
+            localStorage: { setItem },
             getErrorMessage,
             // noinspection JSUnusedGlobalSymbols
             setModelsCachePreference: (next: typeof current | ((previous: typeof current) => typeof current)) => {
                 current = typeof next === 'function' ? next(current) : next
             },
-            window: {
-                location: {
-                    reload: () => {
-                        reloads++
-                    },
-                },
-            },
+            window: { location: { reload } },
         })
         change('0')
         expect(current).toEqual({ value: '30000', error: 'write denied' })
-        expect(reloads).toBe(0)
-        fail = false
+        expect(reload).not.toHaveBeenCalled()
         change('0')
         expect(current).toEqual({ value: '0', error: '' })
-        expect(reloads).toBe(1)
+        expect(reload).toHaveBeenCalledTimes(1)
     })
 
     test(
@@ -403,6 +392,11 @@ describe('remaining frontend remediation contracts', () => {
                 treeEmptyHint: '',
                 modelTree: [],
                 modelRows: rows,
+                unpricedOnly: false,
+                catalogMeta: { impact_revision: 'test-revision' },
+                Button,
+                filteredNames: rows.map(row => row.name),
+                selectedRows: [],
                 runtimeReadyCount: rows.length,
                 enabledCount: rows.length,
                 styles: {},

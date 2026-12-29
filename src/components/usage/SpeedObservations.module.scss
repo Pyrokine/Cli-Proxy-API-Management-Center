@@ -1,0 +1,41 @@
+.report {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+
+    p {
+        margin: 0;
+        color: var(--text-secondary);
+    }
+}
+
+.scroll {
+    width: 100%;
+    overflow-x: auto;
+
+    table {
+        border-collapse: collapse;
+        width: 100%;
+        font-variant-numeric: tabular-nums;
+    }
+
+    th,
+    td {
+        border-bottom: 1px solid var(--border-color);
+        padding: 10px 8px;
+        text-align: right;
+        min-width: 72px;
+    }
+
+    th:first-child {
+        min-width: 140px;
+        text-align: left;
+    }
+
+    span {
+        white-space: nowrap;
+    }
+}
