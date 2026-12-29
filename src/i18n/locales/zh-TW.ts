@@ -1981,6 +1981,21 @@ export default {
                     description: '低頻開關、外掛設定、供應商 YAML 設定和請求標頭偽裝',
                     plugins_title: '外掛',
                     antigravity_title: 'Antigravity',
+                    gpt_native_compaction: 'GPT 原生壓縮（Claude Code）',
+                    gpt_native_compaction_benefits:
+                        'GPT-6.3 Astra 可在自動壓縮後繼續交談，等待時間和後續上下文用量取決於模型和交談內容',
+                    gpt_native_compaction_hint:
+                        '預設關閉，僅適用於本機調度的 GPT 自動壓縮，須使用官方 Codex OAuth；Home 和相容管道沿用原有方式',
+                    gpt_native_compaction_setup:
+                        'Claude Code 須支援閘道提示並設定 CLAUDE_CODE_GATEWAY_HINT_HEADERS=1，未辨識的壓縮請求仍使用文字摘要',
+                    gpt_native_compaction_risks:
+                        '壓縮時有遺漏細節的風險，原生記錄無法直接閱讀，須在原工作階段中使用原本的模型、帳號和 CPA API 金鑰復原；' +
+                        '關閉開關後，既有記錄仍須手動轉為文字摘要',
+                    gpt_native_compaction_expiry:
+                        '每份記錄的有效期最長為 30 天，變更管理金鑰後會失效；未設定固定管理金鑰時，重新啟動 CPA 也會使記錄失效',
+                    gpt_native_compaction_handoff:
+                        '更換模型、帳號或金鑰前，趁記錄有效、原本的 GPT 還有額度，在原工作階段執行 /compact；' +
+                        '等文字摘要成功產生後再更換，若記錄已失效或原模型已無法使用，須從原始對話記錄復原',
                     client_apply_patch: 'Codex apply_patch 工具能力',
                     client_apply_patch_hint:
                         '預設關閉，開啟後僅為執行器支援的文字模型宣告 apply_patch 自由格式工具能力',

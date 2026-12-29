@@ -1262,6 +1262,7 @@ const VISUAL_SCALAR_FIELDS = [
     'codexOrphanDelegationCompatibility',
     'claudeDisableCloakMode',
     'claudeCodeDisableCloakingModelList',
+    'claudeCodeGptNativeCompaction',
     'claudeModelLevelCooling',
     'xaiInjectXSearch',
 ] as const satisfies ReadonlyArray<keyof VisualConfigValues>
@@ -2388,6 +2389,7 @@ export function decodeVisualConfigYaml(
     const antigravity = asRecord(parsed.antigravity)
     const antigravityPool = asRecord(antigravity?.['connection-pool'])
     const codexRelay = asRecord(asRecord(parsed.codex)?.['live-media-relay'])
+    const claudeCode = asRecord(parsed['claude-code'])
     const devin = asRecord(parsed.devin)
     const routing = asRecord(parsed.routing)
     const payload = asRecord(exact.payload)
@@ -2505,8 +2507,8 @@ export function decodeVisualConfigYaml(
         codexOrphanDelegationCompatibility:
             normalizeBoolean(asRecord(parsed.codex)?.['orphan-delegation-compatibility']) ?? false,
         claudeDisableCloakMode: normalizeBoolean(parsed['disable-claude-cloak-mode']) ?? false,
-        claudeCodeDisableCloakingModelList:
-            normalizeBoolean(asRecord(parsed['claude-code'])?.['disable-cloaking-model-list']) ?? false,
+        claudeCodeDisableCloakingModelList: normalizeBoolean(claudeCode?.['disable-cloaking-model-list']) ?? false,
+        claudeCodeGptNativeCompaction: normalizeBoolean(claudeCode?.['gpt-native-compaction']) ?? false,
         claudeModelLevelCooling: normalizeBoolean(asRecord(parsed.claude)?.['model-level-cooling']) ?? false,
         xaiInjectXSearch: normalizeBoolean(asRecord(parsed.xai)?.['inject-x-search']) ?? false,
         yamlFields,
@@ -3998,6 +4000,7 @@ export function encodeVisualConfigYaml(
     }
     setField('claudeDisableCloakMode', ['disable-claude-cloak-mode'], 'boolean')
     setField('claudeCodeDisableCloakingModelList', ['claude-code', 'disable-cloaking-model-list'], 'boolean')
+    setField('claudeCodeGptNativeCompaction', ['claude-code', 'gpt-native-compaction'], 'boolean')
     setField('claudeModelLevelCooling', ['claude', 'model-level-cooling'], 'boolean')
     setField('xaiInjectXSearch', ['xai', 'inject-x-search'], 'boolean')
     setField('routingSessionAffinitySubagents', ['routing', 'session-affinity-subagents'], 'boolean')

@@ -462,7 +462,10 @@ const schema: YamlConfigSchema = {
         'tool-search': deploymentField('claude_tool_search', 'boolean', false),
         'server-side-fallback': deploymentField('claude_server_side_fallback', 'boolean', false),
     }),
-    'claude-code': { fields: { 'disable-cloaking-model-list': { kind: 'boolean', defaultValue: false } } },
+    'claude-code': map({
+        'disable-cloaking-model-list': bool,
+        'gpt-native-compaction': bool,
+    }),
     xai: { fields: { 'inject-x-search': { kind: 'boolean', defaultValue: false } } },
     'codex-header-defaults': {
         fields: {

@@ -2355,6 +2355,21 @@ export default {
                     description: '低频开关、插件配置、供应商 YAML 配置和请求头伪装',
                     plugins_title: '插件',
                     antigravity_title: 'Antigravity',
+                    gpt_native_compaction: 'GPT 原生压缩（Claude Code）',
+                    gpt_native_compaction_benefits:
+                        'GPT-6.3 Astra 可在自动压缩后继续对话，等待时间和续聊时的上下文占用取决于模型和对话内容',
+                    gpt_native_compaction_hint:
+                        '默认关闭，仅对本地调度的 GPT 自动压缩生效，需使用官方 Codex OAuth；Home 和兼容渠道沿用原方式',
+                    gpt_native_compaction_setup:
+                        'Claude Code 需支持网关提示并设置 CLAUDE_CODE_GATEWAY_HINT_HEADERS=1，未识别的压缩请求仍使用文字摘要',
+                    gpt_native_compaction_risks:
+                        '压缩时有遗漏细节的风险，原生记录无法直接阅读，只能在原会话中使用原模型、账号和 CPA API 密钥恢复；' +
+                        '关闭开关后，已有记录仍需手动转为文字摘要',
+                    gpt_native_compaction_expiry:
+                        '每份记录的有效期最长为 30 天，更改管理密钥后会失效；未设置固定管理密钥时，重启 CPA 也会使记录失效',
+                    gpt_native_compaction_handoff:
+                        '更换模型、账号或密钥前，趁记录有效、原 GPT 还有额度，在原会话运行 /compact；' +
+                        '等文字摘要生成成功后再更换，若记录已失效或原模型已不可用，需从原始对话记录恢复',
                     client_apply_patch: 'Codex apply_patch 工具能力',
                     client_apply_patch_hint:
                         '默认关闭，开启后仅为执行器支持的文本模型声明 apply_patch 自由格式工具能力',

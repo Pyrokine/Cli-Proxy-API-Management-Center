@@ -2529,6 +2529,26 @@ export default {
                     description: 'Low-frequency switches, plugin configs, provider YAML blocks, and header spoofing',
                     plugins_title: 'Plugins',
                     antigravity_title: 'Antigravity',
+                    gpt_native_compaction: 'GPT native compaction in Claude Code',
+                    gpt_native_compaction_benefits:
+                        'You can resume a GPT-6.3 Astra chat after automatic compaction. Wait time and context use ' +
+                        'depend on the model and conversation.',
+                    gpt_native_compaction_hint:
+                        'Off by default. Only for locally routed GPT auto-compaction via official Codex OAuth. ' +
+                        'Home and compatible providers keep their usual behavior.',
+                    gpt_native_compaction_setup:
+                        'Claude Code must support gateway hints. Set CLAUDE_CODE_GATEWAY_HINT_HEADERS=1. ' +
+                        'Unrecognized requests still use text summaries.',
+                    gpt_native_compaction_risks:
+                        'Summaries can omit details. Native records are not human-readable and require the original ' +
+                        'model, account, session and CPA API key. Turning this off does not convert records to text.',
+                    gpt_native_compaction_expiry:
+                        'Each record lasts up to 30 days. Changing the management key invalidates it. ' +
+                        'Without a fixed management key, restarting CPA also invalidates it.',
+                    gpt_native_compaction_handoff:
+                        'Before changing models, accounts or keys, run /compact in the original GPT session while ' +
+                        'the record is valid and you still have quota. Wait for the text summary to finish. If the ' +
+                        'record expires or the original model is unavailable, restore the original chat history.',
                     client_apply_patch: 'Codex apply_patch capability',
                     client_apply_patch_hint:
                         'Off by default. Advertise freeform apply_patch only for text models whose executor ' +

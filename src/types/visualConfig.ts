@@ -345,6 +345,7 @@ export type VisualConfigValues = {
     codexOrphanDelegationCompatibility: boolean
     claudeDisableCloakMode: boolean
     claudeCodeDisableCloakingModelList: boolean
+    claudeCodeGptNativeCompaction: boolean
     claudeModelLevelCooling: boolean
     xaiInjectXSearch: boolean
     yamlFields: YamlConfigFieldStates
@@ -464,6 +465,7 @@ export const DEFAULT_VISUAL_VALUES: VisualConfigValues = {
     codexOrphanDelegationCompatibility: false,
     claudeDisableCloakMode: false,
     claudeCodeDisableCloakingModelList: false,
+    claudeCodeGptNativeCompaction: false,
     claudeModelLevelCooling: false,
     xaiInjectXSearch: false,
     yamlFields: {},

@@ -58,6 +58,66 @@ function renderEditor(
     }
 }
 
+test('GPT native compaction defaults off and only edits its own Claude Code setting', () => {
+    const source = 'claude-code:\n  disable-cloaking-model-list: true\n  other: keep # untouched\n'
+    const defaults = decodeVisualConfigYaml(source).values
+    expect(defaults.claudeCodeGptNativeCompaction).toBe(false)
+    expect(defaults.yamlFields['claude-code.gpt-native-compaction']).toEqual({ source: 'default', value: false })
+    const unrelated = editYaml(source, values => {
+        values.debug = true
+    })
+    expect(unrelated).not.toContain('gpt-native-compaction')
+
+    let yaml = source
+    for (const enabled of [true, false]) {
+        yaml = editYaml(yaml, values => {
+            values.claudeCodeGptNativeCompaction = enabled
+        })
+        expect(parse(yaml)).toEqual({
+            'claude-code': { 'disable-cloaking-model-list': true, other: 'keep', 'gpt-native-compaction': enabled },
+        })
+        expect(yaml).toContain('# untouched')
+        const { values } = decodeVisualConfigYaml(yaml)
+        expect(values.claudeCodeGptNativeCompaction).toBe(enabled)
+        const field = renderEditor(values).split('id="cfg-field-claudeCodeGptNativeCompaction"')[1]
+        const input = field?.match(/<input\b[^>]*>/)?.[0] ?? ''
+        expect(input).toContain('type="checkbox"')
+        expect(input.includes('checked=""')).toBe(enabled)
+    }
+})
+
+test('GPT native compaction is searchable and explains the handoff before activation in every locale', async () => {
+    const values = decodeVisualConfigYaml('debug: false\n').values
+    const path = 'claude-code.gpt-native-compaction'
+    const previous = i18n.language
+    try {
+        for (const locale of ['en', 'zh-CN', 'zh-TW', 'ru']) {
+            await i18n.changeLanguage(locale)
+            const [entry] = searchConfigFields(path, i18n.t, values.yamlFields)
+            expect(entry).toMatchObject({ fieldId: 'claudeCodeGptNativeCompaction', sectionId: 'advanced' })
+            const label = i18n.getResource(locale, 'translation', entry!.labelKey)
+            const flag = 'CLAUDE_CODE_GATEWAY_HINT_HEADERS=1'
+            for (const query of [label, flag, '/compact']) {
+                expect(searchConfigFields(query, i18n.t, values.yamlFields)[0]).toEqual(entry)
+            }
+            const field =
+                renderEditor(values).split(`id="cfg-field-${entry!.fieldId}"`)[1]?.split('id="cfg-field-')[0] ?? ''
+            expect(field).toContain('aria-describedby=')
+            expect(field).not.toContain('checked=""')
+            for (const term of [label, 'GPT-6.3 Astra', 'Codex OAuth', 'Home', flag, '30', 'CPA', '/compact']) {
+                expect(field).toContain(term)
+            }
+            for (const suffix of ['benefits', 'hint', 'setup', 'risks', 'expiry', 'handoff']) {
+                const text = i18n.getResource(locale, 'translation', `${entry!.labelKey}_${suffix}`)
+                expect(text).toBeTruthy()
+                expect(field).toContain(text)
+            }
+        }
+    } finally {
+        await i18n.changeLanguage(previous)
+    }
+})
+
 test('R-640 renders and locates deployment controls only on a supporting server, with defaults and hints', async () => {
     const baseline = decodeVisualConfigYaml('port: 8317\n').values
     const previous = i18n.language

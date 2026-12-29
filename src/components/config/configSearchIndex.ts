@@ -656,6 +656,14 @@ const CONFIG_FIELD_SEARCH_INDEX: ConfigFieldSearchEntry[] = [
         yamlKeys: ['claude-code', 'disable-cloaking-model-list'],
     },
     {
+        fieldId: 'claudeCodeGptNativeCompaction',
+        sectionId: 'advanced',
+        labelKey: L('sections.advanced.gpt_native_compaction'),
+        hintKey: L('sections.advanced.gpt_native_compaction_hint'),
+        yamlKeys: ['claude-code', 'gpt-native-compaction'],
+        keywords: ['/compact', 'native compaction', 'GPT-6.3 Astra', 'CLAUDE_CODE_GATEWAY_HINT_HEADERS=1'],
+    },
+    {
         fieldId: 'claudeModelLevelCooling',
         sectionId: 'advanced',
         labelKey: L('sections.network.claude_model_level_cooling'),

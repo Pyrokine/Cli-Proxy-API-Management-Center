@@ -130,7 +130,7 @@ function fieldFeedback(hintId: string, errorId: string, error?: string) {
 
 type ToggleRowProps = {
     title: string
-    description?: string
+    description?: ReactNode
     checked: boolean
     disabled?: boolean
     tone?: 'default' | 'warning' | 'danger'
@@ -2518,6 +2518,28 @@ export function VisualConfigEditor({
                                         />
                                     </Collapsible>
                                 )}
+                                <FieldAnchor fieldId="claudeCodeGptNativeCompaction">
+                                    <ToggleRow
+                                        title={sectionT('advanced.gpt_native_compaction')}
+                                        description={
+                                            <div className={styles.compactionGuide}>
+                                                <div>{sectionT('advanced.gpt_native_compaction_benefits')}</div>
+                                                <div>{sectionT('advanced.gpt_native_compaction_hint')}</div>
+                                                <div>{sectionT('advanced.gpt_native_compaction_setup')}</div>
+                                                <div>{sectionT('advanced.gpt_native_compaction_risks')}</div>
+                                                <div>{sectionT('advanced.gpt_native_compaction_expiry')}</div>
+                                                <FieldMeta tone="warning">
+                                                    {sectionT('advanced.gpt_native_compaction_handoff')}
+                                                </FieldMeta>
+                                            </div>
+                                        }
+                                        checked={values.claudeCodeGptNativeCompaction}
+                                        disabled={disabled}
+                                        onChange={claudeCodeGptNativeCompaction =>
+                                            onChange({ claudeCodeGptNativeCompaction })
+                                        }
+                                    />
+                                </FieldAnchor>
                                 <FieldAnchor fieldId="pluginsEnabled">
                                     <Collapsible
                                         label={sectionT('advanced.plugins_title')}

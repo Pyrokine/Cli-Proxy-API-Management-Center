@@ -85,6 +85,7 @@ const BOOLEAN_FIELDS = [
     ['codexLiveMediaRelayDisablePrivateRemoteIPs', ['codex', 'live-media-relay', 'disable-private-remote-ips']],
     ['claudeDisableCloakMode', ['disable-claude-cloak-mode']],
     ['claudeCodeDisableCloakingModelList', ['claude-code', 'disable-cloaking-model-list']],
+    ['claudeCodeGptNativeCompaction', ['claude-code', 'gpt-native-compaction']],
     ['claudeModelLevelCooling', ['claude', 'model-level-cooling']],
     ['xaiInjectXSearch', ['xai', 'inject-x-search']],
     ['routingSessionAffinitySubagents', ['routing', 'session-affinity-subagents']],
