@@ -309,7 +309,8 @@ describe('usage request and export contracts', () => {
         expect(eventsCardSource).toContain('row.costLabel')
         expectSourceToContain(
             eventsCardSource,
-            "costLabel: event.cost_status === 'unpriced' " +
+            "costLabel: row.diagnosis?.not_dispatched === true ? t('diagnosis_tools.no_charge') : " +
+                "event.cost_status === 'unpriced' " +
                 "? t('usage_stats.request_events_pricing_unpriced') : formatEventCost(cost, lang)"
         )
         expect(eventsCardSource).toContain('row.costReason')

@@ -8,6 +8,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CredentialStatsCard } from './CredentialStatsCard'
 import type { UsagePayload } from './hooks/useUsageData'
+import type { OpenFailures } from './hooks/useUsageNavigation'
 import { ModelStatsCard } from './ModelStatsCard'
 import styles from './OverviewTab.module.scss'
 import { PerformanceTrends } from './PerformanceTrends'
@@ -33,6 +34,8 @@ interface OverviewTabProps {
     heatmapLoading?: boolean
     heatmapError?: string
     isMobile: boolean
+    onOpenFailures?: OpenFailures
+    onVisitPrices?: (source: HTMLElement) => void
     chartDimension: ChartDimension
     trendGroupKeys?: readonly string[]
     groupOptionsSummary?: UsageSummary | null
@@ -66,6 +69,8 @@ export function OverviewTab({
     heatmapLoading,
     heatmapError,
     isMobile,
+    onOpenFailures,
+    onVisitPrices,
     chartDimension,
     trendGroupKeys,
     groupOptionsSummary,
@@ -156,6 +161,7 @@ export function OverviewTab({
                         selectedGroups={selectedGroups}
                         isMobile={isMobile}
                         metric={metric}
+                        onVisitPrices={onVisitPrices}
                         aliases={aliases}
                     />
                 ))}
@@ -168,6 +174,7 @@ export function OverviewTab({
                 error={performanceError}
                 liveLoading={livePerformanceLoading ?? false}
                 liveError={livePerformanceError}
+                onRetry={onRefresh}
                 granularity={granularity}
                 chartDimension={chartDimension}
                 selectedGroups={selectedGroups}
@@ -181,17 +188,24 @@ export function OverviewTab({
                 fromMs={fromMs}
                 toMs={toMs}
                 error={heatmapError}
+                onOpenFailures={onOpenFailures}
                 onRefresh={onRefresh}
                 refreshing={refreshing}
             />
 
             {modelStats.length > 0 && (
-                <ModelStatsCard modelStats={modelStats} loading={loading} hasPrices={hasPrices} />
+                <ModelStatsCard
+                    modelStats={modelStats}
+                    loading={loading}
+                    hasPrices={hasPrices}
+                    onOpenFailures={onOpenFailures}
+                />
             )}
 
             {apiKeyStats.length > 0 && (
                 <ModelStatsCard
                     modelStats={apiKeyStats}
+                    onOpenFailures={onOpenFailures}
                     loading={loading}
                     hasPrices={hasPrices}
                     nameHeader={t('usage_stats.api_key')}
@@ -203,6 +217,7 @@ export function OverviewTab({
                 <CredentialStatsCard
                     usage={usage}
                     loading={(usageLoading ?? loading) || credentials.loading}
+                    onOpenFailures={onOpenFailures}
                     geminiKeys={credentials.geminiKeys}
                     claudeConfigs={credentials.claudeConfigs}
                     codexConfigs={credentials.codexConfigs}

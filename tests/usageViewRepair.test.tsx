@@ -1,4 +1,4 @@
-import { usageSummaryRequestKey } from '@/components/usage/hooks/useUsageSummary'
+import { usageSummaryRequestKey, type useUsageReload } from '@/components/usage/hooks/useUsageSummary'
 import { errorLogViewerReducer, type ErrorLogViewerState } from '@/pages/hooks/errorLogViewer'
 import { createLogRequestGuard, createLogRequestQueue } from '@/pages/hooks/logRequests'
 import { apiClient } from '@/services/api/client'
@@ -307,9 +307,18 @@ test('F06: event preview and both download consumers handle a pending artifact a
 })
 
 test.each([
-    ['another request', 'older', '192.0.2.8', logPending, 202, 'warning'],
-    ['the same ID on another node', 'fixture', '192.0.2.7', { error: 'Bearer fixture-private-value' }, 200, 'error'],
-] as const)('F06: late feedback for %s keeps the current preview', async (_, id, homeIp, body, status, kind) => {
+    ['another request', { id: 'older', homeIp: '192.0.2.8', body: logPending, status: 202, kind: 'warning' }],
+    [
+        'the same ID on another node',
+        {
+            id: 'fixture',
+            homeIp: '192.0.2.7',
+            body: { error: 'Bearer fixture-private-value' },
+            status: 200,
+            kind: 'error',
+        },
+    ],
+] as const)('F06: late feedback for %s keeps the current preview', async (_, { id, homeIp, body, status, kind }) => {
     let preview: Preview | null = null
     let downloading = new Set<string>()
     const setRequestLogError = mock()
@@ -383,6 +392,7 @@ test('F07: tries the request ID before reading a crowded time window and disting
         .mockResolvedValueOnce(response([exact], 'exact'))
         .mockResolvedValueOnce(response([nearby]))
         .mockResolvedValueOnce(response([nearby]))
+    const lookupWindowMs = 120_000
     const lookup = sourceCallback<
         (
             stamp: number,
@@ -391,7 +401,7 @@ test('F07: tries the request ID before reading a crowded time window and disting
         ) => Promise<{ events: EventsResponse['events']; exactLookupUnavailable: boolean }>
     >(traceResolver, 'lookupTraceEvents', {
         usageApi,
-        TRACE_LOOKUP_WINDOW_MS: 120_000,
+        TRACE_LOOKUP_WINDOW_MS: lookupWindowMs,
         TRACE_MAX_CANDIDATES: 5,
         TRACE_EVENT_PAGE_SIZE: 500,
     })
@@ -410,8 +420,8 @@ test('F07: tries the request ID before reading a crowded time window and disting
         const query = new URL(String(get.mock.calls[2]?.[0]), 'https://fixture.invalid').searchParams
         expect(query.get('request_id')).toBeNull()
         expect(query.get('page_size')).toBe('500')
-        expect(query.get('from')).toBe(new Date(stamp - 120_000).toISOString())
-        expect(query.get('to')).toBe(new Date(stamp + 120_000).toISOString())
+        expect(query.get('from')).toBe(new Date(stamp - lookupWindowMs).toISOString())
+        expect(query.get('to')).toBe(new Date(stamp + lookupWindowMs).toISOString())
         const candidates = sourceCallback<() => Array<{ detail: { request_id: string }; requestIdMatched: boolean }>>(
             traceResolver,
             'traceCandidates',
@@ -527,39 +537,32 @@ test('F09: explicit refresh repeats the summary request with identical date para
         to: '2026-11-21T00:00:00Z',
         granularity: 'hourly',
     }
-    const reload = sourceCallback(file, 'reload', {
+    const inflightRef = { current: null }
+    const reload = sourceCallback<() => Promise<unknown>>(file, 'reload', {
         enabled: true,
         params,
         usageApi,
         usageSummaryRequestKey,
-        inflightRef: { current: null },
+        inflightRef,
         setResult: noop,
     })
     let dependencies: readonly unknown[] = []
-    const runEffect = (refreshToken: number) =>
-        sourceExpression(
-            file,
-            (node, tree) =>
-                ts.isCallExpression(node) &&
-                node.expression.getText(tree) === 'useEffect' &&
-                node.arguments[0]?.getText(tree).includes('void reload()'),
-            {
-                enabled: true,
-                refreshToken,
-                reload,
-                useEffect: (effect: () => void, next: readonly unknown[]) => {
-                    if (next.some((value, index) => value !== dependencies[index])) {
-                        dependencies = next
-                        effect()
-                    }
-                },
+    const runEffect = sourceCallback<typeof useUsageReload>(file, 'useUsageReload', {
+        useEffect: (effect: () => void, next: readonly unknown[]) => {
+            if (next.some((value, index) => value !== dependencies[index])) {
+                dependencies = next
+                effect()
             }
-        )
+        },
+    })
     const get = spyOn(apiClient, 'get').mockResolvedValue({})
     try {
-        runEffect(0)
+        runEffect(true, 0, reload, inflightRef)
         await settle()
-        runEffect(1)
+        runEffect(true, 0, reload, inflightRef)
+        await settle()
+        expect(get).toHaveBeenCalledTimes(1)
+        runEffect(true, 1, reload, inflightRef)
         await settle()
         expect(get).toHaveBeenCalledTimes(2)
         const [first, refreshed] = get.mock.calls.map(([path]) => path)

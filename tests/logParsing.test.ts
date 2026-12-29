@@ -82,10 +82,9 @@ describe('fork request log parsing', () => {
     })
 
     test('keeps unknown source labels and annotations in the message', () => {
-        // noinspection LongLine
-        const raw = `${
-            prefix
-        } [credits] note | elapsed=1h2m3s extra | peer=::1 extra | request_id=abc extra | GET "/v1/models" [credits] custom`
+        const raw =
+            `${prefix} [credits] note | elapsed=1h2m3s extra | peer=::1 extra` +
+            ' | request_id=abc extra | GET "/v1/models" [credits] custom'
         const parsed = parseLogLine(raw)
         expect(parsed.message).toBe(
             '[credits] note | elapsed=1h2m3s extra | peer=::1 extra | request_id=abc extra | [credits] custom'

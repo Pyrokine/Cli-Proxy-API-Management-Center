@@ -75,7 +75,39 @@ export type RouteDecisionSnapshot = Readonly<{
     truncatedCandidates: number
 }>
 
+const routeActions = {
+    'route.decision': 'logs.trace_route_decision_title',
+    'route.selection_failed': 'diagnosis_tools.no_route',
+    'attempt.prepare_failed': 'diagnosis_tools.prepare_failed',
+    'attempt.intercept_failed': 'diagnosis_tools.prepare_failed',
+    'attempt.model_rejected': 'diagnosis_tools.rejected',
+    'attempt.execute_started': 'diagnosis_tools.execute',
+    'attempt.execute_retried': 'diagnosis_tools.retry',
+    'attempt.retry': 'diagnosis_tools.retry',
+    'attempt.stream_started': 'diagnosis_tools.stream_started',
+    'attempt.failed': 'stats.failure',
+    'attempt.completed': 'stats.success',
+    'cooldown.wait': 'diagnosis_tools.cooldown',
+    'cooldown.completed': 'diagnosis_tools.wait_ended',
+    'cooldown.failed': 'diagnosis_tools.wait_failed',
+    'retry.stopped': 'diagnosis_tools.stopped',
+    'route.stopped': 'diagnosis_tools.stopped',
+} as const
+
+export type RouteStep = Readonly<{
+    attempt: number | null
+    label: string
+    provider: string
+    model: string
+    status: number | null
+    wait: number | null
+    decision: RouteDecisionSnapshot | null
+    outcomeUnknown: boolean
+    notSent: boolean
+}>
+
 type RouteDecisionTraceStateBase = Readonly<{
+    steps: RouteStep[]
     attempt: number | null
     omittedEvents: number
     invalidLines: number
@@ -138,6 +170,7 @@ export const createRouteDecisionTraceState = (
         status,
         decision: status === 'ready' ? (overrides.decision ?? null) : null,
         attempt: null,
+        steps: [],
         omittedEvents: 0,
         invalidLines: 0,
         requestLogTruncated: false,
@@ -260,7 +293,7 @@ const parseDecision = (value: unknown): RouteDecisionSnapshot | null => {
     }
     const candidates = record.candidates.map(parseCandidate)
     const selected = parseSelection(record.selected)
-    const selectedMalformed = record.selected !== null && record.selected !== undefined && selected === null
+    const selectedMalformed = record.selected != null && selected === null
     if (candidates.some(candidate => candidate === null) || selectedMalformed) {
         return null
     }
@@ -296,25 +329,23 @@ export function parseRouteDecisionTrace(content: string, requestLogTruncated: bo
         })
     }
 
+    const steps: RouteStep[] = []
     let decision: RouteDecisionSnapshot | null = null
     let attempt: number | null = null
     let omittedEvents = 0
     let invalidLines = 0
-    let sawRouteDecision = false
     let lastRouteDecisionInvalid = false
     for (const rawLine of lines) {
         const line = rawLine.trim()
         if (!line) {
             continue
         }
-        let parsed: unknown
+        let record: Record<string, unknown> | null
         try {
-            parsed = JSON.parse(line)
+            record = asRecord(JSON.parse(line))
         } catch {
-            ++invalidLines
-            continue
+            record = null
         }
-        const record = asRecord(parsed)
         if (!record) {
             ++invalidLines
             continue
@@ -323,46 +354,49 @@ export function parseRouteDecisionTrace(content: string, requestLogTruncated: bo
             omittedEvents += nonNegativeInteger(record.truncated_events)
             continue
         }
-        if (stringValue(record.action) !== 'route.decision') {
+        const action = stringValue(record.action)
+        if (!Object.prototype.hasOwnProperty.call(routeActions, action)) {
             continue
         }
-        sawRouteDecision = true
-        const parsedDecision = parseDecision(record.decision)
-        if (!parsedDecision) {
-            decision = null
-            attempt = null
-            lastRouteDecisionInvalid = true
-            ++invalidLines
-            continue
+        const ordinal = nonNegativeInteger(record.attempt) || null
+        const http =
+            action === 'attempt.completed' || action === 'attempt.stream_started'
+                ? 0
+                : nonNegativeInteger(record.http_status)
+        const snapshot = action === 'route.decision' ? parseDecision(record.decision) : null
+        if (action === 'route.decision') {
+            decision = snapshot
+            lastRouteDecisionInvalid = snapshot === null
+            attempt = snapshot ? ordinal : null
+            if (lastRouteDecisionInvalid) {
+                ++invalidLines
+                continue
+            }
         }
-        decision = parsedDecision
-        lastRouteDecisionInvalid = false
-        const parsedAttempt = finiteNumber(record.attempt)
-        attempt = parsedAttempt !== null && Number.isInteger(parsedAttempt) && parsedAttempt > 0 ? parsedAttempt : null
+        const selected = snapshot?.selected
+        const selectedModel = selected?.targetModel || selected?.model
+        steps.push({
+            attempt: ordinal,
+            label: routeActions[action as keyof typeof routeActions],
+            provider: selected?.provider || stringValue(record.provider),
+            model: selectedModel || stringValue(record.target_model) || stringValue(record.model),
+            status: http >= 100 && http <= 599 ? http : null,
+            wait: nullableNonNegativeNumber(record.retry_after_ms),
+            decision: snapshot,
+            outcomeUnknown: record.outcome === 'unknown',
+            notSent: record.dispatch_phase === 'not_sent',
+        })
     }
 
-    if (sawRouteDecision && lastRouteDecisionInvalid) {
-        return createRouteDecisionTraceState('invalid', {
-            invalidLines,
-            omittedEvents,
-            requestLogTruncated,
-        })
+    const trace = { steps, invalidLines, omittedEvents, requestLogTruncated }
+    if (lastRouteDecisionInvalid) {
+        return createRouteDecisionTraceState('invalid', trace)
     }
     if (decision) {
-        return createRouteDecisionTraceState('ready', {
-            decision,
-            attempt,
-            omittedEvents,
-            invalidLines,
-            requestLogTruncated,
-        })
+        return createRouteDecisionTraceState('ready', { ...trace, decision, attempt })
     }
     if (requestLogTruncated || omittedEvents > 0) {
-        return createRouteDecisionTraceState('truncated', {
-            omittedEvents,
-            invalidLines,
-            requestLogTruncated,
-        })
+        return createRouteDecisionTraceState('truncated', trace)
     }
-    return createRouteDecisionTraceState(invalidLines > 0 ? 'invalid' : 'not_recorded', { invalidLines })
+    return createRouteDecisionTraceState(invalidLines > 0 ? 'invalid' : 'not_recorded', trace)
 }

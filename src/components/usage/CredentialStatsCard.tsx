@@ -20,6 +20,8 @@ import {
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { UsagePayload } from './hooks/useUsageData'
+import type { OpenFailures } from './hooks/useUsageNavigation'
+import { FailureCount } from './ModelStatsCard'
 import { SuccessRateCell } from './SuccessRateCell'
 
 interface CredentialStatsCardProps {
@@ -32,6 +34,7 @@ interface CredentialStatsCardProps {
     openaiProviders: OpenAIProviderConfig[]
     authFileMap: Map<string, CredentialInfo>
     summary?: UsageSummary | null
+    onOpenFailures?: OpenFailures
     /** Alias dictionary (raw credential source/api-key → user-friendly name).
      *  Without it the "Remaining unmatched" rows would render the raw email
      *  or sk-key instead of the alias the user set in the credentials page. */
@@ -67,6 +70,7 @@ function formatCredentialDisplayFromAuthFile(
 
 interface CredentialRow {
     key: string
+    filterKeys?: string[]
     displayName: string
     type: string
     success: number
@@ -76,6 +80,7 @@ interface CredentialRow {
 }
 
 interface CredentialBucket {
+    filterKeys?: string[]
     success: number
     failure: number
     provider?: string
@@ -93,6 +98,7 @@ export function CredentialStatsCard({
     authFileMap,
     summary,
     aliases,
+    onOpenFailures,
 }: CredentialStatsCardProps) {
     const { t } = useTranslation()
 
@@ -187,6 +193,7 @@ export function CredentialStatsCard({
         const sumCandidates = (candidates: Iterable<string>, provider?: string): CredentialBucket => {
             let success = 0
             let failure = 0
+            const filterKeys = new Set<string>()
             for (const id of candidates) {
                 const usageBucket = bySource[id]
                 if (usageBucket) {
@@ -204,10 +211,13 @@ export function CredentialStatsCard({
                     success += summaryBucket.success
                     failure += summaryBucket.failure
                     const entries = summaryEntriesByMatchKey.get(summaryKey) ?? []
-                    entries.forEach(entry => consumedSummaryFilterKeys.add(entry.filterKey))
+                    entries.forEach(entry => {
+                        consumedSummaryFilterKeys.add(entry.filterKey)
+                        filterKeys.add(entry.filterKey)
+                    })
                 })
             }
-            return { success, failure }
+            return { success, failure, filterKeys: [...filterKeys] }
         }
 
         const pushRowIfNonEmpty = (bucket: CredentialBucket, key: string, displayName: string, type: string) => {
@@ -215,6 +225,7 @@ export function CredentialStatsCard({
             if (total > 0) {
                 result.push({
                     key,
+                    filterKeys: bucket.filterKeys,
                     displayName,
                     type,
                     success: bucket.success,
@@ -310,6 +321,7 @@ export function CredentialStatsCard({
                 : entry.source
             result.push({
                 key: entry.filterKey,
+                filterKeys: [entry.filterKey],
                 displayName: formatCredentialDisplay(inferredProvider, normalizedSource, aliases, entry.source),
                 type: '',
                 success: entry.success,
@@ -389,7 +401,13 @@ export function CredentialStatsCard({
                         <span>{formatCompactNumber(row.total)}</span>
                         <span className={styles.requestBreakdown}>
                             (<span className={styles.statSuccess}>{row.success.toLocaleString()}</span>{' '}
-                            <span className={styles.statFailure}>{row.failure.toLocaleString()}</span>)
+                            <FailureCount
+                                count={row.failure}
+                                label={row.displayName}
+                                target={row.filterKeys?.length ? { credentials: row.filterKeys } : undefined}
+                                onOpen={onOpenFailures}
+                            />
+                            )
                         </span>
                     </span>
                 ),
@@ -402,7 +420,7 @@ export function CredentialStatsCard({
                 cell: row => <SuccessRateCell value={row.successRate} />,
             },
         ],
-        [t]
+        [onOpenFailures, t]
     )
 
     return (

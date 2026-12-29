@@ -962,6 +962,35 @@
     font-size: $font-size-xs;
 }
 
+.routeSteps {
+    margin: 0;
+    padding-inline-start: 2em;
+    overflow-wrap: anywhere;
+    font-size: $font-size-sm;
+    line-height: $line-height-base;
+
+    li {
+        padding-block: $spacing-xs;
+    }
+
+    button {
+        cursor: pointer;
+        background: var(--bg-secondary);
+        border: 1px solid var(--border-color);
+        border-radius: $radius-sm;
+        padding: $spacing-xs $spacing-sm;
+        color: var(--text-primary);
+        font: inherit;
+        text-align: start;
+        overflow-wrap: anywhere;
+
+        &[aria-pressed='true'] {
+            border-color: var(--primary-color);
+            font-weight: $font-weight-semibold;
+        }
+    }
+}
+
 .traceSectionTitle {
     margin: 4px 0 0;
     font-size: $font-size-xs;

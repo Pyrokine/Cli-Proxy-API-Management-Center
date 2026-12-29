@@ -1,5 +1,9 @@
 import { Button } from '@/components/ui/Button'
-import { usageSummaryRequestKey, type useUsageSummary } from '@/components/usage/hooks/useUsageSummary'
+import {
+    usageSummaryRequestKey,
+    type useUsageReload,
+    type useUsageSummary,
+} from '@/components/usage/hooks/useUsageSummary'
 import { REQUEST_SPEEDS, type UsageEvent, type UsageSummary } from '@/services/api/usage'
 import { formatDateTime, formatNumber } from '@/utils/format'
 import {
@@ -10,19 +14,48 @@ import {
     normalizeUsageThinking,
     resolveUsageTokenMetrics,
 } from '@/utils/usage'
-import { expect, test } from 'bun:test'
+import { expect, mock, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { setImmediate } from 'node:timers/promises'
 import React, { type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { compile } from 'sass'
 import ts from 'typescript'
+import { contrast, minimumTextContrast } from './fixtures/contrast'
 import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const noop = () => {}
 const file = 'components/usage/RequestEventsDetailsCard.tsx'
 const usagePage = 'pages/UsagePage.tsx'
 type AllRangeResolution = { key: string; from?: string; error?: string } | null
+
+function overviewRefresh(setDateRange: (update: (value: unknown) => unknown) => void = noop) {
+    let token = 0
+    const refresh = sourceCallback<() => void>(usagePage, 'handleRefresh', {
+        activeTab: 'overview',
+        setDateRange,
+        setLiveWindowAnchorMs: noop,
+        setSummaryRefreshToken: (update: (value: number) => number) => {
+            token = update(token)
+        },
+    })
+    return { refresh, token: () => token }
+}
+
+function retryAction(view: ReactElement<{ children: React.ReactNode }>, message: string) {
+    const html = renderToStaticMarkup(view)
+    expect(html).toContain('role="alert"')
+    expect(html).toContain(message)
+    expect(html).toContain('common.retry')
+    const button = React.Children.toArray(view.props.children).find(
+        (child): child is ReactElement<{ onClick: () => void }> =>
+            React.isValidElement(child) && child.type === 'button'
+    )
+    if (!button) {
+        throw new Error('Missing retry button')
+    }
+    return button.props.onClick
+}
 
 function allRangeEffect(scope: Record<string, unknown>) {
     return sourceCallback<() => (() => void) | undefined>(
@@ -49,9 +82,11 @@ function resolvedAll(allSummaryResolution: AllRangeResolution, allSummaryResolut
 
 test('all-range summary failures expose an error, release loading and recover on an explicit retry', async () => {
     let resolution: AllRangeResolution = null
-    let fail = true
-    let requests = 0
-    let summaryRefreshToken = 0
+    const getEvents = mock(async () => ({
+        events: [{ timestamp: '2026-10-22T10:00:00Z' }],
+        total: 1,
+    })).mockRejectedValueOnce(new Error('Synthetic earliest-event failure'))
+    const { refresh, token } = overviewRefresh()
     const effectiveDateTo = '2026-10-23T20:00:00.000Z'
     const filters = {
         effectiveDateTo,
@@ -60,21 +95,13 @@ test('all-range summary failures expose an error, release loading and recover on
         selectedApiKeys: [],
     }
     const key = () =>
-        sourceInitializer<string>(usagePage, 'allSummaryResolutionKey', { ...filters, summaryRefreshToken })
+        sourceInitializer<string>(usagePage, 'allSummaryResolutionKey', { ...filters, summaryRefreshToken: token() })
     const scope = {
         ...filters,
         setAllSummaryResolution: (result: AllRangeResolution) => {
             resolution = result
         },
-        usageApi: {
-            getEvents: async () => {
-                requests++
-                if (fail) {
-                    throw new Error('Synthetic earliest-event failure')
-                }
-                return { events: [{ timestamp: '2026-10-22T10:00:00Z' }], total: 1 }
-            },
-        },
+        usageApi: { getEvents },
     }
     const cleanup = allRangeEffect({ ...scope, allSummaryResolutionKey: key() })
     await setImmediate()
@@ -93,16 +120,7 @@ test('all-range summary failures expose an error, release loading and recover on
         })
     ).toBe(false)
     const rangeError = sourceInitializer<string>(usagePage, 'rangeResolutionError', { resolvedAll: result })
-    const refresh = sourceCallback<() => void>(usagePage, 'handleRefresh', {
-        activeTab: 'overview',
-        needsRawUsage: false,
-        setDateRange: noop,
-        setLiveWindowAnchorMs: noop,
-        setSummaryRefreshToken: (update: (value: number) => number) => {
-            summaryRefreshToken = update(summaryRefreshToken)
-        },
-    })
-    const errorView = sourceExpression<ReactElement>(
+    const errorView = sourceExpression<ReactElement<{ children: React.ReactNode }>>(
         'pages/UsagePage.tsx',
         (node, tree) =>
             ts.isBinaryExpression(node) &&
@@ -117,19 +135,15 @@ test('all-range summary failures expose an error, release loading and recover on
             handleRefresh: refresh,
         }
     )
-    const html = renderToStaticMarkup(errorView)
-    expect(html).toContain('role="alert"')
-    expect(html).toContain('Synthetic earliest-event failure')
-    expect(html).toContain('common.retry')
+    const retry = retryAction(errorView, 'Synthetic earliest-event failure')
     cleanup?.()
-    fail = false
-    refresh()
-    expect(summaryRefreshToken).toBe(1)
+    retry()
+    expect(token()).toBe(1)
     expect(resolvedAll(resolution, key())).toBeNull()
     const recovered = allRangeEffect({ ...scope, allSummaryResolutionKey: key() })
     await setImmediate()
     expect(resolvedAll(resolution, key())).toEqual({ key: key(), from: '2026-10-22T10:00:00Z' })
-    expect(requests).toBe(2)
+    expect(getEvents).toHaveBeenCalledTimes(2)
     recovered?.()
 })
 
@@ -141,11 +155,10 @@ test('a failed new live filter hides previous and late totals until retry recove
     type Result = { key: string; summary: UsageSummary | null; loading: boolean; error: string } | null
     let result: Result = null
     let model = 'previous-model'
-    let requests = 0
-    let token = 0
-    let response = () => Promise.resolve(previousSummary)
+    const { refresh, token } = overviewRefresh()
+    const getSummary = mock(async () => previousSummary)
     const inflightRef = { current: null }
-    const readHook = () =>
+    const readHook = (options?: Parameters<typeof useUsageSummary>[1], useReload: typeof useUsageReload = noop) =>
         sourceCallback<typeof useUsageSummary>(hookFile, 'useUsageSummary', {
             usageSummaryRequestKey,
             useState: () => [
@@ -156,14 +169,9 @@ test('a failed new live filter hides previous and late totals until retry recove
             ],
             useRef: () => inflightRef,
             useCallback: <T>(callback: T) => callback,
-            useEffect: noop,
-            usageApi: {
-                getSummary: () => {
-                    requests++
-                    return response()
-                },
-            },
-        })({ from: '2026-10-23T10:08Z', to: '2026-10-23T11:08Z', granularity: 'hourly', model })
+            useUsageReload: useReload,
+            usageApi: { getSummary },
+        })({ from: '2026-10-23T10:08Z', to: '2026-10-23T11:08Z', granularity: 'hourly', model }, options)
     const loadLive = async (refreshToken: number) => {
         const options = sourceExpression<{ enabled: boolean; refreshToken: number }>(
             usagePage,
@@ -172,7 +180,7 @@ test('a failed new live filter hides previous and late totals until retry recove
                 node.expression.getText(tree) === 'useUsageSummary' &&
                 node.arguments[0]?.getText(tree) === 'liveSummaryParams',
             {
-                usageStatsTabActive: true,
+                overviewActive: true,
                 effectiveRangeReady: true,
                 reuseSummaryForLive: false,
                 summaryRefreshToken: refreshToken,
@@ -182,57 +190,42 @@ test('a failed new live filter hides previous and late totals until retry recove
         )
         expect(options).toEqual({ enabled: true, refreshToken })
         let pending: Promise<unknown> | undefined
-        sourceExpression(
-            hookFile,
-            (node, tree) =>
-                ts.isCallExpression(node) &&
-                node.expression.getText(tree) === 'useEffect' &&
-                node.arguments[0]?.getText(tree).includes('queueMicrotask('),
-            {
-                ...options,
-                useEffect: (effect: () => void, dependencies: unknown[]) => {
-                    expect(dependencies).toContain(refreshToken)
-                    effect()
+        const schedule = sourceCallback<typeof useUsageReload>(hookFile, 'useUsageReload', {
+            useEffect: (effect: () => void, dependencies: unknown[]) => {
+                expect(dependencies).toContain(refreshToken)
+                effect()
+            },
+        })
+        readHook(options, (enabled, token, reload, ref) => {
+            expect(ref).toBe(inflightRef)
+            schedule(
+                enabled,
+                token,
+                () => {
+                    pending = reload()
+                    return pending
                 },
-                reload: () => {
-                    pending = readHook().reload()
-                },
-            }
-        )
+                ref
+            )
+        })
         await Promise.resolve()
         expect(pending).toBeDefined()
         await pending
     }
     await loadLive(0)
     expect(readHook().summary).toBe(previousSummary)
-    let resolveLate!: (value: UsageSummary) => void
-    response = () =>
-        new Promise(resolve => {
-            resolveLate = resolve
-        })
+    const pending = Promise.withResolvers<UsageSummary>()
+    getSummary.mockReturnValueOnce(pending.promise)
     const late = readHook().reload()
     model = 'current-model'
     expect(readHook()).toMatchObject({ summary: null, loading: true, error: '' })
-    response = async () => {
-        throw new Error('Synthetic live-summary failure')
-    }
+    getSummary.mockRejectedValueOnce(new Error('Synthetic live-summary failure'))
     await loadLive(0)
-    resolveLate(previousSummary)
+    pending.resolve(previousSummary)
     expect(await late).toBeNull()
     const liveSummaryError = 'Synthetic live-summary failure'
     expect(readHook()).toMatchObject({ summary: null, loading: false, error: liveSummaryError })
-    const refresh = sourceCallback<() => void>(usagePage, 'handleRefresh', {
-        activeTab: 'overview',
-        setLiveWindowAnchorMs: noop,
-        setDateRange: noop,
-        setSummaryRefreshToken: (update: (value: number) => number) => {
-            token = update(token)
-        },
-        setEventsRefreshToken: noop,
-        needsRawUsage: false,
-        loadUsage: noop,
-    })
-    const view = sourceExpression<ReactElement>(
+    const view = sourceExpression<ReactElement<{ children: React.ReactNode }>>(
         'pages/UsagePage.tsx',
         (node, tree) =>
             ts.isBinaryExpression(node) &&
@@ -248,10 +241,7 @@ test('a failed new live filter hides previous and late totals until retry recove
             handleRefresh: refresh,
         }
     )
-    const html = renderToStaticMarkup(view)
-    expect(html).toContain('role="alert"')
-    expect(html).toContain('Synthetic live-summary failure')
-    expect(html).toContain('common.retry')
+    const retry = retryAction(view, liveSummaryError)
     const values = () =>
         sourceCallback<() => { total: string; live: string }>(
             'components/usage/UnifiedTrendChart.tsx',
@@ -260,39 +250,25 @@ test('a failed new live filter hides previous and late totals until retry recove
                 summary: mainSummary,
                 liveSummary: readHook().summary,
                 metric: 'requests',
-                isAlternate: false,
                 getSummaryTrendValue,
                 formatCompactNumber: String,
-                formatUsd: String,
             }
         )()
     expect(values()).toEqual({ total: '100', live: '--' })
-    response = () => Promise.resolve(recoveredSummary)
-    refresh()
-    expect(token).toBe(1)
-    await loadLive(token)
-    expect(requests).toBe(4)
+    getSummary.mockResolvedValueOnce(recoveredSummary)
+    retry()
+    expect(token()).toBe(1)
+    await loadLive(token())
+    expect(getSummary).toHaveBeenCalledTimes(4)
     expect(readHook()).toMatchObject({ summary: recoveredSummary, error: '', loading: false })
     expect(values()).toEqual({ total: '100', live: '0' })
 })
 
 test('all-range retry schedules summary reload before deferred React state updaters execute', () => {
-    let reload = 0
     const deferred: Array<(value: unknown) => unknown> = []
-    const refresh = sourceCallback<() => void>('pages/UsagePage.tsx', 'handleRefresh', {
-        dateRange: { preset: 'all' },
-        activeTab: 'overview',
-        setLiveWindowAnchorMs: noop,
-        setDateRange: (updater: (value: unknown) => unknown) => deferred.push(updater),
-        setSummaryRefreshToken: (update: (value: number) => number) => {
-            reload = update(reload)
-        },
-        setEventsRefreshToken: noop,
-        needsRawUsage: false,
-        loadUsage: noop,
-    })
+    const { refresh, token } = overviewRefresh(update => deferred.push(update))
     refresh()
-    expect(reload).toBe(1)
+    expect(token()).toBe(1)
     expect(deferred).toHaveLength(1)
 })
 
@@ -483,13 +459,7 @@ test('compiled white-theme quota warning and error states have distinct readable
     expect(warning).toBeDefined()
     expect(error).toBeDefined()
     expect(warning).not.toBe(error)
-    const rgb = warning!
-        .slice(1)
-        .match(/../g)!
-        .map(part => parseInt(part, 16) / 255)
-        .map(value => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
-    const luminance = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722
-    expect(1.05 / (luminance + 0.05)).toBeGreaterThan(4.5)
+    expect(contrast(warning!, '#ffffff')).toBeGreaterThan(minimumTextContrast)
     const card = css('components/credentials/CredentialCard.module.scss')
     expect(body(card, /\.barMedium\s*\{(?<body>[^}]+)}/)).toContain('var(--warning-color)')
     expect(body(card, /\.barLow\s*\{(?<body>[^}]+)}/)).toContain('var(--error-color)')

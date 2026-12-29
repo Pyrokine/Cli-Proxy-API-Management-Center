@@ -15,7 +15,7 @@ import { getErrorMessage } from '@/utils/helpers'
 import { buildChartDataFromSummary, buildTokenBreakdownChartData, type UsageDetailWithEndpoint } from '@/utils/usage'
 import { summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
 import axios, { AxiosError, type AxiosInstance } from 'axios'
-import { expect, test } from 'bun:test'
+import { expect, mock, test } from 'bun:test'
 import { createInstance } from 'i18next'
 import { readFileSync } from 'node:fs'
 import React, { type ReactElement } from 'react'
@@ -335,7 +335,7 @@ test('trace loading keeps the UTC window for exact and nearby results in a non-U
     const previousTimezone = process.env.TZ
     try {
         process.env.TZ = 'Asia/Tokyo'
-        expect(new Date('2026-10-23T10:00:00Z').getTimezoneOffset()).toBe(-540)
+        expect(new Date('2026-10-23T10:00:00Z').getTimezoneOffset()).toBe(-9 * 60)
         const file = 'pages/hooks/useTraceResolver.ts'
         const eventToTraceDetail = sourceInitializer<
             (event: UsageEvent, line: ParsedLogLine, path: string) => UsageDetailWithEndpoint
@@ -358,27 +358,21 @@ test('trace loading keeps the UTC window for exact and nearby results in a non-U
         for (const timestamp of ['2026-10-23 10:00:00', '2026-10-23T10:00:00Z', '2026-10-23T19:00:00+09:00']) {
             const line = parseLogLine(`[${timestamp}] [${requestId}] [info] [request.go:42] 200 | POST /v1/responses`)
 
-            const queries: EventsParams[] = []
             let details: UsageDetailWithEndpoint[] = []
             let exactUnavailable = false
-            let serverSupportsExactLookup = true
-            const nearby = {
+            const nearby: UsageEvent = {
                 ...event,
                 request_id: requestId.toUpperCase(),
                 timestamp: '2026-10-23T10:00:01Z',
             }
+            const getEvents = mock(async (_query: EventsParams) => ({ events: [nearby] })).mockImplementationOnce(
+                async (query: EventsParams) => ({ events: [event], request_id_filter: query.request_id })
+            )
             const lookupTraceEvents = sourceCallback(file, 'lookupTraceEvents', {
                 TRACE_LOOKUP_WINDOW_MS: 120000,
                 TRACE_MAX_CANDIDATES: 5,
                 TRACE_EVENT_PAGE_SIZE: 500,
-                usageApi: {
-                    getEvents: async (query: EventsParams) => {
-                        queries.push(query)
-                        return serverSupportsExactLookup && query.request_id
-                            ? { events: [event], request_id_filter: query.request_id }
-                            : { events: [nearby] }
-                    },
-                },
+                usageApi: { getEvents },
             })
 
             const load = sourceCallback<(line: ParsedLogLine) => Promise<void>>(file, 'loadTraceUsageDetailsInternal', {
@@ -423,13 +417,14 @@ test('trace loading keeps the UTC window for exact and nearby results in a non-U
             const range: EventsParams = {
                 from: '2026-10-23T09:58:00.000Z',
                 to: '2026-10-23T10:02:00.000Z',
+                view: 'compact',
                 page: 1,
                 sort: 'timestamp',
                 order: 'desc',
             }
             const exactQuery = { ...range, page_size: 5, request_id: requestId }
             await load(line)
-            expect(queries).toEqual([exactQuery])
+            expect(getEvents.mock.calls).toEqual([[exactQuery]])
             expect(exactUnavailable).toBe(false)
             expect(details[0]?.__timestampMs).toBe(Date.parse(event.timestamp))
             const candidates = () =>
@@ -448,10 +443,9 @@ test('trace loading keeps the UTC window for exact and nearby results in a non-U
                 })()
             expect(candidates()).toMatchObject([{ timeDeltaMs: 0, requestIdMatched: true }])
 
-            serverSupportsExactLookup = false
-            queries.length = 0
+            getEvents.mockClear()
             await load(line)
-            expect(queries).toEqual([exactQuery, { ...range, page_size: 500 }])
+            expect(getEvents.mock.calls).toEqual([[exactQuery], [{ ...range, page_size: 500 }]])
             expect(exactUnavailable).toBe(true)
             expect(candidates()).toMatchObject([{ timeDeltaMs: 1000, requestIdMatched: false }])
         }

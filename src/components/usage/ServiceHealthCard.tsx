@@ -8,6 +8,7 @@ import { formatDateTime } from '@/utils/format'
 import { rateToColor, type ServiceHealthData, type StatusBlockDetail } from '@/utils/usage'
 import { type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { OpenFailures } from './hooks/useUsageNavigation'
 
 function calculateServiceHealthFromSummary(
     timeSeries: SummaryTimePoint[],
@@ -94,6 +95,7 @@ interface ServiceHealthCardProps {
     fromMs: number
     toMs: number
     paging?: HeatmapPaging
+    onOpenFailures?: OpenFailures
     error?: unknown
     /** Refresh handler wired into both empty and error states so users can
      *  retry without leaving the card. Hidden when not provided. */
@@ -109,6 +111,7 @@ export function ServiceHealthCard({
     fromMs,
     toMs,
     paging,
+    onOpenFailures,
     error,
     onRefresh,
     refreshing,
@@ -141,6 +144,21 @@ export function ServiceHealthCard({
 
     const hasData = healthData.totalSuccess + healthData.totalFailure > 0
     const leadingSlots = healthData.cols * healthData.rows - healthData.blockDetails.length
+    const timeZone = getEffectiveTimezone()
+    const failureLabels = useMemo(() => {
+        const format = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'medium', timeZone })
+        return healthData.blockDetails.map(({ failure, startTime, endTime }) => {
+            if (!failure) {
+                return ''
+            }
+            const start = format.format(Math.max(startTime, fromMs))
+            const end = format.format(Math.min(endTime, toMs))
+            return t('usageui_tools.show_failures', {
+                label: `${start} – ${end}`,
+                failures: failure.toLocaleString(i18n.language),
+            })
+        })
+    }, [healthData, fromMs, toMs, timeZone, i18n.language, t])
 
     useEffect(() => {
         if (activeTooltip === null) {
@@ -279,7 +297,7 @@ export function ServiceHealthCard({
     const labelDate = new Intl.DateTimeFormat(i18n.language, {
         month: 'numeric',
         day: 'numeric',
-        timeZone: getEffectiveTimezone(),
+        timeZone,
     })
 
     const status = hasData ? 'ready' : error ? 'error' : loading ? 'loading' : 'empty'
@@ -400,12 +418,32 @@ export function ServiceHealthCard({
                                 className={`${styles.healthBlockWrapper} ${isActive ? styles.healthBlockActive : ''}`}
                                 onPointerEnter={e => handlePointerEnter(e, idx)}
                                 onPointerLeave={handlePointerLeave}
-                                onPointerDown={e => handlePointerDown(e, idx)}
+                                onPointerDown={
+                                    detail.failure > 0 && onOpenFailures ? undefined : e => handlePointerDown(e, idx)
+                                }
                             >
-                                <div
-                                    className={`${styles.healthBlock} ${isIdle ? styles.healthBlockIdle : ''}`}
-                                    style={blockStyle}
-                                />
+                                {detail.failure > 0 && onOpenFailures ? (
+                                    <button
+                                        type="button"
+                                        data-usage-section="health"
+                                        className={styles.healthBlock}
+                                        style={blockStyle}
+                                        aria-label={failureLabels[idx]}
+                                        onFocus={() => setActiveTooltip(idx)}
+                                        onBlur={() => setActiveTooltip(null)}
+                                        onClick={event =>
+                                            onOpenFailures(
+                                                { startTime: detail.startTime, endTime: detail.endTime },
+                                                event.currentTarget
+                                            )
+                                        }
+                                    />
+                                ) : (
+                                    <div
+                                        className={`${styles.healthBlock} ${isIdle ? styles.healthBlockIdle : ''}`}
+                                        style={blockStyle}
+                                    />
+                                )}
                                 {isActive && renderTooltip(detail, idx)}
                             </div>
                         )

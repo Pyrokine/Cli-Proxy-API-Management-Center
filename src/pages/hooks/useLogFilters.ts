@@ -102,14 +102,13 @@ export const matchesLogFilters = (
     if (levelFilter && line.level !== levelFilter) {
         return false
     }
-    if (filters.methodFilterSet.size > 0 && (!line.method || !filters.methodFilterSet.has(line.method))) {
-        return false
-    }
-    const statusGroup = resolveStatusGroup(line.statusCode)
-    if (filters.statusFilterSet.size > 0 && (!statusGroup || !filters.statusFilterSet.has(statusGroup))) {
-        return false
-    }
-    return !(filters.pathFilterSet.size > 0 && (!line.path || !filters.pathFilterSet.has(line.path)))
+    const matches = <T>(selected: Set<T>, value: T | undefined) =>
+        selected.size === 0 || (value !== undefined && selected.has(value))
+    return (
+        matches(filters.methodFilterSet, line.method) &&
+        matches(filters.statusFilterSet, resolveStatusGroup(line.statusCode)) &&
+        matches(filters.pathFilterSet, line.path)
+    )
 }
 
 export function useLogFilters(options: UseLogFiltersOptions): UseLogFiltersReturn {
@@ -133,13 +132,14 @@ export function useLogFilters(options: UseLogFiltersOptions): UseLogFiltersRetur
         if (!onFiltersChange) {
             return
         }
-        if (
-            initialFilters &&
-            areArraysEqual(initialFilters.methodFilters, methodFilters) &&
-            areArraysEqual(initialFilters.statusFilters, statusFilters) &&
-            areArraysEqual(initialFilters.pathFilters, pathFilters)
-        ) {
-            return
+        if (initialFilters) {
+            const unchanged =
+                areArraysEqual(initialFilters.methodFilters, methodFilters) &&
+                areArraysEqual(initialFilters.statusFilters, statusFilters) &&
+                areArraysEqual(initialFilters.pathFilters, pathFilters)
+            if (unchanged) {
+                return
+            }
         }
         onFiltersChange({
             methodFilters,

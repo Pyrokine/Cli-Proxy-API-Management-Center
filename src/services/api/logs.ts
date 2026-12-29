@@ -224,6 +224,10 @@ function normalizeRequestLogPreview(raw: unknown): RequestLogPreview {
     }
 }
 
+function isLogFileNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
 function normalizeErrorLogsResponse(raw: unknown): ErrorLogsResponse {
     const record = asRecord(raw)
     if (!Array.isArray(record?.files)) {
@@ -232,17 +236,10 @@ function normalizeErrorLogsResponse(raw: unknown): ErrorLogsResponse {
     return {
         files: record.files.map((item: unknown): ErrorLogFile => {
             const file = asRecord(item)
-            if (
-                !file ||
-                typeof file.name !== 'string' ||
-                !file.name.trim() ||
-                typeof file.size !== 'number' ||
-                !Number.isFinite(file.size) ||
-                file.size < 0 ||
-                typeof file.modified !== 'number' ||
-                !Number.isFinite(file.modified) ||
-                file.modified < 0
-            ) {
+            if (typeof file?.name !== 'string' || !file.name.trim()) {
+                throw new Error('Invalid error log file metadata')
+            }
+            if (!isLogFileNumber(file.size) || !isLogFileNumber(file.modified)) {
                 throw new Error('Invalid error log file metadata')
             }
             return { name: file.name, size: file.size, modified: file.modified }
@@ -272,21 +269,17 @@ async function readPreviewJson(body: ReadableStream<Uint8Array>): Promise<unknow
     let json = ''
     let complete = false
     try {
-        while (true) {
-            const { done, value } = await reader.read()
-            if (done) {
-                complete = true
-                break
-            }
-            size += value.byteLength
+        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+            size += chunk.value.byteLength
             if (size > maxPreviewBytes) {
                 throw new Error('Log preview exceeds 2 MiB')
             }
-            json += decoder.decode(value, { stream: true })
+            json += decoder.decode(chunk.value, { stream: true })
         }
+        complete = true
     } finally {
         if (!complete) {
-            void reader.cancel().catch(() => undefined)
+            reader.cancel().catch(() => undefined)
         }
         reader.releaseLock()
     }
@@ -393,10 +386,10 @@ async function fetchCompleteHomeLogs(
     const firstLogs = firstRecord.logs
     const total = numberValue(firstRecord.total)
     const offset = numberValue(firstRecord.offset) ?? params.offset ?? 0
-    const requestedCountRaw = params.limit && params.limit > 0 ? params.limit : maxCompleteHomeLogRows
-    const requestedCount = Math.min(requestedCountRaw, maxCompleteHomeLogRows)
-    const targetEnd = total && requestedCount ? Math.min(total, offset + requestedCount) : total
-    if (!total || !targetEnd || firstLogs.length <= 0 || offset + firstLogs.length >= targetEnd) {
+    const requestedCount =
+        params.limit && params.limit > 0 ? Math.min(params.limit, maxCompleteHomeLogRows) : maxCompleteHomeLogRows
+    const targetEnd = Math.min(total ?? 0, offset + requestedCount)
+    if (firstLogs.length === 0 || offset + firstLogs.length >= targetEnd) {
         return firstPage
     }
 
@@ -420,12 +413,11 @@ async function fetchCompleteHomeLogs(
         if (!Array.isArray(page?.logs)) {
             throw new Error('Invalid supplemental Home logs response')
         }
-        const pageLogs = page.logs
-        if (pageLogs.length === 0) {
+        if (page.logs.length === 0) {
             break
         }
-        logs.push(...pageLogs)
-        nextOffset += pageLogs.length
+        logs.push(...page.logs)
+        nextOffset += page.logs.length
         pageRequests += 1
     }
     if (nextOffset < targetEnd) {

@@ -23,6 +23,7 @@ import type { ChartOptions } from 'chart.js'
 import { type CSSProperties, useCallback, useMemo, useState } from 'react'
 import { Line } from 'react-chartjs-2'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import styles from './UnifiedTrendChart.module.scss'
 
 type Metric = 'requests' | 'tokens' | 'cost' | 'token_breakdown'
@@ -32,6 +33,7 @@ interface UnifiedTrendChartProps {
     granularity?: 'hourly' | 'daily'
     liveSummary?: UsageSummary | null
     aliases?: Record<string, string>
+    onVisitPrices?: (source: HTMLElement) => void
     loading: boolean
     error?: string
     chartDimension: ChartDimension
@@ -54,6 +56,7 @@ export function UnifiedTrendChart({
     granularity = summary?.period?.granularity ?? 'hourly',
     liveSummary,
     aliases,
+    onVisitPrices,
     loading,
     error,
     chartDimension,
@@ -115,7 +118,7 @@ export function UnifiedTrendChart({
                       summaryToApiKeyStats(summary?.by_api_key ?? {}, aliases).map(row => [row.key!, row.model])
                   )
                 : undefined
-        return buildChartDataFromSummary(
+        const data = buildChartDataFromSummary(
             summary,
             metric,
             chartDimension,
@@ -127,20 +130,78 @@ export function UnifiedTrendChart({
                 selectedGroups,
             }
         )
+        const totals = summary?.totals
+        if (metric === 'cost' && totals?.requests && totals.cost_coverage?.unpriced?.requests === totals.requests) {
+            for (const series of data.datasets) {
+                series.data = series.data.map(() => null)
+            }
+        }
+        return data
     }, [summary, metric, chartDimension, selectedGroups, t, aliases, timezone, granularity])
 
     const summaryValues = useMemo(() => {
         const format = (source: UsageSummary | null | undefined) => {
-            const value = source?.totals
-                ? getSummaryTrendValue(source.totals, metric === 'token_breakdown' ? 'tokens' : metric)
-                : null
+            const totals = source?.totals
+            if (!totals) {
+                return '--'
+            }
+            const value = getSummaryTrendValue(totals, metric === 'token_breakdown' ? 'tokens' : metric)
             if (value === null) {
                 return '--'
             }
-            return metric === 'cost' ? formatUsd(value) : formatCompactNumber(value)
+            if (metric !== 'cost') {
+                return formatCompactNumber(value)
+            }
+            const coverage = totals.cost_coverage
+            if (coverage && totals.requests === 0) {
+                return t('service_health.no_requests')
+            }
+            if (totals.requests && coverage?.unpriced?.requests === totals.requests) {
+                return t('usage_stats.request_events_pricing_unpriced')
+            }
+            const hasPricedRequests = coverage?.complete?.requests || coverage?.partial?.requests
+            if (totals.requests && !hasPricedRequests && value === 0) {
+                return t('usage_stats.request_events_not_recorded')
+            }
+            return value > 0 && value < 0.005 ? `<${formatUsd(0.01)}` : formatUsd(value)
         }
         return { total: format(summary), live: format(liveSummary) }
-    }, [summary, liveSummary, metric])
+    }, [summary, liveSummary, metric, t])
+
+    const costNotes = []
+    if (metric === 'cost') {
+        const windows = [
+            [t('usage_stats.unified_total_label'), summary?.totals],
+            [t('usage_stats.unified_latest_label'), liveSummary?.totals],
+        ] as const
+        for (const [label, totals] of windows) {
+            if (!totals?.requests || !totals.cost_coverage) {
+                continue
+            }
+            const missing = []
+            for (const status of ['partial', 'unpriced'] as const) {
+                const count = totals.cost_coverage[status]
+                if (count?.requests) {
+                    const values = {
+                        requests: count.requests.toLocaleString(i18n.language),
+                        tokens: count.tokens.toLocaleString(i18n.language),
+                    }
+                    missing.push(
+                        status === 'partial'
+                            ? t('usageui_tools.partial_cost', values)
+                            : t('usageui_tools.unpriced_cost', values)
+                    )
+                }
+            }
+            if (missing.length) {
+                costNotes.push(
+                    <span key={label}>
+                        {label}: {missing.join(' · ')}
+                    </span>
+                )
+            }
+        }
+    }
 
     // "Data starts at": earliest point in the series, shown in the card header
     // so users understand why trailing gaps exist for long date ranges.
@@ -326,7 +387,7 @@ export function UnifiedTrendChart({
         )
     }
 
-    const legendClass = `${pageStyles.chartLegend} ${metric !== 'token_breakdown' ? styles.trendLegend : ''}`
+    const legendClass = `${pageStyles.chartLegend} ${metric === 'token_breakdown' ? '' : styles.trendLegend}`
     const { legendItem, legendItemHidden } = pageStyles
     return (
         <div className={styles.container}>
@@ -335,7 +396,18 @@ export function UnifiedTrendChart({
                 style={{ background: `radial-gradient(ellipse at top right, ${accent.soft} 0%, transparent 55%)` }}
             />
 
-            {!fixedMetric ? (
+            {fixedMetric ? (
+                <div className={styles.headerFixed}>
+                    <span className={styles.metricTitle} style={{ '--metric-accent': accent.border } as CSSProperties}>
+                        {metricLabel}
+                    </span>
+                    {dataStartLabel && (
+                        <span className={styles.dataStartsAt}>
+                            {t('usage_stats.data_starts_at', { date: dataStartLabel, defaultValue: 'Starts {{date}}' })}
+                        </span>
+                    )}
+                </div>
+            ) : (
                 <div className={styles.header}>
                     <div className={styles.metricTabs}>
                         {metricTabs.map(({ key, label }) => (
@@ -349,17 +421,6 @@ export function UnifiedTrendChart({
                             </button>
                         ))}
                     </div>
-                </div>
-            ) : (
-                <div className={styles.headerFixed}>
-                    <span className={styles.metricTitle} style={{ '--metric-accent': accent.border } as CSSProperties}>
-                        {metricLabel}
-                    </span>
-                    {dataStartLabel && (
-                        <span className={styles.dataStartsAt}>
-                            {t('usage_stats.data_starts_at', { date: dataStartLabel, defaultValue: 'Starts {{date}}' })}
-                        </span>
-                    )}
                 </div>
             )}
 
@@ -377,6 +438,18 @@ export function UnifiedTrendChart({
                     </span>
                 </div>
 
+                {costNotes.length > 0 && (
+                    <div className={styles.costCoverage}>
+                        {costNotes}
+                        <Link
+                            to="/models?unpriced=1"
+                            data-usage-section="prices"
+                            onClick={event => onVisitPrices?.(event.currentTarget)}
+                        >
+                            {t('usageui_tools.review_prices')}
+                        </Link>
+                    </div>
+                )}
                 <div className={styles.chartBody}>
                     <div className={pageStyles.chartWrapper}>
                         {(selectedGroups || visibleChartData.datasets.length > 1) && (
@@ -429,7 +502,7 @@ export function UnifiedTrendChart({
                         </div>
                     </div>
                 </div>
-                {isEmpty && <div className={styles.emptyHint}>{t('usage_stats.no_data')}</div>}
+                {isEmpty && !costNotes.length && <div className={styles.emptyHint}>{t('usage_stats.no_data')}</div>}
             </div>
         </div>
     )

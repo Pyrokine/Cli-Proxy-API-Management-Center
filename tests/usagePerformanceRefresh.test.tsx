@@ -7,6 +7,7 @@ import { buildPerformanceSeries, PERFORMANCE_STATS } from '@/utils/usage/perform
 import { expect, mock, test } from 'bun:test'
 import React, { type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { elements } from './reactElements'
 import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
 const hookFile = 'components/usage/hooks/useUsagePerformance.ts'
@@ -58,7 +59,9 @@ function performanceReader() {
             reload = callback
             return callback
         },
-        useEffect: noop,
+        useUsageReload: sourceCallback('components/usage/hooks/useUsageSummary.ts', 'useUsageReload', {
+            useEffect: noop,
+        }),
         usageApi: { getPerformance },
     })
     const read = (selection = params, enabled = true) => hook(selection, { enabled, refreshToken: 1 })
@@ -118,9 +121,11 @@ function usagePageComponent(
     ) => ReadState | undefined,
     overrides: Record<string, unknown> = {}
 ) {
-    return sourceCallback<() => ReactElement>(pageFile, 'UsagePage', {
+    const view = sourceCallback<(props: object) => ReactElement>(pageFile, 'UsageView', {
         React,
         useTranslation: () => ({ t }),
+        useRef: (current: unknown) => ({ current }),
+        useLayoutEffect: noop,
         useMediaQuery: () => false,
         useConfigStore: () => undefined,
         useState: (initial: unknown) => [typeof initial === 'function' ? initial() : initial, noop],
@@ -144,6 +149,16 @@ function usagePageComponent(
         OverviewTab,
         ...overrides,
     })
+    const page = sourceCallback<() => ReactElement<object>>(pageFile, 'UsagePage', {
+        React,
+        useTranslation: () => ({ t }),
+        useUsageNavigation: () => ({ initial: {}, key: 'overview' }),
+        usePageTransitionLayer: () => null,
+        useSyncExternalStore: () => true,
+        onVisibilityChange: noop,
+        UsageView: view,
+    })
+    return () => view(page().props)
 }
 
 function usagePage(rangeState: ReadState, liveState: ReadState) {
@@ -155,15 +170,6 @@ function usagePage(rangeState: ReadState, liveState: ReadState) {
     expect(useUsagePerformance).toHaveBeenCalledTimes(2)
     expect(useUsagePerformance.mock.calls[0]).toEqual([params, { enabled: true, refreshToken: 0 }])
     return tree
-}
-
-function elements(tree: ReactNode): ReactElement<Record<string, unknown>>[] {
-    if (Array.isArray(tree)) {
-        return tree.flatMap(elements)
-    }
-    return React.isValidElement<Record<string, unknown>>(tree)
-        ? [tree, ...elements(tree.props.children as ReactNode)]
-        : []
 }
 
 function alerts(tree: ReactNode) {
@@ -204,7 +210,8 @@ test('returning to all keeps candidates and old chart scope until matching respo
     const state: unknown[] = []
     const page = usagePageComponent(() => durations.shift(), {
         useState: (initial: unknown) => {
-            const index = stateIndex++
+            const index = stateIndex
+            ++stateIndex
             if (index === state.length) {
                 state.push(typeof initial === 'function' ? initial() : initial)
             }
@@ -314,7 +321,8 @@ test('both rows use model, API key, then credential priority without another per
     const state: unknown[] = []
     const page = usagePageComponent(read, {
         useState: (initial: unknown) => {
-            const index = cursor++
+            const index = cursor
+            ++cursor
             if (index === state.length) {
                 state.push(typeof initial === 'function' ? initial() : initial)
             }

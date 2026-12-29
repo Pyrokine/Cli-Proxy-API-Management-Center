@@ -1,5 +1,6 @@
 import { type PerformanceParams, usageApi, type UsagePerformance } from '@/services/api/usage'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { useUsageReload } from './useUsageSummary'
 
 function performanceTimeKey(value: string | undefined): string | number {
     if (!value) {
@@ -92,22 +93,7 @@ export function useUsagePerformance(
         }
     }, [enabled, params])
 
-    useEffect(() => {
-        if (!enabled) {
-            return undefined
-        }
-        let cancelled = false
-        queueMicrotask(() => {
-            if (!cancelled) {
-                void reload()
-            }
-        })
-        return () => {
-            cancelled = true
-            inflightRef.current?.abort()
-            inflightRef.current = null
-        }
-    }, [enabled, refreshToken, reload])
+    useUsageReload(enabled, refreshToken, reload, inflightRef)
 
     return { performance, loading, error }
 }

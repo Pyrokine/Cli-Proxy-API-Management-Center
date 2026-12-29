@@ -9,16 +9,20 @@ import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 const file = 'pages/LogsPage.tsx'
 const MAX_BUFFER_LINES = sourceInitializer<number>(file, 'MAX_BUFFER_LINES', {})
 
+const defaultScrollTop = 120
+const pageSize = 50
+const historyCount = 120
+const secondPageAnchor = historyCount - pageSize - 1
 type PendingViewport = { anchorId: number; scrollTop: number; anchorOffset?: number; targetPage?: number } | null
 
-function fixture(showRawLogs: boolean, count: number, page: number, scrollTop = 120) {
+function fixture(showRawLogs: boolean, count: number, page: number, scrollTop = defaultScrollTop) {
     let logState = appendLogBuffer(
         emptyLogBuffer(),
         Array.from({ length: count }, (_, i) => `fixture ${i}`),
         MAX_BUFFER_LINES
     )
     let logPage = page
-    const logPageSize = 50
+    const logPageSize = pageSize
     const parse = createLogParserCache()
     const reversedParsedLines = [...parse(logState)].reverse()
     const pageStart = (logPage - 1) * logPageSize
@@ -149,8 +153,8 @@ function fixture(showRawLogs: boolean, count: number, page: number, scrollTop = 
 describe('log reading viewport', () => {
     for (const raw of [true, false]) {
         test(`${raw ? 'raw' : 'structured'} history keeps its record anchor on incremental reads`, async () => {
-            const view = fixture(raw, 120, 2)
-            expect(view.logViewportRef.current.anchorId).toBe(69)
+            const view = fixture(raw, historyCount, 2)
+            expect(view.logViewportRef.current.anchorId).toBe(secondPageAnchor)
             const fetch = spyOn(logsApi, 'fetchLogs').mockResolvedValue({
                 lines: Array.from({ length: 60 }, (_, i) => `new ${i}`),
                 lineCount: 60,
@@ -165,7 +169,7 @@ describe('log reading viewport', () => {
                 view.restore()
                 expect(view.frames).toHaveLength(1)
                 view.frames[0]!(0)
-                expect(view.scrollTo).toHaveBeenCalledWith({ top: 120 })
+                expect(view.scrollTo).toHaveBeenCalledWith({ top: defaultScrollTop })
                 expect(view.pendingViewportRestoreRef.current).toBeNull()
             } finally {
                 fetch.mockRestore()
@@ -173,17 +177,18 @@ describe('log reading viewport', () => {
         })
 
         test(`${raw ? 'raw' : 'structured'} shows page one and a notice if the anchor is evicted`, async () => {
-            const view = fixture(raw, MAX_BUFFER_LINES, MAX_BUFFER_LINES / 50)
-            expect(view.logViewportRef.current.anchorId).toBe(49)
+            const view = fixture(raw, MAX_BUFFER_LINES, MAX_BUFFER_LINES / pageSize)
+            expect(view.logViewportRef.current.anchorId).toBe(pageSize - 1)
+            const appended = 200
             const fetch = spyOn(logsApi, 'fetchLogs').mockResolvedValue({
-                lines: Array.from({ length: 200 }, (_, i) => `new ${i}`),
-                lineCount: 200,
+                lines: Array.from({ length: appended }, (_, i) => `new ${i}`),
+                lineCount: appended,
                 logBackendKind: 'file',
                 nextCursor: 'fixture-next',
             })
             try {
                 await view.loadLogs(true)
-                expect(view.getState().bufferStart).toBe(200)
+                expect(view.getState().bufferStart).toBe(appended)
                 view.restore()
                 expect(view.getPage()).toBe(1)
                 expect(view.setHistoryEvicted).toHaveBeenCalledWith(true)
@@ -193,22 +198,16 @@ describe('log reading viewport', () => {
                 fetch.mockRestore()
             }
         })
-    }
-
-    for (const raw of [true, false]) {
         test(`${raw ? 'raw' : 'structured'} restoration uses record geometry, not only the former scrollTop`, () => {
-            const view = fixture(raw, 120, 2, 120)
-            view.pendingViewportRestoreRef.current = { anchorId: 69, scrollTop: 120, anchorOffset: -5 }
+            const view = fixture(raw, historyCount, 2, 120)
+            view.pendingViewportRestoreRef.current = { anchorId: secondPageAnchor, scrollTop: 120, anchorOffset: -5 }
             view.logScrollerRef.current.querySelector = () => ({ getBoundingClientRect: () => ({ top: 50 }) })
             view.restore()
             view.frames[0]!(0)
             expect(view.scrollTo).toHaveBeenCalledWith({ top: 75 })
         })
-    }
-
-    for (const raw of [true, false]) {
         test(`${raw ? 'raw' : 'structured'} history captures the first visible record and container offset`, () => {
-            const view = fixture(raw, 120, 2, 150)
+            const view = fixture(raw, historyCount, 2, 150)
             view.logScrollerRef.current.clientTop = 2
             view.logScrollerRef.current.querySelectorAll = () => [
                 { dataset: { logId: '' }, getBoundingClientRect: () => ({ top: 95, bottom: 115 }) },
@@ -227,21 +226,23 @@ describe('log reading viewport', () => {
         })
 
         test(`${raw ? 'raw' : 'structured'} uses the same paged record IDs in both formats`, () => {
-            const view = fixture(raw, 120, 2)
+            const view = fixture(raw, historyCount, 2)
             const reversedParsedLines = [...createLogParserCache()(view.getState())].reverse()
             const result = sourceInitializer<Array<{ id: number }>>(file, 'pagedParsed', {
                 reversedParsedLines,
-                pageStart: 50,
-                pageEnd: 100,
+                pageStart: pageSize,
+                pageEnd: 2 * pageSize,
                 showRawLogs: raw,
                 useMemo: (fn: () => unknown) => fn(),
             })
-            expect(result.map(entry => entry.id)).toEqual(Array.from({ length: 50 }, (_, index) => 69 - index))
+            expect(result.map(entry => entry.id)).toEqual(
+                Array.from({ length: pageSize }, (_, index) => secondPageAnchor - index)
+            )
         })
     }
 
     test('a reset cursor replaces the log history and discards the previous page anchor', async () => {
-        const view = fixture(true, 120, 2)
+        const view = fixture(true, historyCount, 2)
         view.preserveLogViewport()
         expect(view.pendingViewportRestoreRef.current).not.toBeNull()
         const fetch = spyOn(logsApi, 'fetchLogs').mockResolvedValue({

@@ -449,6 +449,8 @@ describe('remaining frontend remediation contracts', () => {
                     React,
                     styles: {},
                     isLoading: false,
+                    Button,
+                    setPageRetry: noop,
                     rows: [
                         {
                             id: 'fixture',

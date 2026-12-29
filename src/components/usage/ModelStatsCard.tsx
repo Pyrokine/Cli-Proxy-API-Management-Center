@@ -6,12 +6,14 @@ import { formatCompactNumber, formatDurationMs, formatUsd, LATENCY_SOURCE_FIELD 
 import type { ModelStat } from '@/utils/usage/summaryHelpers'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { FailureTarget, OpenFailures } from './hooks/useUsageNavigation'
 import { SuccessRateCell } from './SuccessRateCell'
 
 interface ModelStatsCardProps {
     modelStats: ModelStat[]
     loading: boolean
     hasPrices: boolean
+    onOpenFailures?: OpenFailures
     nameHeader?: string
     /** Card title override. OverviewTab reuses ModelStatsCard for API Key
      *  aggregates; without this prop the "API Key 统计" pane would still say
@@ -23,7 +25,39 @@ interface ModelStatWithRate extends ModelStat {
     successRate: number
 }
 
-export function ModelStatsCard({ modelStats, loading, hasPrices, nameHeader, cardTitle }: ModelStatsCardProps) {
+interface FailureCountProps {
+    count: number
+    label: string
+    target?: Exclude<FailureTarget, { startTime: number }>
+    onOpen?: OpenFailures
+}
+
+export function FailureCount({ count, label, target, onOpen }: FailureCountProps) {
+    const { t } = useTranslation()
+    if (!count || !onOpen || !target) {
+        return <span className={styles.statFailure}>{count.toLocaleString()}</span>
+    }
+    return (
+        <button
+            type="button"
+            className={`${styles.statFailure} ${styles.failureButton}`}
+            data-usage-section={'model' in target ? 'model' : 'apiKey' in target ? 'apiKey' : 'credential'}
+            aria-label={t('usageui_tools.show_failures', { label, failures: count.toLocaleString() })}
+            onClick={event => onOpen(target, event.currentTarget)}
+        >
+            {count.toLocaleString()}
+        </button>
+    )
+}
+
+export function ModelStatsCard({
+    modelStats,
+    loading,
+    hasPrices,
+    nameHeader,
+    cardTitle,
+    onOpenFailures,
+}: ModelStatsCardProps) {
     const { t, i18n } = useTranslation()
     const latencyHint = t('usage_stats.latency_unit_hint', {
         field: LATENCY_SOURCE_FIELD,
@@ -80,7 +114,13 @@ export function ModelStatsCard({ modelStats, loading, hasPrices, nameHeader, car
                         <span className={styles.requestBreakdown}>
                             (<span className={styles.statSuccess}>{row.successCount.toLocaleString()}</span>
                             <span className={styles.requestBreakdownSeparator}>·</span>
-                            <span className={styles.statFailure}>{row.failureCount.toLocaleString()}</span>)
+                            <FailureCount
+                                count={row.failureCount}
+                                label={row.key === '(none)' ? t('usage_stats.filter_api_key_none') : row.model}
+                                target={row.key ? { apiKey: row.key } : { model: row.model }}
+                                onOpen={onOpenFailures}
+                            />
+                            )
                         </span>
                     </span>
                 ),
@@ -119,7 +159,7 @@ export function ModelStatsCard({ modelStats, loading, hasPrices, nameHeader, car
             })
         }
         return items
-    }, [hasPrices, i18n.language, latencyHint, nameHeader, t])
+    }, [hasPrices, i18n.language, latencyHint, nameHeader, onOpenFailures, t])
 
     return (
         <Card

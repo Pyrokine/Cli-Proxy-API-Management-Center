@@ -444,7 +444,41 @@ export interface PricingReceipt {
     additional_line_items?: PricingAdditionalLineItem[]
 }
 
+interface UsageFailureSummary {
+    category?: string
+    stage?: string
+    status_code?: number
+    retry_after_ms?: number
+    retry_at?: string
+}
+
+interface UsageRequestAttempt extends UsageFailureSummary {
+    provider?: string
+    model?: string
+    transport?: 'http' | 'websocket' | 'websocket_relay'
+    method?: string
+    sent_speed?: string
+    outcome?: 'completed' | 'failed' | 'unknown'
+    upstream_url?: string
+    response_url?: string
+    response_url_source?: string
+    started_at?: string
+    headers_ms?: number
+    first_output_ms?: number
+    generation_ms?: number
+    duration_ms?: number
+}
+
+interface UsageRequestDiagnosis extends UsageFailureSummary {
+    not_dispatched?: boolean
+    received_at?: string
+    routing_ms?: number
+    attempts?: UsageRequestAttempt[]
+    omitted?: number
+}
+
 export interface UsageEvent {
+    diagnosis?: UsageRequestDiagnosis | null
     /** Opaque canonical backup data; re-import requires the key used for export. */
     import_data?: string
     raw_api_key?: string
@@ -851,14 +885,11 @@ export const usageApi = {
             throw new Error('Invalid usage performance response')
         }
         const groups = performance.groups
-        if (
-            groups !== undefined &&
-            (!groups ||
-                typeof groups !== 'object' ||
-                Array.isArray(groups) ||
-                Object.values(groups).some(buckets => !Array.isArray(buckets)))
-        ) {
-            throw new Error('Invalid usage performance groups')
+        if (groups !== undefined) {
+            const isMap = groups !== null && typeof groups === 'object' && !Array.isArray(groups)
+            if (!isMap || !Object.values(groups).every(Array.isArray)) {
+                throw new Error('Invalid usage performance groups')
+            }
         }
         return performance
     },

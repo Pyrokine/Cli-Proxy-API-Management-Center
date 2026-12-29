@@ -47,24 +47,25 @@ describe('log cursor and display contract', () => {
         expect(pageSource).toContain('if (!retainedIds.has(requestId)) {')
     })
 
-    test('provides continuous-read and eviction messages in all locales', () => {
-        const keys = [
-            'reading_continuously',
-            'reading_paused',
-            'catching_up',
-            'more_logs',
-            'read_failed',
-            'last_read',
-            'history_evicted',
-        ] as const
-        for (const locale of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
+    test.each(['en', 'ru', 'zh-CN', 'zh-TW'] as const)(
+        'provides continuous-read and eviction messages in %s',
+        locale => {
+            const keys = [
+                'reading_continuously',
+                'reading_paused',
+                'catching_up',
+                'more_logs',
+                'read_failed',
+                'last_read',
+                'history_evicted',
+            ] as const
             const messages = translations[locale]
             for (const key of keys) {
                 expect(messages.logs[key]).toBeTruthy()
             }
             expect(messages.logs.last_read).toContain('{{time}}')
         }
-    })
+    )
 
     test('filters management requests by parsed path, not unrelated message text', () => {
         const lines = [

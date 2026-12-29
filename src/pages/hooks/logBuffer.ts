@@ -21,13 +21,8 @@ export function shouldCatchUpLogPage(
     requestedCursor: string | undefined,
     pageSize: number
 ): boolean {
-    return Boolean(
-        requestedCursor &&
-        page.nextCursor &&
-        page.nextCursor !== requestedCursor &&
-        !page.cursorReset &&
-        page.lines.length >= pageSize
-    )
+    const advanced = requestedCursor && page.nextCursor && page.nextCursor !== requestedCursor
+    return Boolean(advanced && !page.cursorReset && page.lines.length >= pageSize)
 }
 
 export function trimLogBuffer(lines: string[], maxLines: number, maxTextUnits = MAX_LOG_TEXT_UNITS): string[] {

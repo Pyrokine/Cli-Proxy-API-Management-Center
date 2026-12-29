@@ -625,6 +625,7 @@ test('the raw-log checkbox is associated with its localized explanation', () => 
         showRawLogs: false,
         styles: {},
         IconCode: () => null,
+        TOOLBAR_ICON_SIZE: sourceInitializer(file, 'TOOLBAR_ICON_SIZE', {}),
         t: () => 'Show raw logs',
     }
     const toggle = sourceExpression<ReactElement>(

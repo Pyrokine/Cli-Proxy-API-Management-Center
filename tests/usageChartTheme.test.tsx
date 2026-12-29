@@ -19,8 +19,9 @@ import { buildPerformanceSeries, PERFORMANCE_STATS } from '@/utils/usage/perform
 import { summaryToApiKeyStats, summaryToCredentialEntries, summaryToModelStats } from '@/utils/usage/summaryHelpers'
 import { expect, test } from 'bun:test'
 import type { ChartOptions, TooltipItem, TooltipModel } from 'chart.js'
-import React, { type ReactElement, type ReactNode } from 'react'
+import React, { type ReactNode } from 'react'
 import { compile } from 'sass'
+import { type Element, elements } from './reactElements'
 import { sourceCallback, sourceInitializer } from './sourceCallbacks'
 
 const unifiedFile = 'components/usage/UnifiedTrendChart.tsx'
@@ -66,17 +67,6 @@ const performance: UsagePerformance = {
     summary: { throughput: stat, ttft: stat, duration: stat },
 }
 
-type Element = ReactElement<Record<string, unknown>>
-function elements(tree: ReactNode): Element[] {
-    if (Array.isArray(tree)) {
-        return tree.flatMap(elements)
-    }
-    if (!React.isValidElement<Record<string, unknown>>(tree)) {
-        return []
-    }
-    return [tree, ...elements(tree.props.children as ReactNode)]
-}
-
 const chartScope = {
     React,
     styles,
@@ -108,7 +98,8 @@ function mount(file: string, name: string, props: object) {
     let cursor = 0
     const memos: Array<{ deps: readonly unknown[]; value: unknown }> = []
     const memoize = <T,>(build: () => T, deps: readonly unknown[]) => {
-        const index = cursor++
+        const index = cursor
+        ++cursor
         const previous = memos[index]
         if (
             !previous ||
@@ -177,7 +168,12 @@ function themeEnvironment() {
         setAttribute: (_name: string, value: string) => (appliedTheme = value),
         removeAttribute: () => (appliedTheme = ''),
     }
-    const colors = () => (appliedTheme === 'dark' ? darkTokens : appliedTheme === 'white' ? whiteTokens : lightTokens)
+    const colors = () => {
+        if (appliedTheme === 'dark') {
+            return darkTokens
+        }
+        return appliedTheme === 'white' ? whiteTokens : lightTokens
+    }
     Object.defineProperties(globalThis, {
         document: { configurable: true, value: { documentElement: root } },
         window: { configurable: true, value: { matchMedia: () => mediaQuery } },
@@ -327,8 +323,8 @@ test('request and success counts share one axis and each group keeps its own suc
         })
         expect(tooltipFooter(view.charts()[0], 0, 0)).toEqual(['usage_stats.success_rate · Alpha: 0%'])
         const span = (className: string) => view.elements().find(element => element.props.className === className)!
-        expect(React.Children.toArray(span(styles.summaryTotal).props.children as ReactNode)).toContain('5')
-        expect(React.Children.toArray(span(styles.summaryLive).props.children as ReactNode)).toContain('1')
+        expect(React.Children.toArray(span(styles.summaryTotal).props.children)).toContain('5')
+        expect(React.Children.toArray(span(styles.summaryLive).props.children)).toContain('1')
     } finally {
         view.unmount()
         env.restore()
@@ -381,10 +377,8 @@ test('the cache read curve shows bucket values and hit rate in the tooltip', () 
             'usage_stats.cache_hit_rate: usage_stats.request_events_not_recorded',
         ])
         const span = (className: string) => view.elements().find(element => element.props.className === className)!
-        expect(React.Children.toArray(span(styles.summaryTotal).props.children as ReactNode)).toContain(
-            formatCompactNumber(1018)
-        )
-        expect(React.Children.toArray(span(styles.summaryLive).props.children as ReactNode)).toContain('18')
+        expect(React.Children.toArray(span(styles.summaryTotal).props.children)).toContain(formatCompactNumber(1018))
+        expect(React.Children.toArray(span(styles.summaryLive).props.children)).toContain('18')
         expect(
             view
                 .elements()
@@ -499,8 +493,10 @@ test('both rows keep exact credential groups, gaps and the selected statistic', 
                 { id: `credential:${missing}`, label: 'Missing account', data: [null] },
             ],
         })
-        const p99 = lower.elements().find(element => element.props.children === 'usage_stats.performance_stat_p99')!
-        ;(p99.props.onClick as () => void)()
+        const percentileButton = lower
+            .elements()
+            .find(element => element.props.children === 'usage_stats.performance_stat_p99')!
+        ;(percentileButton.props.onClick as () => void)()
         const chart = lower.charts()[0]
         expect(chart.props.data).toMatchObject({ datasets: [{ data: [56], spanGaps: false }, { data: [null] }] })
         expect(chart.props.datasetIdKey).toBe('id')
@@ -527,7 +523,7 @@ test('both rows keep exact credential groups, gaps and the selected statistic', 
             'usage_stats.performance_samples 2',
         ])
         const live = lower.elements().find(element => element.props.className === styles.summaryLive)!
-        expect(React.Children.toArray(live.props.children as ReactNode)).toContain('7')
+        expect(React.Children.toArray(live.props.children)).toContain('7')
         expect(lower.elements().filter(element => element.type === 'li')).toHaveLength(6)
         expect(
             lower

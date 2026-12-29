@@ -32,11 +32,18 @@ import { expect, mock, spyOn, test } from 'bun:test'
 import { createInstance } from 'i18next'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import React, { type ReactElement, type ReactNode } from 'react'
+import React, { type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { compile } from 'sass'
 import ts from 'typescript'
-import { runSourceStatement, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { elements } from './reactElements'
+import {
+    jsxAttribute,
+    runSourceStatement,
+    sourceCallback,
+    sourceExpression,
+    sourceInitializer,
+} from './sourceCallbacks'
 
 const file = 'components/usage/RequestEventsDetailsCard.tsx'
 const styles = new Proxy<Record<string, string>>({}, { get: (_target, key) => String(key) })
@@ -204,6 +211,7 @@ function columns(
     current: RequestEventRow | null = null
 ) {
     return sourceCallback<() => SheetColumn<RequestEventRow>[]>(file, 'requestEventColumns', {
+        hiddenColumns: [],
         React,
         styles,
         t: translate,
@@ -227,16 +235,6 @@ function columns(
         requestLogStateLabel: sourceCallback(file, 'requestLogStateLabel', {}),
         renderFailedNoUsage: sourceCallback(file, 'renderFailedNoUsage', {}),
     })()
-}
-
-function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
-    if (Array.isArray(node)) {
-        return node.flatMap(elements)
-    }
-    if (!React.isValidElement<Record<string, unknown>>(node)) {
-        return []
-    }
-    return [node, ...elements(node.props.children as ReactNode)]
 }
 
 async function locale(language: Language) {
@@ -421,7 +419,7 @@ test('request summary labels the requested and upstream modes in order and prese
         const { cell } = columns(t).find(column => column.key === 'model')!
         const rendered = cell(rowFor(event, t))
         const line = elements(rendered).find(node => node.props.className === styles.requestEventsResultLine)!
-        return elements(line.props.children as ReactNode).map(element => {
+        return elements(line.props.children).map(element => {
             expect(element.props.className).toBe(styles.requestEventsSubline)
             return (element.props.children as string[]).join('')
         })
@@ -1221,10 +1219,7 @@ test('the six-option filter and unchanged backup action carry speed only in the 
         const selected = sourceExpression<string[] | undefined>(
             'pages/UsagePage.tsx',
             (node, tree) =>
-                ts.isConditionalExpression(node) &&
-                ts.isJsxExpression(node.parent) &&
-                ts.isJsxAttribute(node.parent.parent) &&
-                node.parent.parent.name.getText(tree) === 'selectedSpeeds',
+                ts.isConditionalExpression(node) && jsxAttribute(node)?.name.getText(tree) === 'selectedSpeeds',
             {
                 activeTab,
                 selectedEventSpeeds: ['fast', 'batch'],
@@ -1234,11 +1229,7 @@ test('the six-option filter and unchanged backup action carry speed only in the 
         let exported: EventsParams | undefined
         const onExport = sourceExpression<() => void>(
             'pages/UsagePage.tsx',
-            (node, tree) =>
-                ts.isArrowFunction(node) &&
-                ts.isJsxExpression(node.parent) &&
-                ts.isJsxAttribute(node.parent.parent) &&
-                node.parent.parent.name.getText(tree) === 'onExport',
+            (node, tree) => ts.isArrowFunction(node) && jsxAttribute(node)?.name.getText(tree) === 'onExport',
             {
                 activeTab,
                 selectedEventSpeeds: ['fast', 'batch'],

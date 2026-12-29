@@ -96,12 +96,14 @@ describe('log read and clear queue', () => {
 
     test('authentication changes discard queued work and allow a fresh request', () => {
         const queue = createLogRequestQueue()
-        const old = queue.startRead(false, 10)!
-        queue.startRead(false, 10)
+        const oldGeneration = 10
+        const currentGeneration = oldGeneration + 1
+        const old = queue.startRead(false, oldGeneration)!
+        queue.startRead(false, oldGeneration)
 
-        expect(queue.finish(old, 11)).toEqual({ finished: false, reload: false })
-        const fresh = queue.startRead(false, 11)!
-        expect(queue.isCurrent(fresh, 11)).toBe(true)
+        expect(queue.finish(old, currentGeneration)).toEqual({ finished: false, reload: false })
+        const fresh = queue.startRead(false, currentGeneration)!
+        expect(queue.isCurrent(fresh, currentGeneration)).toBe(true)
     })
 })
 

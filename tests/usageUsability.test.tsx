@@ -7,11 +7,18 @@ import { buildChartDataFromSummary } from '@/utils/usage'
 import { isolatedPointRadii } from '@/utils/usage/chartConfig'
 import { summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
 import { expect, spyOn, test } from 'bun:test'
-import React, { type ReactElement, type ReactNode } from 'react'
+import React, { type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { compile } from 'sass'
 import ts from 'typescript'
-import { runSourceStatement, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { elements } from './reactElements'
+import {
+    jsxAttribute,
+    runSourceStatement,
+    sourceCallback,
+    sourceExpression,
+    sourceInitializer,
+} from './sourceCallbacks'
 
 const styles = new Proxy<Record<string, string>>({}, { get: (_target, key) => String(key) })
 const noop = () => {}
@@ -41,16 +48,6 @@ function usageSummary(overrides: Partial<UsageSummary>): UsageSummary {
         time_series_by_api_key: {},
         ...overrides,
     }
-}
-
-function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
-    if (Array.isArray(node)) {
-        return node.flatMap(elements)
-    }
-    if (!React.isValidElement<Record<string, unknown>>(node)) {
-        return []
-    }
-    return [node, ...elements(node.props.children as ReactNode)]
 }
 
 function chart(summary: UsageSummary) {
@@ -194,11 +191,7 @@ test(
             )
             const backup = sourceExpression<() => void>(
                 'pages/UsagePage.tsx',
-                (node, tree) =>
-                    ts.isArrowFunction(node) &&
-                    ts.isJsxExpression(node.parent) &&
-                    ts.isJsxAttribute(node.parent.parent) &&
-                    node.parent.parent.name.getText(tree) === 'onExport',
+                (node, tree) => ts.isArrowFunction(node) && jsxAttribute(node)?.name.getText(tree) === 'onExport',
                 {
                     handleExport,
                     visibleDateRange: { from: '', to: '' },
@@ -255,11 +248,7 @@ test('API key labels prefer explicit aliases while row and filter identities rem
     expect(options.find(option => option.value === '(none)')?.label).toBe('usage_stats.filter_api_key_none')
     const rowKey = sourceExpression<(row: { key?: string; model: string }) => string>(
         'components/usage/ModelStatsCard.tsx',
-        (node, tree) =>
-            ts.isArrowFunction(node) &&
-            ts.isJsxExpression(node.parent) &&
-            ts.isJsxAttribute(node.parent.parent) &&
-            node.parent.parent.name.getText(tree) === 'rowKey',
+        (node, tree) => ts.isArrowFunction(node) && jsxAttribute(node)?.name.getText(tree) === 'rowKey',
         {}
     )
     expect(rowKey(rows[0])).toBe(firstId)
@@ -377,9 +366,7 @@ test('statistics preserve all rows inside a bounded scroll area and cards cannot
             (node, tree) =>
                 ts.isPropertyAccessExpression(node) &&
                 node.getText(tree) === 'styles.statsTableWrapper' &&
-                ts.isJsxExpression(node.parent) &&
-                ts.isJsxAttribute(node.parent.parent) &&
-                node.parent.parent.name.getText(tree) === 'tableWrapClassName',
+                jsxAttribute(node)?.name.getText(tree) === 'tableWrapClassName',
             { styles }
         )
         expect(binding).toBe('statsTableWrapper')

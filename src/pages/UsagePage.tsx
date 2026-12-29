@@ -1,3 +1,4 @@
+import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { Tabs } from '@/components/ui/Tabs'
@@ -13,6 +14,14 @@ import {
 } from '@/components/usage'
 import { useAuthFileMap } from '@/components/usage/hooks/useAuthFileMap'
 import type { UsagePayload } from '@/components/usage/hooks/useUsageData'
+import {
+    failureSelection,
+    type OpenFailures,
+    restoreUsagePosition,
+    type UsageSelection,
+    type UsageTab,
+    useUsageNavigation,
+} from '@/components/usage/hooks/useUsageNavigation'
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { apiKeyAliasApi } from '@/services/api/apiKeys'
@@ -33,8 +42,9 @@ import {
     Title,
     Tooltip,
 } from 'chart.js'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import styles from './UsagePage.module.scss'
 
 // Register Chart.js components
@@ -47,7 +57,6 @@ const ACTIVE_TAB_STORAGE_KEY = 'cli-proxy-usage-active-tab-v1'
 // Earliest timestamp representable by the usage store's Unix nanoseconds.
 const ALL_PRESET_PLACEHOLDER_FROM = '1677-09-21T00:12:43.145224192Z'
 
-type UsageTab = 'overview' | 'events' | 'settings'
 type UsageDateRange = { from: string; to: string }
 
 function initActiveTab(): UsageTab {
@@ -115,25 +124,80 @@ function getHeatmapPage(from: string, to: string, offset: number) {
     }
 }
 
+function onVisibilityChange(notify: () => void) {
+    document.addEventListener('visibilitychange', notify)
+    return () => document.removeEventListener('visibilitychange', notify)
+}
+
 export function UsagePage() {
+    const { t } = useTranslation()
+    const { key, initial, position, onBack, remember } = useUsageNavigation()
+    const layer = usePageTransitionLayer()
+    const visible = useSyncExternalStore(
+        onVisibilityChange,
+        () => document.visibilityState !== 'hidden',
+        () => true
+    )
+    if (!initial) {
+        return (
+            <EmptyState
+                title={t('usageui_tools.invalid_link')}
+                action={
+                    <Link to="/usage" replace>
+                        {t('usage_stats.title')}
+                    </Link>
+                }
+            />
+        )
+    }
+    return (
+        <UsageView
+            key={key}
+            initial={initial}
+            position={position}
+            active={visible && (!layer || layer.status === 'current')}
+            onBack={onBack}
+            remember={remember}
+        />
+    )
+}
+
+type UsageViewProps = Pick<ReturnType<typeof useUsageNavigation>, 'position' | 'remember' | 'onBack'> & {
+    initial: Partial<UsageSelection>
+    active: boolean
+}
+
+function UsageView({ initial, active, position, onBack, remember }: UsageViewProps) {
     const { t } = useTranslation()
     const isMobile = useMediaQuery('(max-width: 768px)')
     const config = useConfigStore(state => state.config)
 
-    // Date range state
-    const [dateRange, setDateRange] = useState(() => initDateRange())
-    const [heatmapPageOffset, setHeatmapPageOffset] = useState(0)
-    const [selectedModels, setSelectedModels] = useState<string[]>([])
-    const [selectedCredentials, setSelectedCredentials] = useState<string[]>([])
-    const [selectedApiKeys, setSelectedApiKeys] = useState<string[]>([])
-    const [selectedEventStatus, setSelectedEventStatus] = useState('')
-    const [selectedEventSpeeds, setSelectedEventSpeeds] = useState<RequestSpeed[]>([])
-    const [selectedEventRequestedSpeeds, setSelectedEventRequestedSpeeds] = useState<RequestSpeed[]>([])
+    const pageRef = useRef<HTMLDivElement>(null)
+    const pendingRestore = useRef(position)
+    const focusBackButton = useRef(Boolean(onBack))
+    const [dateRange, setDateRange] = useState(() => initial.dateRange ?? initDateRange())
+    const [heatmapPageOffset, setHeatmapPageOffset] = useState(initial.heatmapPageOffset ?? 0)
+    const [selectedModels, setSelectedModels] = useState<string[]>(initial.models ?? [])
+    const [selectedCredentials, setSelectedCredentials] = useState<string[]>(initial.credentials ?? [])
+    const [selectedApiKeys, setSelectedApiKeys] = useState<string[]>(initial.apiKeys ?? [])
+    const [selectedEventStatus, setSelectedEventStatus] = useState(initial.status ?? '')
+    const [selectedEventSpeeds, setSelectedEventSpeeds] = useState<RequestSpeed[]>(initial.speeds ?? [])
+    const [selectedEventRequestedSpeeds, setSelectedEventRequestedSpeeds] = useState<RequestSpeed[]>(
+        initial.requestedSpeeds ?? []
+    )
     const [aliases, setAliases] = useState<Record<string, string>>({})
-    const [activeTab, setActiveTabState] = useState<UsageTab>(() => initActiveTab())
-    const usageStatsTabActive = activeTab !== 'settings'
+    const [activeTab, setActiveTabState] = useState<UsageTab>(() => initial.tab ?? initActiveTab())
+    const usageStatsTabActive = active && activeTab !== 'settings'
+    const overviewActive = active && activeTab === 'overview'
     const { authFileMap, authFileMapLoading } = useAuthFileMap(usageStatsTabActive)
     const [liveWindowAnchorMs, setLiveWindowAnchorMs] = useState(() => Date.now())
+    const [wasActive, setWasActive] = useState(active)
+    if (wasActive !== active) {
+        setWasActive(active)
+        if (overviewActive) {
+            setLiveWindowAnchorMs(Date.now)
+        }
+    }
     const [summaryRefreshToken, setSummaryRefreshToken] = useState(0)
     const [eventsRefreshToken, setEventsRefreshToken] = useState(0)
     const [eventsVisibleDateRange, setEventsVisibleDateRange] = useState<{
@@ -164,23 +228,30 @@ export function UsagePage() {
         importing,
     } = useUsageData({
         enabled: false,
-        loadModelPricesEnabled: true,
+        loadModelPricesEnabled: overviewActive,
         onAfterImport: handleUsageViewsRefresh,
         onAfterPricesSaved: handleUsageViewsRefresh,
     })
 
-    const setActiveTab = useCallback((next: UsageTab) => {
-        setActiveTabState(next)
-        setEventsVisibleDateRange(null)
-        if (next === 'overview') {
-            setLiveWindowAnchorMs(Date.now())
-        }
-        try {
-            localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, next)
-        } catch {
-            /* ignore */
-        }
-    }, [])
+    const setActiveTab = useCallback(
+        (next: UsageTab) => {
+            if (next === 'overview' && onBack) {
+                onBack()
+                return
+            }
+            setActiveTabState(next)
+            setEventsVisibleDateRange(null)
+            if (next === 'overview') {
+                setLiveWindowAnchorMs(Date.now())
+            }
+            try {
+                localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, next)
+            } catch {
+                /* ignore */
+            }
+        },
+        [onBack]
+    )
 
     // Auto-derive chart dimension from filter state (priority: model > api_key > credential)
     let chartDimension: ChartDimension = 'total'
@@ -198,7 +269,7 @@ export function UsagePage() {
             return
         }
         let cancelled = false
-        void apiKeyAliasApi
+        apiKeyAliasApi
             .list()
             .then(data => {
                 if (!cancelled) {
@@ -218,7 +289,7 @@ export function UsagePage() {
             return
         }
         let cancelled = false
-        void providersApi
+        providersApi
             .getOpenAIProviders()
             .then(data => {
                 if (!cancelled) {
@@ -247,7 +318,8 @@ export function UsagePage() {
         setLiveWindowAnchorMs(refreshAnchorMs)
 
         setDateRange(prev => {
-            const days = prev.preset === '24h' ? 1 : prev.preset === '7d' ? 7 : prev.preset === '30d' ? 30 : 0
+            const presetDays: Record<string, number> = { '24h': 1, '7d': 7, '30d': 30 }
+            const days = presetDays[prev.preset] ?? 0
             if (days > 0) {
                 return {
                     ...prev,
@@ -282,7 +354,7 @@ export function UsagePage() {
         isAllPreset && allSummaryResolution?.key === allSummaryResolutionKey ? allSummaryResolution : null
     const rangeResolutionLoading = isAllPreset && !resolvedAll
     const rangeResolutionError = resolvedAll?.error
-    const rangeEmpty = isAllPreset && resolvedAll !== null && !resolvedAll.from && !rangeResolutionError
+    const rangeEmpty = resolvedAll !== null && !resolvedAll.from && !rangeResolutionError
     const effectiveDateFrom = isAllPreset ? (resolvedAll?.from ?? '') : dateRange.from
     const effectiveRangeReady = !isAllPreset || Boolean(resolvedAll?.from)
     const hourWindowHours = calcHourWindow(effectiveDateFrom, effectiveDateTo)
@@ -374,7 +446,7 @@ export function UsagePage() {
         loading: summaryLoading,
         error: summaryError,
     } = useUsageSummary(summaryParams, {
-        enabled: usageStatsTabActive && effectiveRangeReady,
+        enabled: overviewActive && effectiveRangeReady,
         refreshToken: summaryRefreshToken,
     })
 
@@ -400,8 +472,8 @@ export function UsagePage() {
             chartDimension,
         ]
     )
-    const performanceEnabled =
-        activeTab === 'overview' && effectiveRangeReady && Boolean(effectiveDateFrom) && Boolean(effectiveDateTo)
+    const hasRange = Boolean(effectiveDateFrom && effectiveDateTo)
+    const performanceEnabled = overviewActive && effectiveRangeReady && hasRange
     const {
         performance,
         loading: performanceLoading,
@@ -458,7 +530,7 @@ export function UsagePage() {
         loading: requestedLiveSummaryLoading,
         error: requestedLiveSummaryError,
     } = useUsageSummary(liveSummaryParams, {
-        enabled: usageStatsTabActive && effectiveRangeReady && !reuseSummaryForLive,
+        enabled: overviewActive && effectiveRangeReady && !reuseSummaryForLive,
         refreshToken: summaryRefreshToken,
     })
     const liveSummary = reuseSummaryForLive ? summary : requestedLiveSummary
@@ -494,8 +566,13 @@ export function UsagePage() {
         }),
         [effectiveDateFrom, effectiveDateTo, summaryGranularity]
     )
-    const { summary: filterOptionsSummary } = useUsageSummary(filterOptionsParams, {
-        enabled: usageStatsTabActive && effectiveRangeReady && hasSelectionFilters,
+    const needsFilterOptions = activeTab === 'events' || hasSelectionFilters
+    const {
+        summary: filterOptionsSummary,
+        error: optionsError,
+        reload: reloadOptions,
+    } = useUsageSummary(filterOptionsParams, {
+        enabled: usageStatsTabActive && effectiveRangeReady && needsFilterOptions,
         refreshToken: summaryRefreshToken,
     })
 
@@ -521,7 +598,7 @@ export function UsagePage() {
         loading: requestedHeatmapSummaryLoading,
         error: requestedHeatmapSummaryError,
     } = useUsageSummary(heatmapSummaryParams, {
-        enabled: activeTab === 'overview' && effectiveRangeReady && !reuseSummaryForHeatmap,
+        enabled: overviewActive && effectiveRangeReady && !reuseSummaryForHeatmap,
         refreshToken: summaryRefreshToken,
     })
     const heatmapSummary = reuseSummaryForHeatmap ? summary : requestedHeatmapSummary
@@ -546,7 +623,7 @@ export function UsagePage() {
     const combinedSummaryLoading = (usageStatsTabActive && rangeResolutionLoading) || summaryLoading
     const combinedSummaryError = rangeResolutionError ?? summaryError
     const combinedPerformanceLoading = rangeResolutionLoading || performanceLoading
-    const currentOptionsSummary = hasSelectionFilters ? filterOptionsSummary : summary
+    const currentOptionsSummary = needsFilterOptions ? filterOptionsSummary : summary
     const [lastRangeResults, setLastRangeResults] = useState<{
         range: typeof dateRange
         options: UsageSummary | null
@@ -561,16 +638,19 @@ export function UsagePage() {
         }
     } | null>(null)
     const retained = lastRangeResults?.range === dateRange ? lastRangeResults : null
-    const chartsLoading =
-        combinedSummaryLoading || combinedPerformanceLoading || liveSummaryLoading || livePerformanceLoading
+    const chartsLoading = [
+        combinedSummaryLoading,
+        combinedPerformanceLoading,
+        liveSummaryLoading,
+        livePerformanceLoading,
+    ].some(Boolean)
     // Keep both rows on the same selection while the matching range and live reads finish.
-    const previousCharts =
-        !rangeEmpty &&
-        (retained?.charts.summary || retained?.charts.performance) &&
-        (!summary || !performance || !liveSummary || !livePerformance) &&
-        (chartsLoading || combinedSummaryError || performanceError || liveSummaryError || livePerformanceError)
-            ? retained.charts
-            : null
+    const previousRange = retained?.charts
+    const hasPriorData = previousRange?.summary || previousRange?.performance
+    const missingData = ![summary, performance, liveSummary, livePerformance].every(Boolean)
+    const chartError = [combinedSummaryError, performanceError, liveSummaryError, livePerformanceError].some(Boolean)
+    const keepPrevious = !rangeEmpty && missingData && (chartsLoading || chartError)
+    const previousCharts = keepPrevious && hasPriorData ? previousRange : null
     const charts = previousCharts ?? {
         summary,
         liveSummary,
@@ -611,10 +691,53 @@ export function UsagePage() {
     const combinedHeatmapError = rangeResolutionError ?? heatmapSummaryError
     const resolvedOpenaiProviders = openaiProvidersForUsage ?? config?.openaiCompatibility ?? []
 
-    useHeaderRefresh(handleRefresh)
+    const selection: UsageSelection = {
+        tab: activeTab,
+        dateRange,
+        heatmapPageOffset,
+        models: selectedModels,
+        apiKeys: selectedApiKeys,
+        credentials: selectedCredentials,
+        status: selectedEventStatus,
+        speeds: selectedEventSpeeds,
+        requestedSpeeds: selectedEventRequestedSpeeds,
+    }
+    const openFailures: OpenFailures = (target, source) => {
+        remember(source, selection, failureSelection(selection, eventsDateRange, target))
+    }
 
+    useLayoutEffect(() => {
+        const page = pageRef.current
+        if (!page || !active) {
+            return
+        }
+        if (focusBackButton.current) {
+            focusBackButton.current = false
+            page.scrollIntoView({ block: 'start' })
+            page.querySelector<HTMLButtonElement>('[data-usage-back]')?.focus({ preventScroll: true })
+        }
+    }, [active])
+
+    useLayoutEffect(() => {
+        const loadingData = chartsLoading || combinedHeatmapLoading || authFileMapLoading
+        if (!overviewActive || loadingData) {
+            return
+        }
+        if (!pendingRestore.current || !pageRef.current) {
+            return
+        }
+        restoreUsagePosition(pageRef.current, pendingRestore.current)
+        pendingRestore.current = undefined
+    }, [overviewActive, chartsLoading, combinedHeatmapLoading, authFileMapLoading])
+
+    useHeaderRefresh(active ? handleRefresh : null)
+
+    const filtersBlocked = !effectiveRangeReady && hasSelectionFilters
+    const canClearFilters = filtersBlocked && (activeTab === 'overview' || Boolean(rangeResolutionError))
+    const failureHistory = activeTab === 'events' && onBack && selectedEventStatus === 'failure'
+    const emptyOverview = rangeEmpty && !hasSelectionFilters
     return (
-        <div className={styles.container}>
+        <div ref={pageRef} className={styles.container}>
             {loading && !usage && (
                 <div className={styles.loadingOverlay} aria-busy="true">
                     <div className={styles.loadingOverlayContent}>
@@ -626,6 +749,11 @@ export function UsagePage() {
 
             <div className={styles.header}>
                 <h1 className={styles.pageTitle}>{t('usage_stats.title')}</h1>
+                {onBack && (
+                    <button type="button" className="btn btn-secondary" data-usage-back onClick={onBack}>
+                        {t('usageui_tools.back_to_overview')}
+                    </button>
+                )}
             </div>
 
             <Tabs
@@ -677,13 +805,7 @@ export function UsagePage() {
                         })
                     }
                     exportDisabled={!effectiveRangeReady || !visibleDateRange.from || !visibleDateRange.to}
-                    onClearFilters={
-                        !effectiveRangeReady &&
-                        hasSelectionFilters &&
-                        (activeTab === 'overview' || Boolean(rangeResolutionError))
-                            ? clearUsageFilters
-                            : undefined
-                    }
+                    onClearFilters={canClearFilters ? clearUsageFilters : undefined}
                     onImport={handleImport}
                     onRefresh={handleRefresh}
                     loading={loading || rangeResolutionLoading}
@@ -704,6 +826,18 @@ export function UsagePage() {
             {backupPasswordDialog}
 
             {error && <div className={styles.errorBox}>{error}</div>}
+            {failureHistory && <div className={styles.scopeHint}>{t('usageui_tools.failure_history')}</div>}
+            {activeTab === 'events' && selectedEventRequestedSpeeds.length > 0 && (
+                <div className={styles.scopeHint}>{t('usageui_tools.requested_speed_hint')}</div>
+            )}
+            {optionsError && (
+                <div className={styles.errorBox} role="alert">
+                    {t('usageui_tools.filter_options_error')}: {optionsError}
+                    <button type="button" className="btn btn-secondary" onClick={() => reloadOptions()}>
+                        {t('common.retry')}
+                    </button>
+                </div>
+            )}
             {rangeResolutionError && (
                 <div className={styles.errorBox} role="alert">
                     {t('notification.load_failed')}: {rangeResolutionError}
@@ -723,21 +857,17 @@ export function UsagePage() {
                 </div>
             )}
 
-            {activeTab === 'overview' && summaryError && charts.summary && (
+            {activeTab === 'overview' && summaryError && (
                 <div className={styles.errorBox} role="alert">
-                    {summaryError} ·{' '}
-                    {t('usage_stats.previous_results_shown', {
-                        defaultValue: 'Showing the last loaded results',
-                    })}
+                    {summaryError}
+                    {charts.summary && <> · {t('usage_stats.previous_results_shown')}</>}
                     <button type="button" className="btn btn-secondary" onClick={handleRefresh}>
                         {t('common.retry')}
                     </button>
                 </div>
             )}
-            {activeTab === 'overview' && rangeEmpty && !hasSelectionFilters && (
-                <EmptyState title={t('service_health.no_requests')} />
-            )}
-            {activeTab === 'overview' && (!rangeEmpty || hasSelectionFilters) && (
+            {activeTab === 'overview' && emptyOverview && <EmptyState title={t('service_health.no_requests')} />}
+            {activeTab === 'overview' && !emptyOverview && (
                 <OverviewTab
                     usage={filteredUsage}
                     loading={combinedSummaryLoading || retainedChartsLoading}
@@ -746,6 +876,8 @@ export function UsagePage() {
                     heatmapLoading={combinedHeatmapLoading}
                     heatmapError={combinedHeatmapError}
                     isMobile={isMobile}
+                    onOpenFailures={effectiveRangeReady && !previousCharts ? openFailures : undefined}
+                    onVisitPrices={source => remember(source, selection)}
                     chartDimension={charts.dimension}
                     trendGroupKeys={charts.groupKeys}
                     groupOptionsSummary={
@@ -786,7 +918,7 @@ export function UsagePage() {
 
             {activeTab === 'events' && !rangeResolutionError && (
                 <EventsTab
-                    enabled={effectiveRangeReady}
+                    enabled={active && effectiveRangeReady}
                     rangeLoading={rangeResolutionLoading}
                     onClearFilters={clearUsageFilters}
                     refreshToken={eventsRefreshToken}
@@ -800,7 +932,7 @@ export function UsagePage() {
                     activePreset={dateRange.preset || undefined}
                     aliases={aliases}
                     autoRefreshConfigSeconds={config?.autoRefreshInterval}
-                    pauseAutoRefresh={Boolean(backupPasswordDialog)}
+                    pauseAutoRefresh={!active || Boolean(backupPasswordDialog)}
                     onVisibleDateRangeChange={handleVisibleRangeChange}
                     selectedModels={selectedModels}
                     selectedCredentials={selectedCredentials}

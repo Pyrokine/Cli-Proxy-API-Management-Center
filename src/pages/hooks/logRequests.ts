@@ -94,12 +94,8 @@ export function createLogRequestQueue() {
             return request
         },
         isCurrent(request: LogRequest, authGeneration: number): boolean {
-            return (
-                active?.request === request &&
-                request.generation === generation &&
-                request.authGeneration === authGeneration &&
-                !request.controller.signal.aborted
-            )
+            const ownsRequest = active?.request === request && request.generation === generation
+            return ownsRequest && request.authGeneration === authGeneration && !request.controller.signal.aborted
         },
         finish(request: LogRequest, authGeneration: number, reload = false): { finished: boolean; reload: boolean } {
             if (active?.request !== request || request.generation !== generation) {

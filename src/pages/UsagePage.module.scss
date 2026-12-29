@@ -46,6 +46,11 @@
     font-size: $font-size-sm;
 }
 
+.scopeHint {
+    font-size: $font-size-sm;
+    color: var(--text-secondary);
+}
+
 .hint {
     color: var(--text-secondary);
     font-size: $font-size-sm;
@@ -99,6 +104,24 @@
 
 .statFailure {
     color: var(--danger-color);
+}
+
+.failureButton {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.failureButton:focus-visible,
+.healthBlock:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 1px;
 }
 
 .statNeutral {
@@ -405,6 +428,10 @@
 }
 
 .healthBlock {
+    display: block;
+    padding: 0;
+    border: 0;
+    cursor: inherit;
     width: 100%;
     height: 100%;
     border-radius: 2px;

@@ -187,14 +187,18 @@ describe('frontend remediation shared contracts', () => {
             asDateTimeInputValue,
             styles: { presetActive: 'active' },
         }
-        const Picker = sourceCallback<(props: object) => ReturnType<typeof createElement>>(file, 'DateRangePicker', {
-            ...scope,
-            useMemo: (fn: () => unknown) => fn(),
-            useCallback: (fn: unknown) => fn,
-            buildDefaultPresets: sourceCallback(file, 'buildDefaultPresets', { DAY_MS }),
-            toLocalDateTimeSecondsString,
-            DateTimeField: sourceCallback(file, 'DateTimeField', scope),
-        })
+        const renderPicker = sourceCallback<(props: object) => ReturnType<typeof createElement>>(
+            file,
+            'DateRangePicker',
+            {
+                ...scope,
+                useMemo: (fn: () => unknown) => fn(),
+                useCallback: (fn: unknown) => fn,
+                buildDefaultPresets: sourceCallback(file, 'buildDefaultPresets', { DAY_MS }),
+                toLocalDateTimeSecondsString,
+                DateTimeField: sourceCallback(file, 'DateTimeField', scope),
+            }
+        )
         const to = '2026-10-23T09:23:42.125Z'
         const displayTo = `${toLocalDateTimeSecondsString(new Date(to))}.125`
         for (const [activePreset, from] of [
@@ -204,7 +208,7 @@ describe('frontend remediation shared contracts', () => {
             ['all', '2024-04-03T08:21:37.000Z'],
         ]) {
             const html = renderToStaticMarkup(
-                Picker({
+                renderPicker({
                     from,
                     to,
                     activePreset,
@@ -221,7 +225,7 @@ describe('frontend remediation shared contracts', () => {
             expect(html).not.toContain('type="datetime-local"')
         }
         const pending = renderToStaticMarkup(
-            Picker({
+            renderPicker({
                 from: '',
                 to,
                 activePreset: 'all',

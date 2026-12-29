@@ -35,20 +35,13 @@ test('last read uses the configured timezone and 00–23 hours even for en-US', 
                 ts.isJsxElement(node) &&
                 node.openingElement.tagName.getText(tree) === 'span' &&
                 node.children.some(child => {
-                    if (!ts.isJsxExpression(child) || !child.expression || !ts.isCallExpression(child.expression)) {
+                    const call = ts.isJsxExpression(child) ? child.expression : undefined
+                    if (!call || !ts.isCallExpression(call)) {
                         return false
                     }
-                    const {
-                        expression: translate,
-                        arguments: [key],
-                    } = child.expression
-                    return (
-                        ts.isIdentifier(translate) &&
-                        translate.text === 't' &&
-                        key !== undefined &&
-                        ts.isStringLiteral(key) &&
-                        key.text === 'logs.last_read'
-                    )
+                    const key = call.arguments[0]
+                    const literal = key && ts.isStringLiteral(key) ? key.text : undefined
+                    return call.expression.getText(tree) === 't' && literal === 'logs.last_read'
                 }),
             {
                 React,
@@ -209,12 +202,11 @@ describe('log row summaries and complete details', () => {
     })
 
     test('preserves the viewport while reading the expanded part of a row', () => {
-        let summaryTop = -20
-        const summary = {
-            dataset: { logId: '73' },
-            getBoundingClientRect: () => ({ top: summaryTop, bottom: summaryTop + 50 }),
-        }
-        const detail = { dataset: { logId: '73' }, getBoundingClientRect: () => ({ top: 30, bottom: 500 }) }
+        const logId = 73
+        const dataset = { logId: String(logId) }
+        const summaryBounds = { top: -20, bottom: 30 }
+        const summary = { dataset, getBoundingClientRect: () => summaryBounds }
+        const detail = { dataset, getBoundingClientRect: () => ({ top: 30, bottom: 500 }) }
         const scrollTo = mock()
         const logScrollerRef = {
             current: {
@@ -242,11 +234,13 @@ describe('log row summaries and complete details', () => {
             pageStart: 0,
             reversedParsedLines: [line],
         })()
-        expect(logViewportRef.current.anchorId).toBe(73)
-        expect(logViewportRef.current.anchorOffset).toBe(-120)
+        expect(logViewportRef.current.anchorId).toBe(logId)
+        expect(logViewportRef.current.anchorOffset).toBe(
+            summaryBounds.top - logScrollerRef.current.getBoundingClientRect().top
+        )
         const pendingViewportRestoreRef = { current: null as unknown }
         sourceInitializer<() => void>(file, 'preserveLogViewport', { logViewportRef, pendingViewportRestoreRef })()
-        summaryTop = 80
+        Object.assign(summaryBounds, { top: 80, bottom: 130 })
         sourceCallback<() => void>(
             file,
             'useEffect',
@@ -306,8 +300,9 @@ describe('compact error request logs', () => {
                 loadingErrors: false,
             }
         )
+        const pageSize = 25
         const html = renderToStaticMarkup(sheet)
-        expect(html.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0].match(/<tr\b/g)).toHaveLength(25)
+        expect(html.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0].match(/<tr\b/g)).toHaveLength(pageSize)
         expect(html).toContain('synthetic-error-24.log')
         expect(html).not.toContain('synthetic-error-25.log')
         expect(columns.find(column => column.key === 'size')!.cell(rows[0])).toBe(formatFileSize(0))
@@ -320,7 +315,7 @@ describe('compact error request logs', () => {
         expect(download).toHaveBeenCalledWith(rows[0].name)
         const props = sheet.props as { pagination: boolean; defaultPageSize: number; pageSizeOptions: number[] }
         expect(props.pagination).toBe(true)
-        expect(props.defaultPageSize).toBe(25)
+        expect(props.defaultPageSize).toBe(pageSize)
         expect(Math.max(...props.pageSizeOptions)).toBe(100)
     })
 

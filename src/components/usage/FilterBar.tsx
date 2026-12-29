@@ -5,7 +5,7 @@ import { Select } from '@/components/ui/Select'
 import { formatAuthFileDisplayName, inferProviderFromAuthFileName } from '@/features/authFiles/constants'
 import { REQUEST_SPEEDS, type RequestSpeed, type UsageSummary } from '@/services/api/usage'
 import type { CredentialInfo } from '@/types/sourceInfo'
-import { formatDateTime } from '@/utils/format'
+import { formatDateTime, maskApiKey } from '@/utils/format'
 import { getCredentialSourcesFromUsage, getModelNamesFromUsage } from '@/utils/usage'
 import {
     formatUsageProviderLabel as capitalizeProvider,
@@ -93,7 +93,8 @@ function buildCredentialOptionsFromSummary(
 // 也不让操作员只看到一团 *** 失去识别力，短串(<16)直接放过——业务里多
 // 是 OAuth 邮箱、文件名,不属于 secret 范畴，
 function maskSensitiveKey(key: string): string {
-    if (!key || key.length < 16) {
+    const minimumKeyLength = 16
+    if (!key || key.length < minimumKeyLength) {
         return key
     }
     if (key.startsWith('sk-')) {
@@ -181,15 +182,10 @@ export function FilterBar({
 
     const modelOptions = useMemo(() => {
         const sourceSummary = optionsSummary ?? summary
-        if (sourceSummary?.by_model) {
-            const names = Object.keys(sourceSummary.by_model).filter(name => name.trim().length > 0)
-            if (names.length > 0) {
-                return names.sort().map(name => ({ value: name, label: name }))
-            }
-        }
-        const names = getModelNamesFromUsage(usage)
-        return names.map(name => ({ value: name, label: name }))
-    }, [usage, optionsSummary, summary])
+        const names = Object.keys(sourceSummary?.by_model ?? {}).filter(name => name.trim().length > 0)
+        const candidates = names.length ? names : getModelNamesFromUsage(usage)
+        return [...new Set([...candidates, ...selectedModels])].sort().map(name => ({ value: name, label: name }))
+    }, [usage, optionsSummary, summary, selectedModels])
 
     const credentialOptions = useMemo(() => {
         const sourceSummary = optionsSummary ?? summary
@@ -246,6 +242,23 @@ export function FilterBar({
             }))
     }, [optionsSummary, summary, aliases, t])
 
+    // MultiSelect displays the raw value for missing options; never show a filter identity as a name.
+    const includeSelected = (options: { value: string; label: string }[], selected?: string[]) => {
+        if (!selected?.length) {
+            return options
+        }
+        const known = new Set(options.map(option => option.value))
+        const missing = selected
+            .filter(value => !known.has(value))
+            .map(value => ({
+                value,
+                label: value === NONE_API_KEY_SENTINEL ? t('usage_stats.filter_api_key_none') : maskApiKey(value),
+            }))
+        return missing.length ? [...options, ...missing] : options
+    }
+    const credentials = includeSelected(credentialOptions, selectedCredentials)
+    const apiKeys = includeSelected(apiKeyOptions, selectedApiKeys)
+
     const statusOptions = useMemo(
         () => [
             { value: STATUS_ALL, label: t('usage_stats.filter_all') },
@@ -281,12 +294,12 @@ export function FilterBar({
                             />
                         </div>
                     )}
-                    {credentialOptions.length > 0 && (
+                    {credentials.length > 0 && (
                         <div className={styles.filterItem}>
                             <span className={styles.filterLabel}>{t('usage_stats.credential_name')}</span>
                             <MultiSelect
                                 values={selectedCredentials}
-                                options={credentialOptions}
+                                options={credentials}
                                 onChange={onSelectedCredentialsChange}
                                 allLabel={t('usage_stats.filter_all')}
                                 fullWidth={false}
@@ -295,12 +308,12 @@ export function FilterBar({
                             />
                         </div>
                     )}
-                    {apiKeyOptions.length > 0 && selectedApiKeys && onSelectedApiKeysChange && (
+                    {apiKeys.length > 0 && selectedApiKeys && onSelectedApiKeysChange && (
                         <div className={styles.filterItem}>
                             <span className={styles.filterLabel}>{t('usage_stats.filter_api_key')}</span>
                             <MultiSelect
                                 values={selectedApiKeys}
-                                options={apiKeyOptions}
+                                options={apiKeys}
                                 onChange={onSelectedApiKeysChange}
                                 allLabel={t('usage_stats.filter_all')}
                                 fullWidth={false}

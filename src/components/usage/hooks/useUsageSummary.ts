@@ -1,5 +1,5 @@
 import { usageApi, type UsageSummary } from '@/services/api/usage'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 
 type Granularity = 'hourly' | 'daily'
 
@@ -17,6 +17,10 @@ interface UsageSummaryParams {
 function summaryTimeKey(value: string | undefined): string | number {
     if (!value) {
         return ''
+    }
+    // Retain sub-millisecond bounds when deciding whether the live window can reuse these totals.
+    if (/\.\d{3}\d*[1-9]/.test(value)) {
+        return value
     }
     const timestamp = new Date(value).getTime()
     return Number.isFinite(timestamp) ? timestamp : value
@@ -46,6 +50,30 @@ interface UseUsageSummaryReturn {
 interface UseUsageSummaryOptions {
     enabled?: boolean
     refreshToken?: number
+}
+
+export function useUsageReload(
+    enabled: boolean,
+    refreshToken: number | undefined,
+    reload: () => Promise<unknown>,
+    inflightRef: RefObject<AbortController | null>
+) {
+    useEffect(() => {
+        if (!enabled) {
+            return undefined
+        }
+        let cancelled = false
+        queueMicrotask(() => {
+            if (!cancelled) {
+                void reload()
+            }
+        })
+        return () => {
+            cancelled = true
+            inflightRef.current?.abort()
+            inflightRef.current = null
+        }
+    }, [enabled, refreshToken, reload, inflightRef])
 }
 
 export function useUsageSummary(params?: UsageSummaryParams, options?: UseUsageSummaryOptions): UseUsageSummaryReturn {
@@ -109,22 +137,7 @@ export function useUsageSummary(params?: UsageSummaryParams, options?: UseUsageS
         [enabled, params]
     )
 
-    useEffect(() => {
-        if (!enabled) {
-            return undefined
-        }
-        let cancelled = false
-        queueMicrotask(() => {
-            if (!cancelled) {
-                void reload()
-            }
-        })
-        return () => {
-            cancelled = true
-            inflightRef.current?.abort()
-            inflightRef.current = null
-        }
-    }, [enabled, refreshToken, reload])
+    useUsageReload(enabled, refreshToken, reload, inflightRef)
 
     return { summary, loading, error, resolved, reload }
 }

@@ -26,6 +26,7 @@ import { lockScroll, unlockScroll } from '@/components/ui/scrollLock'
 import { Select } from '@/components/ui/Select'
 import { Tabs } from '@/components/ui/Tabs'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
+import { RequestDiagnosisDetails } from '@/components/usage/RequestEventsDetailsCardDiagnosis'
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
 import { useLocalStorage } from '@/hooks/useLocalStorage'
 import { usePageViewport } from '@/hooks/usePagination'
@@ -62,7 +63,7 @@ import {
     type PersistedLogFilters,
     STATUS_GROUPS,
 } from './hooks/logTypes'
-import type { RouteDecisionCooldown, RouteDecisionQuotaStatus } from './hooks/routeDecisionTrace'
+import type { RouteDecisionCooldown, RouteDecisionQuotaStatus, RouteStep } from './hooks/routeDecisionTrace'
 import { matchesLogFilters, searchLogLines, useLogFilters } from './hooks/useLogFilters'
 import { isTraceableRequestPath, useTraceResolver } from './hooks/useTraceResolver'
 import styles from './LogsPage.module.scss'
@@ -74,6 +75,7 @@ const FAST_CATCH_UP_MS = 1000
 const INITIAL_RETRY_MS = 8000
 const MAX_RETRY_MS = 60000
 const DEFAULT_LOG_PAGE_SIZE = 50
+const TOOLBAR_ICON_SIZE = 16
 const ERROR_LOG_PREVIEW_LINES = 500
 const LONG_PRESS_MS = 650
 const LONG_PRESS_MOVE_THRESHOLD = 10
@@ -179,14 +181,12 @@ const overlapLineLimit = (buffer: string[], requestAfter: number | string | unde
         const lineSeconds = lineTimestampSeconds(buffer[index])
         if (lineSeconds === null) {
             ++pendingContinuations
-            continue
-        }
-        if (lineSeconds > after) {
+        } else if (lineSeconds > after) {
             count += pendingContinuations + 1
             pendingContinuations = 0
-            continue
+        } else {
+            return count
         }
-        break
     }
     return count
 }
@@ -194,14 +194,11 @@ const overlapLineLimit = (buffer: string[], requestAfter: number | string | unde
 const dropOverlappingLogLines = (buffer: string[], lines: string[], maxOverlap: number): string[] => {
     const overlap = Math.min(buffer.length, lines.length, maxOverlap)
     for (let size = overlap; size > 0; --size) {
-        let matched = true
-        for (let index = 0; index < size; ++index) {
-            if (buffer[buffer.length - size + index] !== lines[index]) {
-                matched = false
-                break
-            }
+        let index = 0
+        while (index < size && buffer[buffer.length - size + index] === lines[index]) {
+            ++index
         }
-        if (matched) {
+        if (index === size) {
             return lines.slice(size)
         }
     }
@@ -337,7 +334,9 @@ export function LogsPage() {
         requestLogDownloading,
     })
     const routeDecisionTrace = trace.routeDecisionTrace
-    const routeDecision = routeDecisionTrace.decision
+    const [selectedStep, setSelectedStep] = useState<RouteStep | null>(null)
+    const chosenStep = selectedStep && routeDecisionTrace.steps.includes(selectedStep) ? selectedStep : null
+    const routeDecision = chosenStep?.decision ?? routeDecisionTrace.decision
     const routeBackendNotProvidedLabel = t('logs.trace_route_backend_not_provided')
     const routeRequestLogStateLabel = useMemo(() => {
         switch (routeDecisionTrace.requestLogState) {
@@ -360,28 +359,14 @@ export function LogsPage() {
         }
     }, [routeDecisionTrace.requestLogState, t])
     const routeDecisionStatusLabel = useMemo(() => {
-        switch (routeDecisionTrace.status) {
-            case 'loading':
-                return t('logs.trace_route_loading')
-            case 'pending':
-                return t('logs.trace_route_pending')
-            case 'lifecycle':
-                return routeRequestLogStateLabel
-            case 'missing_request_id':
-                return t('logs.trace_route_missing_request_id')
-            case 'not_found':
-                return t('logs.trace_route_not_found')
-            case 'not_recorded':
-                return t('logs.trace_route_not_recorded')
-            case 'truncated':
-                return t('logs.trace_route_truncated')
-            case 'invalid':
-                return t('logs.trace_route_invalid')
-            case 'unavailable':
-                return t('logs.trace_route_unavailable')
-            default:
-                return ''
+        const status = routeDecisionTrace.status
+        if (status === 'idle' || status === 'ready') {
+            return ''
         }
+        if (status === 'lifecycle') {
+            return routeRequestLogStateLabel
+        }
+        return t(`logs.trace_route_${status}`)
     }, [routeDecisionTrace.status, routeRequestLogStateLabel, t])
     let routeCandidateScopeLabel = ''
     if (routeDecision) {
@@ -917,12 +902,11 @@ export function LogsPage() {
 
         const unsubscribeAuth = useAuthStore.subscribe((next, previous) => {
             const nextAuthGeneration = apiClient.getAuthGeneration()
-            if (
-                nextAuthGeneration === observedAuthGeneration &&
+            const sameConnection =
                 next.apiBase === previous.apiBase &&
                 next.connectionStatus === previous.connectionStatus &&
                 next.isAuthenticated === previous.isAuthenticated
-            ) {
+            if (nextAuthGeneration === observedAuthGeneration && sameConnection) {
                 return
             }
             observedAuthGeneration = nextAuthGeneration
@@ -967,13 +951,8 @@ export function LogsPage() {
     }, [activeTab, connectionStatus, apiBase, requestLogEnabled, authGeneration])
 
     useEffect(() => {
-        if (
-            !autoRefresh ||
-            refreshInterval <= 0 ||
-            connectionStatus !== 'connected' ||
-            activeTab !== 'logs' ||
-            pageLayerStatus !== 'current'
-        ) {
+        const active = pageLayerStatus === 'current' && activeTab === 'logs' && connectionStatus === 'connected'
+        if (!active || !autoRefresh || refreshInterval <= 0) {
             return
         }
         const id = window.setInterval(() => {
@@ -1163,7 +1142,8 @@ export function LogsPage() {
         })
     }, [logPage, logPageSize, logScrollerRef, logState.bufferStart, reversedParsedLines, showRawLogs, wrapLogs])
 
-    const logSheetStatus: DataStatusValue = loading ? 'loading' : totalFilteredLines > 0 ? 'ready' : 'empty'
+    const logSheetContent = totalFilteredLines > 0 ? 'ready' : 'empty'
+    const logSheetStatus: DataStatusValue = loading ? 'loading' : logSheetContent
     const logSheetEmptyText = logState.buffer.length > 0 ? t('logs.search_empty_title') : t('logs.empty_title')
     const logSheetEmptyHint = logState.buffer.length > 0 ? t('logs.search_empty_desc') : t('logs.empty_desc')
     const logColumns = useMemo<SheetColumn<ParsedLogLine & { id: number }>[]>(
@@ -1287,7 +1267,7 @@ export function LogsPage() {
                         )}
                         {redactedMessage && <span className={styles.messageText}>{redactedMessage}</span>}
                         {redactedSource && <span className={styles.source}>{redactedSource}</span>}
-                        {!redactedPath && !redactedMessage && !redactedSource && emptyCell}
+                        {!(redactedPath || redactedMessage || redactedSource) && emptyCell}
                     </td>
                     <td className={styles.statusCell}>
                         <div className={styles.resultSummary}>
@@ -1569,6 +1549,21 @@ export function LogsPage() {
         }
     }, [activeTab, logPanelFullscreen, pageLayerStatus])
 
+    const readStatus = () => {
+        if (error) {
+            return t('logs.read_failed')
+        }
+        if (loading) {
+            return t('logs.loading')
+        }
+        if (catchingUp) {
+            return t(autoRefresh ? 'logs.catching_up' : 'logs.more_logs')
+        }
+        return t(autoRefresh ? 'logs.reading_continuously' : 'logs.reading_paused')
+    }
+    const noTraceMatches = !trace.traceLoading && !trace.traceError && trace.traceCandidates.length === 0
+    const sheetRows = showRawLogs ? [] : pagedParsed
+
     return (
         <div className={styles.container}>
             <h1 className={styles.pageTitle}>{t('logs.title')}</h1>
@@ -1625,10 +1620,10 @@ export function LogsPage() {
                                                 title={t('logs.search_clear', { defaultValue: 'Clear search' })}
                                                 aria-label={t('logs.search_clear', { defaultValue: 'Clear search' })}
                                             >
-                                                <IconX size={16} />
+                                                <IconX size={TOOLBAR_ICON_SIZE} />
                                             </button>
                                         ) : (
-                                            <IconSearch size={16} className={styles.searchIcon} />
+                                            <IconSearch size={TOOLBAR_ICON_SIZE} className={styles.searchIcon} />
                                         )
                                     }
                                 />
@@ -1650,7 +1645,7 @@ export function LogsPage() {
                                     }
                                 >
                                     <span className={styles.filterPanelButtonContent}>
-                                        <IconSlidersHorizontal size={16} />
+                                        <IconSlidersHorizontal size={TOOLBAR_ICON_SIZE} />
                                         <span>{t('logs.filter_panel_title')}</span>
                                         {structuredFilterCount > 0 && (
                                             <span className={styles.filterPanelCount}>
@@ -1658,9 +1653,9 @@ export function LogsPage() {
                                             </span>
                                         )}
                                         {structuredFiltersExpanded ? (
-                                            <IconChevronUp size={16} />
+                                            <IconChevronUp size={TOOLBAR_ICON_SIZE} />
                                         ) : (
-                                            <IconChevronDown size={16} />
+                                            <IconChevronDown size={TOOLBAR_ICON_SIZE} />
                                         )}
                                     </span>
                                 </Button>
@@ -1736,30 +1731,29 @@ export function LogsPage() {
                                     <div className={styles.filterChipGroup}>
                                         <span className={styles.filterChipLabel}>{t('logs.filter_path')}</span>
                                         <div className={styles.filterChipList}>
-                                            {filters.pathOptions.length === 0 ? (
+                                            {filters.pathOptions.length === 0 && (
                                                 <span className={styles.filterChipHint}>
                                                     {t('logs.filter_path_empty')}
                                                 </span>
-                                            ) : (
-                                                filters.pathOptions.map(({ path, count }) => {
-                                                    const active = filters.pathFilters.includes(path)
-                                                    const redactedPath = redactSensitiveText(path)
-                                                    return (
-                                                        <button
-                                                            key={path}
-                                                            type="button"
-                                                            className={`${styles.filterChip} ${
-                                                                active ? styles.filterChipActive : ''
-                                                            }`}
-                                                            onClick={() => filters.togglePathFilter(path)}
-                                                            aria-pressed={active}
-                                                            title={redactedPath}
-                                                        >
-                                                            {redactedPath} ({count})
-                                                        </button>
-                                                    )
-                                                })
                                             )}
+                                            {filters.pathOptions.map(({ path, count }) => {
+                                                const active = filters.pathFilters.includes(path)
+                                                const redactedPath = redactSensitiveText(path)
+                                                return (
+                                                    <button
+                                                        key={path}
+                                                        type="button"
+                                                        className={`${styles.filterChip} ${
+                                                            active ? styles.filterChipActive : ''
+                                                        }`}
+                                                        onClick={() => filters.togglePathFilter(path)}
+                                                        aria-pressed={active}
+                                                        title={redactedPath}
+                                                    >
+                                                        {redactedPath} ({count})
+                                                    </button>
+                                                )
+                                            })}
                                         </div>
                                     </div>
 
@@ -1779,7 +1773,7 @@ export function LogsPage() {
                                 onChange={setHideManagementLogs}
                                 label={
                                     <span className={styles.switchLabel}>
-                                        <IconEyeOff size={16} />
+                                        <IconEyeOff size={TOOLBAR_ICON_SIZE} />
                                         {t('logs.hide_management_logs', { prefix: MANAGEMENT_API_PREFIX })}
                                     </span>
                                 }
@@ -1823,7 +1817,7 @@ export function LogsPage() {
                                         className={styles.actionButton}
                                     >
                                         <span className={styles.buttonContent}>
-                                            <IconRefreshCw size={16} />
+                                            <IconRefreshCw size={TOOLBAR_ICON_SIZE} />
                                             {t('logs.refresh_button')}
                                         </span>
                                     </Button>
@@ -1834,7 +1828,7 @@ export function LogsPage() {
                                             disabled={disableControls}
                                             label={
                                                 <span className={styles.switchLabel}>
-                                                    <IconTimer size={16} />
+                                                    <IconTimer size={TOOLBAR_ICON_SIZE} />
                                                     {t('logs.refresh_interval')}
                                                 </span>
                                             }
@@ -1853,15 +1847,13 @@ export function LogsPage() {
                                     <Button
                                         variant={requestLogEnabled ? 'primary' : 'secondary'}
                                         size="sm"
-                                        onClick={() => {
-                                            void toggleRequestLog(!requestLogEnabled)
-                                        }}
+                                        onClick={() => toggleRequestLog(!requestLogEnabled)}
                                         disabled={disableControls || requestLogDownloading || requestLogUpdating}
                                         loading={requestLogUpdating}
                                         className={styles.actionButton}
                                     >
                                         <span className={styles.buttonContent}>
-                                            <IconCode size={16} />
+                                            <IconCode size={TOOLBAR_ICON_SIZE} />
                                             {requestLogEnabled
                                                 ? t('logs.request_log_disable_button', { defaultValue: '关闭请求日志' })
                                                 : t('logs.request_log_enable_button', { defaultValue: '开启请求日志' })}
@@ -1875,7 +1867,7 @@ export function LogsPage() {
                                         className={styles.actionButton}
                                     >
                                         <span className={styles.buttonContent}>
-                                            <IconDownload size={16} />
+                                            <IconDownload size={TOOLBAR_ICON_SIZE} />
                                             {t('logs.download_button')}
                                         </span>
                                     </Button>
@@ -1892,9 +1884,9 @@ export function LogsPage() {
                                     >
                                         <span className={styles.buttonContent}>
                                             {logPanelFullscreen ? (
-                                                <IconMinimize2 size={16} />
+                                                <IconMinimize2 size={TOOLBAR_ICON_SIZE} />
                                             ) : (
-                                                <IconMaximize2 size={16} />
+                                                <IconMaximize2 size={TOOLBAR_ICON_SIZE} />
                                             )}
                                             {logPanelFullscreen
                                                 ? t('logs.fullscreen_exit')
@@ -1910,7 +1902,7 @@ export function LogsPage() {
                                         className={styles.actionButton}
                                     >
                                         <span className={styles.buttonContent}>
-                                            <IconTrash2 size={16} />
+                                            <IconTrash2 size={TOOLBAR_ICON_SIZE} />
                                             {t('logs.clear_button', { defaultValue: 'Clear application logs' })}
                                         </span>
                                     </Button>
@@ -1944,13 +1936,7 @@ export function LogsPage() {
                                         </span>
                                     )}
                                     <span className={styles.logReadStatus} role="status">
-                                        {error
-                                            ? t('logs.read_failed')
-                                            : loading
-                                              ? t('logs.loading')
-                                              : catchingUp
-                                                ? t(autoRefresh ? 'logs.catching_up' : 'logs.more_logs')
-                                                : t(autoRefresh ? 'logs.reading_continuously' : 'logs.reading_paused')}
+                                        {readStatus()}
                                     </span>
                                     {lastUpdated !== null && (
                                         <span className={styles.logReadStatus}>
@@ -2008,7 +1994,7 @@ export function LogsPage() {
                                             onClick={() => setLogPanelFullscreen(false)}
                                         >
                                             <span className={styles.buttonContent}>
-                                                <IconMinimize2 size={16} />
+                                                <IconMinimize2 size={TOOLBAR_ICON_SIZE} />
                                                 {t('logs.fullscreen_exit')}
                                             </span>
                                         </Button>
@@ -2044,7 +2030,7 @@ export function LogsPage() {
                                     </pre>
                                 ) : (
                                     <Sheet
-                                        rows={showRawLogs ? [] : pagedParsed}
+                                        rows={sheetRows}
                                         columns={logColumns}
                                         rowKey={line => String(line.id)}
                                         status={logSheetStatus}
@@ -2234,7 +2220,48 @@ export function LogsPage() {
                         <div className={styles.traceCandidatesHeader}>
                             <h3 className={styles.traceSectionTitle}>{t('logs.trace_route_decision_title')}</h3>
                         </div>
-                        {routeDecisionTrace.status === 'ready' && routeDecision ? (
+                        {routeDecisionTrace.steps.length > 0 && (
+                            <ol className={styles.routeSteps}>
+                                {routeDecisionTrace.steps.map((step, index) => {
+                                    const label = [
+                                        step.attempt ? `${t('logs.trace_route_attempt')} ${step.attempt}` : '',
+                                        t(step.label),
+                                        step.provider,
+                                        step.model,
+                                        step.status ? `HTTP ${step.status}` : '',
+                                        step.wait === null
+                                            ? ''
+                                            : t('diagnosis_tools.wait', {
+                                                  duration: formatTraceDuration(
+                                                      step.wait,
+                                                      i18n.language,
+                                                      notRecordedLabel
+                                                  ),
+                                              }),
+                                        step.notSent ? t('diagnosis_tools.not_dispatched') : '',
+                                        step.outcomeUnknown ? t('diagnosis_tools.unknown') : '',
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' · ')
+                                    return (
+                                        <li key={index}>
+                                            {step.decision ? (
+                                                <button
+                                                    type="button"
+                                                    aria-pressed={routeDecision === step.decision}
+                                                    onClick={() => setSelectedStep(step)}
+                                                >
+                                                    {label}
+                                                </button>
+                                            ) : (
+                                                label
+                                            )}
+                                        </li>
+                                    )
+                                })}
+                            </ol>
+                        )}
+                        {routeDecision && (
                             <>
                                 {routeDecision.candidateScope === 'selected_only' && (
                                     <div className={styles.traceNotice}>
@@ -2283,7 +2310,8 @@ export function LogsPage() {
                                     <div className={styles.traceInfoItem}>
                                         <span className={styles.traceInfoLabel}>{t('logs.trace_route_attempt')}</span>
                                         <span className={styles.traceInfoValue}>
-                                            {routeDecisionTrace.attempt ?? notRecordedLabel}
+                                            {(chosenStep ? chosenStep.attempt : routeDecisionTrace.attempt) ??
+                                                notRecordedLabel}
                                         </span>
                                     </div>
                                     <div className={styles.traceInfoItem}>
@@ -2563,7 +2591,8 @@ export function LogsPage() {
                                     })}
                                 </div>
                             </>
-                        ) : routeDecisionTrace.status !== 'idle' ? (
+                        )}
+                        {!routeDecision && routeDecisionTrace.status !== 'idle' && (
                             <div className={styles.traceNotice}>
                                 <span>{routeDecisionStatusLabel}</span>
                                 {routeRequestLogStateLabel &&
@@ -2574,16 +2603,14 @@ export function LogsPage() {
                                     <span> · {redactSensitiveText(routeDecisionTrace.message)}</span>
                                 )}
                             </div>
-                        ) : null}
+                        )}
 
                         <div className={styles.traceCandidatesHeader}>
                             <h3 className={styles.traceSectionTitle}>{t('logs.trace_candidates_title')}</h3>
                             <Button
                                 variant="secondary"
                                 size="sm"
-                                onClick={() => {
-                                    void trace.refreshTraceUsageDetails().catch(() => {})
-                                }}
+                                onClick={trace.refreshTraceUsageDetails}
                                 loading={trace.traceLoading}
                                 disabled={requestLogDownloading}
                             >
@@ -2615,9 +2642,7 @@ export function LogsPage() {
                                     })}
                                 </div>
                             )}
-                        {!trace.traceLoading && !trace.traceError && trace.traceCandidates.length === 0 && (
-                            <div className="hint">{t('logs.trace_no_match')}</div>
-                        )}
+                        {noTraceMatches && <div className="hint">{t('logs.trace_no_match')}</div>}
                         {trace.traceCandidates.length > 0 && (
                             <div className={styles.traceCandidates}>
                                 {trace.traceCandidates.map(candidate => {
@@ -2636,7 +2661,14 @@ export function LogsPage() {
 
                                     const reasoningTokens = maxTraceTokenValue(tokens?.reasoning_tokens)
 
-                                    const { cachedTokens, cacheHitTokens } = resolveUsageTokenMetrics(tokens)
+                                    const metrics = resolveUsageTokenMetrics(tokens)
+                                    const legacyMissing =
+                                        detail.cache_read_reported == null &&
+                                        Boolean(detail.diagnosis) &&
+                                        !metrics.cacheReadTokens
+                                    const readMissing = detail.cache_read_reported === false || legacyMissing
+                                    const cachedTokens = readMissing ? null : metrics.cachedTokens
+                                    const cacheHitTokens = readMissing ? null : metrics.cacheHitTokens
 
                                     const thinking =
                                         detail.thinking ??
@@ -2646,16 +2678,26 @@ export function LogsPage() {
                                         ? formatThinkingLabel(thinking, i18n.language)
                                         : notRecordedLabel
 
-                                    const completedLabel =
-                                        typeof detail.completed === 'boolean'
-                                            ? detail.completed
-                                                ? t('usage_stats.request_events_completed', {
-                                                      defaultValue: 'Completed',
-                                                  })
-                                                : t('usage_stats.request_events_incomplete', {
-                                                      defaultValue: 'Incomplete',
-                                                  })
-                                            : notRecordedLabel
+                                    let completedLabel = notRecordedLabel
+                                    if (typeof detail.completed === 'boolean') {
+                                        completedLabel = detail.completed
+                                            ? t('usage_stats.request_events_completed', { defaultValue: 'Completed' })
+                                            : t('usage_stats.request_events_incomplete', { defaultValue: 'Incomplete' })
+                                    }
+                                    let matchLabel: string
+                                    if (candidate.requestIdMatched) {
+                                        matchLabel = t('logs.trace_request_id_matched', {
+                                            defaultValue: 'Exact request ID',
+                                        })
+                                    } else if (candidate.modelMatched) {
+                                        matchLabel = t('logs.trace_nearby_model', {
+                                            defaultValue: 'Candidate · model and time',
+                                        })
+                                    } else {
+                                        matchLabel = t('logs.trace_nearby_time', {
+                                            defaultValue: 'Candidate · time only',
+                                        })
+                                    }
                                     return (
                                         <div
                                             key={[
@@ -2667,19 +2709,7 @@ export function LogsPage() {
                                             className={styles.traceCandidate}
                                         >
                                             <div className={styles.traceCandidateHeader}>
-                                                <span className={styles.traceModelBadge}>
-                                                    {candidate.requestIdMatched
-                                                        ? t('logs.trace_request_id_matched', {
-                                                              defaultValue: 'Exact request ID',
-                                                          })
-                                                        : candidate.modelMatched
-                                                          ? t('logs.trace_nearby_model', {
-                                                                defaultValue: 'Candidate · model and time',
-                                                            })
-                                                          : t('logs.trace_nearby_time', {
-                                                                defaultValue: 'Candidate · time only',
-                                                            })}
-                                                </span>
+                                                <span className={styles.traceModelBadge}>{matchLabel}</span>
                                                 {candidate.timeDeltaMs !== null && (
                                                     <span className={styles.traceDelta}>
                                                         {t('logs.trace_delta_seconds', {
@@ -2688,6 +2718,19 @@ export function LogsPage() {
                                                     </span>
                                                 )}
                                             </div>
+                                            {detail.diagnosis && (
+                                                <RequestDiagnosisDetails
+                                                    diagnosis={detail.diagnosis}
+                                                    failed={detail.failed}
+                                                    lang={i18n.language}
+                                                    t={t}
+                                                />
+                                            )}
+                                            {!detail.diagnosis && detail.failed && (
+                                                <div className={styles.traceNotice}>
+                                                    {t('diagnosis_tools.unknown_failure')}
+                                                </div>
+                                            )}
                                             <div className={styles.traceCandidateGrid}>
                                                 <div className={styles.traceInfoItem}>
                                                     <span className={styles.traceInfoLabel}>
@@ -2929,7 +2972,7 @@ export function LogsPage() {
                 {errorLogViewer.status === 'error' && (
                     <div className="error-box" role="alert">
                         {errorLogViewer.message}{' '}
-                        <Button variant="secondary" size="sm" onClick={() => void previewErrorLog(errorLogViewer.item)}>
+                        <Button variant="secondary" size="sm" onClick={() => previewErrorLog(errorLogViewer.item)}>
                             {t('common.retry')}
                         </Button>
                     </div>

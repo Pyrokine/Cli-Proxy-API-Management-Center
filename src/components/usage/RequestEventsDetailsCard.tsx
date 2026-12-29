@@ -8,6 +8,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { Select } from '@/components/ui/Select'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { useDebounce } from '@/hooks/useDebounce'
+import { useLocalStorage } from '@/hooks/useLocalStorage'
 import { usePageViewport } from '@/hooks/usePagination'
 import { authFilesApi } from '@/services/api/authFiles'
 import { apiClient } from '@/services/api/client'
@@ -51,6 +52,8 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useUsageBackupPassword } from './hooks/useUsageBackupPassword'
 import styles from './RequestEventsDetailsCard.module.scss'
+import { RequestDiagnosisDetails } from './RequestEventsDetailsCardDiagnosis'
+import { diagnosisSummary, generationSpeed } from './RequestEventsDetailsCardMetrics'
 import {
     createUsageEventExport,
     MAX_USAGE_EVENT_EXPORT_EVENTS,
@@ -116,6 +119,7 @@ const USAGE_EVENT_CSV_HEADER = [
     'pricing_receipt',
     'raw_api_key',
     'import_data',
+    'diagnosis',
 ]
 
 function formatRequestThinkingLabel(
@@ -138,6 +142,9 @@ type RequestEventRow = ReturnType<typeof readRequestEventFields> & {
     detailsId: string
     timestampMs: number
     timestampLabel: string
+    lang: string
+    diagnosisLabel: string
+    generationSpeedLabel: string
     responseUrlLabel: string
     responseUrlSourceLabel: string
     upstreamNextHopLabel: string
@@ -376,12 +383,14 @@ function formatTokenValue(value: number | null, lang: string, missingText: strin
 }
 
 function formatEventCost(value: number, lang: string, currency = 'USD'): string {
+    const cent = 0.01
+    const subCent = value > 0 && value < cent
     try {
         return new Intl.NumberFormat(lang, {
             style: 'currency',
             currency,
             minimumFractionDigits: 2,
-            maximumFractionDigits: value > 0 && value < 0.01 ? 6 : 4,
+            maximumFractionDigits: subCent ? 6 : 4,
         }).format(value)
     } catch {
         return `${currency} ${new Intl.NumberFormat(lang, { maximumFractionDigits: 6 }).format(value)}`
@@ -752,11 +761,21 @@ function RequestObservationDetails({
                 [t('usage_stats.request_events_recorded_latency'), row.latencyLabel],
                 [t('usage_stats.request_events_ttfb'), row.timeToFirstByteLabel],
                 [t('usage_stats.request_events_throughput'), row.throughputLabel],
+                [t('diagnosis_tools.generation_speed'), row.generationSpeedLabel],
             ],
         },
     ]
     return (
         <div className={styles.requestObservationDetails}>
+            {row.diagnosis ? (
+                <RequestDiagnosisDetails diagnosis={row.diagnosis} failed={row.failed} lang={row.lang} t={t} />
+            ) : null}
+            {!row.diagnosis && row.failed && (
+                <section className={styles.requestDiagnosis}>
+                    <h3>{t('diagnosis_tools.title')}</h3>
+                    {t('diagnosis_tools.unknown_failure')}
+                </section>
+            )}
             {groups.map(({ title, fields }) => (
                 <section key={title}>
                     <h3>{title}</h3>
@@ -831,10 +850,13 @@ function readRequestEventFields(
     const totalDurationMs = numberFromValue(event.total_duration_ms)
     const tokenMetrics = resolveUsageTokenMetrics(event.tokens)
     const { inputTokens, outputTokens, reasoningTokens, totalTokens } = tokenMetrics
-    const cacheHitTokens = event.cache_read_reported === false ? null : tokenMetrics.cacheHitTokens
+    const legacyReadMissing = event.cache_read_reported == null && !!event.diagnosis && !tokenMetrics.cacheReadTokens
+    const readMissing = event.cache_read_reported === false || legacyReadMissing
+    const cacheHitTokens = readMissing ? null : tokenMetrics.cacheHitTokens
 
     return {
         timestamp: event.timestamp,
+        diagnosis: event.diagnosis,
         model: event.model || '-',
         clientModel: event.client_model?.trim() || '',
         upstreamUrl: sanitizeUpstreamUrl(event.upstream_url),
@@ -877,11 +899,8 @@ function readRequestEventFields(
         inputTokens,
         outputTokens,
         reasoningTokens,
-        cachedTokens:
-            event.cache_read_reported === false || event.cache_write_reported === false
-                ? null
-                : tokenMetrics.cachedTokens,
-        cacheReadTokens: event.cache_read_reported === false ? null : tokenMetrics.cacheReadTokens,
+        cachedTokens: readMissing || event.cache_write_reported === false ? null : tokenMetrics.cachedTokens,
+        cacheReadTokens: readMissing ? null : tokenMetrics.cacheReadTokens,
         cacheWriteTokens: event.cache_write_reported === false ? null : tokenMetrics.cacheWriteTokens,
         totalTokens,
         cost: nonNegativeNumber(event.cost) ?? 0,
@@ -928,7 +947,7 @@ function eventToRow(
         : undefined
 
     let cachedTokensLabel: string
-    if (event.cache_read_reported === false) {
+    if (event.cache_read_reported === false || (event.diagnosis && row.cacheReadTokens === null)) {
         cachedTokensLabel = t('usage_stats.request_events_cache_not_reported')
     } else if (event.cache_write_reported === false) {
         cachedTokensLabel = t('usage_stats.request_events_cache_write_not_reported')
@@ -936,6 +955,7 @@ function eventToRow(
         cachedTokensLabel = formatTokenValue(row.cachedTokens, lang, notRecordedLabel)
     }
     const pricedCost = event.cost_status === 'unpriced' ? null : cost
+    const missingDiagnosis = row.failed ? t('diagnosis_tools.unknown_failure') : ''
 
     return {
         ...row,
@@ -943,6 +963,13 @@ function eventToRow(
         detailsId: `usage-request-details-${index}`,
         timestampMs: Number.isNaN(timestampMs) ? 0 : timestampMs,
         timestampLabel: date ? formatDateTime(date, lang) : event.timestamp || '-',
+        lang,
+        diagnosisLabel: row.diagnosis ? diagnosisSummary(row.diagnosis, row.failed, lang, t) : missingDiagnosis,
+        generationSpeedLabel: formatThroughput(
+            row.diagnosis ? generationSpeed(row.diagnosis, row.outputTokens) : null,
+            lang,
+            notRecordedLabel
+        ),
         responseUrlLabel: row.responseUrl || (responseUrlStatusKey ? t(responseUrlStatusKey) : notRecordedLabel),
         responseUrlSourceLabel: responseUrlSourceKey ? t(responseUrlSourceKey) : notRecordedLabel,
         upstreamNextHopLabel:
@@ -982,11 +1009,16 @@ function eventToRow(
                 : formatTokenValue(row.cacheWriteTokens, lang, notRecordedLabel),
         totalTokensLabel: formatTokenValue(row.totalTokens, lang, notRecordedLabel),
         costLabel:
-            event.cost_status === 'unpriced'
-                ? t('usage_stats.request_events_pricing_unpriced')
-                : formatEventCost(cost, lang),
-        costReason: formatPricingReason(event.cost_reason, t),
-        pricingReceiptTitle: pricingReceipt ? formatPricingReceiptTitle(pricingReceipt, pricedCost, lang, t) : '',
+            row.diagnosis?.not_dispatched === true
+                ? t('diagnosis_tools.no_charge')
+                : event.cost_status === 'unpriced'
+                  ? t('usage_stats.request_events_pricing_unpriced')
+                  : formatEventCost(cost, lang),
+        costReason: row.diagnosis?.not_dispatched ? '' : formatPricingReason(event.cost_reason, t),
+        pricingReceiptTitle:
+            pricingReceipt && !row.diagnosis?.not_dispatched
+                ? formatPricingReceiptTitle(pricingReceipt, pricedCost, lang, t)
+                : '',
     }
 }
 
@@ -1118,6 +1150,9 @@ export function RequestEventsDetailsCard({
     const modelAliasLookup = useMemo(() => buildModelAliasLookup(oauthModelAlias), [oauthModelAlias])
 
     useEffect(() => {
+        if (!enabled) {
+            return undefined
+        }
         let cancelled = false
         authFilesApi
             .getOauthModelAlias()
@@ -1136,7 +1171,7 @@ export function RequestEventsDetailsCard({
         return () => {
             cancelled = true
         }
-    }, [t])
+    }, [enabled, t])
 
     // Reset page when filters change
     const pageResetSignature = JSON.stringify([
@@ -1366,14 +1401,9 @@ export function RequestEventsDetailsCard({
     const exportFilterMatchesResults = searchInput.trim() === searchQuery.trim()
     const canExport = hasExportableRows && exportFilterMatchesResults && exportingFormat === null
 
-    const hasActiveFilters =
-        statusFilter !== STATUS_ALL ||
-        Boolean(speedFilters?.length) ||
-        Boolean(requestedSpeedFilters?.length) ||
-        searchInput.trim() !== '' ||
-        topModels.length > 0 ||
-        topCredentials.length > 0 ||
-        topApiKeys.length > 0
+    const hasSpeedFilters = Boolean(speedFilters?.length || requestedSpeedFilters?.length)
+    const hasSelection = topModels.length > 0 || topCredentials.length > 0 || topApiKeys.length > 0
+    const hasActiveFilters = statusFilter !== STATUS_ALL || hasSpeedFilters || searchInput.trim() !== '' || hasSelection
 
     const handleClearFilters = () => {
         if (onClearFilters) {
@@ -1506,6 +1536,7 @@ export function RequestEventsDetailsCard({
                             event.pricing_receipt ? JSON.stringify(event.pricing_receipt) : '',
                             event.raw_api_key ?? '',
                             event.import_data ?? '',
+                            event.diagnosis ? JSON.stringify(event.diagnosis) : '',
                         ]
                             .map(encodeCsv)
                             .join(',')
@@ -1718,11 +1749,13 @@ export function RequestEventsDetailsCard({
             }
             const key = requestLogKey(row.requestId, row.requestLogHomeIp)
             const stateLabel = requestLogStateLabel(row.requestLogState, t)
+            const available = row.requestLogState === 'available'
             return (
                 <div className={styles.requestLogActions}>
                     <span className={styles.requestEventsRequestId}>{row.requestId}</span>
-                    {row.requestLogState === 'available' ? (
-                        <div className={styles.requestLogButtonRow}>
+                    <div className={styles.requestLogButtonRow}>
+                        {!available && <span className={styles.requestEventsLogDisabled}>{stateLabel}</span>}
+                        {(available || row.requestLogState === 'pending') && (
                             <Button
                                 variant="secondary"
                                 size="sm"
@@ -1731,6 +1764,8 @@ export function RequestEventsDetailsCard({
                             >
                                 {t('usage_stats.request_events_log_preview')}
                             </Button>
+                        )}
+                        {available && (
                             <Button
                                 variant="ghost"
                                 size="sm"
@@ -1739,22 +1774,8 @@ export function RequestEventsDetailsCard({
                             >
                                 {t('common.download')}
                             </Button>
-                        </div>
-                    ) : (
-                        <div className={styles.requestLogButtonRow}>
-                            <span className={styles.requestEventsLogDisabled}>{stateLabel}</span>
-                            {row.requestLogState === 'pending' && (
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    loading={requestLogPreviewing.has(key)}
-                                    onClick={() => void previewRequestLog(row.requestId, row.requestLogHomeIp, row)}
-                                >
-                                    {t('usage_stats.request_events_log_preview')}
-                                </Button>
-                            )}
-                        </div>
-                    )}
+                        )}
+                    </div>
                 </div>
             )
         },
@@ -1769,199 +1790,229 @@ export function RequestEventsDetailsCard({
         ]
     )
 
+    const [columnPreference, setColumnPreference] = useLocalStorage<string[]>('usage.requestEvents.hiddenColumns', [])
+    const optionalColumns = [
+        ['timestamp', t('usage_stats.request_events_timestamp')],
+        ['identity', t('usage_stats.request_events_identity')],
+        ['tokens', t('usage_stats.request_events_usage_cost')],
+    ] as const
+    const hiddenColumns = useMemo(
+        () =>
+            Array.isArray(columnPreference)
+                ? columnPreference.filter(key => ['timestamp', 'identity', 'tokens'].includes(key))
+                : [],
+        [columnPreference]
+    )
     const requestEventColumns = useMemo<SheetColumn<RequestEventRow>[]>(
-        () => [
-            {
-                key: 'timestamp',
-                header: renderSortableHeader('timestampMs', t('usage_stats.request_events_timestamp')),
-                headerClassName: `${styles.sortableHeader} ${styles.requestEventsTimestamp}`,
-                className: styles.requestEventsTimestamp,
-                cell: row => <time dateTime={row.timestamp}>{row.timestampLabel}</time>,
-            },
-            {
-                key: 'model',
-                header: renderSortableHeader('model', t('usage_stats.request_events_request_summary')),
-                headerClassName: `${styles.sortableHeader} ${styles.requestEventsModelCell}`,
-                className: styles.requestEventsModelCell,
-                cell: row => {
-                    const requestModes = [
-                        ['usage_stats.request_events_requested_tier', row.requestServiceTier, true],
-                        ['usage_stats.request_events_requested_speed', row.requestSpeed, false],
-                        [
-                            'usage_stats.request_events_sent_tier',
-                            row.sentServiceTier === row.requestServiceTier ? '' : row.sentServiceTier,
-                            true,
-                        ],
-                    ] as const
-                    return (
-                        <div className={styles.requestEventsSummaryStack}>
-                            <div className={styles.requestEventsModelPrimary}>{row.model}</div>
-                            {row.clientModel && row.clientModel !== row.model && (
-                                <div className={styles.requestEventsSubline}>
-                                    {t('usage_stats.request_events_client_model')}: {row.clientModel}
-                                </div>
-                            )}
-                            <div className={styles.requestEventsSubline}>
-                                {t('usage_stats.request_events_thinking_column')}: {row.thinkingLabel}
-                            </div>
-                            <div className={styles.requestEventsResultLine}>
-                                {requestModes.map(([label, value, serviceTier]) => {
-                                    if (!value) {
-                                        return null
-                                    }
-                                    const speed = requestSpeedFromValue(normalizeSpeedValue(value), serviceTier)
-                                    return (
-                                        <span className={styles.requestEventsSubline} key={label}>
-                                            {t(label)}: {t(`usage_stats.request_events_speed_${speed}`)}
+        () =>
+            (
+                [
+                    {
+                        key: 'timestamp',
+                        header: renderSortableHeader('timestampMs', t('usage_stats.request_events_timestamp')),
+                        headerClassName: `${styles.sortableHeader} ${styles.requestEventsTimestamp}`,
+                        className: styles.requestEventsTimestamp,
+                        cell: row => <time dateTime={row.timestamp}>{row.timestampLabel}</time>,
+                    },
+                    {
+                        key: 'model',
+                        header: renderSortableHeader('model', t('usage_stats.request_events_request_summary')),
+                        headerClassName: `${styles.sortableHeader} ${styles.requestEventsModelCell}`,
+                        className: styles.requestEventsModelCell,
+                        cell: row => {
+                            const requestModes = [
+                                ['usage_stats.request_events_requested_tier', row.requestServiceTier, true],
+                                ['usage_stats.request_events_requested_speed', row.requestSpeed, false],
+                                [
+                                    'usage_stats.request_events_sent_tier',
+                                    row.sentServiceTier === row.requestServiceTier ? '' : row.sentServiceTier,
+                                    true,
+                                ],
+                            ] as const
+                            return (
+                                <div className={styles.requestEventsSummaryStack}>
+                                    <div className={styles.requestEventsModelPrimary}>{row.model}</div>
+                                    <time className={styles.mobileTimestamp} dateTime={row.timestamp}>
+                                        {row.timestampLabel}
+                                    </time>
+                                    {row.clientModel && row.clientModel !== row.model && (
+                                        <div className={styles.requestEventsSubline}>
+                                            {t('usage_stats.request_events_client_model')}: {row.clientModel}
+                                        </div>
+                                    )}
+                                    <div className={styles.requestEventsSubline}>
+                                        {t('usage_stats.request_events_thinking_column')}: {row.thinkingLabel}
+                                    </div>
+                                    <div className={styles.requestEventsResultLine}>
+                                        {requestModes.map(([label, value, serviceTier]) => {
+                                            if (!value) {
+                                                return null
+                                            }
+                                            const speed = requestSpeedFromValue(normalizeSpeedValue(value), serviceTier)
+                                            return (
+                                                <span className={styles.requestEventsSubline} key={label}>
+                                                    {t(label)}: {t(`usage_stats.request_events_speed_${speed}`)}
+                                                </span>
+                                            )
+                                        })}
+                                        <span className={styles.requestEventsSubline} title={row.speedSourceLabel}>
+                                            {t('usage_stats.request_events_upstream_mode')}: {row.speedLabel}
                                         </span>
-                                    )
-                                })}
-                                <span className={styles.requestEventsSubline} title={row.speedSourceLabel}>
-                                    {t('usage_stats.request_events_upstream_mode')}: {row.speedLabel}
-                                </span>
-                            </div>
-                            {row.upstreamUrl && (
-                                <div className={styles.requestEventsSubline}>
-                                    {t('usage_stats.request_events_upstream_url')}: {new URL(row.upstreamUrl).host}
+                                    </div>
+                                    {row.upstreamUrl && (
+                                        <div className={styles.requestEventsSubline}>
+                                            {t('usage_stats.request_events_upstream_url')}:{' '}
+                                            {new URL(row.upstreamUrl).host}
+                                        </div>
+                                    )}
+                                    {row.responseUrl && row.responseUrl !== row.upstreamUrl && (
+                                        <div className={styles.requestEventsSubline}>
+                                            {t('usage_stats.request_events_redirect_target')}:{' '}
+                                            {new URL(row.responseUrl).host}
+                                        </div>
+                                    )}
+                                    {row.upstreamModel && row.upstreamModel !== row.model && (
+                                        <div className={styles.requestEventsSubline}>
+                                            {t('usage_stats.request_events_upstream_model')}: {row.upstreamModel}
+                                        </div>
+                                    )}
+                                    {row.responseModel && row.responseModel !== (row.upstreamModel || row.model) && (
+                                        <div className={styles.requestEventsSubline}>
+                                            {t('usage_stats.request_events_response_model')}: {row.responseModel}
+                                        </div>
+                                    )}
                                 </div>
-                            )}
-                            {row.responseUrl && row.responseUrl !== row.upstreamUrl && (
-                                <div className={styles.requestEventsSubline}>
-                                    {t('usage_stats.request_events_redirect_target')}: {new URL(row.responseUrl).host}
+                            )
+                        },
+                    },
+                    {
+                        key: 'identity',
+                        header: `${identityLabel} / ${apiKeyLabel}`,
+                        headerClassName: styles.requestEventsCallerCell,
+                        className: styles.requestEventsCallerCell,
+                        cell: row => (
+                            <div className={styles.requestEventsIdentityStack}>
+                                <div className={styles.requestEventsIdentityLine}>
+                                    {row.sourceType && (
+                                        <span className={styles.requestEventsProviderChip}>{row.sourceType}</span>
+                                    )}
+                                    <span className={styles.requestEventsSourceText}>{row.user}</span>
                                 </div>
-                            )}
-                            {row.upstreamModel && row.upstreamModel !== row.model && (
-                                <div className={styles.requestEventsSubline}>
-                                    {t('usage_stats.request_events_upstream_model')}: {row.upstreamModel}
+                                <div className={styles.requestEventsApiKeyLine}>
+                                    <span className={styles.requestEventsApiKeyLabel}>{apiKeyLabel}</span>
+                                    <span className={styles.requestEventsApiKeyValue}>{row.apiKeyMasked}</span>
                                 </div>
-                            )}
-                            {row.responseModel && row.responseModel !== (row.upstreamModel || row.model) && (
-                                <div className={styles.requestEventsSubline}>
-                                    {t('usage_stats.request_events_response_model')}: {row.responseModel}
+                            </div>
+                        ),
+                    },
+                    {
+                        key: 'result',
+                        header: t('usage_stats.request_events_result_duration'),
+                        headerClassName: styles.requestEventsResultCell,
+                        className: styles.requestEventsResultCell,
+                        cell: row => {
+                            const completionKey = row.completed
+                                ? 'usage_stats.request_events_completed'
+                                : 'usage_stats.request_events_incomplete'
+                            const completion = row.completed === null ? notRecordedLabel : t(completionKey)
+                            let duration = notRecordedLabel
+                            if (row.totalDurationMs !== null) {
+                                const label = t('usage_stats.request_events_total_duration')
+                                duration = `${label}: ${row.totalDurationLabel}`
+                            } else if (row.latencyMs !== null) {
+                                duration = `${t('usage_stats.request_events_recorded_latency')}: ${row.latencyLabel}`
+                            }
+                            return (
+                                <div className={styles.requestEventsSummaryStack}>
+                                    <div className={styles.requestEventsResultLine}>
+                                        <span
+                                            className={
+                                                row.failed
+                                                    ? styles.requestEventsResultFailed
+                                                    : styles.requestEventsResultSuccess
+                                            }
+                                        >
+                                            {row.failed ? t('stats.failure') : t('stats.success')}
+                                        </span>
+                                        <span className={styles.requestEventsSubline}>{completion}</span>
+                                    </div>
+                                    {row.diagnosisLabel && (
+                                        <div className={styles.diagnosisSummary}>{row.diagnosisLabel}</div>
+                                    )}
+                                    <div className={styles.requestEventsSubline}>{duration}</div>
+                                    <div className={styles.requestEventsSubline}>
+                                        {t('usage_stats.request_events_ttfb')}: {row.timeToFirstByteLabel}
+                                    </div>
+                                    <div className={styles.requestEventsSubline}>
+                                        {t('usage_stats.request_events_throughput')}: {row.throughputLabel}
+                                    </div>
+                                    {row.diagnosis && row.generationSpeedLabel !== notRecordedLabel && (
+                                        <div className={styles.requestEventsSubline}>
+                                            {t('diagnosis_tools.generation_speed')}: {row.generationSpeedLabel}
+                                        </div>
+                                    )}
                                 </div>
-                            )}
-                        </div>
-                    )
-                },
-            },
-            {
-                key: 'identity',
-                header: `${identityLabel} / ${apiKeyLabel}`,
-                headerClassName: styles.requestEventsCallerCell,
-                className: styles.requestEventsCallerCell,
-                cell: row => (
-                    <div className={styles.requestEventsIdentityStack}>
-                        <div className={styles.requestEventsIdentityLine}>
-                            {row.sourceType && (
-                                <span className={styles.requestEventsProviderChip}>{row.sourceType}</span>
-                            )}
-                            <span className={styles.requestEventsSourceText}>{row.user}</span>
-                        </div>
-                        <div className={styles.requestEventsApiKeyLine}>
-                            <span className={styles.requestEventsApiKeyLabel}>{apiKeyLabel}</span>
-                            <span className={styles.requestEventsApiKeyValue}>{row.apiKeyMasked}</span>
-                        </div>
-                    </div>
-                ),
-            },
-            {
-                key: 'result',
-                header: t('usage_stats.request_events_result_duration'),
-                headerClassName: styles.requestEventsResultCell,
-                className: styles.requestEventsResultCell,
-                cell: row => {
-                    const completionKey = row.completed
-                        ? 'usage_stats.request_events_completed'
-                        : 'usage_stats.request_events_incomplete'
-                    const completion = row.completed === null ? notRecordedLabel : t(completionKey)
-                    let duration = notRecordedLabel
-                    if (row.totalDurationMs !== null) {
-                        duration = `${t('usage_stats.request_events_total_duration')}: ${row.totalDurationLabel}`
-                    } else if (row.latencyMs !== null) {
-                        duration = `${t('usage_stats.request_events_recorded_latency')}: ${row.latencyLabel}`
-                    }
-                    return (
-                        <div className={styles.requestEventsSummaryStack}>
-                            <div className={styles.requestEventsResultLine}>
-                                <span
-                                    className={
-                                        row.failed
-                                            ? styles.requestEventsResultFailed
-                                            : styles.requestEventsResultSuccess
-                                    }
-                                >
-                                    {row.failed ? t('stats.failure') : t('stats.success')}
-                                </span>
-                                <span className={styles.requestEventsSubline}>{completion}</span>
+                            )
+                        },
+                    },
+                    {
+                        key: 'tokens',
+                        header: renderSortableHeader('totalTokens', t('usage_stats.request_events_usage_cost')),
+                        headerClassName: `${styles.sortableHeader} ${styles.requestEventsTokenCell}`,
+                        className: styles.requestEventsTokenCell,
+                        cell: row => (
+                            <div className={styles.requestEventsSummaryStack}>
+                                <div className={styles.requestEventsResultLine}>
+                                    <span className={styles.requestEventsMetricPrimary}>{row.costLabel}</span>
+                                </div>
+                                {row.failed && row.totalTokens === 0 ? (
+                                    <span className={styles.requestEventsNoUsage}>{renderFailedNoUsage(t)}</span>
+                                ) : (
+                                    <span className={styles.requestEventsMetricPrimary}>
+                                        {t('usage_stats.total_tokens')}: {row.totalTokensLabel}
+                                    </span>
+                                )}
+                                <div className={styles.requestEventsSubline}>
+                                    {t('usage_stats.request_events_input_short')}: {row.inputTokensLabel}
+                                    {' · '}
+                                    {t('usage_stats.request_events_output_short')}: {row.outputTokensLabel}
+                                    {' · '}
+                                    {t('usage_stats.request_events_reasoning_short')}: {row.reasoningTokensLabel}
+                                </div>
+                                <div className={styles.requestEventsSubline}>
+                                    {t('usage_stats.request_events_cache_read_short')}: {row.cacheReadTokensLabel}
+                                    {' · '}
+                                    {t('usage_stats.request_events_cache_write_short')}: {row.cacheWriteTokensLabel}
+                                </div>
+                                <div className={styles.requestEventsSubline}>
+                                    {t('usage_stats.request_events_cache_hit_rate')}: {row.cacheHitRateLabel}
+                                </div>
                             </div>
-                            <div className={styles.requestEventsSubline}>{duration}</div>
-                            <div className={styles.requestEventsSubline}>
-                                {t('usage_stats.request_events_ttfb')}: {row.timeToFirstByteLabel}
-                            </div>
-                            <div className={styles.requestEventsSubline}>
-                                {t('usage_stats.request_events_throughput')}: {row.throughputLabel}
-                            </div>
-                        </div>
-                    )
-                },
-            },
-            {
-                key: 'tokens',
-                header: renderSortableHeader('totalTokens', t('usage_stats.request_events_usage_cost')),
-                headerClassName: `${styles.sortableHeader} ${styles.requestEventsTokenCell}`,
-                className: styles.requestEventsTokenCell,
-                cell: row => (
-                    <div className={styles.requestEventsSummaryStack}>
-                        <div className={styles.requestEventsResultLine}>
-                            <span className={styles.requestEventsMetricPrimary}>{row.costLabel}</span>
-                        </div>
-                        {row.failed && row.totalTokens === 0 ? (
-                            <span className={styles.requestEventsNoUsage}>{renderFailedNoUsage(t)}</span>
-                        ) : (
-                            <span className={styles.requestEventsMetricPrimary}>
-                                {t('usage_stats.total_tokens')}: {row.totalTokensLabel}
-                            </span>
-                        )}
-                        <div className={styles.requestEventsSubline}>
-                            {t('usage_stats.request_events_input_short')}: {row.inputTokensLabel}
-                            {' · '}
-                            {t('usage_stats.request_events_output_short')}: {row.outputTokensLabel}
-                            {' · '}
-                            {t('usage_stats.request_events_reasoning_short')}: {row.reasoningTokensLabel}
-                        </div>
-                        <div className={styles.requestEventsSubline}>
-                            {t('usage_stats.request_events_cache_read_short')}: {row.cacheReadTokensLabel}
-                            {' · '}
-                            {t('usage_stats.request_events_cache_write_short')}: {row.cacheWriteTokensLabel}
-                        </div>
-                        <div className={styles.requestEventsSubline}>
-                            {t('usage_stats.request_events_cache_hit_rate')}: {row.cacheHitRateLabel}
-                        </div>
-                    </div>
-                ),
-            },
-            {
-                key: 'details',
-                header: t('usage_stats.request_events_observation_details'),
-                headerClassName: styles.requestEventsDetailsCell,
-                className: styles.requestEventsDetailsCell,
-                cell: row => (
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-expanded={requestDetails?.id === row.id}
-                        aria-controls={row.detailsId}
-                        aria-label={`${t('usage_stats.request_events_observation_details')} · ${
-                            row.model
-                        } · ${row.timestampLabel}`}
-                        onClick={() => setRequestDetails(current => (current?.id === row.id ? null : row))}
-                    >
-                        {t(requestDetails?.id === row.id ? 'common.collapse' : 'common.expand')}
-                    </Button>
-                ),
-            },
-        ],
-        [apiKeyLabel, identityLabel, notRecordedLabel, renderSortableHeader, requestDetails, t]
+                        ),
+                    },
+                    {
+                        key: 'details',
+                        header: t('usage_stats.request_events_observation_details'),
+                        headerClassName: styles.requestEventsDetailsCell,
+                        className: styles.requestEventsDetailsCell,
+                        cell: row => (
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-expanded={requestDetails?.id === row.id}
+                                aria-controls={row.detailsId}
+                                aria-label={`${t('usage_stats.request_events_observation_details')} · ${
+                                    row.model
+                                } · ${row.timestampLabel}`}
+                                onClick={() => setRequestDetails(current => (current?.id === row.id ? null : row))}
+                            >
+                                {t(requestDetails?.id === row.id ? 'common.collapse' : 'common.expand')}
+                            </Button>
+                        ),
+                    },
+                ] satisfies SheetColumn<RequestEventRow>[]
+            ).filter(column => !hiddenColumns.includes(column.key)),
+        [apiKeyLabel, hiddenColumns, identityLabel, notRecordedLabel, renderSortableHeader, requestDetails, t]
     )
 
     const renderRequestEventRow = useCallback(
@@ -2054,12 +2105,42 @@ export function RequestEventsDetailsCard({
                         onChange={e => setSearchInput(e.target.value)}
                     />
                 </div>
+                <details className={styles.columnChooser}>
+                    <summary>{t('diagnosis_tools.columns')}</summary>
+                    <div>
+                        {optionalColumns.map(([key, label]) => (
+                            <label key={key}>
+                                <input
+                                    type="checkbox"
+                                    checked={!hiddenColumns.includes(key)}
+                                    onChange={event => {
+                                        setColumnPreference(
+                                            event.target.checked
+                                                ? hiddenColumns.filter(value => value !== key)
+                                                : [...hiddenColumns, key]
+                                        )
+                                    }}
+                                />
+                                {label}
+                            </label>
+                        ))}
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={!hiddenColumns.length}
+                            onClick={() => setColumnPreference([])}
+                        >
+                            {t('diagnosis_tools.restore')}
+                        </Button>
+                    </div>
+                </details>
             </div>
 
             <div className={styles.requestEventsGuide}>
                 <details>
                     <summary>{t('usage_stats.request_events_field_guide_title')}</summary>
                     <p>{t('usage_stats.request_events_metric_guide')}</p>
+                    <p>{t('diagnosis_tools.metrics')}</p>
                     <p>{t('usage_stats.request_events_speed_hint')}</p>
                     <p>{t('usage_stats.request_events_cost_guide')}</p>
                 </details>
@@ -2081,8 +2162,16 @@ export function RequestEventsDetailsCard({
 
             {isLoading && rows.length === 0 ? (
                 <div className={styles.hint}>{t('common.loading')}</div>
-            ) : !isLoading && fetchError && rows.length === 0 ? (
-                <EmptyState title={t('usage_stats.request_events_error_title', '加载失败')} description={fetchError} />
+            ) : fetchError && rows.length === 0 ? (
+                <EmptyState
+                    title={t('usage_stats.request_events_error_title', '加载失败')}
+                    description={fetchError}
+                    action={
+                        <Button variant="secondary" size="sm" onClick={() => setPageRetry(prev => prev + 1)}>
+                            {t('common.retry')}
+                        </Button>
+                    }
+                />
             ) : totalCount === 0 ? (
                 <EmptyState
                     title={t(
@@ -2164,7 +2253,10 @@ export function RequestEventsDetailsCard({
                                     'Could not load page {{requested}}; ' +
                                     'showing the last loaded results (page {{shown}})',
                             })}
-                            : {fetchError}
+                            : {fetchError}{' '}
+                            <Button variant="secondary" size="sm" onClick={() => setPageRetry(prev => prev + 1)}>
+                                {t('common.retry')}
+                            </Button>
                         </div>
                     )}
                 </div>
@@ -2269,10 +2361,9 @@ export function RequestEventsDetailsCard({
                     </div>
                 )}
                 {requestLogPreview &&
-                requestLogPreviewing.has(requestLogKey(requestLogPreview.id, requestLogPreview.homeIp)) &&
-                !requestLogPreview.content ? (
-                    <div className={styles.hint}>{t('common.loading')}</div>
-                ) : requestLogPreview?.content ? (
+                    requestLogPreviewing.has(requestLogKey(requestLogPreview.id, requestLogPreview.homeIp)) &&
+                    !requestLogPreview.content && <div className={styles.hint}>{t('common.loading')}</div>}
+                {requestLogPreview?.content && (
                     <>
                         <div className={styles.requestLogPreviewMeta}>
                             <span>
@@ -2291,7 +2382,7 @@ export function RequestEventsDetailsCard({
                         </div>
                         <pre className={styles.requestLogPreview}>{requestLogPreview.content}</pre>
                     </>
-                ) : null}
+                )}
             </Modal>
         </Card>
     )

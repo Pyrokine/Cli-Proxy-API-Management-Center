@@ -1,5 +1,5 @@
 import { CardSkeleton } from '@/components/common/CardSkeleton'
-import type { UsagePerformance } from '@/services/api/usage'
+import type { PerformanceMetric, UsagePerformance } from '@/services/api/usage'
 import { useThemeStore } from '@/stores/useThemeStore'
 import { useTimezoneStore } from '@/stores/useTimezoneStore'
 import { type ChartDimension, formatCompactNumber, type TrendGroup, trendGroupColors } from '@/utils/usage'
@@ -16,11 +16,9 @@ import { Line } from 'react-chartjs-2'
 import { useTranslation } from 'react-i18next'
 import styles from './PerformanceTrends.module.scss'
 
-type PerformanceMetricKey = 'throughput' | 'ttft' | 'duration'
+const PERFORMANCE_METRICS: PerformanceMetric[] = ['throughput', 'ttft', 'duration']
 
-const PERFORMANCE_METRICS: PerformanceMetricKey[] = ['throughput', 'ttft', 'duration']
-
-const METRIC_ACCENTS: Record<PerformanceMetricKey, { border: string; soft: string; titleKey: string; unit: string }> = {
+const METRIC_ACCENTS: Record<PerformanceMetric, { border: string; soft: string; titleKey: string; unit: string }> = {
     throughput: {
         border: '#00836b',
         soft: 'rgba(0, 131, 107, 0.14)',
@@ -50,6 +48,7 @@ interface PerformanceTrendsProps {
     error?: string
     liveLoading?: boolean
     liveError?: string
+    onRetry?: () => void
     granularity?: 'hourly' | 'daily'
     chartDimension?: ChartDimension
     selectedGroups?: readonly TrendGroup[]
@@ -70,6 +69,7 @@ export function PerformanceTrends({
     error,
     liveLoading = false,
     liveError,
+    onRetry,
     granularity,
     chartDimension = 'total',
     selectedGroups,
@@ -95,7 +95,7 @@ export function PerformanceTrends({
     const hasSamples = series.some(data => data.sampleCount > 0)
     const period = (performance?.period?.granularity ?? granularity ?? 'hourly') === 'daily' ? 'day' : 'hour'
 
-    const buildOptions = (metric: PerformanceMetricKey, data: PerformanceSeries): ChartOptions<'line'> => {
+    const buildOptions = (metric: PerformanceMetric, data: PerformanceSeries): ChartOptions<'line'> => {
         const accent = METRIC_ACCENTS[metric]
         const base = buildChartOptions({
             period,
@@ -161,6 +161,18 @@ export function PerformanceTrends({
                 <div className={styles.message} role="alert">
                     {t('usage_stats.unified_latest_label')}: {liveError}
                     {livePerformance && <> · {t('usage_stats.previous_results_shown')}</>}
+                </div>
+            )}
+            {onRetry && (error || liveError) && (
+                <div>
+                    <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={onRetry}
+                        disabled={loading || liveLoading}
+                    >
+                        {t('common.retry')}
+                    </button>
                 </div>
             )}
             {((loading && performance) || liveLoading) && (

@@ -30,7 +30,8 @@ import { I18nextProvider } from 'react-i18next'
 import { Link, MemoryRouter } from 'react-router'
 import { compile } from 'sass'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { elements } from './reactElements'
+import { jsxAttribute, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const eventFile = 'components/usage/RequestEventsDetailsCard.tsx'
 const modelFile = 'components/ui/ModelInputList.tsx'
@@ -56,16 +57,6 @@ async function locale(language: (typeof languages)[number]) {
         },
     })
     return instance
-}
-
-function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
-    if (Array.isArray(node)) {
-        return node.flatMap(elements)
-    }
-    if (!React.isValidElement<Record<string, unknown>>(node)) {
-        return []
-    }
-    return [node, ...elements(node.props.children as ReactNode)]
 }
 
 function eventCard(
@@ -123,6 +114,9 @@ function eventCard(
             pageSize: 50,
             setPage: noop,
             setPageSize: noop,
+            optionalColumns: [],
+            hiddenColumns: [],
+            setColumnPreference: noop,
             requestEventColumns: [
                 {
                     key: 'name',
@@ -352,11 +346,7 @@ describe('usage visible consumers: R-457 R-643', () => {
             const selectPage = () => {
                 sourceExpression<(next: number) => void>(
                     eventFile,
-                    node =>
-                        ts.isArrowFunction(node) &&
-                        ts.isJsxExpression(node.parent) &&
-                        ts.isJsxAttribute(node.parent.parent) &&
-                        node.parent.parent.name.getText() === 'onPageChange',
+                    node => ts.isArrowFunction(node) && jsxAttribute(node)?.name.getText() === 'onPageChange',
                     {
                         page: params.page,
                         eventsData: events(),
@@ -435,11 +425,7 @@ describe('usage visible consumers: R-457 R-643', () => {
     test('credential statistics show the summary refresh state while raw usage is idle', () => {
         const usageLoading = sourceExpression<boolean>(
             'pages/UsagePage.tsx',
-            (node, tree) =>
-                ts.isBinaryExpression(node) &&
-                ts.isJsxExpression(node.parent) &&
-                ts.isJsxAttribute(node.parent.parent) &&
-                node.parent.parent.name.getText(tree) === 'usageLoading',
+            (node, tree) => ts.isBinaryExpression(node) && jsxAttribute(node)?.name.getText(tree) === 'usageLoading',
             {
                 loading: false,
                 rangeResolutionLoading: false,
@@ -462,6 +448,7 @@ describe('usage visible consumers: R-457 R-643', () => {
             {
                 React,
                 CredentialStatsCard,
+                onOpenFailures: undefined,
                 usage: null,
                 usageLoading,
                 loading: true,

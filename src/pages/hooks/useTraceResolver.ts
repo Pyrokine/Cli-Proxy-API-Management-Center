@@ -23,8 +23,10 @@ import {
     type RouteDecisionTraceState,
 } from './routeDecisionTrace'
 
+type TraceDetail = UsageDetailWithEndpoint & Pick<UsageEvent, 'diagnosis' | 'cache_read_reported'>
+
 type TraceCandidate = {
-    detail: UsageDetailWithEndpoint
+    detail: TraceDetail
     modelMatched: boolean
     requestIdMatched: boolean
     timeDeltaMs: number | null
@@ -81,7 +83,7 @@ const buildEndpointLabel = (line: ParsedLogLine, logPath: string): string => {
     return logPath || line.method || '-'
 }
 
-const eventToTraceDetail = (event: UsageEvent, line: ParsedLogLine, logPath: string): UsageDetailWithEndpoint => {
+const eventToTraceDetail = (event: UsageEvent, line: ParsedLogLine, logPath: string): TraceDetail => {
     const timestampMs = parseLogTimestamp(event.timestamp)
     return {
         timestamp: event.timestamp,
@@ -91,7 +93,9 @@ const eventToTraceDetail = (event: UsageEvent, line: ParsedLogLine, logPath: str
         latency_ms: event.latency_ms,
         time_to_first_byte_ms: event.time_to_first_byte_ms,
         total_duration_ms: event.total_duration_ms,
-        completed: event.completed,
+        completed: event.metadata_recorded === true ? event.completed : null,
+        diagnosis: event.diagnosis,
+        cache_read_reported: event.cache_read_reported,
         metadata_recorded: event.metadata_recorded,
         reasoning_effort: event.reasoning_effort,
         thinking: event.thinking,
@@ -117,6 +121,7 @@ async function lookupTraceEvents(
         page: 1,
         sort: 'timestamp',
         order: 'desc' as const,
+        view: 'compact' as const,
     }
     let exactLookupUnavailable = false
     if (requestId) {
@@ -130,6 +135,18 @@ async function lookupTraceEvents(
             return { events: matches, exactLookupUnavailable: false }
         }
         exactLookupUnavailable = exact.request_id_filter !== requestId
+        if (!exactLookupUnavailable) {
+            const earlier = await usageApi.getEvents({
+                ...rangeParams,
+                from: new Date(0).toISOString(),
+                page_size: TRACE_MAX_CANDIDATES,
+                request_id: requestId,
+            })
+            const longRequests = earlier.events.filter(event => event.request_id === requestId)
+            if (longRequests.length || !isCurrent()) {
+                return { events: longRequests, exactLookupUnavailable }
+            }
+        }
     }
     const nearby = await usageApi.getEvents({ ...rangeParams, page_size: TRACE_EVENT_PAGE_SIZE })
     return { events: nearby.events, exactLookupUnavailable }
@@ -191,7 +208,7 @@ export function useTraceResolver(options: UseTraceResolverOptions): UseTraceReso
     const { t } = useTranslation()
 
     const [traceLogLine, setTraceLogLine] = useState<ParsedLogLine | null>(null)
-    const [traceUsageDetails, setTraceUsageDetails] = useState<UsageDetailWithEndpoint[]>([])
+    const [traceUsageDetails, setTraceUsageDetails] = useState<TraceDetail[]>([])
     const [traceAuthFileMap, setTraceAuthFileMap] = useState<Map<string, CredentialInfo>>(new Map())
     const [traceLoading, setTraceLoading] = useState(false)
     const [traceError, setTraceError] = useState('')
@@ -230,11 +247,15 @@ export function useTraceResolver(options: UseTraceResolverOptions): UseTraceReso
             const currentRequestId = traceRequestIdRef.current + 1
             traceRequestIdRef.current = currentRequestId
             const authGeneration = apiClient.getAuthGeneration()
-            const requestIsCurrent = () =>
-                traceRequestIdRef.current === currentRequestId &&
-                apiClient.getAuthGeneration() === authGeneration &&
-                latestTraceScopeKeyRef.current === traceScopeKey &&
-                traceScopeKeyRef.current === traceScopeKey
+            const requestIsCurrent = () => {
+                const currentScope =
+                    latestTraceScopeKeyRef.current === traceScopeKey && traceScopeKeyRef.current === traceScopeKey
+                return (
+                    currentScope &&
+                    traceRequestIdRef.current === currentRequestId &&
+                    apiClient.getAuthGeneration() === authGeneration
+                )
+            }
             const logTimestampMs = line.timestamp ? parseLogTimestamp(line.timestamp) : Number.NaN
             const requestId = line.requestId?.trim() ?? ''
             const now = Date.now()
@@ -246,81 +267,93 @@ export function useTraceResolver(options: UseTraceResolverOptions): UseTraceReso
             setTraceError('')
             setRouteDecisionTrace(createRouteDecisionTraceState(requestId ? 'loading' : 'missing_request_id'))
 
-            if (requestId) {
-                void logsApi
-                    .previewRequestLogById(requestId, TRACE_REQUEST_LOG_LINES, requestHomeIp || undefined)
-                    .then(preview => {
-                        if (requestIsCurrent()) {
-                            const resolvedHomeIp = preview.requestLogHomeIp.trim()
-                            if (resolvedHomeIp) {
-                                traceRequestHomeIpRef.current = resolvedHomeIp
-                                setRequestLogHomeIp(resolvedHomeIp)
+            try {
+                if (requestId) {
+                    void logsApi
+                        .previewRequestLogById(requestId, TRACE_REQUEST_LOG_LINES, requestHomeIp || undefined)
+                        .then(preview => {
+                            if (requestIsCurrent()) {
+                                const resolvedHomeIp = preview.requestLogHomeIp.trim()
+                                if (resolvedHomeIp) {
+                                    traceRequestHomeIpRef.current = resolvedHomeIp
+                                    setRequestLogHomeIp(resolvedHomeIp)
+                                }
+                                setRouteDecisionTrace(requestLogPreviewState(preview))
                             }
-                            setRouteDecisionTrace(requestLogPreviewState(preview))
-                        }
-                    })
-                    .catch((err: unknown) => {
-                        if (requestIsCurrent()) {
-                            setRouteDecisionTrace(requestLogFailureState(err))
-                        }
-                    })
-            }
-
-            // Wait for both reads together to keep them concurrent.
-            // noinspection ES6MissingAwait
-            const [eventsResult, authResult] = await Promise.allSettled([
-                Number.isNaN(logTimestampMs) ? null : lookupTraceEvents(logTimestampMs, requestId, requestIsCurrent),
-                authFresh ? null : authFilesApi.list(),
-            ] as const)
-
-            if (!requestIsCurrent()) {
-                return
-            }
-
-            if (Number.isNaN(logTimestampMs)) {
-                setTraceUsageDetails([])
-                setTraceError(
-                    t('logs.trace_timestamp_required', { defaultValue: '日志时间缺失，不能安全匹配 usage 事件' })
-                )
-            } else if (eventsResult.status === 'fulfilled' && eventsResult.value) {
-                setTraceUsageDetails(eventsResult.value.events.map(event => eventToTraceDetail(event, line, logPath)))
-                setTraceExactLookupUnavailable(eventsResult.value.exactLookupUnavailable)
-            } else if (eventsResult.status === 'rejected') {
-                setTraceError(getErrorMessage(eventsResult.reason) || t('logs.trace_usage_load_error'))
-            }
-
-            if (authResult.status === 'fulfilled' && authResult.value !== null) {
-                const files = Array.isArray(authResult.value)
-                    ? authResult.value
-                    : (authResult.value as { files?: AuthFileItem[] })?.files
-                if (Array.isArray(files)) {
-                    const map = new Map<string, CredentialInfo>()
-                    files.forEach(file => {
-                        const key = normalizeAuthIndex(file['auth_index'] ?? file.authIndex)
-                        if (!key) {
-                            return
-                        }
-                        map.set(key, {
-                            name: file.name || key,
-                            type: (file.type || file.provider || '').toString(),
                         })
-                    })
-                    setTraceAuthFileMap(map)
-                    traceAuthLoadedAtRef.current = Date.now()
+                        .catch((err: unknown) => {
+                            if (requestIsCurrent()) {
+                                setRouteDecisionTrace(requestLogFailureState(err))
+                            }
+                        })
+                }
+
+                // Wait for both reads together to keep them concurrent.
+                // noinspection ES6MissingAwait
+                const [eventsResult, authResult] = await Promise.allSettled([
+                    Number.isNaN(logTimestampMs)
+                        ? null
+                        : lookupTraceEvents(logTimestampMs, requestId, requestIsCurrent),
+                    authFresh ? null : authFilesApi.list(),
+                ] as const)
+
+                if (!requestIsCurrent()) {
+                    return
+                }
+
+                if (Number.isNaN(logTimestampMs)) {
+                    setTraceUsageDetails([])
+                    setTraceError(
+                        t('logs.trace_timestamp_required', { defaultValue: '日志时间缺失，不能安全匹配 usage 事件' })
+                    )
+                } else if (eventsResult.status === 'fulfilled' && eventsResult.value) {
+                    setTraceUsageDetails(
+                        eventsResult.value.events.map(event => eventToTraceDetail(event, line, logPath))
+                    )
+                    setTraceExactLookupUnavailable(eventsResult.value.exactLookupUnavailable)
+                } else if (eventsResult.status === 'rejected') {
+                    setTraceError(getErrorMessage(eventsResult.reason) || t('logs.trace_usage_load_error'))
+                }
+
+                if (authResult.status === 'fulfilled' && authResult.value !== null) {
+                    const files = Array.isArray(authResult.value)
+                        ? authResult.value
+                        : (authResult.value as { files?: AuthFileItem[] })?.files
+                    if (Array.isArray(files)) {
+                        const map = new Map<string, CredentialInfo>()
+                        files.forEach(file => {
+                            const key = normalizeAuthIndex(file['auth_index'] ?? file.authIndex)
+                            if (!key) {
+                                return
+                            }
+                            map.set(key, {
+                                name: file.name || key,
+                                type: (file.type || file.provider || '').toString(),
+                            })
+                        })
+                        setTraceAuthFileMap(map)
+                        traceAuthLoadedAtRef.current = Date.now()
+                    }
+                } else if (authResult.status === 'rejected') {
+                    console.warn('Could not refresh credential names for request details')
+                }
+            } catch {
+                if (requestIsCurrent()) {
+                    setTraceError(t('logs.trace_usage_load_error'))
+                }
+            } finally {
+                if (requestIsCurrent()) {
+                    setTraceLoading(false)
                 }
             }
-            setTraceLoading(false)
         },
         [t, traceScopeKey]
     )
 
-    const loadTraceUsageDetails = useCallback(async () => {
-        await loadTraceUsageDetailsInternal(traceLogLine)
-    }, [loadTraceUsageDetailsInternal, traceLogLine])
-
-    const refreshTraceUsageDetails = useCallback(async () => {
-        await loadTraceUsageDetailsInternal(traceLogLine)
-    }, [loadTraceUsageDetailsInternal, traceLogLine])
+    const refreshTraceUsageDetails = useCallback(
+        () => loadTraceUsageDetailsInternal(traceLogLine),
+        [loadTraceUsageDetailsInternal, traceLogLine]
+    )
 
     useEffect(() => {
         ++traceRequestIdRef.current
@@ -355,8 +388,8 @@ export function useTraceResolver(options: UseTraceResolverOptions): UseTraceReso
         const matchesModel = (detail: UsageDetailWithEndpoint) =>
             Boolean(logModel && detail.__modelName?.toLowerCase() === logModel)
         const modelMatched = traceUsageDetails.filter(matchesModel)
-        const source =
-            requestMatched.length > 0 ? requestMatched : modelMatched.length > 0 ? modelMatched : traceUsageDetails
+        const nearby = modelMatched.length > 0 ? modelMatched : traceUsageDetails
+        const source = requestMatched.length > 0 ? requestMatched : nearby
 
         return source
             .map(detail => {
@@ -374,6 +407,9 @@ export function useTraceResolver(options: UseTraceResolverOptions): UseTraceReso
             .sort((a, b) => {
                 if (a.requestIdMatched !== b.requestIdMatched) {
                     return a.requestIdMatched ? -1 : 1
+                }
+                if (a.requestIdMatched && b.requestIdMatched) {
+                    return a.detail.__timestampMs - b.detail.__timestampMs
                 }
                 const aDelta = a.timeDeltaMs ?? Number.MAX_SAFE_INTEGER
                 const bDelta = b.timeDeltaMs ?? Number.MAX_SAFE_INTEGER
@@ -433,7 +469,7 @@ export function useTraceResolver(options: UseTraceResolverOptions): UseTraceReso
         routeDecisionTrace,
         requestLogHomeIp,
         resolveTraceSourceInfo,
-        loadTraceUsageDetails,
+        loadTraceUsageDetails: refreshTraceUsageDetails,
         refreshTraceUsageDetails,
         openTraceModal,
         closeTraceModal,

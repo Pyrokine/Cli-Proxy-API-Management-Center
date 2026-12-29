@@ -174,13 +174,14 @@ const extractHttpMethodAndPath = (text: string) => {
         return undefined
     }
     const path = token.startsWith('/') ? token : token.slice(1, -1)
-    return path
-        ? {
-              method: match.groups!.method as HttpMethod,
-              path,
-              remainder: match.index === 0 ? after.slice(token.length).trim() : text,
-          }
-        : undefined
+    if (!path) {
+        return undefined
+    }
+    return {
+        method: match.groups!.method as HttpMethod,
+        path,
+        remainder: match.index === 0 ? after.slice(token.length).trim() : text,
+    }
 }
 
 const splitLogSegments = (text: string): string[] => {
@@ -207,7 +208,7 @@ const splitLogSegments = (text: string): string[] => {
     return segments.filter(Boolean)
 }
 
-export const parseLogLine = (raw: string): ParsedLogLine => {
+const parseLogHeader = (raw: string) => {
     let remaining = raw.trim()
 
     let timestamp: string | undefined
@@ -254,6 +255,14 @@ export const parseLogLine = (raw: string): ParsedLogLine => {
         }
     }
 
+    return { remaining, timestamp, requestId, level, source }
+}
+
+export const parseLogLine = (raw: string): ParsedLogLine => {
+    const header = parseLogHeader(raw)
+    const { remaining } = header
+    let { timestamp, requestId, source } = header
+    const level = header.level ?? inferLogLevel(raw)
     let statusCode: number | undefined
     let latency: string | undefined
     let ip: string | undefined
@@ -266,7 +275,7 @@ export const parseLogLine = (raw: string): ParsedLogLine => {
         let seenGin = false
         let seenId = false
         let seenSource = false
-        for (let segment of splitLogSegments(remaining)) {
+        for (const segment of splitLogSegments(remaining)) {
             const gin = !seenGin && segment.startsWith('[GIN]') && segment.match(GIN_TIMESTAMP_SEGMENT_REGEX)?.groups
             if (gin) {
                 seenGin = true
@@ -311,54 +320,40 @@ export const parseLogLine = (raw: string): ParsedLogLine => {
                     continue
                 }
             }
-            if (!method) {
-                const parsed = extractHttpMethodAndPath(segment)
-                if (parsed) {
-                    method = parsed.method
-                    path = parsed.path
-                    segment = parsed.remainder
-                }
+            const parsed = method ? undefined : extractHttpMethodAndPath(segment)
+            if (parsed) {
+                method = parsed.method
+                path = parsed.path
             }
-            const origin = !seenSource && segment.startsWith('[') && segment.match(LOG_SOURCE_REGEX)
+            const remainder = parsed?.remainder ?? segment
+            const origin = !seenSource && remainder.startsWith('[') && remainder.match(LOG_SOURCE_REGEX)
             if (origin) {
                 seenSource = true
                 source = origin.groups!.source
-                segment = segment.slice(origin[0].length).trim()
             }
-            if (segment) {
-                details.push(segment)
+            const detail = origin ? remainder.slice(origin[0].length).trim() : remainder
+            if (detail) {
+                details.push(detail)
             }
         }
         message = details.join(' | ')
     } else {
         statusCode = detectHttpStatusCode(remaining)
 
-        const extracted = extractLatency(remaining)
-        if (extracted) {
-            latency = extracted
-        }
-
+        latency = extractLatency(remaining)
         ip = extractIp(remaining)
 
         const parsed = extractHttpMethodAndPath(remaining)
         method = parsed?.method
         path = parsed?.path
-        if (!requestId) {
-            requestId = extractNamedRequestId(remaining)
-        }
-    }
-
-    if (!level) {
-        level = inferLogLevel(raw)
+        requestId ||= extractNamedRequestId(remaining)
     }
 
     if (message) {
         const match = message.match(GIN_TIMESTAMP_SEGMENT_REGEX)
         if (match?.groups) {
             const ginTimestamp = `${match.groups.year}-${match.groups.month}-${match.groups.day} ${match.groups.time}`
-            if (!timestamp) {
-                timestamp = ginTimestamp
-            }
+            timestamp ??= ginTimestamp
             if (normalizeTimestampToSeconds(timestamp) === normalizeTimestampToSeconds(ginTimestamp)) {
                 message = ''
             }

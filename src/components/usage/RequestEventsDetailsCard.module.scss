@@ -9,6 +9,7 @@
 }
 
 .eventsCard {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     flex: 1;
@@ -88,6 +89,61 @@
     gap: $spacing-sm;
     flex-wrap: wrap;
     margin-bottom: $spacing-sm;
+}
+
+.columnChooser {
+    font-size: $font-size-sm;
+
+    summary {
+        cursor: pointer;
+        padding-block: $spacing-sm;
+    }
+
+    > div,
+    label {
+        display: flex;
+        align-items: center;
+        gap: $spacing-sm;
+        flex-wrap: wrap;
+    }
+
+    input {
+        accent-color: var(--primary-color);
+    }
+}
+
+.requestDiagnosis {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+    font-size: $font-size-sm;
+    line-height: $line-height-base;
+
+    ol {
+        margin-block: $spacing-sm 0;
+        padding-inline-start: 2em;
+    }
+
+    li {
+        border-top: 1px solid var(--border-color);
+        padding-block: $spacing-sm;
+    }
+}
+
+.diagnosisSummary {
+    overflow-wrap: anywhere;
+    font-size: $font-size-sm;
+}
+
+.attemptMetrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-xs $spacing-md;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+}
+
+.mobileTimestamp {
+    display: none;
 }
 
 .requestEventsFilterItem {
@@ -536,6 +592,61 @@
     color: var(--text-secondary);
     background: color-mix(in srgb, var(--bg-tertiary) 74%, transparent);
     border-color: color-mix(in srgb, var(--border-color) 84%, transparent);
+}
+
+@container (width < 56rem) {
+    .columnChooser {
+        display: none;
+    }
+
+    .table {
+        min-width: 0;
+
+        th,
+        td {
+            padding-inline: $spacing-xs;
+            overflow-wrap: anywhere;
+        }
+    }
+
+    .requestEventsTimestamp,
+    .requestEventsCallerCell,
+    .requestEventsTokenCell,
+    .requestEventsModelCell .requestEventsSubline,
+    .requestEventsModelCell .requestEventsResultLine {
+        display: none;
+    }
+
+    .mobileTimestamp {
+        display: block;
+        font-size: $font-size-xs;
+        color: var(--text-secondary);
+    }
+
+    .requestEventsModelCell {
+        width: 35%;
+    }
+
+    .requestEventsResultCell {
+        width: auto;
+    }
+
+    .requestEventsDetailsCell {
+        width: min(24%, 6rem);
+        white-space: normal;
+
+        button {
+            min-width: 0;
+            max-width: 100%;
+            padding-inline: $spacing-xs;
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+    }
+
+    .requestObservationDetails {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .requestEventsPlainMissing {

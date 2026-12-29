@@ -17,10 +17,10 @@ import {
 } from '@/utils/usage'
 import { isolatedPointRadii } from '@/utils/usage/chartConfig'
 import { summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
-import { describe, expect, spyOn, test } from 'bun:test'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
+import { jsxAttribute, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const file = (name: string, extra: object = {}) => ({ name, ...extra }) as AuthFileItem
 const healthCard = 'components/usage/ServiceHealthCard.tsx'
@@ -28,6 +28,13 @@ const healthCard = 'components/usage/ServiceHealthCard.tsx'
 function expectLatestHealthCellAtBottomRight(healthData: ServiceHealthData) {
     const leadingSlots = sourceInitializer<number>(healthCard, 'leadingSlots', { healthData })
     const latest = healthData.blockDetails.length - 1
+    const renderTooltip = mock((_detail: ServiceHealthData['blockDetails'][number], _index: number) => null)
+    const setActiveTooltip = mock()
+    const handlePointerLeave = sourceCallback<(event: { pointerType: string }) => void>(
+        healthCard,
+        'handlePointerLeave',
+        { setActiveTooltip }
+    )
     const grid = sourceExpression<ReactElement<{ children: ReactNode }>>(
         healthCard,
         (node, tree) =>
@@ -38,6 +45,7 @@ function expectLatestHealthCellAtBottomRight(healthData: ServiceHealthData) {
             healthData,
             leadingSlots,
             activeTooltip: latest,
+            onOpenFailures: undefined,
             gridRef: null,
             styles: {
                 healthGrid: 'health-grid',
@@ -45,12 +53,12 @@ function expectLatestHealthCellAtBottomRight(healthData: ServiceHealthData) {
                 healthBlockActive: 'latest-cell',
             },
             rateToColor: () => '',
-            renderTooltip: () => null,
-            handlePointerLeave: () => {},
+            renderTooltip,
+            handlePointerLeave,
         }
     )
     const slots = Children.toArray(grid.props.children).filter(
-        isValidElement<{ 'aria-hidden'?: boolean; className?: string }>
+        isValidElement<{ 'aria-hidden'?: boolean; className?: string; onPointerLeave?: typeof handlePointerLeave }>
     )
     expect(slots).toHaveLength(healthData.cols * healthData.rows)
     expect(slots.filter(slot => slot.props['aria-hidden'])).toEqual(slots.slice(0, leadingSlots))
@@ -58,6 +66,12 @@ function expectLatestHealthCellAtBottomRight(healthData: ServiceHealthData) {
     const latestSlot = slots.findIndex(slot => slot.props.className?.includes('latest-cell'))
     expect(Math.floor(latestSlot / healthData.rows)).toBe(healthData.cols - 1)
     expect(latestSlot % healthData.rows).toBe(7)
+    expect(renderTooltip.mock.calls).toEqual([[healthData.blockDetails[latest], latest]])
+    const leave = slots[latestSlot].props.onPointerLeave!
+    leave({ pointerType: 'touch' })
+    expect(setActiveTooltip).not.toHaveBeenCalled()
+    leave({ pointerType: 'mouse' })
+    expect(setActiveTooltip.mock.calls).toEqual([[null]])
     const getTooltipVerticalClass = sourceInitializer<(index: number) => string>(
         healthCard,
         'getTooltipVerticalClass',
@@ -366,11 +380,7 @@ describe('frontend credential and usage remediation', () => {
                 let selected: string[] = []
                 const change = sourceExpression<(value: string[]) => void>(
                     page,
-                    (node, tree) =>
-                        ts.isArrowFunction(node) &&
-                        ts.isJsxExpression(node.parent) &&
-                        ts.isJsxAttribute(node.parent.parent) &&
-                        node.parent.parent.name.getText(tree) === attribute,
+                    (node, tree) => ts.isArrowFunction(node) && jsxAttribute(node)?.name.getText(tree) === attribute,
                     {
                         changeSummarySelection,
                         [setter]: (value: string[]) => {
@@ -436,10 +446,8 @@ describe('frontend credential and usage remediation', () => {
                 },
                 liveSummary,
                 metric: 'token_breakdown',
-                isAlternate: false,
                 getSummaryTrendValue,
                 formatCompactNumber,
-                formatUsd: String,
             }
         )()
         expect(values.live).toBe(formatCompactNumber(1300))
@@ -466,7 +474,6 @@ describe('frontend credential and usage remediation', () => {
                         summary,
                         liveSummary,
                         metric,
-                        isAlternate: false,
                         getSummaryTrendValue,
                         formatCompactNumber,
                         formatUsd,
