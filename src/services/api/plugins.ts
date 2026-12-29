@@ -1,5 +1,6 @@
 import i18n from '@/i18n'
 import type { ManagementMutationReceipt } from '@/types/api'
+import { isRecord } from '@/utils/helpers'
 import { normalizeOAuthProviderKey } from '@/utils/providerKeys'
 import type { AxiosRequestConfig } from 'axios'
 import { apiClient } from './client'
@@ -329,40 +330,37 @@ export const pluginsApi = {
         }),
 }
 
+function readStoreLocale(fields: Record<string, unknown>): PluginStoreLocale {
+    const entry: PluginStoreLocale = {}
+    for (const name of ['name', 'description', 'author', 'homepage', 'license'] as const) {
+        const text = fields[name]
+        if (typeof text === 'string' && text.trim()) {
+            entry[name] = text.trim()
+        }
+    }
+    if (Array.isArray(fields.tags)) {
+        const tags = fields.tags.flatMap((tag: unknown) => (typeof tag === 'string' && tag.trim() ? [tag.trim()] : []))
+        if (tags.length) {
+            entry.tags = [...new Set(tags)]
+        }
+    }
+    return entry
+}
+
 function normalizeStoreLocales(raw: unknown): PluginStoreEntry['locales'] {
-    const locales: Record<string, PluginStoreLocale> = {}
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    if (!isRecord(raw)) {
         return undefined
     }
+    const locales: Record<string, PluginStoreLocale> = {}
     for (const [locale, value] of Object.entries(raw)) {
         const key = locale.trim().toLowerCase().replace(/_/g, '-')
-        if (
-            !/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(key) ||
-            Object.prototype.hasOwnProperty.call(locales, key) ||
-            !value ||
-            typeof value !== 'object' ||
-            Array.isArray(value)
-        ) {
-            continue
-        }
-        const fields = value as Record<string, unknown>
-        const entry: PluginStoreLocale = {}
-        for (const name of ['name', 'description', 'author', 'homepage', 'license'] as const) {
-            const text = fields[name]
-            if (typeof text === 'string' && text.trim()) {
-                entry[name] = text.trim()
+        const validKey =
+            /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(key) && !Object.prototype.hasOwnProperty.call(locales, key)
+        if (validKey && isRecord(value)) {
+            const entry = readStoreLocale(value)
+            if (Object.keys(entry).length > 0) {
+                locales[key] = entry
             }
-        }
-        if (Array.isArray(fields.tags)) {
-            const tags = fields.tags.flatMap((tag: unknown) =>
-                typeof tag === 'string' && tag.trim() ? [tag.trim()] : []
-            )
-            if (tags.length) {
-                entry.tags = [...new Set(tags)]
-            }
-        }
-        if (Object.keys(entry).length > 0) {
-            locales[key] = entry
         }
     }
     return Object.keys(locales).length > 0 ? locales : undefined

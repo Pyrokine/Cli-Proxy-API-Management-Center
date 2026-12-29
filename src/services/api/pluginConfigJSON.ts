@@ -47,15 +47,16 @@ export function pluginConfigFieldMatches(
         if (allowRedactions && typeof right === 'string' && redactedString.test(right)) {
             return left !== null && typeof left !== 'object'
         }
-        if (Array.isArray(left) || Array.isArray(right)) {
-            return (
-                Array.isArray(left) &&
-                Array.isArray(right) &&
-                left.length === right.length &&
-                left.every((entry, index) => matches(entry, right[index]))
-            )
+        if (Array.isArray(left)) {
+            if (!Array.isArray(right) || left.length !== right.length) {
+                return false
+            }
+            return left.every((entry, index) => matches(entry, right[index]))
         }
-        if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') {
+        if (left === null || typeof left !== 'object') {
+            return false
+        }
+        if (right === null || typeof right !== 'object' || Array.isArray(right)) {
             return false
         }
         const keys = Object.keys(right)
@@ -68,8 +69,8 @@ export function pluginConfigFieldMatches(
             )
         )
     }
-    return (
-        expected === actual ||
-        (expected !== undefined && actual !== undefined && matches(parseExactJSON(expected), parseExactJSON(actual)))
-    )
+    if (expected === actual) {
+        return true
+    }
+    return expected !== undefined && actual !== undefined && matches(parseExactJSON(expected), parseExactJSON(actual))
 }

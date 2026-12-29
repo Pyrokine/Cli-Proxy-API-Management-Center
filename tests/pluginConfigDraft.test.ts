@@ -60,69 +60,77 @@ function editor(
     apiClient.setConfig({ apiBase: 'https://fixture.invalid', sessionToken: '' })
     instance.defaults.adapter = async config => {
         const { url, method } = config
-        requests.push(`${method} ${url}`)
+        const request = `${method} ${url}`
+        requests.push(request)
         let data: unknown
         let headers: Record<string, string> = {}
-        if (method === 'patch' && url === '/plugins/fixture/config') {
-            const patch = String(config.data)
-            patches.push(patch)
-            for (const [key, entry] of Object.entries(parsePluginConfigJSON(patch))) {
-                if (entry === 'null') {
-                    delete remote[key]
-                } else {
-                    remote[key] = entry
+        switch (request) {
+            case 'patch /plugins/fixture/config': {
+                const patch = String(config.data)
+                patches.push(patch)
+                for (const [key, entry] of Object.entries(parsePluginConfigJSON(patch))) {
+                    if (entry === 'null') {
+                        delete remote[key]
+                    } else {
+                        remote[key] = entry
+                    }
                 }
-            }
-            data = { status: 'ok' }
-            if (audited) {
-                headers = {
-                    'X-CPA-Mutation-Result': JSON.stringify({
-                        mutation_id: config.headers['X-CPA-Mutation-ID'],
-                        request_id: 'fixture',
-                        outcome: 'succeeded',
-                        confirmed_effect: true,
-                        effects: [
-                            {
-                                kind: 'configuration.persisted',
-                                target: 'configuration',
-                            },
-                        ],
-                        audit_available: true,
-                    }),
+                data = { status: 'ok' }
+                if (audited) {
+                    headers = {
+                        'X-CPA-Mutation-Result': JSON.stringify({
+                            mutation_id: config.headers['X-CPA-Mutation-ID'],
+                            request_id: 'fixture',
+                            outcome: 'succeeded',
+                            confirmed_effect: true,
+                            effects: [
+                                {
+                                    kind: 'configuration.persisted',
+                                    target: 'configuration',
+                                },
+                            ],
+                            audit_available: true,
+                        }),
+                    }
                 }
+                break
             }
-        } else if (method === 'get' && url === '/plugins/fixture/config') {
-            if (readError) {
-                throw new AxiosError('Request failed with status code 503', 'ERR_BAD_RESPONSE', config, undefined, {
-                    config,
-                    status: 503,
-                    statusText: 'Service Unavailable',
-                    headers: { 'Content-Type': 'application/json' },
-                    data: JSON.stringify({ error: readError }),
-                })
+            case 'get /plugins/fixture/config': {
+                if (readError) {
+                    throw new AxiosError('Request failed with status code 503', 'ERR_BAD_RESPONSE', config, undefined, {
+                        config,
+                        status: 503,
+                        statusText: 'Service Unavailable',
+                        headers: { 'Content-Type': 'application/json' },
+                        data: JSON.stringify({ error: readError }),
+                    })
+                }
+                const safe = { ...remote }
+                if (safe['api-key'] !== undefined) {
+                    safe['api-key'] = JSON.stringify(marker)
+                }
+                data = encodePluginConfigPatch(safe)
+                break
             }
-            const safe = { ...remote }
-            if (safe['api-key'] !== undefined) {
-                safe['api-key'] = JSON.stringify(marker)
+            case 'get /plugins': {
+                const enabled = remote.enabled === 'true'
+                const effective = globalEnabled && enabled
+                data = {
+                    plugins_enabled: globalEnabled,
+                    plugins_dir: 'fixtures',
+                    plugins: [
+                        {
+                            ...plugin,
+                            enabled,
+                            registered: effective,
+                            effective_enabled: effective,
+                        },
+                    ],
+                }
+                break
             }
-            data = encodePluginConfigPatch(safe)
-        } else if (method === 'get' && url === '/plugins') {
-            const enabled = remote.enabled === 'true'
-            const effective = globalEnabled && enabled
-            data = {
-                plugins_enabled: globalEnabled,
-                plugins_dir: 'fixtures',
-                plugins: [
-                    {
-                        ...plugin,
-                        enabled,
-                        registered: effective,
-                        effective_enabled: effective,
-                    },
-                ],
-            }
-        } else {
-            throw new Error(`Unexpected fixture request ${method} ${url}`)
+            default:
+                throw new Error(`Unexpected fixture request ${request}`)
         }
         return { config, data, headers, status: 200, statusText: 'OK' }
     }

@@ -111,9 +111,12 @@ for (const [alias, canonical] of aliases) {
                     'oauthPlugin',
                     {
                         pluginsEnabled: result.plugins_enabled,
-                        currentData: { authGeneration: 3 },
                         connectionStatus: 'connected',
-                        exactPluginOAuth: false,
+                        currentSelection: sourceInitializer('pages/PluginManagementPage.tsx', 'currentSelection', {
+                            currentData: { authGeneration: 3 },
+                            exactPluginOAuth: false,
+                            oauthSelection,
+                        }),
                         oauthSelection,
                         plugins: result.plugins,
                     }

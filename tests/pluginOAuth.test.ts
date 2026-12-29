@@ -265,7 +265,9 @@ function loginScope(provider: string, exact = false) {
         provider,
         plugin: { id: 'runtime-plugin', authGeneration: generation, exact },
         apiClient: { getAuthGeneration: getGeneration },
-        changeConnection: () => ++generation,
+        changeConnection: () => {
+            ++generation
+        },
         mountedRef: { current: true },
         disableControls: false,
         scopedSession: { current: null as { generation: number; state: string; nonce: string } | null },
@@ -480,13 +482,8 @@ describe('plugin login selection ownership', () => {
                     mountedRef,
                     apiClient,
                 })
-                let resolve!: (value: Awaited<ReturnType<typeof pluginsApi.list>>) => void
-                let reject!: (error: Error) => void
-                const pending = new Promise<Awaited<ReturnType<typeof pluginsApi.list>>>((done, fail) => {
-                    resolve = done
-                    reject = fail
-                })
-                const list = mock(() => pending)
+                const pending = Promise.withResolvers<Awaited<ReturnType<typeof pluginsApi.list>>>()
+                const list = mock(() => pending.promise)
                 const setData = mock()
                 const setStatus = mock()
                 const setError = mock()
@@ -539,9 +536,9 @@ describe('plugin login selection ownership', () => {
                     ++requestSequence.current
                 }
                 if (failure) {
-                    reject(new Error('old request failed'))
+                    pending.reject(new Error('old request failed'))
                 } else {
-                    resolve({ plugins_enabled: true, plugins_dir: 'plugins', plugins: [plugin] })
+                    pending.resolve({ plugins_enabled: true, plugins_dir: 'plugins', plugins: [plugin] })
                 }
                 await request
                 expect(setData).not.toHaveBeenCalled()

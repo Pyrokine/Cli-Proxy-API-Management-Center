@@ -54,7 +54,7 @@ function configInput(value: string | undefined, fieldType: string): string {
     if (fieldType === 'array' || fieldType === 'object') {
         return value ?? (fieldType === 'array' ? '[]' : '{}')
     }
-    if (value === undefined || value === 'null' || value.startsWith('[') || value.startsWith('{')) {
+    if (value === undefined || value === 'null' || ['[', '{'].includes(value[0])) {
         return ''
     }
     return value.startsWith('"') ? (JSON.parse(value) as string) : value
@@ -203,12 +203,12 @@ export function PluginManagementPage() {
     const pluginsEnabled = currentData?.plugins_enabled ?? false
     const pluginsDir = currentData?.plugins_dir || 'plugins'
     const exactPluginOAuth = currentData?.oauth_plugin_selection === true
-    const oauthPlugin =
-        pluginsEnabled &&
-        connectionStatus === 'connected' &&
+    const currentSelection =
         oauthSelection &&
         oauthSelection.authGeneration === currentData?.authGeneration &&
         oauthSelection.exact === exactPluginOAuth
+    const oauthPlugin =
+        pluginsEnabled && connectionStatus === 'connected' && currentSelection
             ? plugins.find(
                   plugin => plugin.id === oauthSelection.id && plugin.effective_enabled && plugin.supports_oauth
               )
@@ -284,7 +284,7 @@ export function PluginManagementPage() {
             return
         }
         const controller = new AbortController()
-        void pluginStoreApi
+        pluginStoreApi
             .list({ signal: controller.signal, timeout: 15_000 })
             .then(response => {
                 if (!Array.isArray(response.plugins)) {
@@ -387,11 +387,8 @@ export function PluginManagementPage() {
         async (id: string, enabled: boolean, initial?: PluginList) => {
             const matches = (plugin: PluginEntry, response: PluginList) => {
                 const shouldRun = enabled && response.plugins_enabled
-                return (
-                    plugin.enabled === enabled &&
-                    plugin.effective_enabled === shouldRun &&
-                    (!shouldRun || plugin.registered)
-                )
+                const ready = !shouldRun || plugin.registered
+                return plugin.enabled === enabled && plugin.effective_enabled === shouldRun && ready
             }
             if (initial?.plugins.some(plugin => plugin.id === id && matches(plugin, initial))) {
                 return initial
@@ -444,14 +441,14 @@ export function PluginManagementPage() {
                 if (!isCurrentConnection()) {
                     return
                 }
-                const failure = err as ApiError
+                const failure = err as ApiError | null
                 const message = getErrorMessage(err)
-                if (acknowledged || hasSavedPluginConfig(failure.mutation)) {
+                if (acknowledged || hasSavedPluginConfig(failure?.mutation)) {
                     showNotification(t('plugin_management.runtime_check_failed', { message }), 'warning')
                 } else {
                     showNotification(
                         message || t('plugin_management.save_failed'),
-                        failure.mutation?.metadata_present ? 'warning' : 'error'
+                        failure?.mutation?.metadata_present ? 'warning' : 'error'
                     )
                 }
             } finally {
@@ -510,10 +507,10 @@ export function PluginManagementPage() {
             if (!isCurrentConnection()) {
                 return
             }
-            const failure = err as ApiError
-            const body = failure.data as { error?: string; restart_required?: boolean } | undefined
+            const failure = err as ApiError | null
+            const body = failure?.data as { error?: string; restart_required?: boolean } | undefined
             const deleted =
-                failure.mutation?.result?.effects.some(({ kind }) => kind === 'plugin.deleted') ||
+                failure?.mutation?.result?.effects.some(({ kind }) => kind === 'plugin.deleted') ||
                 body?.error === 'plugin_delete_requires_restart' ||
                 body?.error === 'plugin_runtime_sync_failed'
             if (deleted) {
@@ -528,7 +525,7 @@ export function PluginManagementPage() {
                 setDeletePluginTarget(null)
             } else {
                 showNotification(getErrorMessage(err) || t('plugin_management.delete_failed'), 'error')
-                if (failure.mutation?.result?.outcome !== 'rejected') {
+                if (failure?.mutation?.result?.outcome !== 'rejected') {
                     setDeletePluginTarget(null)
                 }
             }
@@ -567,52 +564,37 @@ export function PluginManagementPage() {
             const text = configDraft[name]
             const previous = Object.prototype.hasOwnProperty.call(baseline, name) ? baseline[name] : undefined
             const input = text.trim()
-            let raw = input ? JSON.stringify(text) : 'null'
-            switch (type) {
-                case 'boolean':
-                    raw = text
-                    break
-                case 'enum':
-                    raw = JSON.stringify(text)
-                    break
-                case 'number':
-                case 'integer': {
-                    if (!input) {
-                        break
-                    }
-                    const number = normalizeNumberInput(input, type === 'integer')
-                    if (number === undefined) {
-                        setConfigError(t('plugin_management.invalid_number', { field: name }))
-                        return
-                    }
-                    raw = number
-                    break
+            let raw = input || type === 'enum' ? JSON.stringify(text) : 'null'
+            if (type === 'boolean') {
+                raw = text
+            } else if (input && (type === 'number' || type === 'integer')) {
+                const number = normalizeNumberInput(input, type === 'integer')
+                if (number === undefined) {
+                    setConfigError(t('plugin_management.invalid_number', { field: name }))
+                    return
                 }
-                case 'array':
-                case 'object': {
-                    if (!input) {
-                        break
-                    }
-                    if (text === configInput(previous, type)) {
-                        continue
-                    }
-                    let value: unknown
-                    try {
-                        value = JSON.parse(text)
-                    } catch {
-                        setConfigError(t('plugin_management.invalid_json', { field: name }))
-                        return
-                    }
-                    if (type === 'array' && !Array.isArray(value)) {
-                        setConfigError(t('plugin_management.expected_array'))
-                        return
-                    }
-                    if (type === 'object' && (!value || typeof value !== 'object' || Array.isArray(value))) {
-                        setConfigError(t('plugin_management.expected_object'))
-                        return
-                    }
-                    raw = input
+                raw = number
+            } else if (input && (type === 'array' || type === 'object')) {
+                if (text === configInput(previous, type)) {
+                    continue
                 }
+                let value: unknown
+                try {
+                    value = JSON.parse(text)
+                } catch {
+                    setConfigError(t('plugin_management.invalid_json', { field: name }))
+                    return
+                }
+                if (type === 'array' && !Array.isArray(value)) {
+                    setConfigError(t('plugin_management.expected_array'))
+                    return
+                }
+                const isObject = value !== null && typeof value === 'object' && !Array.isArray(value)
+                if (type === 'object' && !isObject) {
+                    setConfigError(t('plugin_management.expected_object'))
+                    return
+                }
+                raw = input
             }
             if (raw === 'null' ? previous !== undefined : !pluginConfigFieldMatches(raw, previous)) {
                 payload[name] = raw
@@ -667,9 +649,9 @@ export function PluginManagementPage() {
             if (!isCurrentConnection()) {
                 return
             }
-            const failure = err as ApiError
+            const failure = err as ApiError | null
             const message = getErrorMessage(err)
-            if (saved || hasSavedPluginConfig(failure.mutation)) {
+            if (saved || hasSavedPluginConfig(failure?.mutation)) {
                 showNotification(t('plugin_management.runtime_check_failed', { message }), 'warning')
                 closeConfig()
             } else if (acknowledged) {
@@ -677,7 +659,7 @@ export function PluginManagementPage() {
                 setConfigError(t('plugin_management.config_check_failed'))
             } else {
                 setConfigError(message || t('plugin_management.save_failed'))
-                if (failure.mutation && failure.mutation.result?.outcome !== 'rejected') {
+                if (failure?.mutation && failure.mutation.result?.outcome !== 'rejected') {
                     setConfigReadState('error')
                 }
             }
@@ -703,12 +685,11 @@ export function PluginManagementPage() {
 
     const renderConfigInput = (field: PluginConfigField) => {
         const saved = editingPlugin?.config
+        const previous =
+            saved && Object.prototype.hasOwnProperty.call(saved, field.name) ? saved[field.name] : undefined
         const value = Object.prototype.hasOwnProperty.call(configDraft, field.name)
             ? configDraft[field.name]
-            : configInput(
-                  saved && Object.prototype.hasOwnProperty.call(saved, field.name) ? saved[field.name] : undefined,
-                  field.type
-              )
+            : configInput(previous, field.type)
         if (field.type === 'boolean') {
             return (
                 <ToggleSwitch
@@ -837,7 +818,7 @@ export function PluginManagementPage() {
                         <ToggleSwitch
                             checked={plugin.enabled}
                             disabled={operationBusy || savingPluginID === plugin.id}
-                            onChange={next => void handleTogglePlugin(plugin, next)}
+                            onChange={next => handleTogglePlugin(plugin, next)}
                             ariaLabel={t('plugin_management.toggle_plugin', { id: plugin.id })}
                         />
                         {(() => {
@@ -975,9 +956,9 @@ export function PluginManagementPage() {
             <a href={repositoryURL} target="_blank" rel="noopener noreferrer">
                 {repository}
             </a>
-        ) : repository ? (
-            <span>{repository}</span>
-        ) : null
+        ) : (
+            repository && <span>{repository}</span>
+        )
 
         return (
             <>
@@ -1037,6 +1018,14 @@ export function PluginManagementPage() {
         )
     }
 
+    const oauthOpen = oauthSelection && oauthPlugin && oauthEntry
+    const entryLabel =
+        exactPluginOAuth && oauthPlugin && oauthEntry ? ` · ${oauthEntryLabel(oauthPlugin, oauthEntry)}` : ''
+    const oauthTitle =
+        oauthPlugin && oauthEntry
+            ? `${pluginTitle(oauthPlugin)} ${t('plugin_management.supports_oauth')}${entryLabel}`
+            : undefined
+    const enabledLabel = t(pluginsEnabled ? 'common.yes' : 'common.no')
     return (
         <div className={styles.page}>
             <div className={styles.header}>
@@ -1057,7 +1046,7 @@ export function PluginManagementPage() {
 
             <div className={styles.statsGrid}>
                 <Card className={styles.statCard}>
-                    <strong>{currentData ? t(pluginsEnabled ? 'common.yes' : 'common.no') : '-'}</strong>
+                    <strong>{currentData ? enabledLabel : '-'}</strong>
                     <span>{t('plugin_management.global_enabled')}</span>
                 </Card>
                 <Card className={styles.statCard}>
@@ -1092,7 +1081,7 @@ export function PluginManagementPage() {
                     rowKey={plugin => plugin.id}
                     status={status}
                     errorMessage={error ?? undefined}
-                    onRetry={() => void fetchPlugins()}
+                    onRetry={() => fetchPlugins()}
                     emptyText={t('plugin_management.empty_title')}
                     emptyHint={t('plugin_management.empty_desc')}
                     searchable={status === 'ready'}
@@ -1112,19 +1101,8 @@ export function PluginManagementPage() {
                 />
             </Card>
 
-            <Modal
-                open={Boolean(oauthSelection && oauthPlugin && oauthEntry)}
-                onClose={() => setOAuthSelection(null)}
-                closeDisabled
-                title={
-                    oauthPlugin && oauthEntry
-                        ? `${pluginTitle(oauthPlugin)} ${t('plugin_management.supports_oauth')}${
-                              exactPluginOAuth ? ` · ${oauthEntryLabel(oauthPlugin, oauthEntry)}` : ''
-                          }`
-                        : undefined
-                }
-            >
-                {oauthSelection && oauthPlugin && oauthEntry && (
+            <Modal open={Boolean(oauthOpen)} onClose={() => setOAuthSelection(null)} closeDisabled title={oauthTitle}>
+                {oauthOpen && (
                     <OAuthLoginAction
                         key={JSON.stringify([
                             oauthSelection.id,
@@ -1173,11 +1151,7 @@ export function PluginManagementPage() {
                         <div className={styles.configRow}>
                             <label>{t('plugin_management.enabled')}</label>
                             <ToggleSwitch
-                                checked={
-                                    configDraft.enabled !== undefined
-                                        ? configDraft.enabled === 'true'
-                                        : editingPlugin.config.enabled === 'true'
-                                }
+                                checked={(configDraft.enabled ?? editingPlugin.config.enabled) === 'true'}
                                 onChange={next => handleConfigValueChange('enabled', String(next))}
                                 ariaLabel={t('plugin_management.enabled')}
                             />

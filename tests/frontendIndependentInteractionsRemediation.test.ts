@@ -927,15 +927,9 @@ test(
         const file = 'pages/pluginPolling.ts'
         let now = 0
         let current = true
-        let calls = 0
-        let load = async () => {
-            ++calls
-            return {
-                plugins_enabled: true,
-                plugins_dir: '',
-                plugins: [{ ...pluginFixture, effective_enabled: calls > 1 }],
-            }
-        }
+        const active = { plugins_enabled: true, plugins_dir: '', plugins: [pluginFixture] }
+        const inactive = { ...active, plugins: [{ ...pluginFixture, effective_enabled: false }] }
+        const list = mock(async () => active).mockResolvedValueOnce(inactive)
         const waitForState = sourceCallback<
             (
                 id: string,
@@ -944,7 +938,7 @@ test(
                 timeout?: number
             ) => Promise<{ timedOut: boolean; plugin: PluginEntry }>
         >(file, 'waitForPluginRuntimeState', {
-            pluginsApi: { list: () => load() },
+            pluginsApi: { list },
             Date: { now: () => now },
             PLUGIN_STATE_TIMEOUT_MS: 15000,
             PLUGIN_STATE_INTERVAL_MS: 500,
@@ -958,15 +952,11 @@ test(
             plugin => plugin.effective_enabled,
             () => current
         )
-        expect(calls).toBe(2)
+        expect(list).toHaveBeenCalledTimes(2)
         expect(settled.timedOut).toBe(false)
         expect(settled.plugin.effective_enabled).toBe(true)
-        calls = 0
-        now = 0
-        load = async () => {
-            ++calls
-            return { plugins_enabled: true, plugins_dir: '', plugins: [{ ...pluginFixture, effective_enabled: false }] }
-        }
+        list.mockClear()
+        list.mockResolvedValueOnce(inactive)
         expect(
             (
                 await waitForState(
@@ -977,10 +967,8 @@ test(
                 )
             ).timedOut
         ).toBe(true)
-        expect(calls).toBe(1)
-        load = async () => {
-            throw new Error('runtime list failed')
-        }
+        expect(list).toHaveBeenCalledTimes(1)
+        list.mockRejectedValueOnce(new Error('runtime list failed'))
         await expect(
             waitForState(
                 'synthetic',
@@ -988,10 +976,10 @@ test(
                 () => current
             )
         ).rejects.toThrow('runtime list failed')
-        load = async () => {
+        list.mockImplementationOnce(async () => {
             current = false
-            return { plugins_enabled: true, plugins_dir: '', plugins: [pluginFixture] }
-        }
+            return active
+        })
         await expect(
             waitForState(
                 'synthetic',
@@ -1006,10 +994,10 @@ for (const action of ['handleTogglePlugin', 'handleSaveConfig'] as const) {
     test(`${action} keeps the saved result separate from runtime verification`, async () => {
         const file = 'pages/PluginManagementPage.tsx'
         const runtime = Promise.withResolvers<void>()
+        const waitForRuntime = mock(() => runtime.promise)
         const waiting = Promise.withResolvers<void>()
         const notices: unknown[][] = []
-        let closed = false
-        let failRuntime = false
+        const closeConfig = mock()
         const noop = () => {}
         const response = { plugins_enabled: true, plugins_dir: '', plugins: [pluginFixture] }
         const scope = {
@@ -1031,9 +1019,7 @@ for (const action of ['handleTogglePlugin', 'handleSaveConfig'] as const) {
             configDraft: { label: 'edited' },
             showNotification: (...args: unknown[]) => notices.push(args),
             t: (key: string, value?: { message: string }) => key + (value ? `: ${value.message}` : ''),
-            closeConfig: () => {
-                closed = true
-            },
+            closeConfig,
             publishPluginList: noop,
             hasSavedPluginConfig: sourceCallback(file, 'hasSavedPluginConfig', {}),
             encodePluginConfigPatch,
@@ -1048,11 +1034,8 @@ for (const action of ['handleTogglePlugin', 'handleSaveConfig'] as const) {
                 const inactive = { ...pluginFixture, effective_enabled: false, registered: false }
                 expect(predicate(inactive, response)).toBe(false)
                 expect(predicate(inactive, { ...response, plugins_enabled: false })).toBe(true)
-                if (failRuntime) {
-                    throw new Error('runtime timeout')
-                }
                 waiting.resolve()
-                await runtime.promise
+                await waitForRuntime()
                 return { response, plugin: pluginFixture, timedOut: false }
             },
         }
@@ -1066,16 +1049,16 @@ for (const action of ['handleTogglePlugin', 'handleSaveConfig'] as const) {
         const pending = invoke()
         await waiting.promise
         expect(notices).toEqual([])
-        expect(closed).toBe(false)
+        expect(closeConfig).not.toHaveBeenCalled()
         runtime.resolve()
         await pending
         expect(notices).toEqual([['plugin_management.save_success', 'success']])
         notices.length = 0
-        closed = false
-        failRuntime = true
+        closeConfig.mockClear()
+        waitForRuntime.mockRejectedValueOnce(new Error('runtime timeout'))
         await invoke()
         expect(notices).toEqual([['plugin_management.runtime_check_failed: runtime timeout', 'warning']])
-        expect(closed).toBe(action === 'handleSaveConfig')
+        expect(closeConfig).toHaveBeenCalledTimes(action === 'handleSaveConfig' ? 1 : 0)
     })
 }
 

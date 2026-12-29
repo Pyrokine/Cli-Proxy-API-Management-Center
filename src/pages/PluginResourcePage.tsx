@@ -125,9 +125,7 @@ export function PluginResourcePage() {
     useHeaderRefresh(loadResource)
 
     useEffect(() => {
-        const id = window.setTimeout(() => {
-            void loadResource()
-        }, 0)
+        const id = window.setTimeout(loadResource, 0)
         return () => {
             window.clearTimeout(id)
             loadSeqRef.current += 1
@@ -136,27 +134,27 @@ export function PluginResourcePage() {
     }, [loadResource])
 
     useEffect(() => {
-        const handleRefresh = () => {
-            void loadResource()
-        }
+        const handleRefresh = () => loadResource()
         window.addEventListener(PLUGIN_RESOURCES_REFRESH_EVENT, handleRefresh)
         return () => window.removeEventListener(PLUGIN_RESOURCES_REFRESH_EVENT, handleRefresh)
     }, [loadResource])
 
     return (
         <div className={styles.page}>
-            {loading ? (
+            {loading && (
                 <div className={styles.stateShell}>
                     <div className={styles.statusPanel}>{t('common.loading')}</div>
                 </div>
-            ) : error ? (
+            )}
+            {!loading && error && (
                 <div className={styles.stateShell}>
                     <EmptyState
                         title={t('plugin_resource.unavailable', { defaultValue: 'Plugin page unavailable' })}
                         description={error}
                     />
                 </div>
-            ) : (
+            )}
+            {!loading && !error && (
                 <iframe
                     className={styles.frame}
                     src={iframeSrc}

@@ -514,41 +514,34 @@ test('the two plugin pages share one write or refresh owner per connection', asy
 })
 
 test('the login splash requires a committed encrypted session candidate, never a remembered-key marker alone', () => {
-    let credential: string | null = null
-    let intentMatches = true
-    let invalidated = false
-    const eligible = sourceCallback<() => boolean>('stores/useAuthStore.ts', 'hasSavedManagementSession', {
-        useAuthStore: {
-            getState: () => ({
-                isAuthenticated: false,
-                sessionRestoreStatus: 'idle',
+    const eligible = (credential: string | null, { intentMatches = true, invalidated = false } = {}) =>
+        sourceCallback<() => boolean>('stores/useAuthStore.ts', 'hasSavedManagementSession', {
+            useAuthStore: {
+                getState: () => ({
+                    isAuthenticated: false,
+                    sessionRestoreStatus: 'idle',
+                }),
+            },
+            isSecureStorageProtected: () => true,
+            hasBrowserInvalidationBarrier: () => invalidated,
+            hasRememberedLoginMarker: () => true,
+            readAuthStorageTransaction: () => ({
+                status: 'value',
+                value: 'synthetic-transaction',
             }),
-        },
-        isSecureStorageProtected: () => true,
-        navigator: { locks: { request: noop } },
-        hasBrowserInvalidationBarrier: () => invalidated,
-        hasRememberedLoginMarker: () => true,
-        readAuthStorageTransaction: () => ({
-            status: 'value',
-            value: 'synthetic-transaction',
-        }),
-        matchAuthStorageIntent: () => (intentMatches ? 'match' : 'mismatch'),
-        authTransactionStorage: () => ({
-            getItem: (key: string) => (key === 'credentials' ? credential : null),
-        }),
-        STORAGE_KEY_AUTH_CREDENTIALS: 'credentials',
-        isProtectedStorageValue,
-    })
-    expect(eligible()).toBe(false)
-    credential = 'plain::synthetic-fixture'
-    expect(eligible()).toBe(false)
-    credential = 'enc::v3::synthetic-fixture'
-    expect(eligible()).toBe(true)
-    intentMatches = false
-    expect(eligible()).toBe(false)
-    intentMatches = true
-    invalidated = true
-    expect(eligible()).toBe(false)
+            matchAuthStorageIntent: () => (intentMatches ? 'match' : 'mismatch'),
+            authTransactionStorage: () => ({
+                getItem: (key: string) => (key === 'credentials' ? credential : null),
+            }),
+            STORAGE_KEY_AUTH_CREDENTIALS: 'credentials',
+            isProtectedStorageValue,
+        })()
+    const encrypted = 'enc::v3::synthetic-fixture'
+    expect(eligible(null)).toBe(false)
+    expect(eligible('plain::synthetic-fixture')).toBe(false)
+    expect(eligible(encrypted)).toBe(true)
+    expect(eligible(encrypted, { intentMatches: false })).toBe(false)
+    expect(eligible(encrypted, { invalidated: true })).toBe(false)
 })
 
 for (const failed of [false, true]) {

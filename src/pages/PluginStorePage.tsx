@@ -84,8 +84,8 @@ const pluginStoreErrorRestartRequired = (err: unknown) => {
     if (!isRecord(err)) {
         return false
     }
-    const details = isRecord(err.details) ? err.details : isRecord(err.data) ? err.data : null
-    return details?.restart_required === true
+    const details = isRecord(err.details) ? err.details : err.data
+    return isRecord(details) && details.restart_required === true
 }
 
 export function PluginStorePage() {
@@ -357,19 +357,22 @@ export function PluginStorePage() {
             if (!isCurrentConnection()) {
                 return
             }
-            const matching = data?.plugins.filter(
-                candidate =>
-                    storeEntryKey(candidate) === storeEntryKey(entry) &&
-                    candidate.id === entry.id &&
-                    candidate.source_id === entry.source_id &&
-                    candidate.source_url === entry.source_url &&
+            const entryKey = storeEntryKey(entry)
+            const matching = data?.plugins.filter(candidate => {
+                const sameSource = candidate.source_id === entry.source_id && candidate.source_url === entry.source_url
+                const sameRelease =
                     candidate.repository === entry.repository &&
                     candidate.install_type === entry.install_type &&
-                    candidate.version === entry.version &&
+                    candidate.version === entry.version
+                const sameInstallation =
                     candidate.installed === entry.installed &&
                     candidate.installed_version === entry.installed_version &&
                     candidate.update_available === entry.update_available
-            )
+                if (storeEntryKey(candidate) !== entryKey || candidate.id !== entry.id) {
+                    return false
+                }
+                return sameSource && sameRelease && sameInstallation
+            })
             if (matching?.length !== 1 || data?.source_errors?.some(({ source_id }) => source_id === entry.source_id)) {
                 const message = t(isUpdate ? 'plugin_store.update_unavailable' : 'plugin_store.load_failed')
                 showNotification(message, 'warning')
@@ -387,7 +390,6 @@ export function PluginStorePage() {
             installAbortRef.current = controller
             const isActive = () =>
                 isCurrentConnection() && !controller.signal.aborted && installAbortRef.current === controller
-            const entryKey = storeEntryKey(entry)
             const version = supportsPluginVersionSelection(entry.install_type) ? requestedVersion.trim() : ''
             setInstallingKey(entryKey)
             let acknowledged = false
@@ -414,10 +416,13 @@ export function PluginStorePage() {
                 const installedState = await waitForPluginStoreState(
                     entry.id,
                     result.source_id || entry.source_id,
-                    plugin =>
-                        plugin.installed &&
-                        plugin.configured &&
-                        (!expectedVersion || pluginVersionMatches(plugin.installed_version, expectedVersion)),
+                    plugin => {
+                        const ready = plugin.installed && plugin.configured
+                        return (
+                            ready &&
+                            (!expectedVersion || pluginVersionMatches(plugin.installed_version, expectedVersion))
+                        )
+                    },
                     undefined,
                     undefined,
                     controller.signal,
@@ -435,14 +440,16 @@ export function PluginStorePage() {
                     )
                     return
                 }
-                if (result.restart_required) {
-                    setRestartRequiredKeys(current => (current.includes(entryKey) ? current : [...current, entryKey]))
+                const notifyInstalled = () =>
                     showNotification(
                         t(isUpdate ? 'plugin_store.update_success' : 'plugin_store.install_success', {
                             defaultValue: isUpdate ? '插件已更新' : '插件已安装',
                         }),
                         'success'
                     )
+                if (result.restart_required) {
+                    setRestartRequiredKeys(current => (current.includes(entryKey) ? current : [...current, entryKey]))
+                    notifyInstalled()
                     showNotification(
                         t('plugin_store.restart_required_notice', { defaultValue: '当前插件需要重启服务后生效' }),
                         'warning'
@@ -450,12 +457,7 @@ export function PluginStorePage() {
                     return
                 }
                 if (!installedState.response.plugins_enabled) {
-                    showNotification(
-                        t(isUpdate ? 'plugin_store.update_success' : 'plugin_store.install_success', {
-                            defaultValue: isUpdate ? '插件已更新' : '插件已安装',
-                        }),
-                        'success'
-                    )
+                    notifyInstalled()
                     showNotification(
                         t('plugin_store.global_disabled_hint', { defaultValue: '全局插件开关未启用，插件不会生效' }),
                         'warning'
@@ -489,24 +491,19 @@ export function PluginStorePage() {
                     }
                     notifyPluginResourcesChanged()
                 }
-                showNotification(
-                    t(isUpdate ? 'plugin_store.update_success' : 'plugin_store.install_success', {
-                        defaultValue: isUpdate ? '插件已更新' : '插件已安装',
-                    }),
-                    'success'
-                )
+                notifyInstalled()
             } catch (err: unknown) {
                 if (isAbortError(err) || !isActive()) {
                     return
                 }
-                const failure = err as ApiError
-                const receipt = failure.mutation?.result
-                const body = failure.data as { error?: string } | undefined
+                const failure = err as ApiError | null
+                const receipt = failure?.mutation?.result
+                const body = failure?.data as { error?: string } | undefined
+                const finalizeFailed =
+                    body?.error === 'plugin_install_finalize_failed' &&
+                    receipt?.effects.some(({ kind }) => kind === 'configuration.persisted')
                 const committed =
-                    acknowledged ||
-                    receipt?.effects.some(({ kind }) => kind === 'plugin.published') ||
-                    (body?.error === 'plugin_install_finalize_failed' &&
-                        receipt?.effects.some(({ kind }) => kind === 'configuration.persisted'))
+                    acknowledged || finalizeFailed || receipt?.effects.some(({ kind }) => kind === 'plugin.published')
                 const restartRequired = pluginStoreErrorRestartRequired(err)
                 if (committed) {
                     if (!acknowledged) {
@@ -519,7 +516,7 @@ export function PluginStorePage() {
                     showNotification(t('plugin_store.restart_required_notice'), 'warning')
                 }
                 const uncertain =
-                    failure.mutation?.recovery || receipt?.outcome === 'uncertain' || receipt?.outcome === 'partial'
+                    failure?.mutation?.recovery || receipt?.outcome === 'uncertain' || receipt?.outcome === 'partial'
                 if (committed || restartRequired || uncertain) {
                     if (!committed && !restartRequired) {
                         showNotification(getErrorMessage(err) || t('common.mutation_uncertain'), 'warning')
@@ -558,15 +555,11 @@ export function PluginStorePage() {
 
     const openRequestedUpdate = useEffectEvent(() => {
         const target = isRecord(location.state) ? location.state.pluginUpdate : undefined
-        if (
-            !target ||
-            !data ||
-            error ||
-            loading ||
-            !isCurrentConnection() ||
-            isPluginOperationBusy(authGeneration) ||
-            handledUpdateRoute.current === location.key
-        ) {
+        if (!target || !data || handledUpdateRoute.current === location.key) {
+            return
+        }
+        const unavailable = error || loading || !isCurrentConnection()
+        if (unavailable || isPluginOperationBusy(authGeneration)) {
             return
         }
         handledUpdateRoute.current = location.key
@@ -608,7 +601,10 @@ export function PluginStorePage() {
     }
 
     const confirmInstallOptions = async () => {
-        if (!installEntry || error || loading || !isCurrentConnection() || isPluginOperationBusy(authGeneration)) {
+        if (!installEntry || error || loading) {
+            return
+        }
+        if (!isCurrentConnection() || isPluginOperationBusy(authGeneration)) {
             return
         }
         const isUpdate = installEntry.installed && installEntry.update_available
@@ -659,15 +655,13 @@ export function PluginStorePage() {
     }
 
     const confirmGate = async () => {
-        if (
-            !gateEntry ||
-            error ||
-            loading ||
-            !isCurrentConnection() ||
-            isPluginOperationBusy(authGeneration) ||
-            gateStep !== 3 ||
-            gateTyped.trim() !== getPluginConfirmToken(gateEntry)
-        ) {
+        if (!gateEntry || error || loading) {
+            return
+        }
+        if (!isCurrentConnection() || isPluginOperationBusy(authGeneration)) {
+            return
+        }
+        if (gateStep !== 3 || gateTyped.trim() !== getPluginConfirmToken(gateEntry)) {
             return
         }
         try {
@@ -678,6 +672,11 @@ export function PluginStorePage() {
         }
     }
 
+    const storeBusy = operationBusy || loading || Boolean(error)
+    const installLabel = (update: boolean) =>
+        update
+            ? t('plugin_store.update', { defaultValue: '更新' })
+            : t('plugin_store.install', { defaultValue: '安装' })
     const renderCard = (entry: PluginStoreEntry) => {
         const entryKey = storeEntryKey(entry)
         const logo = resolvePluginAssetURL(entry.logo, apiBase)
@@ -696,7 +695,11 @@ export function PluginStorePage() {
                 ? `${formatPluginVersion(entry.installed_version)} → ${formatPluginVersion(entry.version)}`
                 : formatPluginVersion(entry.installed_version || entry.version)
         const platformText = (entry.platforms ?? []).map(item => `${item.goos}/${item.goarch}`).join(', ')
-        const actionDisabled = missingAuth || loading || operationBusy || Boolean(error)
+        const actionDisabled = missingAuth || storeBusy
+        const authHint = missingAuth
+            ? t('plugin_store.auth_required_hint', { defaultValue: '需要先配置插件源认证' })
+            : undefined
+        const ActionIcon = isUpdate ? IconRefreshCw : IconDownload
 
         return (
             <Card key={entryKey} className={styles.storeCard}>
@@ -751,16 +754,10 @@ export function PluginStorePage() {
                                 onClick={() => openInstallOptions(entry)}
                                 loading={isInstalling}
                                 disabled={actionDisabled}
-                                title={
-                                    missingAuth
-                                        ? t('plugin_store.auth_required_hint', { defaultValue: '需要先配置插件源认证' })
-                                        : undefined
-                                }
+                                title={authHint}
                             >
-                                {isUpdate ? <IconRefreshCw size={14} /> : <IconDownload size={14} />}
-                                {isUpdate
-                                    ? t('plugin_store.update', { defaultValue: '更新' })
-                                    : t('plugin_store.install', { defaultValue: '安装' })}
+                                <ActionIcon size={14} />
+                                {installLabel(isUpdate)}
                             </Button>
                         ) : (
                             <Button type="button" variant="secondary" size="sm" onClick={() => navigate('/plugins')}>
@@ -810,6 +807,13 @@ export function PluginStorePage() {
               })
             : ''
 
+    const installTitle = installIsUpdate
+        ? t('plugin_store.update_confirm_title', { defaultValue: '更新插件' })
+        : t('plugin_store.install_confirm_title', { defaultValue: '安装插件' })
+    const releaseHint = releaseVersionsLoading
+        ? t('plugin_store.release_versions_loading', { defaultValue: '正在获取 GitHub Releases...' })
+        : t('plugin_store.release_versions_empty', { defaultValue: '未获取到 GitHub Release，可手动输入版本' })
+    const emptyResult = !loading && data && visiblePlugins.length === 0
     return (
         <div className={styles.page}>
             <div className={styles.header}>
@@ -914,11 +918,12 @@ export function PluginStorePage() {
                 </div>
             </div>
 
-            {loading ? (
+            {loading && (
                 <Card>
                     <div className={styles.loadingState}>{t('common.loading')}</div>
                 </Card>
-            ) : !data ? (
+            )}
+            {!loading && !data && (
                 <EmptyState
                     title={t('plugin_store.load_failed')}
                     description={error}
@@ -934,7 +939,8 @@ export function PluginStorePage() {
                         </Button>
                     }
                 />
-            ) : visiblePlugins.length === 0 ? (
+            )}
+            {emptyResult && (
                 <EmptyState
                     title={t('plugin_store.no_plugins', { defaultValue: '没有匹配的插件' })}
                     description={t('plugin_store.no_plugins_desc', { defaultValue: '调整筛选条件，或检查插件源配置' })}
@@ -950,7 +956,8 @@ export function PluginStorePage() {
                         </Button>
                     }
                 />
-            ) : (
+            )}
+            {!loading && data && visiblePlugins.length > 0 && (
                 <div className={styles.cardGrid}>{visiblePlugins.map(renderCard)}</div>
             )}
 
@@ -958,16 +965,7 @@ export function PluginStorePage() {
                 open={installEntry !== null}
                 onClose={closeInstallOptions}
                 closeDisabled={Boolean(installingKey)}
-                title={
-                    installEntry
-                        ? t(
-                              installIsUpdate
-                                  ? 'plugin_store.update_confirm_title'
-                                  : 'plugin_store.install_confirm_title',
-                              { defaultValue: installIsUpdate ? '更新插件' : '安装插件' }
-                          )
-                        : undefined
-                }
+                title={installEntry ? installTitle : undefined}
                 footer={
                     <div className={styles.modalActions}>
                         <Button
@@ -982,11 +980,9 @@ export function PluginStorePage() {
                             type="button"
                             onClick={confirmInstallOptions}
                             loading={Boolean(installingKey)}
-                            disabled={operationBusy || loading || Boolean(error || installVersionError)}
+                            disabled={storeBusy || Boolean(installVersionError)}
                         >
-                            {installIsUpdate
-                                ? t('plugin_store.update', { defaultValue: '更新' })
-                                : t('plugin_store.install', { defaultValue: '安装' })}
+                            {installLabel(installIsUpdate)}
                         </Button>
                     </div>
                 }
@@ -1010,7 +1006,7 @@ export function PluginStorePage() {
                                             <button
                                                 type="button"
                                                 className={styles.linkButton}
-                                                onClick={() => void loadReleaseVersions(installEntry)}
+                                                onClick={() => loadReleaseVersions(installEntry)}
                                                 disabled={releaseVersionsLoading || Boolean(installingKey)}
                                             >
                                                 {releaseVersionsLoading
@@ -1031,15 +1027,7 @@ export function PluginStorePage() {
                                                 disabled={releaseVersionsLoading || Boolean(installingKey)}
                                             />
                                         ) : (
-                                            <p>
-                                                {releaseVersionsLoading
-                                                    ? t('plugin_store.release_versions_loading', {
-                                                          defaultValue: '正在获取 GitHub Releases...',
-                                                      })
-                                                    : t('plugin_store.release_versions_empty', {
-                                                          defaultValue: '未获取到 GitHub Release，可手动输入版本',
-                                                      })}
-                                            </p>
+                                            <p>{releaseHint}</p>
                                         )}
                                         {releaseVersionsError && (
                                             <div className="error-box">{releaseVersionsError}</div>
@@ -1089,12 +1077,10 @@ export function PluginStorePage() {
                                 type="button"
                                 variant="danger"
                                 onClick={confirmGate}
-                                disabled={operationBusy || loading || Boolean(error) || gateTyped.trim() !== gateToken}
+                                disabled={storeBusy || gateTyped.trim() !== gateToken}
                                 loading={Boolean(installingKey)}
                             >
-                                {gateIsUpdate
-                                    ? t('plugin_store.update', { defaultValue: '更新' })
-                                    : t('plugin_store.install', { defaultValue: '安装' })}
+                                {installLabel(gateIsUpdate)}
                             </Button>
                         )}
                     </div>

@@ -92,6 +92,9 @@ const hasValidUpdateRepository = (entry: PluginStoreEntry): boolean => {
     return (entry.install_type === 'direct' && !url) || Boolean(safePluginStoreLink(url))
 }
 
+const hasUpdate = (entry: PluginStoreEntry, id: string | undefined) =>
+    entry.id === id && entry.installed && entry.update_available
+
 export function findPluginStoreUpdate(
     plugin: PluginEntry,
     entries: readonly PluginStoreEntry[],
@@ -100,7 +103,7 @@ export function findPluginStoreUpdate(
     const repository = plugin.metadata?.github_repository?.trim()
     const expectedRepository = repository ? normalizeRepository(repository) : undefined
     const candidates = entries.filter(entry => {
-        if (entry.id !== plugin.id || !entry.installed || !entry.update_available) {
+        if (!hasUpdate(entry, plugin.id)) {
             return false
         }
         if (!entry.source_id?.trim() || failedSources.has(entry.source_id)) {
@@ -150,7 +153,7 @@ export function resolvePluginStoreUpdate(
         return undefined
     }
     const matches = entries.filter(entry => {
-        if (!entry.installed || !entry.update_available || entry.id !== id) {
+        if (!hasUpdate(entry, id)) {
             return false
         }
         const sameSource = entry.source_id === sourceId && entry.source_url === sourceUrl
@@ -205,12 +208,8 @@ const getGitHubRepositoryOwner = (repository: string | undefined): string => {
     }
     try {
         const url = new URL(repositoryURL)
-        if (
-            url.protocol !== 'https:' ||
-            url.username ||
-            url.password ||
-            !GITHUB_REPOSITORY_HOSTS.has(url.hostname.toLowerCase())
-        ) {
+        const trustedHost = url.protocol === 'https:' && GITHUB_REPOSITORY_HOSTS.has(url.hostname.toLowerCase())
+        if (!trustedHost || url.username || url.password) {
             return ''
         }
         const segments = url.pathname.split('/').filter(Boolean)

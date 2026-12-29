@@ -352,7 +352,8 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
         useNotificationStore: () => ({ showNotification: mock() }),
         useConfigStore: () => mock(),
         useState: (initial: unknown) => {
-            const name = names[index++]
+            const name = names[index]
+            ++index
             if (!(name in states)) {
                 states[name] = typeof initial === 'function' ? (initial as () => unknown)() : initial
             }
@@ -712,14 +713,12 @@ for (const [outcome, errorCode] of [
                 return { config, status: 200, statusText: 'OK', headers, data: { status: 'installed' } }
             }
             if (config.method === 'get') {
-                const data =
-                    config.url === '/plugin-store'
-                        ? listing
-                        : config.url === `/mutations/${id}`
-                          ? receipt()
-                          : config.url === '/plugins'
-                            ? { plugins: [plugin] }
-                            : undefined
+                const responses: Record<string, () => unknown> = {
+                    '/plugin-store': () => listing,
+                    [`/mutations/${id}`]: receipt,
+                    '/plugins': () => ({ plugins: [plugin] }),
+                }
+                const data = responses[config.url ?? '']?.()
                 if (data) {
                     return { config, status: 200, statusText: 'OK', headers: {}, data }
                 }
@@ -1002,7 +1001,9 @@ describe('plugin store connection ownership', () => {
             }
         }
     }
+})
 
+describe('plugin installation connection ownership', () => {
     test('install keeps source/version, verifies configured and runtime data, and announces success', async () => {
         const flow = store()
         await flow.runInstall(entry, true, 'v1.0.0')
@@ -1046,7 +1047,11 @@ describe('plugin store connection ownership', () => {
         flow.expectNoWrites()
     })
 
-    for (const phase of ['install', 'configuration poll', 'runtime poll']) {
+    for (const [phase, polls] of [
+        ['install', 0],
+        ['configuration poll', 1],
+        ['runtime poll', 2],
+    ] as const) {
         for (const success of [true, false]) {
             test(`ignores an old ${success ? 'success' : 'failure'} in ${phase}`, async () => {
                 const flow = store()
@@ -1084,38 +1089,32 @@ describe('plugin store connection ownership', () => {
                 }
                 await pending
                 flow.expectNoWrites()
-                expect(flow.poll).toHaveBeenCalledTimes(
-                    phase === 'install' ? 0 : phase === 'configuration poll' ? 1 : 2
-                )
+                expect(flow.poll).toHaveBeenCalledTimes(polls)
             })
         }
     }
 
-    for (const result of ['pending', 'restart', 'disabled', 'restart error']) {
+    for (const [result, notice] of [
+        ['pending', 'plugin_store.status_pending'],
+        ['restart', 'plugin_store.restart_required_notice'],
+        ['disabled', 'plugin_store.global_disabled_hint'],
+        ['restart error', 'plugin_store.restart_required_notice'],
+    ] as const) {
         test(`current installation preserves its ${result} notice`, async () => {
             const flow = store()
-            if (result === 'pending') {
-                flow.poll.mockResolvedValue({ response: listing, plugin: entry, timedOut: true })
+            if (result === 'pending' || result === 'disabled') {
+                flow.poll.mockResolvedValue({
+                    response: result === 'pending' ? listing : { ...listing, plugins_enabled: false },
+                    plugin: entry,
+                    timedOut: result === 'pending',
+                })
             } else if (result === 'restart') {
                 flow.install.mockResolvedValue({ ...installResult, restart_required: true })
-            } else if (result === 'disabled') {
-                flow.poll.mockResolvedValue({
-                    response: { ...listing, plugins_enabled: false },
-                    plugin: entry,
-                    timedOut: false,
-                })
             } else {
                 flow.install.mockRejectedValue({ details: { restart_required: true } })
             }
             await flow.runInstall(entry, false)
-            expect(flow.writes.showNotification).toHaveBeenCalledWith(
-                result === 'pending'
-                    ? 'plugin_store.status_pending'
-                    : result === 'disabled'
-                      ? 'plugin_store.global_disabled_hint'
-                      : 'plugin_store.restart_required_notice',
-                'warning'
-            )
+            expect(flow.writes.showNotification).toHaveBeenCalledWith(notice, 'warning')
             expect(flow.writes.setInstallingKey).toHaveBeenLastCalledWith('')
             expect(flow.writes.notifyPluginResourcesChanged).not.toHaveBeenCalled()
         })

@@ -40,7 +40,7 @@ export const getGitHubRepositorySlug = (repository?: string | null): string => {
         }
         const [owner = '', rawRepo = ''] = segments
         const repo = stripGitSuffix(rawRepo)
-        if (!owner || !repo || !/^[A-Za-z0-9-]+$/.test(owner) || !/^[A-Za-z0-9._-]+$/.test(repo)) {
+        if (!/^[A-Za-z0-9-]+$/.test(owner) || !/^[A-Za-z0-9._-]+$/.test(repo)) {
             return ''
         }
         return `${owner}/${repo}`
