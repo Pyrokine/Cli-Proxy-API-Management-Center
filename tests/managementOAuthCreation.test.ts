@@ -59,15 +59,14 @@ function transport(
 ) {
     const calls: InternalAxiosRequestConfig[] = []
     let identity = ''
+    const confirmed = outcome === 'succeeded' || outcome === 'partial'
+    const target = effect.startsWith('configuration.') ? 'configuration' : 'task'
     const result = (): ManagementMutationResult => ({
         mutation_id: identity,
         request_id: 'synthetic-oauth-request',
         outcome,
-        confirmed_effect: outcome === 'succeeded' || outcome === 'partial',
-        effects:
-            outcome === 'succeeded' || outcome === 'partial'
-                ? [{ kind: effect, target: effect.startsWith('configuration.') ? 'configuration' : 'task' }]
-                : [],
+        confirmed_effect: confirmed,
+        effects: confirmed ? [{ kind: effect, target }] : [],
         audit_available: true,
     })
     instance.defaults.adapter = async config => {

@@ -4849,4 +4849,17 @@ export default {
         uncertain: 'Unconfirmed hold',
         available: 'Available',
     },
+    login_tools: {
+        authorized: 'Authorization granted. Checking the account…',
+        saved: 'Account saved. Refresh the status to check whether the service has loaded this authorization.',
+        unsaved: 'Authorization granted, but the account was not saved: {{reason}}',
+        adopted: 'Account saved. The service has loaded this authorization.',
+        unconfirmed: 'Could not confirm the sign-in result. Refresh the status.',
+        locate: 'Show account',
+        hidden: 'Your filters hide this account. Clear them and try again.',
+        changed: 'No account matches this authorization. Refresh the list.',
+        sync_failed:
+            'The account was saved, but the service could not finish loading it. ' +
+            'Refresh the account list to check its status.',
+    },
 }

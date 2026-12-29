@@ -3,6 +3,7 @@
  */
 
 import type { ManagementMutationReceipt } from '@/types/api'
+import type { AuthFileItem } from '@/types/authFile'
 import { apiClient, MUTATION_TARGET_REACHED } from './client'
 
 export type OAuthProvider = string
@@ -17,7 +18,8 @@ export function isSessionProxyValid(value: string): boolean {
     }
     try {
         const url = new URL(trimmed)
-        return Boolean(url.hostname) && ['', '/'].includes(url.pathname) && !url.search && !url.hash
+        const hasEndpoint = Boolean(url.hostname) && ['', '/'].includes(url.pathname)
+        return hasEndpoint && !url.search && !url.hash
     } catch {
         return false
     }
@@ -26,15 +28,14 @@ export function isSessionProxyValid(value: string): boolean {
 export function isSiwcCallbackForState(value: string, state: string): boolean {
     try {
         const url = new URL(value)
-        return (
-            (url.protocol === 'http:' || url.protocol === 'https:') &&
-            !url.username &&
-            !url.password &&
-            !url.hash &&
-            url.searchParams.getAll('state').length === 1 &&
-            url.searchParams.get('state') === state &&
-            Boolean(url.searchParams.get('code') || url.searchParams.get('error'))
-        )
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+            return false
+        }
+        const states = url.searchParams.getAll('state')
+        if (url.hash || states.length !== 1 || states[0] !== state) {
+            return false
+        }
+        return Boolean(url.searchParams.get('code') || url.searchParams.get('error'))
     } catch {
         return false
     }
@@ -72,6 +73,7 @@ export interface OAuthStatusResponse {
         | 'pending'
         | 'accepted'
         | 'exchanging'
+        | 'authorized'
         | 'saving'
         | 'publishing_file'
         | 'publishing_auth'
@@ -79,9 +81,44 @@ export interface OAuthStatusResponse {
         | 'error'
         | 'expired'
     error?: string
+    authorized?: boolean
     saved?: boolean
     adopted?: boolean
-    credential?: { auth_id: string; auth_index: string; name: string; generation: number }
+    credential?: OAuthCredentialReceipt
+}
+
+export interface OAuthCredentialReceipt {
+    auth_id: string
+    auth_index: string
+    name: string
+    generation: number
+}
+
+export function publishedCredential(result: OAuthStatusResponse): OAuthCredentialReceipt | undefined {
+    const receipt = result.credential
+    const authorized = result.status === 'ok' && result.phase === 'success' && result.authorized !== false
+    if (!authorized || result.saved !== true || result.adopted !== true) {
+        return undefined
+    }
+    if (!receipt || !Number.isSafeInteger(receipt.generation) || receipt.generation < 1) {
+        return undefined
+    }
+    const identity: unknown[] = [receipt.auth_id, receipt.auth_index, receipt.name]
+    return identity.every(value => typeof value === 'string' && value.trim()) ? receipt : undefined
+}
+
+export function findOAuthCredential(files: AuthFileItem[], receipt: OAuthCredentialReceipt): AuthFileItem | undefined {
+    const matches = files.filter(file => {
+        const sameFile = file.id === receipt.auth_id && file.name === receipt.name
+        const sameVersion =
+            file.auth_generation === receipt.generation && String(file.authIndex ?? '').trim() === receipt.auth_index
+        const runtimeOnly =
+            String(file.runtimeOnly ?? '')
+                .trim()
+                .toLowerCase() === 'true'
+        return sameFile && sameVersion && !runtimeOnly
+    })
+    return matches.length === 1 ? matches[0] : undefined
 }
 
 interface OAuthRequestOptions {
@@ -119,26 +156,31 @@ const oauthProof = (nonce?: string) => (nonce ? { 'X-CPA-OAuth-Token': nonce } :
 
 const readBackStartedSession =
     (nonce?: string, signal?: AbortSignal) => async (data: unknown, receipt: ManagementMutationReceipt) => {
-        if (!receipt.metadata_present || signal?.aborted || receipt.authGeneration !== apiClient.getAuthGeneration()) {
-            return
+        const isCurrent = () => !signal?.aborted && receipt.authGeneration === apiClient.getAuthGeneration()
+        if (!receipt.metadata_present || !isCurrent()) {
+            return undefined
         }
         const state = (data as Partial<OAuthStartResponse> | null)?.state
         if (typeof state !== 'string' || !state.trim()) {
-            return
+            return undefined
         }
         const observed = await oauthApi.getAuthStatus(state.trim(), nonce, signal)
-        if (signal?.aborted || receipt.authGeneration !== apiClient.getAuthGeneration()) {
-            return
+        if (!isCurrent()) {
+            return undefined
         }
-        if (
-            (observed.status === 'wait' &&
-                ['pending', 'accepted', 'exchanging', 'saving', 'publishing_file', 'publishing_auth'].includes(
-                    observed.phase ?? ''
-                )) ||
-            (observed.status === 'ok' && observed.phase === 'success')
-        ) {
-            return MUTATION_TARGET_REACHED
-        }
+        const pending =
+            observed.status === 'wait' &&
+            [
+                'pending',
+                'accepted',
+                'exchanging',
+                'authorized',
+                'saving',
+                'publishing_file',
+                'publishing_auth',
+            ].includes(observed.phase ?? '')
+        const succeeded = observed.status === 'ok' && observed.phase === 'success'
+        return pending || succeeded ? MUTATION_TARGET_REACHED : undefined
     }
 
 export const oauthApi = {

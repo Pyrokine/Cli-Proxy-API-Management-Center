@@ -4457,4 +4457,15 @@ export default {
         uncertain: '結果未明保留',
         available: '可用餘額',
     },
+    login_tools: {
+        authorized: '授權已核准，正在確認帳號資訊',
+        saved: '帳號已儲存，服務尚未確認採用這次授權，請重新整理狀態',
+        unsaved: '授權已核准，帳號未儲存：{{reason}}',
+        adopted: '帳號已儲存，服務已採用這次授權',
+        unconfirmed: '無法確認登入結果，請重新整理狀態',
+        locate: '定位帳號',
+        hidden: '目前的篩選條件隱藏了這個帳號，請清除篩選後重新定位',
+        changed: '帳號清單中沒有符合這次授權的記錄，請重新整理清單',
+        sync_failed: '帳號已儲存，但服務未完成同步，請重新整理帳號清單以查看目前狀態',
+    },
 }

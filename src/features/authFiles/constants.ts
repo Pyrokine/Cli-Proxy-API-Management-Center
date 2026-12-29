@@ -112,8 +112,7 @@ export const formatModified = (item: AuthFileItem): string => {
         return '-'
     }
     const asNumber = Number(raw)
-    const date = Number.isFinite(asNumber)
-        ? new Date(asNumber < 1_000_000_000_000 ? asNumber * 1000 : asNumber)
-        : new Date(String(raw))
+    const timestamp = asNumber < 1_000_000_000_000 ? asNumber * 1000 : asNumber
+    const date = Number.isFinite(asNumber) ? new Date(timestamp) : new Date(String(raw))
     return Number.isNaN(date.getTime()) ? '-' : formatDateTime(date)
 }

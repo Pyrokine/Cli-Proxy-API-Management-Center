@@ -154,7 +154,7 @@ describe('Vertex import flow', () => {
     })
 
     test('validates the selected extension and prevents a stale picker changing the flow', () => {
-        for (const outcome of ['valid', 'invalid', 'connection', 'unmount']) {
+        for (const outcome of ['valid', 'invalid', 'connection', 'unmount'] as const) {
             const files = [new File(['{}'], outcome === 'invalid' ? 'wrong.txt' : 'SERVICE.JSON')]
             const selected: Array<File | null> = []
             const notifications: string[] = []
@@ -187,7 +187,8 @@ describe('Vertex import flow', () => {
                 mounted.current = false
             }
             input.onchange()
-            expect(selected).toEqual(outcome === 'invalid' ? [null] : outcome === 'valid' ? files : [])
+            const expected = { invalid: [null], valid: files, connection: [], unmount: [] }
+            expect(selected).toEqual(expected[outcome])
             expect(notifications).toHaveLength(outcome === 'invalid' ? 1 : 0)
         }
     })

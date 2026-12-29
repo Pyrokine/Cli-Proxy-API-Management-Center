@@ -1,5 +1,7 @@
 import { createOAuthAttempts } from '@/components/credentials/oauthAttempts'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
+
+const pollIntervalMs = 3_000
 
 function deferred<T>() {
     let resolve!: (value: T) => void
@@ -17,7 +19,8 @@ function setup() {
     const tasks = new Map<number, { callback: () => void; delay: number }>()
     const attempts = createOAuthAttempts({
         setTimeout: (callback, delay) => {
-            tasks.set(++nextId, { callback, delay })
+            ++nextId
+            tasks.set(nextId, { callback, delay })
             return nextId
         },
         clearTimeout: id => {
@@ -59,7 +62,7 @@ describe('OAuth attempt lifecycle', () => {
             },
             result => result === 'wait',
             () => {},
-            3000
+            pollIntervalMs
         )
 
         tick()
@@ -78,7 +81,7 @@ describe('OAuth attempt lifecycle', () => {
         const results: string[] = []
         const attempt = attempts.begin('codex')
         let requests = 0
-        let errors = 0
+        const onError = mock()
         const poll = () =>
             attempt.poll(
                 async () => {
@@ -92,8 +95,8 @@ describe('OAuth attempt lifecycle', () => {
                     results.push(result)
                     return result === 'wait'
                 },
-                () => errors++,
-                3000
+                onError,
+                pollIntervalMs
             )
 
         expect(attempt.isPolling()).toBe(false)
@@ -101,7 +104,7 @@ describe('OAuth attempt lifecycle', () => {
         expect(attempt.isPolling()).toBe(true)
         tick()
         await flush()
-        expect(errors).toBe(1)
+        expect(onError).toHaveBeenCalledTimes(1)
         expect(attempt.isPolling()).toBe(false)
         expect(tasks.size).toBe(0)
 
@@ -127,7 +130,7 @@ describe('OAuth attempt lifecycle', () => {
             async () => 'wait',
             () => true,
             () => {},
-            3000
+            pollIntervalMs
         )
         expect(old.isPolling()).toBe(true)
         const next = attempts.begin('codex')
@@ -136,7 +139,7 @@ describe('OAuth attempt lifecycle', () => {
             async () => 'wait',
             () => true,
             () => {},
-            3000
+            pollIntervalMs
         )
         expect(tasks.size).toBe(0)
         expect(next.isPolling()).toBe(false)
@@ -146,20 +149,20 @@ describe('OAuth attempt lifecycle', () => {
         const { attempts, tasks, tick } = setup()
         const poll = deferred<string>()
         const callback = deferred<void>()
-        let effects = 0
+        const effect = mock()
         const login = attempts.begin('devin')
         login.poll(
             () => poll.promise,
             () => {
-                effects++
+                effect()
                 return true
             },
-            () => effects++,
-            3000
+            effect,
+            pollIntervalMs
         )
         const submission = callback.promise.then(() => {
             if (login.isCurrent()) {
-                effects++
+                effect()
             }
         })
         tick()
@@ -170,7 +173,7 @@ describe('OAuth attempt lifecycle', () => {
         await submission
         await flush()
 
-        expect(effects).toBe(0)
+        expect(effect).not.toHaveBeenCalled()
         expect(tasks.size).toBe(0)
         expect(login.signal.aborted).toBe(true)
         expect(cancellation.isCurrent()).toBe(true)
@@ -180,20 +183,20 @@ describe('OAuth attempt lifecycle', () => {
         const { attempts, tasks, tick } = setup()
         const poll = deferred<string>()
         const callback = deferred<void>()
-        let effects = 0
+        const effect = mock()
         const devin = attempts.begin('devin')
         devin.poll(
             () => poll.promise,
             () => {
-                effects += 1
+                effect()
                 return false
             },
-            () => effects++,
-            3000
+            effect,
+            pollIntervalMs
         )
         const callbackSubmission = callback.promise.then(() => {
             if (devin.isCurrent()) {
-                effects += 1
+                effect()
             }
         })
         tick()
@@ -207,48 +210,48 @@ describe('OAuth attempt lifecycle', () => {
 
         expect(devin.signal.aborted).toBe(true)
         expect(codex.isCurrent()).toBe(true)
-        expect(effects).toBe(0)
+        expect(effect).not.toHaveBeenCalled()
         expect(tasks.size).toBe(0)
     })
 
     test('cleanup aborts requests and clears every timer', async () => {
         const { attempts, tasks, tick } = setup()
         const response = deferred<string>()
-        let effects = 0
+        const effect = mock()
         const devin = attempts.begin('devin')
         devin.poll(
             () => response.promise,
             () => {
-                effects++
+                effect()
                 return true
             },
-            () => effects++,
-            3000
+            effect,
+            pollIntervalMs
         )
         tick()
-        attempts.begin('codex').schedule(() => effects++, 3000)
+        attempts.begin('codex').schedule(effect, pollIntervalMs)
         attempts.invalidateAll()
         response.reject(new Error('late failure'))
         await flush()
 
         expect(devin.signal.aborted).toBe(true)
         expect(tasks.size).toBe(0)
-        expect(effects).toBe(0)
+        expect(effect).not.toHaveBeenCalled()
     })
 
     test('an authentication generation change makes scheduled and in-flight work inert', async () => {
         const { attempts, tasks, tick, setGeneration } = setup()
         const response = deferred<string>()
-        let effects = 0
+        const effect = mock()
         const attempt = attempts.begin('devin')
         attempt.poll(
             () => response.promise,
             () => {
-                effects++
+                effect()
                 return true
             },
-            () => effects++,
-            3000
+            effect,
+            pollIntervalMs
         )
         tick()
         setGeneration(2)
@@ -256,7 +259,7 @@ describe('OAuth attempt lifecycle', () => {
         await flush()
 
         expect(attempt.isCurrent()).toBe(false)
-        expect(effects).toBe(0)
+        expect(effect).not.toHaveBeenCalled()
         expect(tasks.size).toBe(0)
         attempt.invalidate()
         expect(attempt.signal.aborted).toBe(true)

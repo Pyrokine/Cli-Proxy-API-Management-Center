@@ -4451,4 +4451,15 @@ export default {
         uncertain: '结果未明保留',
         available: '可用余额',
     },
+    login_tools: {
+        authorized: '授权已获批，正在核实账号信息',
+        saved: '账号已保存，服务尚未确认采用这次授权，请刷新状态',
+        unsaved: '授权已获批，账号未保存：{{reason}}',
+        adopted: '账号已保存，服务已采用这次授权',
+        unconfirmed: '未能确认登录结果，请刷新状态',
+        locate: '定位账号',
+        hidden: '当前筛选条件隐藏了这个账号，请清除筛选后重新定位',
+        changed: '账号列表中没有匹配这次授权的记录，请刷新列表',
+        sync_failed: '账号已保存，但服务未能完成同步，请刷新账号列表查看当前状态',
+    },
 }

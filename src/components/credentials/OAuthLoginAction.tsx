@@ -8,8 +8,10 @@ import {
     isSessionProxyValid,
     isSiwcCallbackForState,
     oauthApi,
+    type OAuthCredentialReceipt,
     type OAuthCredentialTarget,
     type OAuthProvider,
+    publishedCredential,
     type SiwcStatus,
     WEBUI_SUPPORTED as CALLBACK_SUPPORTED,
 } from '@/services/api/oauth'
@@ -109,6 +111,7 @@ function resolveCallbackUrl(provider: OAuthProvider, input: string, state?: stri
 }
 
 type OAuthSessionDetails = {
+    credential?: OAuthCredentialReceipt
     target?: OAuthCredentialTarget
     siwc?: boolean
     proxyMode?: 'explicit' | 'inherit'
@@ -138,6 +141,7 @@ interface OAuthLoginActionProps {
     siwc?: boolean
     disableControls: boolean
     onSuccess: () => void
+    onLocate?: (receipt: OAuthCredentialReceipt) => 'located' | 'hidden' | 'changed'
     onFailure?: () => void
     onCancel: () => void
 }
@@ -145,6 +149,7 @@ interface OAuthLoginActionProps {
 const oauthPhaseMessages: Record<string, string> = {
     accepted: 'credentials.oauth_callback_accepted',
     exchanging: 'credentials.oauth_token_exchange',
+    authorized: 'login_tools.authorized',
     saving: 'credentials.oauth_publishing_file',
     publishing_file: 'credentials.oauth_publishing_file',
     publishing_auth: 'credentials.oauth_publishing_auth',
@@ -158,6 +163,7 @@ export function OAuthLoginAction({
     siwc,
     disableControls,
     onSuccess,
+    onLocate,
     onFailure,
     onCancel,
 }: OAuthLoginActionProps) {
@@ -165,7 +171,7 @@ export function OAuthLoginAction({
     const showNotification = useNotificationStore(state => state.showNotification)
     const [url, setUrl] = useState('')
     const [userCode, setUserCode] = useState('')
-    const [status, setStatus] = useState<'idle' | 'starting' | 'waiting' | 'success' | 'error'>('idle')
+    const [status, setStatus] = useState<'idle' | 'starting' | 'waiting' | 'saved' | 'success' | 'error'>('idle')
     const [error, setError] = useState('')
     const [projectId, setProjectId] = useState('')
     const [callbackUrl, setCallbackUrl] = useState('')
@@ -219,12 +225,16 @@ export function OAuthLoginAction({
     const bindingStatus = binding?.key === bindingKey ? binding : undefined
 
     useEffect(() => {
-        if (!siwc || !authIndex || !targetName || authGeneration !== apiClient.getAuthGeneration()) {
-            return
+        const currentGeneration = authGeneration === apiClient.getAuthGeneration()
+        if (!siwc || !currentGeneration) {
+            return undefined
+        }
+        if (!authIndex || !targetName) {
+            return undefined
         }
         const controller = new AbortController()
         const isCurrent = () => !controller.signal.aborted && authGeneration === apiClient.getAuthGeneration()
-        void oauthApi.getSiwcStatus({ name: targetName, authIndex }, controller.signal).then(
+        oauthApi.getSiwcStatus({ name: targetName, authIndex }, controller.signal).then(
             result => {
                 if (isCurrent()) {
                     const status = result?.status
@@ -282,7 +292,7 @@ export function OAuthLoginAction({
             const owned = scopedSession.current
             scopedSession.current = null
             if (owned && owned.generation === apiClient.getAuthGeneration()) {
-                void oauthApi.cancelSession(owned.state, owned.nonce).catch(() => {
+                oauthApi.cancelSession(owned.state, owned.nonce).catch(() => {
                     if (owned.generation === apiClient.getAuthGeneration()) {
                         showNotification(i18n.t('credentials.oauth_cancel_failed'), 'error')
                     }
@@ -297,20 +307,21 @@ export function OAuthLoginAction({
                 async () => {
                     const observed = await oauthApi.getAuthStatus(stateValue, nonce, attempt.signal)
                     if (observed.status === 'ok' && session?.target && attempt.isCurrent()) {
-                        const receipt = observed.credential
-                        if (
-                            observed.phase !== 'success' ||
-                            (!session.siwc &&
-                                (observed.saved !== true ||
-                                    observed.adopted !== true ||
-                                    !receipt ||
-                                    !receipt.auth_id ||
-                                    receipt.name !== session.target.name ||
-                                    receipt.auth_index !== session.target.authIndex ||
-                                    !Number.isSafeInteger(receipt.generation) ||
-                                    receipt.generation < 1))
-                        ) {
+                        if (observed.phase !== 'success') {
                             throw new Error(t('credentials.oauth_error'))
+                        }
+                        if (!session.siwc) {
+                            const receipt = observed.credential
+                            const published = observed.saved === true && observed.adopted === true
+                            if (!published || !receipt?.auth_id) {
+                                throw new Error(t('credentials.oauth_error'))
+                            }
+                            const matchesTarget =
+                                receipt.name === session.target.name && receipt.auth_index === session.target.authIndex
+                            const validGeneration = Number.isSafeInteger(receipt.generation) && receipt.generation > 0
+                            if (!matchesTarget || !validGeneration) {
+                                throw new Error(t('credentials.oauth_error'))
+                            }
                         }
                         if (!(await verifyCredentialTarget(session.target, attempt.signal, session.siwc))) {
                             throw new Error(t('auth_login.credential_target_changed'))
@@ -327,6 +338,24 @@ export function OAuthLoginAction({
                 result => {
                     setPhase(result.phase ?? 'pending')
                     if (result.status === 'ok') {
+                        const newLogin = !session?.target
+                        if (newLogin && result.saved === true && result.adopted !== true) {
+                            scopedSession.current = null
+                            setStatus('saved')
+                            return false
+                        }
+                        const hasReceipt =
+                            result.credential ||
+                            [result.authorized, result.saved, result.adopted].some(value => value !== undefined)
+                        if (newLogin && hasReceipt) {
+                            const credential = publishedCredential(result)
+                            if (!credential) {
+                                setStatus('error')
+                                setError(t('login_tools.unconfirmed'))
+                                return false
+                            }
+                            setSessionDetails({ ...session, credential })
+                        }
                         scopedSession.current = null
                         attempt.invalidate()
                         nonceRef.current = ''
@@ -340,18 +369,24 @@ export function OAuthLoginAction({
                         if (session?.target) {
                             onFailure?.()
                         }
-                        if (shouldFinalizeOAuthAttempt(result)) {
+                        if (result.authorized || shouldFinalizeOAuthAttempt(result)) {
                             scopedSession.current = null
                             attempt.invalidate()
                             nonceRef.current = ''
                             setOauthState('')
                         }
                         setStatus('error')
-                        setError(
+                        const reason =
                             session?.proxyMode === 'explicit'
                                 ? t('credentials.oauth_error')
                                 : result.error || t('credentials.oauth_error')
-                        )
+                        if (result.saved === true) {
+                            setError(t('login_tools.sync_failed'))
+                        } else {
+                            setError(
+                                result.authorized && !session?.target ? t('login_tools.unsaved', { reason }) : reason
+                            )
+                        }
                         return false
                     }
                     return true
@@ -372,11 +407,11 @@ export function OAuthLoginAction({
 
     const startAuth = useCallback(
         async (options?: { target?: OAuthCredentialTarget; siwc?: boolean; proxyUrl?: string }) => {
-            if (
-                plugin &&
-                (disableControls || !mountedRef.current || plugin.authGeneration !== apiClient.getAuthGeneration())
-            ) {
-                return
+            if (plugin) {
+                const stale = plugin.authGeneration !== apiClient.getAuthGeneration()
+                if (disableControls || !mountedRef.current || stale) {
+                    return
+                }
             }
             const proxyUrl = options?.proxyUrl
             if (proxyUrl && !isSessionProxyValid(proxyUrl)) {
@@ -404,7 +439,8 @@ export function OAuthLoginAction({
                 setError(!proxyUrl && message !== undefined ? message : t('credentials.oauth_error'))
             }
             try {
-                if (!plugin && provider === 'google-ultra') {
+                const googleUltraLogin = !plugin && provider === 'google-ultra'
+                if (googleUltraLogin) {
                     const { googleUltra } = await useConfigStore.getState().fetchConfig(undefined, true)
                     if (!attempt.isCurrent()) {
                         return
@@ -471,15 +507,13 @@ export function OAuthLoginAction({
                 const authUrl = typeof response?.url === 'string' ? safeExternalUrl(response.url) : null
                 const copilot = !plugin && provider === 'copilot'
                 const deviceUrl = copilot && authUrl ? new URL(authUrl) : null
-                if (
-                    !authUrl ||
-                    (deviceUrl &&
-                        (deviceUrl.origin !== 'https://github.com' ||
-                            deviceUrl.pathname !== '/login/device' ||
-                            deviceUrl.username ||
-                            deviceUrl.password)) ||
-                    (options?.siwc && !authUrl.startsWith('https://'))
-                ) {
+                const invalidDeviceUrl =
+                    deviceUrl &&
+                    (deviceUrl.origin !== 'https://github.com' ||
+                        deviceUrl.pathname !== '/login/device' ||
+                        Boolean(deviceUrl.username || deviceUrl.password))
+                const insecureBinding = options?.siwc && !authUrl?.startsWith('https://')
+                if (!authUrl || invalidDeviceUrl || insecureBinding) {
                     attempt.invalidate()
                     nonceRef.current = ''
                     setError(t('credentials.oauth_invalid_url'))
@@ -496,21 +530,24 @@ export function OAuthLoginAction({
 
                 const stateValue = response.state.trim()
                 const userCode = typeof response.user_code === 'string' ? response.user_code.trim() : ''
-                if (
-                    (copilot && (response.status !== 'ok' || response.flow !== 'device' || !userCode)) ||
-                    (options?.siwc &&
-                        (response.status !== 'ok' || response.flow !== 'siwc_bind' || response.nonce !== nonce))
-                ) {
+                const invalidDevice = copilot && (response.status !== 'ok' || response.flow !== 'device' || !userCode)
+                const invalidBinding =
+                    options?.siwc &&
+                    (response.status !== 'ok' || response.flow !== 'siwc_bind' || response.nonce !== nonce)
+                if (invalidDevice || invalidBinding) {
                     failStart()
                     return
                 }
                 const lifetime = response.expires_in
+                const maxLifetimeSeconds = 86_400
+                const validLifetime = typeof lifetime === 'number' && Number.isSafeInteger(lifetime)
                 const expiresAt =
-                    typeof lifetime === 'number' && Number.isSafeInteger(lifetime) && lifetime > 0 && lifetime <= 86400
+                    validLifetime && lifetime > 0 && lifetime <= maxLifetimeSeconds
                         ? Date.now() + lifetime * 1000
                         : undefined
+                const scoped = options?.target || proxyMode !== undefined
                 const session: OAuthSessionDetails | undefined =
-                    options?.target || proxyMode !== undefined || copilot || (!plugin && provider === 'google-ultra')
+                    scoped || copilot || googleUltraLogin
                         ? { target: options?.target, siwc: options?.siwc, proxyMode, expiresAt }
                         : undefined
                 if (session) {
@@ -542,14 +579,9 @@ export function OAuthLoginAction({
             if (!attempt?.isCurrent()) {
                 return
             }
+            const xai = !plugin && provider === 'xai'
             if (!callbackUrl.trim()) {
-                setError(
-                    t(
-                        !plugin && provider === 'xai'
-                            ? 'auth_login.xai_callback_required'
-                            : 'auth_login.oauth_callback_required'
-                    )
-                )
+                setError(t(xai ? 'auth_login.xai_callback_required' : 'auth_login.oauth_callback_required'))
                 return
             }
             if (!plugin && provider === 'devin') {
@@ -561,13 +593,7 @@ export function OAuthLoginAction({
             }
             const redirectUrl = plugin ? callbackUrl.trim() : resolveCallbackUrl(provider, callbackUrl, oauthState)
             if (!redirectUrl) {
-                setError(
-                    t(
-                        !plugin && provider === 'xai'
-                            ? 'auth_login.xai_callback_state_missing'
-                            : 'auth_login.missing_state'
-                    )
-                )
+                setError(t(xai ? 'auth_login.xai_callback_state_missing' : 'auth_login.missing_state'))
                 return
             }
             if (session?.target && !session.siwc && !isSiwcCallbackForState(redirectUrl, oauthState)) {
@@ -703,19 +729,58 @@ export function OAuthLoginAction({
         [oauthState, onCancel, provider, startPolling, t]
     )
 
+    const hasSession = Boolean(url && oauthState && nonceRef.current)
     const canContinueAfterError =
-        status === 'error' &&
-        Boolean(url && oauthState && nonceRef.current && attemptsRef.current.get(provider)?.isCurrent())
+        status === 'error' && hasSession && Boolean(attemptsRef.current.get(provider)?.isCurrent())
+
+    if (status === 'saved' || (status === 'waiting' && phase === 'success')) {
+        return (
+            <div className={styles.flow}>
+                <div className={styles.waitingArea}>
+                    <span role="status">{t('login_tools.saved')}</span>
+                    <div className={styles.flowButtons}>
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            loading={status === 'waiting'}
+                            onClick={() => resumePolling(sessionDetails)}
+                        >
+                            {t('common.refresh')}
+                        </Button>
+                        <Button variant="secondary" size="sm" onClick={onCancel}>
+                            {t('common.close')}
+                        </Button>
+                    </div>
+                </div>
+            </div>
+        )
+    }
 
     if (status === 'success') {
+        const receipt = sessionDetails?.credential
         return (
             <div className={styles.flow}>
                 <div className={styles.successArea}>
-                    <div className={styles.successMessage}>
+                    <div className={styles.successMessage} role="status">
                         <IconCheck size={16} />
-                        <span>{t('credentials.oauth_success')}</span>
+                        <span>{t(receipt ? 'login_tools.adopted' : 'credentials.oauth_success')}</span>
                     </div>
                     <div className={styles.flowButtons}>
+                        {receipt && onLocate && (
+                            <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={disableControls}
+                                onClick={() => {
+                                    const result = onLocate(receipt)
+                                    if (result !== 'located') {
+                                        showNotification(t(`login_tools.${result}`), 'warning')
+                                    }
+                                }}
+                            >
+                                {t('login_tools.locate')}
+                            </Button>
+                        )}
                         {!target && (
                             <Button
                                 variant="secondary"
@@ -738,7 +803,7 @@ export function OAuthLoginAction({
                             </Button>
                         )}
                         <Button variant="secondary" size="sm" onClick={onCancel}>
-                            {target
+                            {target || receipt
                                 ? t('common.close')
                                 : t('auth_login.view_auth_files', { defaultValue: '查看认证文件' })}
                         </Button>

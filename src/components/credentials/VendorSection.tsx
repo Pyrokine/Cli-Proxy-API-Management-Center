@@ -24,7 +24,7 @@ import { createProviderEditModalState, providerEditTriggerId } from '@/hooks/use
 import type { AccountInspectionResult } from '@/services/api/accountInspection'
 import { authFilesApi } from '@/services/api/authFiles'
 import { apiClient } from '@/services/api/client'
-import type { OAuthProvider } from '@/services/api/oauth'
+import { findOAuthCredential, type OAuthProvider } from '@/services/api/oauth'
 import { quotaApi } from '@/services/api/quota'
 import type { SummaryApiKeyStats, SummaryTimePoint } from '@/services/api/usage'
 import { useAuthFileRefreshStore } from '@/stores/useAuthFileRefreshStore'
@@ -470,6 +470,7 @@ export function VendorSection({
     const allowSessionProxy = useAuthStore(state => state.serverFeatures.oauth_session_proxy === true)
     const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const [activeFlow, setActiveFlow] = useState<ActiveFlow>(null)
+    const loginFocus = useRef<AuthFileItem | null>(null)
     const fileInputRef = useRef<HTMLInputElement>(null)
     const [modelsFileKey, setModelsFileKey] = useState<string | null>(null)
 
@@ -1208,6 +1209,21 @@ export function VendorSection({
                         allowSessionProxy={allowSessionProxy && activeFlow.provider !== 'copilot'}
                         disableControls={disableControls}
                         onSuccess={handleOAuthSuccess}
+                        onLocate={receipt => {
+                            const file = findOAuthCredential(data.authFiles, receipt)
+                            if (!file || authGeneration !== apiClient.getAuthGeneration()) {
+                                return 'changed'
+                            }
+                            const index = sortedAuthFiles.indexOf(file)
+                            if (index < 0) {
+                                return 'hidden'
+                            }
+                            loginFocus.current = file
+                            setExpanded(true)
+                            setAuthFilePage(Math.floor(index / authFilePageSize) + 1)
+                            setActiveFlow(null)
+                            return 'located'
+                        }}
                         onCancel={handleFlowCancel}
                     />
                 </div>
@@ -1375,7 +1391,24 @@ export function VendorSection({
                             </div>
                             <div className={styles.grid} {...authFileViewport.viewportProps}>
                                 {paginatedAuthFiles.map((file, index) => (
-                                    <div key={`af-${file.name}-${String(file.authIndex ?? index)}`}>
+                                    <div
+                                        key={`af-${file.name}-${String(file.authIndex ?? index)}`}
+                                        tabIndex={-1}
+                                        ref={node => {
+                                            if (node && loginFocus.current === file) {
+                                                loginFocus.current = null
+                                                queueMicrotask(() => {
+                                                    if (
+                                                        node.isConnected &&
+                                                        authGeneration === apiClient.getAuthGeneration()
+                                                    ) {
+                                                        node.focus({ preventScroll: true })
+                                                        node.scrollIntoView({ block: 'center' })
+                                                    }
+                                                })
+                                            }
+                                        }}
+                                    >
                                         <AuthFileCardWithQuota
                                             file={file}
                                             persistedStatusBar={

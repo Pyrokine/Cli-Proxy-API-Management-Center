@@ -704,7 +704,10 @@ function AccountInspectionSession({
                 await fn(isCurrent)
             } catch (err) {
                 if (isCurrent()) {
-                    setActionError(err instanceof Error ? err.message : t('common.unknown_error'))
+                    const message = err instanceof Error ? err.message : t('common.unknown_error')
+                    setActionError(
+                        message === 'credential_refresh_unavailable' ? t('auth_login.sign_in_required') : message
+                    )
                 }
             } finally {
                 try {
@@ -986,7 +989,10 @@ function AccountInspectionSession({
                     </Button>
                 )
             }
-            if (result.reason === 'token_expired' || result.reason === 'refresh_failed') {
+            if (
+                result.reason === 'token_expired' ||
+                (result.reason === 'refresh_failed' && result.advice === 'manual_refresh_token')
+            ) {
                 return (
                     <Button
                         variant="secondary"
@@ -1286,7 +1292,11 @@ function AccountInspectionSession({
                                 item.success ? 'credentials.refresh_status_success' : 'credentials.refresh_status_error'
                             )}
                         </span>
-                        <span className={styles.taskResult}>{item.error || item.status || '-'}</span>
+                        <span className={styles.taskResult}>
+                            {item.error === 'credential_refresh_unavailable'
+                                ? t('auth_login.sign_in_required')
+                                : item.error || item.status || '-'}
+                        </span>
                     </span>
                 ),
             },

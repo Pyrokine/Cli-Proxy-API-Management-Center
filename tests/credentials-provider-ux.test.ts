@@ -403,6 +403,9 @@ describe('provider identity and status UX', () => {
         expect(credentialCardSource).toContain("t('auth_files.quota_reset_codex_title'")
         expect(credentialCardSource).not.toContain('manualTokenRefreshState')
         expect(credentialCardSource).toContain('refreshState?.isRefreshing')
+    })
+
+    test('renews credential tokens with the correct timeout and reports bulk results', () => {
         expectSourceToContain(authFilesApiSource, '{all: true}')
         expectSourceToContain(
             authFilesApiSource,
@@ -424,9 +427,15 @@ describe('provider identity and status UX', () => {
         expect(quotaApiSource).toContain('apiClient.post<QuotaRefreshTask>(')
         expect(quotaApiSource).toContain('const quotaRefreshTaskPath')
         expect(quotaApiSource).toContain('quotaRefreshTaskPath(taskId)')
+    })
+
+    test('token renewal never requests a quota reset', () => {
         for (const source of [authFilesApiSource, accountInspectionPanelSource]) {
             expect(source).not.toContain('/reset-quota')
         }
+    })
+
+    test('only explicit quota confirmation can use the selected reset credit', () => {
         for (const source of [authFilesApiSource, quotaApiSource, vendorSectionSource, accountInspectionPanelSource]) {
             expect(source).not.toContain('rate-limit-reset-credits/consume')
             expect(source).not.toContain('banked reset')

@@ -79,7 +79,7 @@ export function createOAuthAttempts(scheduler: OAuthAttemptScheduler) {
                             return
                         }
                         if (onResult(result)) {
-                            attempt.schedule(() => void tick(), delay)
+                            attempt.schedule(tick, delay)
                         } else {
                             polling = false
                         }
@@ -90,7 +90,7 @@ export function createOAuthAttempts(scheduler: OAuthAttemptScheduler) {
                         }
                     }
                 }
-                attempt.schedule(() => void tick(), delay)
+                attempt.schedule(tick, delay)
             },
         }
         attempts.set(owner, attempt)
