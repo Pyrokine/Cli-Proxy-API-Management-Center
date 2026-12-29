@@ -169,11 +169,15 @@ test('shared modal focuses expanded payload text and returns focus to the invoki
 
     const input = new Element()
     const editor = new Element()
+    const elements = new Map([
+        ['payload-expanded', editor],
+        ['payload-input', input],
+    ])
     const focusableElements = mock(() => [editor])
     const document = {
         activeElement: input,
         // noinspection JSUnusedGlobalSymbols
-        getElementById: (id: string) => (id === 'payload-expanded' ? editor : id === 'payload-input' ? input : null),
+        getElementById: (id: string) => elements.get(id) ?? null,
     }
     let cancelled = 0
     const window = {

@@ -25,6 +25,7 @@ import { describe, expect, test } from 'bun:test'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { parse } from 'yaml'
+import { elements } from './reactElements'
 import { sourceCallback } from './sourceCallbacks'
 
 const fields = [
@@ -154,7 +155,7 @@ describe('restored payload model condition editors', () => {
             makeClientId: () => 'new-header',
             getValidationMessage: sourceCallback(path, 'getValidationMessage', {}),
         }
-        const Component = sourceCallback<
+        const renderConditions = sourceCallback<
             (props: {
                 model: PayloadModelEntry
                 onChange: (patch: Partial<PayloadModelEntry>) => void
@@ -162,18 +163,9 @@ describe('restored payload model condition editors', () => {
         >(path, 'PayloadConditionsEditor', scope)
         const decoded = decodeVisualConfigYaml(source('default'))
         let model = decoded.values.payloadDefaultRules[0].models[0]
-        const collect = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => {
-            if (Array.isArray(node)) {
-                return node.flatMap(collect)
-            }
-            if (!React.isValidElement<{ children?: React.ReactNode }>(node)) {
-                return []
-            }
-            return [node as React.ReactElement<Record<string, unknown>>, ...collect(node.props.children)]
-        }
         const view = () =>
-            collect(
-                Component({
+            elements(
+                renderConditions({
                     model,
                     onChange: patch => {
                         model = { ...model, ...patch }

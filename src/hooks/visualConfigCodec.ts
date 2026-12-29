@@ -1747,7 +1747,14 @@ function parsePayloadProtocol(raw: unknown): string | undefined {
     return raw.trim() ? raw : undefined
 }
 
-const PAYLOAD_CONDITIONS = { match: 'match', notMatch: 'not-match' } as const
+const PAYLOAD_CONDITIONS = [
+    ['match', 'match'],
+    ['notMatch', 'not-match'],
+] as const
+const PAYLOAD_PATHS = [
+    ['exist', 'exist'],
+    ['notExist', 'not-exist'],
+] as const
 
 function parsePayloadConditions(raw: unknown, id: string): PayloadParamEntry[] {
     if (raw === null) {
@@ -1791,25 +1798,24 @@ function hasInvalidPayloadParams(
     baseline: (PayloadParamEntry | string)[] = [],
     rawJson = false
 ): boolean {
-    return params.some(
-        entry =>
-            typeof entry !== 'string' &&
-            entry.path.trim() &&
-            !samePayloadParamValue(
-                baseline.find(
-                    (prior): prior is PayloadParamEntry => typeof prior !== 'string' && prior.id === entry.id
-                ),
-                entry
-            ) &&
-            getPayloadParamValidationError(entry, rawJson)
-    )
+    return params.some(entry => {
+        if (typeof entry === 'string' || !entry.path.trim()) {
+            return false
+        }
+        const previous = baseline.find(
+            (prior): prior is PayloadParamEntry => typeof prior !== 'string' && prior.id === entry.id
+        )
+        return !samePayloadParamValue(previous, entry) && getPayloadParamValidationError(entry, rawJson)
+    })
 }
 
 function hasInvalidPayloadModelConditions(models: PayloadModelEntry[], baseline: PayloadModelEntry[]): boolean {
     return models.some(model => {
         const prior = baseline.find(entry => entry.id === model.id)
+        const headerError =
+            !areMergeValuesEqual(model.headers, prior?.headers) && getPayloadModelHeaderError(model.headers)
         return (
-            (!areMergeValuesEqual(model.headers, prior?.headers) && getPayloadModelHeaderError(model.headers)) ||
+            headerError ||
             hasInvalidPayloadParams(model.match ?? [], prior?.match) ||
             hasInvalidPayloadParams(model.notMatch ?? [], prior?.notMatch)
         )
@@ -1830,6 +1836,29 @@ export function hasPayloadParamValidationErrors(
     })
 }
 
+function readPayloadHeaders(
+    raw: unknown,
+    headerNode: unknown,
+    id: string,
+    scalarText: (value: unknown, node?: unknown) => string
+): PayloadHeaderEntry[] {
+    const headers = asRecord(raw)
+    if (raw !== null && !headers) {
+        throw new Error('Invalid payload header match')
+    }
+    return isMap(headerNode) && !hasYamlMergeKey(headerNode)
+        ? headerNode.items.map((pair, index) => ({
+              id: `${id}-header-${index}`,
+              name: scalarText(undefined, pair.key),
+              value: scalarText(undefined, pair.value),
+          }))
+        : Object.entries(headers ?? {}).map(([name, value], index) => ({
+              id: `${id}-header-${index}`,
+              name,
+              value: scalarText(value),
+          }))
+}
+
 function parsePayloadModel(raw: unknown, id: string, source?: Node, document?: YamlDocument): PayloadModelEntry {
     const resolve = (node: unknown) => (isAlias(node) && document ? node.resolve(document) : node)
     const resolved = resolve(source)
@@ -1848,8 +1877,7 @@ function parsePayloadModel(raw: unknown, id: string, source?: Node, document?: Y
         throw new Error('Invalid payload scalar condition')
     }
     const record = asRecord(raw)
-    const nameRaw = typeof raw === 'string' ? raw : (record?.name ?? record?.id ?? '')
-    const name = typeof nameRaw === 'string' ? nameRaw : String(nameRaw ?? '')
+    const name = typeof raw === 'string' ? raw : String(record?.name ?? record?.id ?? '')
     if (!record) {
         return { id, name }
     }
@@ -1858,34 +1886,19 @@ function parsePayloadModel(raw: unknown, id: string, source?: Node, document?: Y
     delete extra.name
     delete extra.protocol
     const model: PayloadModelEntry = { id, name, protocol: parsePayloadProtocol(record.protocol) }
+    if (record.provider !== undefined) {
+        model.provider = scalarText(record.provider, sourceMap?.get('provider', true))
+        delete extra.provider
+    }
     if (record['from-protocol'] !== undefined) {
         model.fromProtocol = scalarText(record['from-protocol'], sourceMap?.get('from-protocol', true))
         delete extra['from-protocol']
     }
     if (record.headers !== undefined) {
-        const headers = asRecord(record.headers)
-        if (record.headers !== null && !headers) {
-            throw new Error('Invalid payload header match')
-        }
-        const headerNode = resolve(sourceMap?.get('headers', true))
-        model.headers =
-            isMap(headerNode) && !hasYamlMergeKey(headerNode)
-                ? headerNode.items.map((pair, index) => ({
-                      id: `${id}-header-${index}`,
-                      name: scalarText(undefined, pair.key),
-                      value: scalarText(undefined, pair.value),
-                  }))
-                : Object.entries(headers ?? {}).map(([name, value], index) => ({
-                      id: `${id}-header-${index}`,
-                      name,
-                      value: scalarText(value),
-                  }))
+        model.headers = readPayloadHeaders(record.headers, resolve(sourceMap?.get('headers', true)), id, scalarText)
         delete extra.headers
     }
-    for (const [property, key] of [
-        ['exist', 'exist'],
-        ['notExist', 'not-exist'],
-    ] as const) {
+    for (const [property, key] of PAYLOAD_PATHS) {
         if (record[key] !== undefined) {
             const value = record[key]
             if (value !== null && !Array.isArray(value)) {
@@ -1898,9 +1911,7 @@ function parsePayloadModel(raw: unknown, id: string, source?: Node, document?: Y
             delete extra[key]
         }
     }
-    for (const [property, key] of Object.entries(PAYLOAD_CONDITIONS) as Array<
-        [keyof typeof PAYLOAD_CONDITIONS, string]
-    >) {
+    for (const [property, key] of PAYLOAD_CONDITIONS) {
         if (record[key] !== undefined) {
             model[property] = parsePayloadConditions(record[key], `${id}-${key}`)
             delete extra[key]
@@ -1917,16 +1928,16 @@ function serializePayloadModel(
     mode: 'write' | 'compare' | 'fields' = 'write'
 ): Record<string, unknown> {
     const output: Record<string, unknown> = { ...(model.extra ?? {}), name: model.name.trim() }
-    if (model.protocol) {
-        output.protocol = model.protocol
-    } else {
-        delete output.protocol
+    const writeOptional = (key: string, value: unknown) => {
+        if (value) {
+            output[key] = value
+        } else {
+            delete output[key]
+        }
     }
-    if (model.fromProtocol?.trim()) {
-        output['from-protocol'] = model.fromProtocol
-    } else {
-        delete output['from-protocol']
-    }
+    writeOptional('protocol', model.protocol)
+    writeOptional('provider', model.provider?.trim())
+    writeOptional('from-protocol', model.fromProtocol?.trim() ? model.fromProtocol : undefined)
     if (getPayloadModelHeaderError(model.headers)) {
         if (mode === 'write') {
             throw new Error('Invalid payload header match')
@@ -1937,32 +1948,19 @@ function serializePayloadModel(
     } else {
         delete output.headers
     }
-    for (const [property, key] of [
-        ['exist', 'exist'],
-        ['notExist', 'not-exist'],
-    ] as const) {
+    for (const [property, key] of PAYLOAD_PATHS) {
         const paths = model[property]?.map(path => path.trim()).filter(Boolean) ?? []
-        if (paths.length) {
-            output[key] = paths
-        } else {
-            delete output[key]
-        }
+        writeOptional(key, paths.length && paths)
     }
     if (mode !== 'fields') {
         const serializeValue = mode === 'compare' ? comparablePayloadParamValue : serializePayloadParamValue
-        for (const [property, key] of Object.entries(PAYLOAD_CONDITIONS) as Array<
-            [keyof typeof PAYLOAD_CONDITIONS, string]
-        >) {
+        for (const [property, key] of PAYLOAD_CONDITIONS) {
             const entries = model[property]
             if (entries !== undefined) {
                 const conditions = entries
                     .filter(entry => entry.path.trim())
                     .map(entry => ({ [entry.path]: serializeValue(entry) }))
-                if (conditions.length) {
-                    output[key] = conditions
-                } else {
-                    delete output[key]
-                }
+                writeOptional(key, conditions.length && conditions)
             }
         }
     }
@@ -2353,6 +2351,75 @@ export function updateApiKeysStorageMetadata(
     return metadata
 }
 
+function recordPayloadSources(newValues: VisualConfigValues, exactDocument: YamlDocument) {
+    for (const [field, section] of Object.entries(PAYLOAD_WITH_REPLACEMENTS)) {
+        const rules = newValues[field as keyof typeof PAYLOAD_WITH_REPLACEMENTS]
+        rules.forEach((rule, index) => {
+            const node = exactDocument.getIn(['payload', section, index], true)
+            rule.sourceYaml = yamlNodeSnapshot(exactDocument, node)
+            if ('unsupported' in rule && rule.unsupported) {
+                return
+            }
+            rule.models.forEach((model, modelIndex) => {
+                const original = exactDocument.getIn(['payload', section, index, 'models', modelIndex], true)
+                model.sourceYaml = yamlNodeSnapshot(exactDocument, original)
+                const modelNode = isAlias(original) ? original.resolve(exactDocument) : original
+                if (isMap(modelNode)) {
+                    const conditions = parsePayloadModel(
+                        modelNode.toJS(exactDocument),
+                        model.id,
+                        modelNode,
+                        exactDocument
+                    )
+                    model.provider = conditions.provider
+                    model.fromProtocol = conditions.fromProtocol
+                    model.headers = conditions.headers
+                    model.exist = conditions.exist
+                    model.notExist = conditions.notExist
+                }
+                for (const [property, key] of PAYLOAD_CONDITIONS) {
+                    const sequence = isMap(modelNode) ? modelNode.get(key, true) : undefined
+                    if (isSeq(sequence)) {
+                        const nodes = payloadConditionNodes(exactDocument, sequence)
+                        if (nodes) {
+                            model[property]?.forEach((entry, entryIndex) => {
+                                entry.sourceYaml = yamlNodeSnapshot(exactDocument, nodes[entryIndex])
+                            })
+                        }
+                    }
+                }
+            })
+        })
+    }
+}
+
+function readExactIntegers(newValues: VisualConfigValues, exactDocument: YamlDocument) {
+    for (const [field, contract] of Object.entries(VISUAL_INTEGER_FIELDS)) {
+        const node = exactDocument.getIn(contract.path, true)
+        if (isScalar(node) && typeof node.value === 'bigint') {
+            if (field.startsWith('streaming.')) {
+                newValues.streaming[field.slice('streaming.'.length) as keyof VisualConfigValues['streaming']] = String(
+                    node.value
+                )
+            } else {
+                Object.assign(newValues, { [field]: String(node.value) })
+            }
+        }
+    }
+}
+
+function readConfigMap(yaml: string) {
+    const document = parseDocument(activeConfigYaml(yaml), { merge: true })
+    if (document.errors.length > 0) {
+        throw new Error(document.errors[0]?.message ?? 'Invalid YAML')
+    }
+    return asRecord(document.toJS()) ?? {}
+}
+
+function configText(value: unknown, fallback = ''): string {
+    return typeof value === 'string' ? value : fallback
+}
+
 export function decodeVisualConfigYaml(
     yamlContent: string,
     apiKeysSourceYaml: string = yamlContent
@@ -2360,22 +2427,8 @@ export function decodeVisualConfigYaml(
     values: VisualConfigValues
     apiKeysStorage: ApiKeysStorageMetadata
 } {
-    const document = parseDocument(activeConfigYaml(yamlContent), { merge: true })
-    if (document.errors.length > 0) {
-        throw new Error(document.errors[0]?.message ?? 'Invalid YAML')
-    }
-
-    const apiKeysDocument =
-        apiKeysSourceYaml === yamlContent
-            ? document
-            : parseDocument(activeConfigYaml(apiKeysSourceYaml), { merge: true })
-    if (apiKeysDocument.errors.length > 0) {
-        throw new Error(apiKeysDocument.errors[0]?.message ?? 'Invalid YAML')
-    }
-
-    const parsedRaw: unknown = document.toJS() || {}
-    const parsed = asRecord(parsedRaw) ?? {}
-    const apiKeysParsed = asRecord(apiKeysDocument.toJS() || {}) ?? {}
+    const parsed = readConfigMap(yamlContent)
+    const apiKeysParsed = apiKeysSourceYaml === yamlContent ? parsed : readConfigMap(apiKeysSourceYaml)
     const exactDocument = parseConfigDocument(activeConfigYaml(yamlContent))
     const exact = asRecord(exactDocument.toJS()) ?? {}
     const { text: apiKeysText, metadata: nextApiKeysStorage } = resolveApiKeysStorage(apiKeysParsed)
@@ -2398,38 +2451,32 @@ export function decodeVisualConfigYaml(
     const yamlFields = readYamlConfigFields(exactDocument, exact)
 
     const newValues: VisualConfigValues = {
-        host: typeof parsed.host === 'string' ? parsed.host : '',
+        host: configText(parsed.host),
         port: String(parsed.port ?? ''),
 
         tlsEnable: normalizeBoolean(tls?.enable) ?? false,
-        tlsCert: typeof tls?.cert === 'string' ? tls.cert : '',
-        tlsKey: typeof tls?.key === 'string' ? tls.key : '',
+        tlsCert: configText(tls?.cert),
+        tlsKey: configText(tls?.key),
         tlsHttpRedirectPort: String(tls?.['http-redirect-port'] ?? ''),
         tlsRequireForAuth: normalizeBoolean(tls?.['require-for-auth']) ?? false,
         tlsTrustForwardedProto: normalizeBoolean(tls?.['trust-forwarded-proto']) ?? false,
 
         rmAllowRemote: normalizeBoolean(remoteManagement?.['allow-remote']) ?? false,
         rmTrustedProxies: parseStringList(remoteManagement?.['trusted-proxies']),
-        rmSecretKey: typeof remoteManagement?.['secret-key'] === 'string' ? remoteManagement['secret-key'] : '',
+        rmSecretKey: configText(remoteManagement?.['secret-key']),
         rmDisableControlPanel: normalizeBoolean(remoteManagement?.['disable-control-panel']) ?? false,
         rmAutoUpdatePanel: yamlFields['remote-management.auto-update-panel']?.value !== false,
         rmAutoUpdateCPA: normalizeBoolean(remoteManagement?.['auto-update-cpa']) ?? false,
         rmAutoCheckUpdate: normalizeBoolean(remoteManagement?.['auto-check-update']) ?? false,
         rmCheckInterval: String(remoteManagement?.['check-interval'] ?? ''),
-        rmPanelRepo:
-            typeof remoteManagement?.['panel-github-repository'] === 'string'
-                ? remoteManagement['panel-github-repository']
-                : '',
-        rmCpaRepo:
-            typeof remoteManagement?.['cpa-github-repository'] === 'string'
-                ? remoteManagement['cpa-github-repository']
-                : '',
+        rmPanelRepo: configText(remoteManagement?.['panel-github-repository']),
+        rmCpaRepo: configText(remoteManagement?.['cpa-github-repository']),
 
-        authDir: typeof parsed['auth-dir'] === 'string' ? parsed['auth-dir'] : '',
-        usageDataDir: typeof parsed['usage-data-dir'] === 'string' ? parsed['usage-data-dir'] : '',
-        usageStatisticsFile: typeof parsed['usage-statistics-file'] === 'string' ? parsed['usage-statistics-file'] : '',
+        authDir: configText(parsed['auth-dir']),
+        usageDataDir: configText(parsed['usage-data-dir']),
+        usageStatisticsFile: configText(parsed['usage-statistics-file']),
         pluginsEnabled: normalizeBoolean(plugins?.enabled) ?? false,
-        pluginsDir: typeof plugins?.dir === 'string' ? plugins.dir : 'plugins',
+        pluginsDir: configText(plugins?.dir, 'plugins'),
         pluginStoreSources: parseStringList(plugins?.['store-sources']),
         pluginStoreAuth: parsePluginStoreAuthRules(plugins?.['store-auth']),
         pluginConfigsText: yamlBlockToText(plugins?.configs ?? {}),
@@ -2442,7 +2489,7 @@ export function decodeVisualConfigYaml(
         loggingToFile: normalizeBoolean(parsed['logging-to-file']) ?? false,
         requestLog: normalizeBoolean(parsed['request-log']) ?? false,
         pprofEnable: normalizeBoolean(pprof?.enable) ?? false,
-        pprofAddr: typeof pprof?.addr === 'string' ? pprof.addr : '',
+        pprofAddr: configText(pprof?.addr),
         logsMaxTotalSizeMb: String(parsed['logs-max-total-size-mb'] ?? ''),
         imageArtifactCacheRetentionDays: String(imageArtifactCache?.['retention-days'] ?? ''),
         imageArtifactCacheMaxTotalSizeMb: String(imageArtifactCache?.['max-total-size-mb'] ?? ''),
@@ -2455,16 +2502,14 @@ export function decodeVisualConfigYaml(
         autoRefreshInterval: String(parsed['auto-refresh-interval'] ?? ''),
         modelRefreshInterval: String(parsed['model-refresh-interval'] ?? ''),
 
-        proxyUrl: typeof parsed['proxy-url'] === 'string' ? parsed['proxy-url'] : '',
+        proxyUrl: configText(parsed['proxy-url']),
         forceModelPrefix: normalizeBoolean(parsed['force-model-prefix']) ?? false,
         enableGeminiCliEndpoint: normalizeBoolean(parsed['enable-gemini-cli-endpoint']) ?? false,
         passthroughHeaders: normalizeBoolean(parsed['passthrough-headers']) ?? false,
         disableImageGeneration: (yamlFields['disable-image-generation']?.value ??
             '') as VisualConfigValues['disableImageGeneration'],
-        gptImage2BaseModel:
-            typeof parsed['gpt-image-2-base-model'] === 'string' ? parsed['gpt-image-2-base-model'] : '',
-        videoResultAuthCacheTTL:
-            typeof parsed['video-result-auth-cache-ttl'] === 'string' ? parsed['video-result-auth-cache-ttl'] : '',
+        gptImage2BaseModel: configText(parsed['gpt-image-2-base-model']),
+        videoResultAuthCacheTTL: configText(parsed['video-result-auth-cache-ttl']),
         antigravityConnectionPoolEnabled: normalizeBoolean(antigravityPool?.enabled) ?? false,
         antigravityConnectionPoolIdleTimeout: String(antigravityPool?.['idle-conn-timeout'] ?? ''),
         antigravityConnectionPoolMaxIdleConnsPerHost: String(antigravityPool?.['max-idle-conns-per-host'] ?? ''),
@@ -2472,7 +2517,7 @@ export function decodeVisualConfigYaml(
         codexLiveMediaRelayMaxSessions: String(codexRelay?.['max-sessions'] ?? ''),
         codexLiveMediaRelayDisablePrivateRemoteIPs:
             yamlFields['codex.live-media-relay.disable-private-remote-ips']?.value === true,
-        codexLiveMediaRelayPublicIP: typeof codexRelay?.['public-ip'] === 'string' ? codexRelay['public-ip'] : '',
+        codexLiveMediaRelayPublicIP: configText(codexRelay?.['public-ip']),
         codexLiveMediaRelayUDPPortMin: String(codexRelay?.['udp-port-min'] ?? ''),
         codexLiveMediaRelayUDPPortMax: String(codexRelay?.['udp-port-max'] ?? ''),
         codexLiveMediaRelayICEServers: parseLiveICEServers(codexRelay?.['ice-servers']),
@@ -2538,8 +2583,7 @@ export function decodeVisualConfigYaml(
             'routing',
             'session-affinity-rebind-on-models',
         ]),
-        routingSessionAffinityTTL:
-            typeof routing?.['session-affinity-ttl'] === 'string' ? routing['session-affinity-ttl'] : '',
+        routingSessionAffinityTTL: configText(routing?.['session-affinity-ttl']),
 
         payloadDefaultRules: parsePayloadRules(payload?.default),
         payloadDefaultRawRules: parseRawPayloadRules(payload?.['default-raw']),
@@ -2554,58 +2598,8 @@ export function decodeVisualConfigYaml(
             nonstreamKeepaliveInterval: String(parsed['nonstream-keepalive-interval'] ?? ''),
         },
     }
-    for (const [field, section] of Object.entries(PAYLOAD_WITH_REPLACEMENTS)) {
-        const rules = newValues[field as keyof typeof PAYLOAD_WITH_REPLACEMENTS]
-        rules.forEach((rule, index) => {
-            const node = exactDocument.getIn(['payload', section, index], true)
-            rule.sourceYaml = yamlNodeSnapshot(exactDocument, node)
-            if ('unsupported' in rule && rule.unsupported) {
-                return
-            }
-            rule.models.forEach((model, modelIndex) => {
-                const original = exactDocument.getIn(['payload', section, index, 'models', modelIndex], true)
-                model.sourceYaml = yamlNodeSnapshot(exactDocument, original)
-                const modelNode = isAlias(original) ? original.resolve(exactDocument) : original
-                if (isMap(modelNode)) {
-                    const conditions = parsePayloadModel(
-                        modelNode.toJS(exactDocument),
-                        model.id,
-                        modelNode,
-                        exactDocument
-                    )
-                    model.fromProtocol = conditions.fromProtocol
-                    model.headers = conditions.headers
-                    model.exist = conditions.exist
-                    model.notExist = conditions.notExist
-                }
-                for (const [property, key] of Object.entries(PAYLOAD_CONDITIONS) as Array<
-                    [keyof typeof PAYLOAD_CONDITIONS, string]
-                >) {
-                    const sequence = isMap(modelNode) ? modelNode.get(key, true) : undefined
-                    if (isSeq(sequence)) {
-                        const nodes = payloadConditionNodes(exactDocument, sequence)
-                        if (nodes) {
-                            model[property]?.forEach((entry, entryIndex) => {
-                                entry.sourceYaml = yamlNodeSnapshot(exactDocument, nodes[entryIndex])
-                            })
-                        }
-                    }
-                }
-            })
-        })
-    }
-    for (const [field, contract] of Object.entries(VISUAL_INTEGER_FIELDS)) {
-        const node = exactDocument.getIn(contract.path, true)
-        if (isScalar(node) && typeof node.value === 'bigint') {
-            if (field.startsWith('streaming.')) {
-                newValues.streaming[field.slice('streaming.'.length) as keyof VisualConfigValues['streaming']] = String(
-                    node.value
-                )
-            } else {
-                Object.assign(newValues, { [field]: String(node.value) })
-            }
-        }
-    }
+    recordPayloadSources(newValues, exactDocument)
+    readExactIntegers(newValues, exactDocument)
     return { values: newValues, apiKeysStorage: nextApiKeysStorage }
 }
 
@@ -3033,6 +3027,7 @@ function preserveConditionText(doc: YamlDocument, source: string): string {
                 if (!isMap(model) || !isMap(nextModel)) {
                     return
                 }
+                preserve(model.get('provider', true), nextModel.get('provider', true))
                 preserve(model.get('from-protocol', true), nextModel.get('from-protocol', true))
                 const headers = resolve(model.get('headers', true), doc)
                 const nextHeaders = resolve(nextModel.get('headers', true), serialized)
@@ -3069,6 +3064,7 @@ function payloadModelIdentity(model: PayloadModelEntry): unknown {
     return {
         name: model.name,
         protocol: model.protocol ?? '',
+        provider: model.provider ?? '',
         extra: model.extra ?? {},
         fromProtocol: model.fromProtocol ?? '',
         headers: (model.headers ?? []).map(({ name, value }) => ({ name, value })),
@@ -3273,6 +3269,44 @@ function syncPayloadConditions(
     }
 }
 
+function changedModelConditions(prior: PayloadModelEntry, model: PayloadModelEntry) {
+    const fields = ['protocol', 'provider', 'fromProtocol'] as const
+    if (fields.some(key => model[key] !== prior[key])) {
+        return true
+    }
+    return (
+        !areMergeValuesEqual(prior.headers ?? [], model.headers ?? []) ||
+        PAYLOAD_PATHS.some(([key]) => !areStringArraysEqual(prior[key] ?? [], model[key] ?? [])) ||
+        PAYLOAD_CONDITIONS.some(([key]) => !arePayloadParamEntriesEqual(prior[key] ?? [], model[key] ?? []))
+    )
+}
+
+function syncPayloadHeaders(
+    doc: YamlDocument,
+    previous: YAMLMap,
+    prior: PayloadModelEntry,
+    before: unknown,
+    headers: Record<string, unknown>
+) {
+    const previousHeaders = asRecord(before)
+    const pairs = new Map((prior.headers ?? []).map((header, index) => [header.name, previous.items[index]]))
+    const retainedPairs = new Set(Object.keys(headers).map(name => pairs.get(name)))
+    previous.items = previous.items.filter(pair => retainedPairs.has(pair))
+    for (const [name, pattern] of Object.entries(headers)) {
+        if (previousHeaders?.[name] === pattern) {
+            continue
+        }
+        const pair = pairs.get(name)
+        if (pair && isScalar(pair.value)) {
+            pair.value.value = pattern
+        } else if (pair) {
+            pair.value = doc.createNode(pattern)
+        } else {
+            previous.set(name, doc.createNode(pattern))
+        }
+    }
+}
+
 function syncPayloadModels(
     doc: YamlDocument,
     node: Node,
@@ -3324,16 +3358,7 @@ function syncPayloadModels(
             if (isMap(existing) && hasYamlMergeKey(existing)) {
                 throw new SharedConfigYamlValueError()
             }
-            if (
-                !isMap(existing) &&
-                (model.protocol !== prior.protocol ||
-                    model.fromProtocol !== prior.fromProtocol ||
-                    !areMergeValuesEqual(prior.headers ?? [], model.headers ?? []) ||
-                    !areStringArraysEqual(prior.exist ?? [], model.exist ?? []) ||
-                    !areStringArraysEqual(prior.notExist ?? [], model.notExist ?? []) ||
-                    !arePayloadParamEntriesEqual(prior.match ?? [], model.match ?? []) ||
-                    !arePayloadParamEntriesEqual(prior.notMatch ?? [], model.notMatch ?? []))
-            ) {
+            if (!isMap(existing) && changedModelConditions(prior, model)) {
                 const replacement = doc.createNode(serializePayloadModel(model))
                 replacement.comment = existing.comment
                 replacement.commentBefore = existing.commentBefore
@@ -3356,7 +3381,7 @@ function syncPayloadModels(
                 }
                 const before = serializePayloadModel(prior, 'fields')
                 const after = serializePayloadModel(model, 'fields')
-                for (const key of ['from-protocol', 'headers', 'exist', 'not-exist']) {
+                for (const key of ['provider', 'from-protocol', 'headers', 'exist', 'not-exist']) {
                     if (areMergeValuesEqual(before[key], after[key])) {
                         continue
                     }
@@ -3376,26 +3401,7 @@ function syncPayloadModels(
                     } else if (isScalar(previous) && typeof value === 'string') {
                         previous.value = value
                     } else if (key === 'headers' && isMap(previous) && asRecord(value)) {
-                        const headers = asRecord(value)!
-                        const previousHeaders = asRecord(before.headers)
-                        const pairs = new Map(
-                            (prior.headers ?? []).map((header, index) => [header.name, previous.items[index]])
-                        )
-                        const retainedPairs = new Set(Object.keys(headers).map(name => pairs.get(name)))
-                        previous.items = previous.items.filter(pair => retainedPairs.has(pair))
-                        for (const [name, pattern] of Object.entries(headers)) {
-                            if (previousHeaders?.[name] === pattern) {
-                                continue
-                            }
-                            const pair = pairs.get(name)
-                            if (pair && isScalar(pair.value)) {
-                                pair.value.value = pattern
-                            } else if (pair) {
-                                pair.value = doc.createNode(pattern)
-                            } else {
-                                previous.set(name, doc.createNode(pattern))
-                            }
-                        }
+                        syncPayloadHeaders(doc, previous, prior, before.headers, asRecord(value)!)
                     } else {
                         const replacement = doc.createNode(value)
                         replacement.comment = previous?.comment
@@ -3403,9 +3409,7 @@ function syncPayloadModels(
                         existing.set(key, replacement)
                     }
                 }
-                for (const [property, key] of Object.entries(PAYLOAD_CONDITIONS) as Array<
-                    [keyof typeof PAYLOAD_CONDITIONS, string]
-                >) {
+                for (const [property, key] of PAYLOAD_CONDITIONS) {
                     syncPayloadConditions(doc, existing, key, prior[property] ?? [], model[property] ?? [], section)
                 }
             }

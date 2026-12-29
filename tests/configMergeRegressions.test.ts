@@ -173,16 +173,13 @@ payload:
         }
     })
 
-    const sections = {
-        payloadDefaultRules: 'default',
-        payloadDefaultRawRules: 'default-raw',
-        payloadOverrideRules: 'override',
-        payloadOverrideRawRules: 'override-raw',
-        payloadFilterRules: 'filter',
-    } as const
-    for (const [field, section] of Object.entries(sections)) {
-        const key = field as keyof typeof sections
-        const params = section === 'filter' ? '[a]' : section.endsWith('-raw') ? '{n: "1"}' : '{n: 1}'
+    for (const [key, section, params] of [
+        ['payloadDefaultRules', 'default', '{n: 1}'],
+        ['payloadDefaultRawRules', 'default-raw', '{n: "1"}'],
+        ['payloadOverrideRules', 'override', '{n: 1}'],
+        ['payloadOverrideRawRules', 'override-raw', '{n: "1"}'],
+        ['payloadFilterRules', 'filter', '[a]'],
+    ] as const) {
         const source = `payload:\n  ${section}:\n    - custom: first\n      models: [one]\n      params: ${
             params
         }\n    - custom: second\n      models: [two]\n      params: ${params}\n`

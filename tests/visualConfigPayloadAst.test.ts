@@ -81,12 +81,15 @@ const conditionYaml = (section: string, key: string) => `payload:
 for (const [field, section] of Object.entries(sections) as Array<[PayloadField, string]>) {
     test(`${section}: deleting rules and parameters keeps only retained comments and unknown fields`, () => {
         const raw = section.endsWith('-raw')
+        const scalar = (value: string) => (raw ? `'${value}'` : value)
+        const valueType = raw ? ('json' as const) : ('number' as const)
+        const expectedTemperature = raw ? '2' : 2
         const source = `payload:
   ${section}:
     # belongs-to-deleted-rule
     - models:
         - name: delete-me
-      params: ${section === 'filter' ? '[deleted.path]' : `{obsolete: ${raw ? "'false'" : 'false'}}`}
+      params: ${section === 'filter' ? '[deleted.path]' : `{obsolete: ${scalar('false')}}`}
       future-rule: deleted
     # belongs-to-kept-rule
     - models:
@@ -101,9 +104,9 @@ ${
         # belongs-to-kept-param
         - keep.path`
         : `        # belongs-to-deleted-param
-        remove-me: ${raw ? "'0'" : '0'}
+        remove-me: ${scalar('0')}
         # belongs-to-kept-param
-        temperature: ${raw ? "'1'" : '1'}`
+        temperature: ${scalar('1')}`
 }
       future-rule: preserve
 `
@@ -116,7 +119,7 @@ ${
                           {
                               ...(retained as PayloadRule).params[1]!,
                               value: '2',
-                              valueType: raw ? ('json' as const) : ('number' as const),
+                              valueType,
                           },
                       ]
             return { [field]: [{ ...retained, models: [{ ...retained.models[0]!, name: 'kept-and-edited' }], params }] }
@@ -126,7 +129,7 @@ ${
         expect(rules[0].models).toEqual([{ name: 'kept-and-edited', 'future-model': 'preserve' }])
         expect(rules[0]['future-rule']).toBe('preserve')
         expect(rules[0].params).toEqual(
-            section === 'filter' ? ['keep.path', 'new.path'] : { temperature: raw ? '2' : 2 }
+            section === 'filter' ? ['keep.path', 'new.path'] : { temperature: expectedTemperature }
         )
         for (const comment of ['belongs-to-kept-rule', 'belongs-to-kept-model', 'belongs-to-kept-param']) {
             expect(output.split(`# ${comment}`)).toHaveLength(2)

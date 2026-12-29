@@ -4308,4 +4308,8 @@ export default {
         reserve_hint: '填 5 时，可用额度不超过 5% 的账号暂停分配对应请求；仅依据有效的额度数据，填 0 关闭',
         reserve_error: '请输入 0 到 99 的整数',
     },
+    channels_tools: {
+        provider: '限定供应商',
+        provider_hint: '填写供应商标识或兼容渠道名称，留空匹配所有供应商',
+    },
 }

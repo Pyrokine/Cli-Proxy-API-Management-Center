@@ -118,6 +118,7 @@ export type PayloadModelEntry = {
     sourceYaml?: string
     name: string
     protocol?: string
+    provider?: string
     fromProtocol?: string
     headers?: PayloadHeaderEntry[]
     match?: PayloadParamEntry[]

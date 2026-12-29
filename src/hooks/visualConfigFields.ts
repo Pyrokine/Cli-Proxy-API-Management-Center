@@ -108,6 +108,7 @@ const payloadModels = list(
     map({
         name: text,
         protocol: text,
+        provider: text,
         'from-protocol': text,
         headers: byKey(hiddenText),
         match: payloadMatch,

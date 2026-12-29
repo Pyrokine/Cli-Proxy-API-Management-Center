@@ -4314,4 +4314,8 @@ export default {
         reserve_hint: '填 5 時，可用額度不超過 5% 的帳號暫停分配對應請求；僅依據有效的額度資料，填 0 關閉',
         reserve_error: '請輸入 0 到 99 的整數',
     },
+    channels_tools: {
+        provider: '限定供應商',
+        provider_hint: '填入供應商識別碼或相容管道名稱，留空符合所有供應商',
+    },
 }

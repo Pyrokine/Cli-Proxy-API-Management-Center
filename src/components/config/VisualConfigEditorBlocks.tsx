@@ -76,11 +76,10 @@ function uniqueSorted(models: Iterable<string>): string[] {
     for (const model of models) {
         const trimmed = model.trim()
         const key = modelKey(trimmed)
-        if (!trimmed || seen.has(key)) {
-            continue
+        if (trimmed && !seen.has(key)) {
+            seen.add(key)
+            out.push(trimmed)
         }
-        seen.add(key)
-        out.push(trimmed)
     }
     return out.sort((a, b) => a.localeCompare(b))
 }
@@ -223,11 +222,10 @@ function buildProtocolOptions(
     for (const rule of rules) {
         for (const model of rule.models) {
             const protocol = model.protocol
-            if (!protocol || !protocol.trim() || seen.has(protocol)) {
-                continue
+            if (protocol?.trim() && !seen.has(protocol)) {
+                seen.add(protocol)
+                options.push({ value: protocol, label: protocol })
             }
-            seen.add(protocol)
-            options.push({ value: protocol, label: protocol })
         }
     }
 
@@ -2373,6 +2371,13 @@ const PayloadConditionsEditor = memo(function PayloadConditionsEditor({
     return (
         <details className={styles.blockStack}>
             <summary>{t('config_management.visual.payload_rules.advanced')}</summary>
+            <Input
+                label={t('channels_tools.provider')}
+                placeholder={t('channels_tools.provider_hint')}
+                value={model.provider ?? ''}
+                disabled={disabled}
+                onChange={event => onChange({ provider: event.target.value })}
+            />
             <Input
                 label={t('config_management.visual.payload_rules.from_protocol')}
                 value={model.fromProtocol ?? ''}

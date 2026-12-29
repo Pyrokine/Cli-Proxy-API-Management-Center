@@ -1947,12 +1947,10 @@ api-keys:
     } as const
     for (const [field, section] of Object.entries(sections)) {
         const key = field as keyof typeof sections
-        const params =
-            section === 'filter'
-                ? '        - "remove-a" # parameter-comment'
-                : section.endsWith('-raw')
-                  ? '        content: | # parameter-comment\n          {"enabled": true}'
-                  : '        content: "text" # parameter-comment'
+        const raw = section.endsWith('-raw')
+        const content = raw ? 'content: |' : 'content: "text"'
+        const parameter = section === 'filter' ? '- "remove-a"' : content
+        const params = `        ${parameter} # parameter-comment${raw ? '\n          {"enabled": true}' : ''}`
         const source = [
             'debug: false',
             'payload:',
@@ -2007,9 +2005,7 @@ api-keys:
             for (const comment of ['rule-comment', 'model-comment', 'name-comment', 'parameter-comment']) {
                 expect(output).toContain(comment)
             }
-            expect(output).toContain(
-                section.endsWith('-raw') ? 'content: |' : section === 'filter' ? '"remove-a"' : 'content: "text"'
-            )
+            expect(output).toContain(section === 'filter' ? '"remove-a"' : content)
         })
         test(`${section}: concurrent reorder and insertion are matched to baseline identity`, () => {
             const decoded = decodeVisualConfigYaml(source)
