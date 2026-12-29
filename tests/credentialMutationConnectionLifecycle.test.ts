@@ -121,9 +121,7 @@ describe('credential mutation connection ownership', () => {
                 current.restore()
             }
         })
-    }
 
-    for (const action of confirmedActions) {
         test(`${action} displays the current rejection without announcing a deletion`, async () => {
             const current = context()
             const request = mock(async () => {
@@ -177,9 +175,7 @@ describe('credential mutation connection ownership', () => {
                 }
             })
         }
-    }
 
-    for (const action of mutations) {
         test(`${action} still publishes a successful current mutation`, async () => {
             const current = context()
             const request = mock(async () => success)
@@ -196,6 +192,29 @@ describe('credential mutation connection ownership', () => {
                     })
                 }
                 expect(current.batch.current).toBeNull()
+            } finally {
+                current.restore()
+            }
+        })
+
+        test(`${action} does not announce success after its reload changes connections`, async () => {
+            const current = context()
+            const request = mock(async () => success)
+            const changeConnection = mock(async () => current.generation.mockReturnValue(3))
+            try {
+                await invoke(
+                    action,
+                    {
+                        ...current.scope,
+                        ...mutationScope(action, request),
+                        completeMutation: changeConnection,
+                        onRefresh: changeConnection,
+                    },
+                    current.confirm
+                )
+                expect(changeConnection).toHaveBeenCalledTimes(1)
+                expect(current.scope.showNotification).not.toHaveBeenCalled()
+                expect(current.scope.markRefreshed).not.toHaveBeenCalled()
             } finally {
                 current.restore()
             }
@@ -274,31 +293,6 @@ describe('credential mutation connection ownership', () => {
             current.restore()
         }
     })
-
-    for (const action of mutations) {
-        test(`${action} does not announce success after its reload changes connections`, async () => {
-            const current = context()
-            const request = mock(async () => success)
-            const changeConnection = mock(async () => current.generation.mockReturnValue(3))
-            try {
-                await invoke(
-                    action,
-                    {
-                        ...current.scope,
-                        ...mutationScope(action, request),
-                        completeMutation: changeConnection,
-                        onRefresh: changeConnection,
-                    },
-                    current.confirm
-                )
-                expect(changeConnection).toHaveBeenCalledTimes(1)
-                expect(current.scope.showNotification).not.toHaveBeenCalled()
-                expect(current.scope.markRefreshed).not.toHaveBeenCalled()
-            } finally {
-                current.restore()
-            }
-        })
-    }
 
     for (const action of ['handleBatchDownload', 'handleBatchRefresh'] as const) {
         for (const outcome of ['success', 'failure'] as const) {

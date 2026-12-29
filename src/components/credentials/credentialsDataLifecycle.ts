@@ -67,18 +67,14 @@ const matchesAuthFileIdentity = (file: AuthFileItem, name: string, authIndex?: s
 
 const applyFieldsPatch = (file: AuthFileItem, fields: AuthFileFieldsPatch): AuthFileItem => {
     const next: AuthFileItem = { ...file }
-    if (fields.prefix !== undefined) {
-        if (fields.prefix) {
-            next.prefix = fields.prefix
-        } else {
-            delete next.prefix
-        }
-    }
-    if (fields.proxy_url !== undefined) {
-        if (fields.proxy_url) {
-            next.proxy_url = fields.proxy_url
-        } else {
-            delete next.proxy_url
+    for (const key of ['prefix', 'proxy_url', 'note'] as const) {
+        const value = fields[key]
+        if (value !== undefined) {
+            if (value) {
+                next[key] = value
+            } else {
+                delete next[key]
+            }
         }
     }
     if (fields.priority !== undefined) {
@@ -93,13 +89,6 @@ const applyFieldsPatch = (file: AuthFileItem, fields: AuthFileFieldsPatch): Auth
             delete next.weight
         } else {
             next.weight = fields.weight
-        }
-    }
-    if (fields.note !== undefined) {
-        if (fields.note) {
-            next.note = fields.note
-        } else {
-            delete next.note
         }
     }
     if (fields.disable_cooling !== undefined) {
@@ -127,6 +116,10 @@ const applyFieldsPatch = (file: AuthFileItem, fields: AuthFileFieldsPatch): Auth
     if (fields.websockets !== undefined) {
         next.websockets = fields.websockets
     }
+    if (fields.http_to_websockets !== undefined) {
+        next.http_to_websockets = fields.http_to_websockets
+        delete next['http-to-websockets']
+    }
     if (fields.using_api !== undefined) {
         next.usingApi = fields.using_api
         next.using_api = fields.using_api
@@ -136,20 +129,18 @@ const applyFieldsPatch = (file: AuthFileItem, fields: AuthFileFieldsPatch): Auth
         next.excluded_models = [...fields.excluded_models]
         delete next['excluded-models']
     }
-    if (fields.model_aliases !== undefined) {
-        delete next['model-aliases']
-        if (fields.model_aliases.length === 0) {
-            delete next.model_aliases
-        } else {
-            next.model_aliases = fields.model_aliases.map(row => ({ ...row }))
-        }
-    }
-    if (fields.request_scoped_errors !== undefined) {
-        delete next['request-scoped-errors']
-        if (fields.request_scoped_errors.length === 0) {
-            delete next.request_scoped_errors
-        } else {
-            next.request_scoped_errors = fields.request_scoped_errors.map(row => ({ ...row }))
+    for (const [key, legacy] of [
+        ['model_aliases', 'model-aliases'],
+        ['request_scoped_errors', 'request-scoped-errors'],
+    ] as const) {
+        const rows = fields[key]
+        if (rows !== undefined) {
+            delete next[legacy]
+            if (rows.length === 0) {
+                delete next[key]
+            } else {
+                next[key] = rows.map(row => ({ ...row }))
+            }
         }
     }
     return next

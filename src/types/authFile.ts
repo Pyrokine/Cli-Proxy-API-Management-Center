@@ -95,6 +95,7 @@ export interface AuthFileItem {
     usingApi?: boolean
     using_api?: boolean
     websockets?: boolean
+    http_to_websockets?: boolean
     disableCooling?: boolean | null
     disable_cooling?: boolean | null
     'disable-cooling'?: boolean | null

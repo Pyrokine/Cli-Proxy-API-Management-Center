@@ -14,6 +14,7 @@ import { type AuthFileFieldsPatch, authFilesApi } from '@/services/api/authFiles
 import { apiClient } from '@/services/api/client'
 import { useAuthStore, useNotificationStore } from '@/stores'
 import type { AuthFileItem, CredentialOverrides } from '@/types'
+import { normalizeBooleanValue } from '@/utils/boolean'
 import { getCredentialRetryValidationKey } from '@/utils/credentialOverrides'
 import {
     type CredentialWeightError,
@@ -56,7 +57,7 @@ export type PrefixProxyEditorField =
     | 'modelAliasesText'
     | 'requestRulesText'
 export type PrefixProxyEditorFieldValue = string
-export type PrefixProxyBooleanField = 'usingApi' | 'websockets' | 'useSiwc'
+export type PrefixProxyBooleanField = 'usingApi' | 'websockets' | 'httpToWebsockets' | 'useSiwc'
 
 export type PrefixProxyEditorState = {
     fileName: string
@@ -91,6 +92,7 @@ export type PrefixProxyEditorState = {
     supportsWebsockets: boolean
     websockets: boolean
     websocketsTouched: boolean
+    httpToWebsockets?: boolean
     supportsUsingApi: boolean
     usingApi: boolean
     usingApiTouched: boolean
@@ -163,6 +165,72 @@ const readAuthFilePolicyField = (file: Record<string, unknown>, field: AuthFileP
 const formatAuthFilePolicyRows = (value: unknown): string =>
     value == null || (Array.isArray(value) && value.length === 0) ? '' : JSON.stringify(value, null, 2)
 
+const validModelAliases = (rows: Record<string, unknown>[]): boolean => {
+    const seen = new Set<string>()
+    return rows.every(row => {
+        const name = normalizeTextField(row.name).toLowerCase()
+        const alias = normalizeTextField(row.alias).toLowerCase()
+        if (!name || !alias) {
+            return false
+        }
+        if (name === alias || seen.has(alias)) {
+            return false
+        }
+        seen.add(alias)
+        const flags = [row.fork, row['force-mapping']]
+        const displayName = row['display-name']
+        return (
+            row.forceMapping === undefined &&
+            flags.every(flag => flag === undefined || typeof flag === 'boolean') &&
+            (displayName === undefined || typeof displayName === 'string')
+        )
+    })
+}
+
+const requestRuleActions = new Set(['stop', 'stop-and-cooldown', 'continue', 'continue-and-cooldown'])
+
+const validRequestRules = (rows: Record<string, unknown>[], original: unknown): boolean => {
+    const unchanged = Array.isArray(original) ? [...original] : []
+    return rows.every(row => {
+        const serialized = JSON.stringify(row)
+        const previousIndex = unchanged.findIndex(previous => JSON.stringify(previous) === serialized)
+        if (previousIndex >= 0) {
+            unchanged.splice(previousIndex, 1)
+            return true
+        }
+        const status = row.status
+        const validStatus = typeof status === 'number' && Number.isSafeInteger(status)
+        if (!validStatus || status < 100 || status > 599) {
+            return false
+        }
+        if (!requestRuleActions.has(normalizeTextField(row.action).toLowerCase()) || row.matchRegex !== undefined) {
+            return false
+        }
+        const { match = [], 'match-regexr': regex = [] } = row
+        if (!Array.isArray(match) || !Array.isArray(regex)) {
+            return false
+        }
+        const conditions = [...match, ...regex]
+        if (!conditions.every(item => typeof item === 'string') || !conditions.some(item => item.length > 0)) {
+            return false
+        }
+        if (conditions.every(item => item.length > 0)) {
+            return true
+        }
+        const conditionIndex = unchanged.findIndex(
+            previous =>
+                isRecordObject(previous) &&
+                JSON.stringify(previous.match ?? []) === JSON.stringify(match) &&
+                JSON.stringify(previous['match-regexr'] ?? []) === JSON.stringify(regex)
+        )
+        if (conditionIndex < 0) {
+            return false
+        }
+        unchanged.splice(conditionIndex, 1)
+        return true
+    })
+}
+
 const parseAuthFilePolicyRows = (
     text: string,
     field: AuthFilePolicyField,
@@ -185,72 +253,8 @@ const parseAuthFilePolicyRows = (
     if (!Array.isArray(parsed) || !parsed.every(isRecordObject)) {
         return { value: null, errorKey: invalidKey }
     }
-    const rows = parsed as Array<Record<string, unknown>>
-    if (field === 'model_aliases') {
-        const seen = new Set<string>()
-        for (const row of rows) {
-            const name = typeof row.name === 'string' ? row.name.trim() : ''
-            const alias = typeof row.alias === 'string' ? row.alias.trim() : ''
-            const key = alias.toLowerCase()
-            if (
-                !name ||
-                !alias ||
-                name.toLowerCase() === key ||
-                seen.has(key) ||
-                (row.fork !== undefined && typeof row.fork !== 'boolean') ||
-                (row['force-mapping'] !== undefined && typeof row['force-mapping'] !== 'boolean') ||
-                (row['display-name'] !== undefined && typeof row['display-name'] !== 'string') ||
-                row.forceMapping !== undefined
-            ) {
-                return { value: null, errorKey: invalidKey }
-            }
-            seen.add(key)
-        }
-    } else {
-        const actions = new Set(['stop', 'stop-and-cooldown', 'continue', 'continue-and-cooldown'])
-        const unchanged = Array.isArray(original) ? [...original] : []
-        for (const row of rows) {
-            const previousIndex = unchanged.findIndex(previous => JSON.stringify(previous) === JSON.stringify(row))
-            if (previousIndex >= 0) {
-                unchanged.splice(previousIndex, 1)
-                continue
-            }
-            const match = row.match
-            const regex = row['match-regexr']
-            if (
-                !Number.isSafeInteger(row.status) ||
-                Number(row.status) < 100 ||
-                Number(row.status) > 599 ||
-                typeof row.action !== 'string' ||
-                !actions.has(row.action.trim().toLowerCase()) ||
-                (match !== undefined && (!Array.isArray(match) || !match.every(item => typeof item === 'string'))) ||
-                (regex !== undefined && (!Array.isArray(regex) || !regex.every(item => typeof item === 'string'))) ||
-                row.matchRegex !== undefined ||
-                ![...(Array.isArray(match) ? match : []), ...(Array.isArray(regex) ? regex : [])].some(
-                    item => item.length > 0
-                )
-            ) {
-                return { value: null, errorKey: invalidKey }
-            }
-            if (
-                [...(Array.isArray(match) ? match : []), ...(Array.isArray(regex) ? regex : [])].some(
-                    item => item.length === 0
-                )
-            ) {
-                const conditionIndex = unchanged.findIndex(
-                    previous =>
-                        isRecordObject(previous) &&
-                        JSON.stringify(previous.match ?? []) === JSON.stringify(match ?? []) &&
-                        JSON.stringify(previous['match-regexr'] ?? []) === JSON.stringify(regex ?? [])
-                )
-                if (conditionIndex < 0) {
-                    return { value: null, errorKey: invalidKey }
-                }
-                unchanged.splice(conditionIndex, 1)
-            }
-        }
-    }
-    return { value: rows, errorKey: null }
+    const valid = field === 'model_aliases' ? validModelAliases(parsed) : validRequestRules(parsed, original)
+    return valid ? { value: parsed, errorKey: null } : { value: null, errorKey: invalidKey }
 }
 
 const normalizeTextField = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
@@ -266,16 +270,8 @@ const isEditorIdentity = (
 
 const getAuthFileContentErrorKey = (text: string): AuthFileContentErrorKey => {
     const head = text.trimStart().slice(0, 4096).toLowerCase()
-    const looksLikeHtml =
-        head.startsWith('<!doctype html') ||
-        head.startsWith('<html') ||
-        head.includes('<head') ||
-        head.includes('<body')
-    const looksLikeChallenge =
-        head.includes('cf_chl') ||
-        head.includes('__cf_chl_tk') ||
-        head.includes('challenge-platform') ||
-        head.includes('cloudflare')
+    const looksLikeHtml = /^<(?:!doctype html|html)|<(?:head|body)/.test(head)
+    const looksLikeChallenge = ['cf_chl', 'challenge-platform', 'cloudflare'].some(marker => head.includes(marker))
 
     return looksLikeHtml || looksLikeChallenge
         ? 'auth_files.prefix_proxy_html_challenge'
@@ -317,7 +313,6 @@ const buildHeadersPatch = (
     nextHeaders: AuthFileHeaders
 ): AuthFileHeaders | undefined => {
     const patch: AuthFileHeaders = {}
-    const nextNames = new Set(Object.keys(nextHeaders))
 
     Object.entries(nextHeaders).forEach(([name, value]) => {
         if (originalHeaders[name] !== value) {
@@ -326,7 +321,7 @@ const buildHeadersPatch = (
     })
 
     Object.keys(originalHeaders).forEach(name => {
-        if (!nextNames.has(name)) {
+        if (!Object.prototype.hasOwnProperty.call(nextHeaders, name)) {
             patch[name] = ''
         }
     })
@@ -382,12 +377,8 @@ export const buildAuthFileFieldsPatch = (
     }
     const originalWeight = readCredentialWeight(original.weight)
     const nextWeight = parseCredentialWeightText(editor.weight)
-    if (nextWeight === undefined) {
-        if (originalWeight !== undefined) {
-            patch.weight = null
-        }
-    } else if (nextWeight !== originalWeight) {
-        patch.weight = nextWeight
+    if (nextWeight !== originalWeight) {
+        patch.weight = nextWeight ?? null
     }
 
     if (editor.noteTouched) {
@@ -432,6 +423,9 @@ export const buildAuthFileFieldsPatch = (
         }
     }
 
+    if (editor.httpToWebsockets !== undefined && editor.httpToWebsockets !== (original.http_to_websockets ?? false)) {
+        patch.http_to_websockets = editor.httpToWebsockets
+    }
     if (editor.supportsWebsockets && editor.websocketsTouched) {
         const originalWebsockets = readAuthFileWebsockets(original) ?? false
         if (editor.websockets !== originalWebsockets) {
@@ -440,15 +434,11 @@ export const buildAuthFileFieldsPatch = (
     }
 
     const { siwcPreference, useSiwc } = editor
-    if (
-        editor.authIndex != null &&
-        siwcPreference &&
-        typeof useSiwc === 'boolean' &&
-        useSiwc !== siwcPreference.enabled &&
-        (!useSiwc || siwcPreference.canEnable)
-    ) {
-        patch.use_siwc = useSiwc
-        patch.siwc_revision = siwcPreference.revision
+    if (editor.authIndex != null && siwcPreference && typeof useSiwc === 'boolean') {
+        if (useSiwc !== siwcPreference.enabled && (!useSiwc || siwcPreference.canEnable)) {
+            patch.use_siwc = useSiwc
+            patch.siwc_revision = siwcPreference.revision
+        }
     }
 
     if (editor.supportsUsingApi && editor.usingApiTouched) {
@@ -492,14 +482,13 @@ export const hasPrefixProxyValidationError = (editor: PrefixProxyEditorState | n
     if (!editor) {
         return false
     }
-    return Boolean(
-        readEditedAuthFilePriority(editor) === undefined ||
-        editor.weightError ||
-        (editor.headersTouched && editor.headersError) ||
+    const invalidNumber = readEditedAuthFilePriority(editor) === undefined || editor.weightError
+    const invalidPolicy =
         (editor.modelAliasesTouched && editor.modelAliasesError) ||
-        (editor.requestRulesTouched && editor.requestRulesError) ||
-        (editor.requestRetryTouched && getCredentialRetryValidationKey(editor.requestRetry))
-    )
+        (editor.requestRulesTouched && editor.requestRulesError)
+    const invalidHeaders = editor.headersTouched && editor.headersError
+    const invalidRetry = editor.requestRetryTouched && getCredentialRetryValidationKey(editor.requestRetry)
+    return [invalidNumber, invalidPolicy, invalidHeaders, invalidRetry].some(Boolean)
 }
 
 export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions) {
@@ -525,12 +514,16 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
     const hasBlockingValidationError = hasPrefixProxyValidationError(prefixProxyEditor)
     const prefixProxyPatch =
         prefixProxyEditor?.json && !hasBlockingValidationError ? buildAuthFileFieldsPatch(prefixProxyEditor, t) : null
-    const prefixProxyDirty = Boolean(
-        isCurrentEditor() &&
-        prefixProxyEditor &&
-        !prefixProxyEditor.readOnly &&
-        (hasBlockingValidationError || hasKeys(prefixProxyPatch))
-    )
+    const changesPending = hasBlockingValidationError || hasKeys(prefixProxyPatch)
+    const editable = prefixProxyEditor && !prefixProxyEditor.readOnly
+    const prefixProxyDirty = Boolean(editable && isCurrentEditor() && changesPending)
+
+    const canEdit = (editor: PrefixProxyEditorState | null): editor is PrefixProxyEditorState => {
+        if (disableControls || !isCurrentEditor() || !editor) {
+            return false
+        }
+        return !(editor.readOnly || editor.loading || editor.saving)
+    }
 
     const closePrefixProxyEditor = () => {
         if (!isCurrentEditor()) {
@@ -554,66 +547,7 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
         editorRequestRef.current = request
 
         const provider = file.provider || file.type || inferProviderFromAuthFileName(file.name)
-        if (isRuntimeOnlyAuthFile(file)) {
-            const headers = normalizeEditableHeaders(file.headers)
-            const json: Record<string, unknown> = {
-                prefix: file.prefix,
-                proxy_url: file.proxy_url ?? file.proxyUrl,
-                priority: file.priority,
-                weight: file.weight,
-                note: file.note,
-                headers,
-                disable_cooling: readAuthFileDisableCooling(file),
-                request_retry: readAuthFileRequestRetry(file),
-                websockets: readAuthFileWebsockets(file),
-                using_api: file.usingApi,
-                excluded_models: file.excludedModels,
-                model_aliases: readAuthFilePolicyField(file, 'model_aliases'),
-                request_scoped_errors: readAuthFilePolicyField(file, 'request_scoped_errors'),
-            }
-            setPrefixProxyEditor({
-                fileName: name,
-                authIndex,
-                fileInfoText: JSON.stringify(buildSafeAuthFileDisplayInfo(file), null, 2),
-                loading: false,
-                saving: false,
-                readOnly: true,
-                error: null,
-                json,
-                prefix: normalizeTextField(json.prefix),
-                proxyUrl: normalizeTextField(json.proxy_url),
-                priority: String(file.priority ?? ''),
-                weight: String(file.weight ?? ''),
-                weightError: null,
-                note: file.note ?? '',
-                noteTouched: false,
-                headersText: Object.keys(headers).length > 0 ? JSON.stringify(headers, null, 2) : '',
-                headersTouched: false,
-                headersError: null,
-                supportsModelAliases: false,
-                modelAliasesText: '',
-                modelAliasesTouched: false,
-                modelAliasesError: null,
-                requestRulesText: '',
-                requestRulesTouched: false,
-                requestRulesError: null,
-                disableCooling: readAuthFileDisableCooling(file),
-                disableCoolingTouched: false,
-                requestRetry: readAuthFileRequestRetry(file),
-                requestRetryTouched: false,
-                supportsWebsockets: supportsAuthFileWebsockets(provider),
-                websockets: readAuthFileWebsockets(file) ?? false,
-                websocketsTouched: false,
-                supportsUsingApi: supportsAuthFileUsingApi(provider),
-                usingApi: readAuthFileUsingApi(file),
-                usingApiTouched: false,
-                excludedModelsText: formatExcludedModelsText(file.excludedModels ?? []),
-                excludedModelsTouched: false,
-            })
-            return
-        }
-
-        setPrefixProxyEditor({
+        const initial: PrefixProxyEditorState = {
             fileName: name,
             authIndex,
             fileInfoText: JSON.stringify(buildSafeAuthFileDisplayInfo(file), null, 2),
@@ -651,18 +585,55 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
             usingApiTouched: false,
             excludedModelsText: formatExcludedModelsText(file.excludedModels ?? []),
             excludedModelsTouched: false,
-        })
+        }
+        if (isRuntimeOnlyAuthFile(file)) {
+            const headers = normalizeEditableHeaders(file.headers)
+            const json: Record<string, unknown> = {
+                prefix: file.prefix,
+                proxy_url: file.proxy_url ?? file.proxyUrl,
+                priority: file.priority,
+                weight: file.weight,
+                note: file.note,
+                headers,
+                disable_cooling: readAuthFileDisableCooling(file),
+                request_retry: readAuthFileRequestRetry(file),
+                websockets: readAuthFileWebsockets(file),
+                http_to_websockets: file.http_to_websockets,
+                using_api: file.usingApi,
+                excluded_models: file.excludedModels,
+                model_aliases: readAuthFilePolicyField(file, 'model_aliases'),
+                request_scoped_errors: readAuthFilePolicyField(file, 'request_scoped_errors'),
+            }
+            setPrefixProxyEditor({
+                ...initial,
+                loading: false,
+                readOnly: true,
+                json,
+                prefix: normalizeTextField(json.prefix),
+                proxyUrl: normalizeTextField(json.proxy_url),
+                priority: String(file.priority ?? ''),
+                weight: String(file.weight ?? ''),
+                note: file.note ?? '',
+                headersText: Object.keys(headers).length > 0 ? JSON.stringify(headers, null, 2) : '',
+                httpToWebsockets: normalizeAuthFileProvider(provider) === 'codex' ? file.http_to_websockets : undefined,
+            })
+            return
+        }
+
+        setPrefixProxyEditor(initial)
 
         try {
             const rawText = await authFilesApi.downloadText(name)
             if (!isCurrentEditor(request)) {
                 return
             }
-            const trimmed = rawText.trim()
-            let parsed: unknown
+            let downloaded: unknown
             try {
-                parsed = JSON.parse(trimmed) as unknown
+                downloaded = JSON.parse(rawText.trim()) as unknown
             } catch {
+                downloaded = null
+            }
+            if (!isRecordObject(downloaded)) {
                 setPrefixProxyEditor(prev =>
                     isCurrentEditor(request) && isEditorIdentity(prev, name, authIndex)
                         ? {
@@ -675,20 +646,6 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
                 return
             }
 
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-                setPrefixProxyEditor(prev =>
-                    isCurrentEditor(request) && isEditorIdentity(prev, name, authIndex)
-                        ? {
-                              ...prev,
-                              loading: false,
-                              error: t(getAuthFileContentErrorKey(rawText)),
-                          }
-                        : prev
-                )
-                return
-            }
-
-            const downloaded = parsed as Record<string, unknown>
             const json: Record<string, unknown> = {
                 prefix: downloaded.prefix,
                 proxy_url: downloaded.proxy_url,
@@ -699,6 +656,9 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
                 disable_cooling: readAuthFileDisableCooling(downloaded),
                 request_retry: readAuthFileRequestRetry(downloaded),
                 websockets: readAuthFileWebsockets(downloaded),
+                http_to_websockets: normalizeBooleanValue(
+                    downloaded.http_to_websockets ?? downloaded['http-to-websockets']
+                ),
                 using_api: downloaded.using_api,
                 excluded_models: downloaded.excluded_models ?? downloaded['excluded-models'],
                 model_aliases: readAuthFilePolicyField(downloaded, 'model_aliases'),
@@ -709,72 +669,52 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
             const authKind = String(downloaded.auth_kind ?? '')
                 .trim()
                 .toLowerCase()
-            const headers = json.headers
-            let headersText = ''
-            let headersError: string | null = null
-            if (headers !== undefined) {
-                headersText = JSON.stringify(normalizeEditableHeaders(headers), null, 2)
-                const { errorKey } = parseHeadersText(headersText)
-                headersError = errorKey ? t(errorKey) : null
-            }
-
-            setPrefixProxyEditor(prev =>
-                isEditorIdentity(prev, name, authIndex)
-                    ? {
-                          ...prev,
-                          loading: false,
-                          json,
-                          prefix: typeof json.prefix === 'string' ? json.prefix : '',
-                          proxyUrl: typeof json.proxy_url === 'string' ? json.proxy_url : '',
-                          priority: String(priority ?? ''),
-                          weight: String(weight ?? ''),
-                          weightError: null,
-                          note: typeof json.note === 'string' ? json.note : '',
-                          noteTouched: false,
-                          headersText,
-                          headersTouched: false,
-                          headersError,
-                          supportsModelAliases:
-                              ['oauth', 'oauth2'].includes(authKind) ||
-                              (!['apikey', 'api_key', 'api-key'].includes(authKind) &&
-                                  !Object.prototype.hasOwnProperty.call(downloaded, 'api_key') &&
-                                  !Object.prototype.hasOwnProperty.call(downloaded, 'api-key')),
-                          modelAliasesText: formatAuthFilePolicyRows(json.model_aliases),
-                          modelAliasesTouched: false,
-                          modelAliasesError: null,
-                          requestRulesText: formatAuthFilePolicyRows(json.request_scoped_errors),
-                          requestRulesTouched: false,
-                          requestRulesError: null,
-                          disableCooling: readAuthFileDisableCooling(json as AuthFileItem),
-                          disableCoolingTouched: false,
-                          requestRetry: readAuthFileRequestRetry(json),
-                          requestRetryTouched: false,
-                          supportsWebsockets: supportsAuthFileWebsockets(provider),
-                          websockets: readAuthFileWebsockets(json) ?? false,
-                          websocketsTouched: false,
-                          supportsUsingApi: supportsAuthFileUsingApi(
-                              normalizeAuthFileProvider(
-                                  file.provider || file.type || inferProviderFromAuthFileName(file.name)
-                              )
-                          ),
-                          usingApi: readAuthFileUsingApi(json as AuthFileItem),
-                          usingApiTouched: false,
-                          siwcPreference: authIndex == null ? undefined : file.siwcPreference,
-                          excludedModelsText: formatExcludedModelsText(
-                              normalizeExcludedModelsValue(json.excluded_models ?? json['excluded-models'])
-                          ),
-                          excludedModelsTouched: false,
-                          error: null,
-                      }
-                    : prev
-            )
+            const hasApiKey = ['api_key', 'api-key'].some(key => Object.prototype.hasOwnProperty.call(downloaded, key))
+            const keyAuth = ['apikey', 'api_key', 'api-key'].includes(authKind) || hasApiKey
+            const oauth = ['oauth', 'oauth2'].includes(authKind) || !keyAuth
+            const headersText = JSON.stringify(json.headers, null, 2)
+            const { errorKey } = parseHeadersText(headersText)
+            setPrefixProxyEditor(prev => {
+                if (!isCurrentEditor(request) || !isEditorIdentity(prev, name, authIndex)) {
+                    return prev
+                }
+                return {
+                    ...initial,
+                    loading: false,
+                    json,
+                    prefix: typeof json.prefix === 'string' ? json.prefix : '',
+                    proxyUrl: typeof json.proxy_url === 'string' ? json.proxy_url : '',
+                    priority: String(priority ?? ''),
+                    weight: String(weight ?? ''),
+                    note: typeof json.note === 'string' ? json.note : '',
+                    headersText,
+                    headersError: errorKey ? t(errorKey) : null,
+                    supportsModelAliases: oauth,
+                    modelAliasesText: formatAuthFilePolicyRows(json.model_aliases),
+                    requestRulesText: formatAuthFilePolicyRows(json.request_scoped_errors),
+                    disableCooling: readAuthFileDisableCooling(json as AuthFileItem),
+                    requestRetry: readAuthFileRequestRetry(json),
+                    websockets: readAuthFileWebsockets(json) ?? false,
+                    httpToWebsockets:
+                        oauth && normalizeAuthFileProvider(provider) === 'codex'
+                            ? json.http_to_websockets === true
+                            : undefined,
+                    usingApi: readAuthFileUsingApi(json as AuthFileItem),
+                    siwcPreference: authIndex == null ? undefined : file.siwcPreference,
+                    excludedModelsText: formatExcludedModelsText(
+                        normalizeExcludedModelsValue(json.excluded_models ?? json['excluded-models'])
+                    ),
+                }
+            })
         } catch (err: unknown) {
             if (!isCurrentEditor(request)) {
                 return
             }
             const errorMessage = err instanceof Error ? err.message : t('notification.download_failed')
             setPrefixProxyEditor(prev =>
-                isEditorIdentity(prev, name, authIndex) ? { ...prev, loading: false, error: errorMessage } : prev
+                isCurrentEditor(request) && isEditorIdentity(prev, name, authIndex)
+                    ? { ...prev, loading: false, error: errorMessage }
+                    : prev
             )
             showNotification(`${t('notification.download_failed')}: ${errorMessage}`, 'error')
         }
@@ -782,17 +722,11 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
 
     const handlePrefixProxyChange = (field: PrefixProxyEditorField, value: PrefixProxyEditorFieldValue) => {
         setPrefixProxyEditor(prev => {
-            if (disableControls || !isCurrentEditor() || !prev || prev.readOnly || prev.loading || prev.saving) {
+            if (!canEdit(prev)) {
                 return prev
             }
-            if (field === 'prefix') {
-                return { ...prev, prefix: value }
-            }
-            if (field === 'proxyUrl') {
-                return { ...prev, proxyUrl: value }
-            }
-            if (field === 'priority') {
-                return { ...prev, priority: value }
+            if (field === 'prefix' || field === 'proxyUrl' || field === 'priority') {
+                return { ...prev, [field]: value }
             }
             if (field === 'weight') {
                 const weightError = validateCredentialWeightText(value)
@@ -816,18 +750,19 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
                     policyField,
                     readAuthFilePolicyField(prev.json ?? {}, policyField)
                 )
+                const error = errorKey ? t(errorKey) : null
                 return modelAliases
                     ? {
                           ...prev,
                           modelAliasesText: value,
                           modelAliasesTouched: true,
-                          modelAliasesError: errorKey ? t(errorKey) : null,
+                          modelAliasesError: error,
                       }
                     : {
                           ...prev,
                           requestRulesText: value,
                           requestRulesTouched: true,
-                          requestRulesError: errorKey ? t(errorKey) : null,
+                          requestRulesError: error,
                       }
             }
             const { errorKey } = parseHeadersText(value)
@@ -842,14 +777,19 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
 
     const handlePrefixProxyBooleanChange = (field: PrefixProxyBooleanField, value: boolean) => {
         setPrefixProxyEditor(prev => {
-            if (disableControls || !isCurrentEditor() || !prev || prev.readOnly || prev.loading || prev.saving) {
+            if (!canEdit(prev)) {
                 return prev
             }
             if (field === 'useSiwc') {
-                if (!prev.siwcPreference || (value && !prev.siwcPreference.canEnable && !prev.siwcPreference.enabled)) {
+                const preference = prev.siwcPreference
+                if (!preference) {
                     return prev
                 }
-                return { ...prev, useSiwc: value }
+                const allowed = !value || preference.canEnable || preference.enabled
+                return allowed ? { ...prev, useSiwc: value } : prev
+            }
+            if (field === 'httpToWebsockets') {
+                return prev.httpToWebsockets === undefined ? prev : { ...prev, httpToWebsockets: value }
             }
             return field === 'websockets'
                 ? { ...prev, websockets: value, websocketsTouched: true }
@@ -859,7 +799,7 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
 
     const handlePrefixProxyOverridesChange = (overrides: CredentialOverrides) => {
         setPrefixProxyEditor(prev => {
-            if (disableControls || !isCurrentEditor() || !prev || prev.readOnly || prev.loading || prev.saving) {
+            if (!canEdit(prev)) {
                 return prev
             }
             return {
@@ -875,31 +815,10 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
     }
 
     const handlePrefixProxySave = async (): Promise<true | undefined> => {
-        if (
-            disableControls ||
-            !isCurrentEditor() ||
-            !prefixProxyEditor?.json ||
-            prefixProxyEditor.readOnly ||
-            prefixProxyEditor.loading ||
-            prefixProxyEditor.saving ||
-            hasBlockingValidationError ||
-            !prefixProxyDirty
-        ) {
+        if (!canEdit(prefixProxyEditor) || !prefixProxyPatch || !hasKeys(prefixProxyPatch)) {
             return undefined
         }
-        const name = prefixProxyEditor.fileName
-        const authIndex = prefixProxyEditor.authIndex
-        let payload: AuthFileFieldsPatch
-        try {
-            payload = buildAuthFileFieldsPatch(prefixProxyEditor, t)
-        } catch (err: unknown) {
-            const errorMessage = err instanceof Error ? err.message : 'Invalid format'
-            showNotification(errorMessage, 'error')
-            return undefined
-        }
-        if (!hasKeys(payload)) {
-            return undefined
-        }
+        const { fileName: name, authIndex } = prefixProxyEditor
 
         const request = { authGeneration }
         editorRequestRef.current = request
@@ -907,11 +826,11 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
             isCurrentEditor(request) && isEditorIdentity(prev, name, authIndex) ? { ...prev, saving: true } : prev
         )
         try {
-            await authFilesApi.patchFields(name, payload, authIndex)
+            await authFilesApi.patchFields(name, prefixProxyPatch, authIndex)
             if (!isCurrentEditor(request)) {
                 return undefined
             }
-            await completeMutation(name, payload, authIndex)
+            await completeMutation(name, prefixProxyPatch, authIndex)
             if (!isCurrentEditor(request)) {
                 return undefined
             }
@@ -925,9 +844,9 @@ export function useAuthFilesPrefixProxyEditor(options: PrefixProxyEditorOptions)
             }
             const status = err && typeof err === 'object' && 'status' in err ? err.status : undefined
             let errorMessage: string
-            if (payload.use_siwc !== undefined && status === 412) {
+            if (prefixProxyPatch.use_siwc !== undefined && status === 412) {
                 errorMessage = t('auth_login.siwc_credential_changed')
-            } else if (payload.use_siwc !== undefined && status === 409) {
+            } else if (prefixProxyPatch.use_siwc !== undefined && status === 409) {
                 errorMessage = t('auth_login.siwc_preference_unavailable')
             } else {
                 errorMessage = err instanceof Error ? err.message : ''

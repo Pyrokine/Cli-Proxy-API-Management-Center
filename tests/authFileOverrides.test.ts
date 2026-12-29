@@ -734,7 +734,7 @@ describe('auth-file override hook lifecycle', () => {
 
         const completeMutation = mock(async () => {})
 
-        const Probe = () => {
+        function Probe() {
             hook = useAuthFilesPrefixProxyEditor({ disableControls: false, completeMutation })
             return null
         }
@@ -792,7 +792,7 @@ describe('auth-file override hook lifecycle', () => {
 
         const mutations: unknown[] = []
 
-        const Probe = () => {
+        function Probe() {
             hook = useAuthFilesPrefixProxyEditor({
                 disableControls,
                 completeMutation: async (name, fields, authIndex) => {
@@ -874,7 +874,7 @@ describe('auth-file override hook lifecycle', () => {
     for (const phase of ['disabled', 'saving', 'invalid-priority']) {
         test(`guards saving from the rendered credential editor while ${phase}`, () => {
             let modal!: React.ReactElement<React.ComponentProps<typeof Modal>>
-            const Probe = () => {
+            function Probe() {
                 modal = AuthFilesPrefixProxyEditorModal({
                     fileName: 'synthetic.json',
                     editor: editor(
@@ -960,25 +960,25 @@ describe('auth-file override hook lifecycle', () => {
         let hook!: ReturnType<typeof useAuthFilesPrefixProxyEditor>
         const { useState } = mockEditorState()
 
-        const download = spyOn(authFilesApi, 'downloadText').mockImplementation(async name =>
-            JSON.stringify(
-                name === 'meta.json'
-                    ? { type: 'meta', auth_kind: 'oauth', api_key: 'synthetic-minted-key' }
-                    : name === 'key.json'
-                      ? { type: 'claude', auth_kind: 'apikey', api_key: 'synthetic-key' }
-                      : {
-                            type: 'codex',
-                            model_aliases: [{ name: 'gpt-5', alias: 'local-gpt' }],
-                            request_scoped_errors: [{ status: 429, match: ['quota'], action: 'stop' }],
-                        }
-            )
-        )
+        const download = spyOn(authFilesApi, 'downloadText').mockImplementation(async name => {
+            if (name === 'meta.json') {
+                return JSON.stringify({ type: 'meta', auth_kind: 'oauth', api_key: 'synthetic-minted-key' })
+            }
+            if (name === 'key.json') {
+                return JSON.stringify({ type: 'claude', auth_kind: 'apikey', api_key: 'synthetic-key' })
+            }
+            return JSON.stringify({
+                type: 'codex',
+                model_aliases: [{ name: 'gpt-5', alias: 'local-gpt' }],
+                request_scoped_errors: [{ status: 429, match: ['quota'], action: 'stop' }],
+            })
+        })
 
         const request = spyOn(apiClient, 'patch').mockResolvedValue({ status: 'ok' })
 
         const mutations: unknown[] = []
 
-        const Probe = () => {
+        function Probe() {
             hook = useAuthFilesPrefixProxyEditor({
                 disableControls: false,
                 completeMutation: async (name, fields, authIndex) => {
@@ -1087,7 +1087,7 @@ describe('auth-file override hook lifecycle', () => {
             () => new Promise<string>(resolve => pending.push(resolve))
         )
 
-        const Probe = () => {
+        function Probe() {
             hook = useAuthFilesPrefixProxyEditor({
                 disableControls: false,
                 completeMutation: async () => {},
@@ -1143,7 +1143,7 @@ describe('auth-file override hook lifecycle', () => {
 
         const mutations: unknown[] = []
 
-        const Probe = () => {
+        function Probe() {
             hook = useAuthFilesPrefixProxyEditor({
                 disableControls: false,
                 completeMutation: async (name, fields, authIndex) => {

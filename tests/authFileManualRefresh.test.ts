@@ -1,4 +1,3 @@
-import { ConfirmationModal } from '@/components/common/ConfirmationModal'
 import { NotificationContainer } from '@/components/common/NotificationContainer'
 import { Sheet, type SheetColumn } from '@/components/common/Sheet'
 
@@ -25,7 +24,8 @@ import { readFileSync } from 'node:fs'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression } from './sourceCallbacks'
+import { clickConfirm } from './fixtures/confirmation'
+import { jsxAttribute, sourceCallback, sourceExpression } from './sourceCallbacks'
 
 const safeResult = {
     filename: 'shared.json',
@@ -277,12 +277,12 @@ test('requires confirmation, renders bulk refresh results safely and closes the 
     )()
     const panelFile = 'components/credentials/AccountInspectionPanel.tsx'
     const buttonClick = (node: ts.Node, tree: ts.SourceFile): node is ts.ArrowFunction => {
-        if (!ts.isArrowFunction(node) || !ts.isJsxExpression(node.parent) || !ts.isJsxAttribute(node.parent.parent)) {
-            return false
-        }
-        const attribute = node.parent.parent
-        const button = attribute.parent.parent
-        return attribute.name.getText(tree) === 'onClick' && button.tagName.getText(tree) === 'Button'
+        const attribute = jsxAttribute(node)
+        return (
+            ts.isArrowFunction(node) &&
+            attribute?.name.getText(tree) === 'onClick' &&
+            attribute.parent.parent.tagName.getText(tree) === 'Button'
+        )
     }
     try {
         useNotificationStore.setState({ notifications: [] })
@@ -299,23 +299,7 @@ test('requires confirmation, renders bulk refresh results safely and closes the 
             }
         )()
         expect(refresh).not.toHaveBeenCalled()
-        const rendered = { modal: null as ReturnType<typeof ConfirmationModal> }
-        const Probe = () => {
-            rendered.modal = ConfirmationModal()
-            return null
-        }
-        renderToStaticMarkup(React.createElement(Probe))
-        if (!rendered.modal) {
-            throw new Error('bulk confirmation was not rendered')
-        }
-        const actions = React.Children.toArray(rendered.modal.props.children)[1] as React.ReactElement<{
-            children: React.ReactNode
-        }>
-
-        const confirm = React.Children.toArray(actions.props.children)[1] as React.ReactElement<
-            React.ComponentProps<typeof Button>
-        >
-        await (confirm.props.onClick as () => Promise<void>)()
+        await clickConfirm()
         expect(useNotificationStore.getState().confirmation.isOpen).toBe(false)
         expect(view.displayed).toEqual(results)
         const html = renderToStaticMarkup(
@@ -341,11 +325,15 @@ test('requires confirmation, renders bulk refresh results safely and closes the 
         expect(notification).toContain('Renewed 1 account(s); 1 failed')
         sourceExpression<() => void>(
             panelFile,
-            (node, tree) =>
-                buttonClick(node, tree) &&
-                ts.isCallExpression(node.body) &&
-                node.body.expression.getText(tree) === 'setTokenRefreshResults' &&
-                node.body.arguments[0]?.kind === ts.SyntaxKind.NullKeyword,
+            (node, tree) => {
+                if (!buttonClick(node, tree) || !ts.isCallExpression(node.body)) {
+                    return false
+                }
+                return (
+                    node.body.expression.getText(tree) === 'setTokenRefreshResults' &&
+                    node.body.arguments[0]?.kind === ts.SyntaxKind.NullKeyword
+                )
+            },
             { setTokenRefreshResults }
         )()
         expect(view.displayed).toBeNull()
@@ -678,7 +666,7 @@ for (const outcome of ['success', 'failure'] as const) {
             generation += 1
             const newWork = authFilesApi.requestManualRefresh('shared.json', 'devin-2')
             const current = useAuthFileRefreshStore.getState().request
-            expect(current?.generation).toBe(101)
+            expect(current?.generation).toBe(generation)
             if (outcome === 'success') {
                 oldRequest.resolve({ results: [] })
                 await oldWork

@@ -45,14 +45,12 @@ test('an alias editor stays open until the save has been confirmed', async () =>
 })
 
 test('a failed save leaves the same alias draft available for retry', async () => {
-    let accepted = false
-    const send = mock(async (_alias: string) => accepted)
+    const send = mock(async (_alias: string) => true).mockResolvedValueOnce(false)
     const editor = aliasEditor(send)
     await editor.submit()
     expect(editor.setEditingAlias).not.toHaveBeenCalled()
     expect(editor.setSavingAlias.mock.calls).toEqual([[true], [false]])
 
-    accepted = true
     await editor.submit()
     expect(send.mock.calls).toEqual([['New'], ['New']])
     expect(editor.setEditingAlias.mock.calls).toEqual([[false]])

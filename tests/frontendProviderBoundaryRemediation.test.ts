@@ -133,13 +133,14 @@ for (const scenario of ['body-error', 'stream-error', 'unfinished', 'timeout', '
                             const body = { error: { message: 'synthetic provider rejection' } }
                             return { statusCode: 200, header: {}, bodyText: JSON.stringify(body), body }
                         }
-                        const event =
-                            scenario === 'stream-error'
-                                ? {
-                                      type: 'response.failed',
-                                      response: { error: { message: 'synthetic stream rejection' } },
-                                  }
-                                : { type: scenario === 'unfinished' ? 'response.created' : 'response.completed' }
+                        const event = {
+                            'stream-error': {
+                                type: 'response.failed',
+                                response: { error: { message: 'synthetic stream rejection' } },
+                            },
+                            unfinished: { type: 'response.created' },
+                            success: { type: 'response.completed' },
+                        }[scenario]
                         const body = `data: ${JSON.stringify(event)}\r\n\r\n`
                         return { statusCode: 200, header: {}, bodyText: body, body }
                     },

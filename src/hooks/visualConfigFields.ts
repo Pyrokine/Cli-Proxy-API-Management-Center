@@ -502,7 +502,7 @@ const schema: YamlConfigSchema = {
     ),
     'gemini-api-key': geminiProvider,
     'interactions-api-key': geminiProvider,
-    'codex-api-key': provider(codexProviderFields),
+    'codex-api-key': provider({ ...codexProviderFields, 'http-to-websockets': bool }),
     'meta-api-key': provider({
         ...codexProviderFields,
         'base-url': { ...hiddenText, defaultValue: 'https://api.meta.ai/v1' },

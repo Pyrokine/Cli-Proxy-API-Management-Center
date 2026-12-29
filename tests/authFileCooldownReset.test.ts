@@ -1,5 +1,3 @@
-import { ConfirmationModal } from '@/components/common/ConfirmationModal'
-import type { Button } from '@/components/ui/Button'
 import i18n from '@/i18n'
 import { authFilesApi } from '@/services/api/authFiles'
 import { apiClient } from '@/services/api/client'
@@ -7,6 +5,7 @@ import { useNotificationStore } from '@/stores/useNotificationStore'
 import { describe, expect, mock, spyOn, test } from 'bun:test'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { clickConfirm, renderConfirmation } from './fixtures/confirmation'
 import { sourceCallback } from './sourceCallbacks'
 
 describe('local credential cooldown reset', () => {
@@ -81,32 +80,13 @@ describe('local credential cooldown reset', () => {
                     t: i18n.getFixedT('en'),
                 }
             )
-            const rendered = { modal: null as ReturnType<typeof ConfirmationModal> }
-            const Probe = () => {
-                rendered.modal = ConfirmationModal()
-                return null
-            }
-            const render = () => {
-                renderToStaticMarkup(React.createElement(Probe))
-                if (!rendered.modal) {
-                    throw new Error('confirmation was not rendered')
-                }
-                return rendered.modal
-            }
             try {
                 handle()
-                const modal = render()
-                const actions = React.Children.toArray(modal.props.children)[1] as React.ReactElement<{
-                    children: React.ReactNode
-                }>
-                const confirm = React.Children.toArray(actions.props.children)[1] as React.ReactElement<
-                    React.ComponentProps<typeof Button>
-                >
-                const work = (confirm.props.onClick as () => Promise<void>)()
+                const work = clickConfirm()
                 expect(clear).toHaveBeenCalledTimes(1)
                 expect(clear).toHaveBeenCalledWith('fixture-auth')
                 expect(useNotificationStore.getState().confirmation.isLoading).toBe(true)
-                const loading = render()
+                const loading = renderConfirmation()
                 expect(loading.props.closeDisabled).toBe(true)
                 const html = renderToStaticMarkup(React.createElement(React.Fragment, null, loading.props.children))
                 const buttons = [...html.matchAll(/<button\b[^>]*>/g)]

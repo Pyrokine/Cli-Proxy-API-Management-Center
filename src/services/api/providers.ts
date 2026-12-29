@@ -292,11 +292,14 @@ const serializeProviderKey = (config: ProviderKeyConfig, provider?: 'claude' | '
         }
     }
     if (provider === 'codex') {
-        if (config.alphaSearch !== undefined) {
-            payload['alpha-search'] = config.alphaSearch
-        }
-        if (config.disableCodexCloaking !== undefined) {
-            payload['disable-codex-cloaking'] = config.disableCodexCloaking
+        for (const [field, name] of [
+            ['httpToWebsockets', 'http-to-websockets'],
+            ['alphaSearch', 'alpha-search'],
+            ['disableCodexCloaking', 'disable-codex-cloaking'],
+        ] as const) {
+            if (config[field] !== undefined) {
+                payload[name] = config[field]
+            }
         }
     }
     return payload
@@ -541,6 +544,10 @@ export const buildCodexConfigPatchRequest = (index: number, config: ProviderKeyC
         ...patch,
         value: {
             ...patch.value,
+            ...(config.httpToWebsockets !== undefined &&
+                config.httpToWebsockets !== Boolean(original.httpToWebsockets) && {
+                    'http-to-websockets': config.httpToWebsockets,
+                }),
             ...(config.alphaSearch !== undefined && config.alphaSearch !== original.alphaSearch
                 ? { 'alpha-search': config.alphaSearch }
                 : {}),

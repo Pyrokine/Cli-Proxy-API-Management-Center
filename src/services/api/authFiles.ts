@@ -24,6 +24,7 @@ import type {
 import { normalizeBooleanValue } from '@/utils/boolean'
 import { getCredentialRetryValidationKey } from '@/utils/credentialOverrides'
 import { normalizeExcludedModelsValue } from '@/utils/excludedModels'
+import { isRecord } from '@/utils/helpers'
 import { formatOAuthModelAliasIssue, getOAuthModelAliasIssues } from '@/utils/oauthModelAlias'
 import { isMap, parseDocument, stringify } from 'yaml'
 import type { AccountInspectionResult } from './accountInspection'
@@ -55,6 +56,7 @@ export type AuthFileFieldsPatch = {
     disable_cooling?: boolean | null
     request_retry?: number | null
     websockets?: boolean
+    http_to_websockets?: boolean
     using_api?: boolean
     use_siwc?: boolean
     siwc_revision?: string
@@ -153,35 +155,23 @@ const normalizeOptionalNonNegativeInteger = (value: unknown): number | undefined
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
 
 const normalizeCooldown = (value: unknown): AuthFileCooldown | null => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    if (!isRecord(value)) {
         return null
     }
-
-    const entry = value as Record<string, unknown>
+    const entry = value
     const scope = normalizeString(entry.scope)?.toLowerCase()
     const modelKey = normalizeString(entry.model_key ?? entry.modelKey)
     const retryAt = normalizeTimestamp(entry.retry_at ?? entry.retryAt)
-    const remainingSeconds = entry.remaining_seconds ?? entry.remainingSeconds
+    const remainingSeconds = normalizeOptionalNonNegativeInteger(entry.remaining_seconds ?? entry.remainingSeconds)
     const reason = normalizeString(entry.reason) ?? 'unknown'
     const backoffValue = entry.backoff_level === undefined ? entry.backoffLevel : entry.backoff_level
     const backoffLevel = normalizeOptionalNonNegativeInteger(backoffValue)
     const httpStatusValue = entry.http_status === undefined ? entry.httpStatus : entry.http_status
-    const httpStatus =
-        typeof httpStatusValue === 'number' &&
-        Number.isSafeInteger(httpStatusValue) &&
-        httpStatusValue >= 400 &&
-        httpStatusValue <= 599
-            ? httpStatusValue
-            : undefined
+    const status = normalizeOptionalNonNegativeInteger(httpStatusValue)
+    const httpStatus = status !== undefined && status >= 400 && status <= 599 ? status : undefined
 
-    if (
-        (scope !== 'credential' && scope !== 'model') ||
-        (scope === 'model' && !modelKey) ||
-        retryAt === undefined ||
-        typeof remainingSeconds !== 'number' ||
-        !Number.isSafeInteger(remainingSeconds) ||
-        remainingSeconds <= 0
-    ) {
+    const validScope = scope === 'credential' || (scope === 'model' && Boolean(modelKey))
+    if (!validScope || !retryAt || !remainingSeconds) {
         return null
     }
 
@@ -219,6 +209,29 @@ const normalizeCooldownSnapshot = (
 const normalizeStringOrBoolean = (value: unknown): string | boolean | undefined =>
     typeof value === 'string' || typeof value === 'boolean' ? value : undefined
 
+function readSiwcPreference(raw: unknown): AuthFileItem['siwcPreference'] {
+    if (!isRecord(raw)) {
+        return undefined
+    }
+    const revision = normalizeString(raw.revision)
+    if (!revision || !/^[a-f0-9]{64}$/.test(revision)) {
+        return undefined
+    }
+    const { enabled, can_enable: canEnable } = raw
+    if (typeof enabled !== 'boolean' || typeof canEnable !== 'boolean') {
+        return undefined
+    }
+    return enabled || canEnable ? { enabled, canEnable, revision } : undefined
+}
+
+function readSiwcStatus(entry: Record<string, unknown>): AuthFileItem['siwcStatus'] {
+    if (normalizeString(entry.type ?? entry.provider)?.toLowerCase() !== 'codex') {
+        return undefined
+    }
+    const status = entry.siwc_status ?? entry.siwcStatus
+    return (['off', 'valid', 'expired', 'invalid'] as const).find(value => value === status)
+}
+
 const normalizeAuthFileItem = (
     value: unknown,
     observedAt: string | undefined,
@@ -232,35 +245,11 @@ const normalizeAuthFileItem = (
     const cooldownSnapshot = normalizeCooldownSnapshot(entry, observedAt, receivedAtMs)
     const name = String(entry.name ?? '').trim()
     const quotaPluginId = normalizeString(entry.quota_plugin_id ?? entry.quotaPluginId)
-    const provider = normalizeString(entry.type ?? entry.provider)?.toLowerCase()
-    const authorization = entry.siwc_status ?? entry.siwcStatus
-    const siwcStatus =
-        provider === 'codex' &&
-        (authorization === 'off' ||
-            authorization === 'valid' ||
-            authorization === 'expired' ||
-            authorization === 'invalid')
-            ? authorization
-            : undefined
-    const siwcExpiry = normalizeString(entry.siwc_expires_at ?? entry.siwcExpiresAt)
-    const siwcExpiresAt =
-        (siwcStatus === 'valid' || siwcStatus === 'expired') && siwcExpiry && Number.isFinite(Date.parse(siwcExpiry))
-            ? siwcExpiry
-            : undefined
-    const preference =
-        typeof entry.siwc_preference === 'object' && entry.siwc_preference !== null
-            ? (entry.siwc_preference as Record<string, unknown>)
-            : null
-    const revision = normalizeString(preference?.revision)
-    const siwcPreference =
-        siwcStatus &&
-        revision &&
-        /^[a-f0-9]{64}$/.test(revision) &&
-        typeof preference?.enabled === 'boolean' &&
-        typeof preference.can_enable === 'boolean' &&
-        (preference.enabled || preference.can_enable)
-            ? { enabled: preference.enabled, canEnable: preference.can_enable, revision }
-            : undefined
+    const siwcStatus = readSiwcStatus(entry)
+    const hasExpiry = siwcStatus === 'valid' || siwcStatus === 'expired'
+    const siwcExpiry = hasExpiry ? normalizeString(entry.siwc_expires_at ?? entry.siwcExpiresAt) : undefined
+    const siwcExpiresAt = siwcExpiry && Number.isFinite(Date.parse(siwcExpiry)) ? siwcExpiry : undefined
+    const siwcPreference = siwcStatus ? readSiwcPreference(entry.siwc_preference) : undefined
     if (!name) {
         return null
     }
@@ -302,6 +291,7 @@ const normalizeAuthFileItem = (
         projectId: normalizeString(entry.project_id ?? entry.projectId),
         usingApi: normalizeBooleanValue(entry.using_api ?? entry.usingApi),
         websockets: readAuthFileWebsockets(entry),
+        http_to_websockets: normalizeBooleanValue(entry.http_to_websockets ?? entry['http-to-websockets']),
         disableCooling: readAuthFileDisableCooling(entry),
         requestRetry: readAuthFileRequestRetry(entry),
         excludedModels: normalizeExcludedModelsValue(
@@ -369,6 +359,8 @@ const mergeAuthFileItems = (left: AuthFileItem, right: AuthFileItem): AuthFileIt
                 'request-retry',
                 'requestRetry',
                 'websockets',
+                'http_to_websockets',
+                'http-to-websockets',
                 'model_aliases',
                 'model-aliases',
                 'request_scoped_errors',
@@ -408,11 +400,11 @@ const mergeAuthFileNameGroup = (rows: AuthFileItem[]): AuthFileItem[] => {
     const sharedRows: AuthFileItem[] = []
     for (const row of rows) {
         const authIndex = String(row.authIndex ?? '').trim()
-        if (!authIndex) {
+        if (authIndex) {
+            byAuthIndex.set(authIndex, [...(byAuthIndex.get(authIndex) ?? []), row])
+        } else {
             sharedRows.push(row)
-            continue
         }
-        byAuthIndex.set(authIndex, [...(byAuthIndex.get(authIndex) ?? []), row])
     }
 
     if (byAuthIndex.size <= 1) {
@@ -503,21 +495,15 @@ function normalizeAuthFileBatchResult(
     reportedCount: unknown,
     requestedNames: string[]
 ) {
-    if (
-        payload?.status === 'ok' &&
-        requestedNames.length === 1 &&
-        reportedCount === undefined &&
-        payload.files === undefined &&
-        payload.failed === undefined
-    ) {
+    const omittedDetails = reportedCount === undefined && payload?.files === undefined && payload?.failed === undefined
+    if (payload?.status === 'ok' && requestedNames.length === 1 && omittedDetails) {
         return { status: 'ok', count: 1, files: [...requestedNames], failed: [] }
     }
-    if (
-        !Array.isArray(payload?.files) ||
-        !payload.files.every(name => typeof name === 'string') ||
-        payload.files.length !== reportedCount ||
-        (payload.failed !== undefined && !Array.isArray(payload.failed))
-    ) {
+    if (!Array.isArray(payload?.files) || payload.files.length !== reportedCount) {
+        return undefined
+    }
+    const validFiles = payload.files.every(name => typeof name === 'string')
+    if (!validFiles || (payload.failed !== undefined && !Array.isArray(payload.failed))) {
         return undefined
     }
 
@@ -646,16 +632,17 @@ const normalizeOauthModelAlias = (payload: unknown): Record<string, OAuthModelAl
 }
 
 const normalizeAuthFileRefreshResult = (value: unknown): AuthFileRefreshResult => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    if (!isRecord(value)) {
         throw new Error('auth_files.refresh_invalid_response')
     }
-    const entry = value as Record<string, unknown>
+    const entry = value
     const filename = normalizeString(entry.filename)
     const provider = normalizeString(entry.provider)
     const authIndex = normalizeString(entry.auth_index)
     const status = normalizeString(entry.status)
     const refreshedAt = normalizeTimestamp(entry.refreshed_at)
-    if (!filename || !provider || !authIndex || !status || !refreshedAt) {
+    const hasIdentity = filename && provider && authIndex
+    if (!hasIdentity || !status || !refreshedAt) {
         throw new Error('auth_files.refresh_invalid_response')
     }
     return {
@@ -731,19 +718,10 @@ export const oauthModelAliasEditorApi = {
         const response = await apiClient.getRaw(OAUTH_MODEL_ALIAS_ENDPOINT)
         const etag = response.headers.etag
         const value: unknown = response.data?.[OAUTH_MODEL_ALIAS_FIELD]
-        if (
-            typeof etag !== 'string' ||
-            !etag.trim() ||
-            (value !== null &&
-                (!value ||
-                    typeof value !== 'object' ||
-                    Array.isArray(value) ||
-                    Object.values(value).some(
-                        (rows: unknown) =>
-                            !Array.isArray(rows) ||
-                            rows.some((row: unknown) => !row || typeof row !== 'object' || Array.isArray(row))
-                    )))
-        ) {
+        const validAliases =
+            value === null ||
+            (isRecord(value) && Object.values(value).every(rows => Array.isArray(rows) && rows.every(isRecord)))
+        if (typeof etag !== 'string' || !etag.trim() || !validAliases) {
             throw new Error(i18n.t('config_management.status_load_failed'))
         }
         return { content: stringify({ [OAUTH_MODEL_ALIAS_FIELD]: value ?? {} }), etag }
@@ -988,6 +966,7 @@ export const authFilesApi = {
                         return MUTATION_PARTIAL_CONFIRMED
                     }
                 }
+                return undefined
             },
         })
         const result = normalizeBatchDeleteResponse(payload, requestedNames)

@@ -20,6 +20,7 @@ import { getRequestScopedErrorsValidationKey } from '@/utils/credentialOverrides
 import { getCredentialWeightValidationKey } from '@/utils/credentialWeight'
 import { buildHeaderObject, hasHeader, headersToEntries } from '@/utils/headers'
 import { getErrorMessage } from '@/utils/helpers'
+import { supportsTextProbe } from '@/utils/providerModels'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ProviderEditShell } from './ProviderEditShell'
@@ -39,14 +40,11 @@ const validateCodexProbeResponse = (result: CodexProbeResult, unfinishedMessage:
     if (result.statusCode < 200 || result.statusCode >= 300) {
         return result
     }
-    if (result.body && typeof result.body === 'object') {
-        if (
-            ('error' in result.body && result.body.error) ||
-            ('object' in result.body &&
-                result.body.object === 'response' &&
-                'status' in result.body &&
-                result.body.status === 'completed')
-        ) {
+    const body = result.body
+    if (body && typeof body === 'object') {
+        const response = 'object' in body && body.object === 'response'
+        const completed = 'status' in body && body.status === 'completed'
+        if (('error' in body && body.error) || (response && completed)) {
             return result
         }
     }
@@ -81,6 +79,7 @@ const buildEmptyForm = (): ProviderFormState => ({
     prefix: '',
     baseUrl: '',
     websockets: false,
+    httpToWebsockets: false,
     alphaSearch: false,
     proxyUrl: '',
     headers: [],
@@ -94,6 +93,7 @@ const buildSignature = (form: ProviderFormState) =>
     JSON.stringify({
         ...buildBaseSignatureFields(form),
         websockets: Boolean(form.websockets),
+        httpToWebsockets: Boolean(form.httpToWebsockets),
         alphaSearch: Boolean(form.alphaSearch),
         disableCodexCloaking: form.disableCodexCloaking ?? null,
         models: normalizeModelEntriesForSignature(form.modelEntries),
@@ -114,6 +114,7 @@ export function AiProvidersCodexEditPage() {
             ...config,
             originalProxyUrl: config.proxyUrl,
             websockets: Boolean(config.websockets),
+            httpToWebsockets: Boolean(config.httpToWebsockets),
             alphaSearch: Boolean(config.alphaSearch),
             headers: headersToEntries(config.headers),
             modelEntries: modelsToEntries(config.models),
@@ -122,7 +123,7 @@ export function AiProvidersCodexEditPage() {
         formToPayload: form => ({
             apiKey: form.apiKey.trim(),
             connectionPool: form.connectionPool,
-            priority: form.priority !== undefined ? Math.trunc(form.priority) : undefined,
+            priority: form.priority === undefined ? undefined : Math.trunc(form.priority),
             weight: form.weight,
             disableCooling: form.disableCooling,
             requestRetry: form.requestRetry,
@@ -130,6 +131,7 @@ export function AiProvidersCodexEditPage() {
             prefix: form.prefix?.trim() || undefined,
             baseUrl: (form.baseUrl ?? '').trim() || undefined,
             websockets: Boolean(form.websockets),
+            httpToWebsockets: Boolean(form.httpToWebsockets),
             alphaSearch: Boolean(form.alphaSearch),
             disableCodexCloaking: form.disableCodexCloaking,
             proxyUrl: form.proxyUrl?.trim() || undefined,
@@ -204,10 +206,12 @@ export function AiProvidersCodexEditPage() {
         }
     )
 
-    const [testModel, setTestModel] = useState('')
-
-    const modelSelectOptions = useModelSelectOptions(form.modelEntries)
+    const [selectedModel, setTestModel] = useState('')
+    const textModels = useMemo(() => form.modelEntries.filter(supportsTextProbe), [form.modelEntries])
+    const modelSelectOptions = useModelSelectOptions(textModels)
     const availableModels = useMemo(() => modelSelectOptions.map(option => option.value), [modelSelectOptions])
+    const testModel = availableModels.includes(selectedModel) ? selectedModel : (availableModels[0] ?? '')
+    const hasConfiguredModels = form.modelEntries.some(entry => entry.name.trim())
     const canOpenDiscovery = discovery.canOpen && Boolean((form.baseUrl ?? '').trim())
 
     const { testStatus, setTestStatus, testMessage, setTestMessage, isTesting, runConnectivityTest, showTestError } =
@@ -221,6 +225,7 @@ export function AiProvidersCodexEditPage() {
             modelEntries: form.modelEntries,
         })
     const controlsDisabled = disabled || isTesting
+    const cloakingMode = form.disableCodexCloaking ? 'disabled' : 'enabled'
 
     const runCodexConnectivityTest = async () => {
         if (isTesting) {
@@ -234,6 +239,10 @@ export function AiProvidersCodexEditPage() {
         }
 
         try {
+            if (!availableModels.length && form.modelEntries?.some(entry => entry.name.trim())) {
+                showTestError(t('channels_tools.text_only'))
+                return
+            }
             const modelName = testModel.trim() || availableModels[0] || DEFAULT_CODEX_TEST_MODEL
             const customHeaders = buildHeaderObject(form.headers)
             const apiKey = form.apiKey.trim()
@@ -331,16 +340,25 @@ export function AiProvidersCodexEditPage() {
                 baseUrlLabel={t('ai_providers.codex_add_modal_url_label')}
                 proxyUrlLabel={t('ai_providers.codex_add_modal_proxy_label')}
                 afterBaseUrl={
-                    <div className="form-group">
-                        <label>{t('ai_providers.codex_websockets_label')}</label>
-                        <ToggleSwitch
-                            checked={Boolean(form.websockets)}
-                            onChange={value => setForm(prev => ({ ...prev, websockets: value }))}
-                            disabled={controlsDisabled}
-                            ariaLabel={t('ai_providers.codex_websockets_label')}
-                        />
-                        <div className="hint">{t('ai_providers.codex_websockets_hint')}</div>
-                    </div>
+                    <>
+                        <div className="form-group">
+                            <ToggleSwitch
+                                label={t('channels_tools.native_websockets')}
+                                checked={Boolean(form.websockets)}
+                                onChange={value => setForm(prev => ({ ...prev, websockets: value }))}
+                                disabled={controlsDisabled}
+                            />
+                        </div>
+                        <div className="form-group">
+                            <ToggleSwitch
+                                label={t('channels_tools.http_to_websockets')}
+                                checked={Boolean(form.httpToWebsockets)}
+                                onChange={value => setForm(prev => ({ ...prev, httpToWebsockets: value }))}
+                                disabled={controlsDisabled}
+                            />
+                            <div className="hint">{t('channels_tools.websocket_hint')}</div>
+                        </div>
+                    </>
                 }
             />
             <div className="form-group">
@@ -358,13 +376,7 @@ export function AiProvidersCodexEditPage() {
                     id="codex-credential-cloaking"
                     ariaLabel={t('ai_providers.codex_cloaking_label')}
                     ariaDescribedBy="codex-credential-cloaking-hint"
-                    value={
-                        form.disableCodexCloaking === undefined
-                            ? 'inherit'
-                            : form.disableCodexCloaking
-                              ? 'disabled'
-                              : 'enabled'
-                    }
+                    value={form.disableCodexCloaking === undefined ? 'inherit' : cloakingMode}
                     options={[
                         { value: 'inherit', label: t('ai_providers.codex_cloaking_inherit') },
                         { value: 'enabled', label: t('ai_providers.codex_cloaking_enabled') },
@@ -402,8 +414,13 @@ export function AiProvidersCodexEditPage() {
                     isTesting={isTesting}
                     disabled={controlsDisabled}
                     i18nPrefix="ai_providers.codex"
-                    onTest={() => void runCodexConnectivityTest()}
-                    allowEmptyModelTest
+                    onTest={runCodexConnectivityTest}
+                    allowEmptyModelTest={!hasConfiguredModels}
+                    testHint={
+                        hasConfiguredModels && !availableModels.length
+                            ? t('channels_tools.text_only')
+                            : t('channels_tools.codex_probe')
+                    }
                 />
             </ProviderModelSection>
         </ProviderEditShell>

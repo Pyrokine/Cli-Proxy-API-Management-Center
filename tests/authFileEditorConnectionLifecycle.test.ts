@@ -82,7 +82,7 @@ function createEditor() {
 
     const notification = spyOn(useNotificationStore.getInitialState(), 'showNotification').mockImplementation(() => {})
 
-    const Probe = () => {
+    function Probe() {
         hook = useAuthFilesPrefixProxyEditor({ disableControls: false, completeMutation })
         return null
     }
@@ -131,17 +131,16 @@ function createEditor() {
     }
 }
 
-const finishDownload = (work: ReturnType<typeof deferred<string>>, outcome: string) => {
-    if (outcome === 'failure') {
-        work.reject(new Error('synthetic old download failed'))
-    } else {
-        work.resolve(outcome === 'invalid-json' ? '{' : outcome === 'invalid-object' ? '[]' : '{"prefix":"old"}')
-    }
+const downloadBodies = {
+    success: '{"prefix":"old"}',
+    'invalid-json': '{',
+    'invalid-object': '[]',
+    failure: null,
 }
 
 describe('auth-file editor request ownership', () => {
     for (const boundary of ['reopen', 'connection', 'connection-only', 'unmount'] as const) {
-        for (const outcome of ['success', 'invalid-json', 'invalid-object', 'failure']) {
+        for (const [outcome, body] of Object.entries(downloadBodies)) {
             test(`ignores an old ${outcome} download after ${boundary}`, async () => {
                 const editor = createEditor()
                 try {
@@ -161,7 +160,12 @@ describe('auth-file editor request ownership', () => {
                     const newer = boundary === 'unmount' || boundary === 'connection-only' ? null : editor.open()
                     editor.render()
                     const expected = editor.state
-                    finishDownload(editor.downloads[0]!, outcome)
+                    const download = editor.downloads[0]!
+                    if (body === null) {
+                        download.reject(new Error('synthetic old download failed'))
+                    } else {
+                        download.resolve(body)
+                    }
                     await old
                     expect(editor.state).toBe(expected)
                     expect(editor.notification).not.toHaveBeenCalled()
