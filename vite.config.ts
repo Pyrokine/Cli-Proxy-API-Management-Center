@@ -43,7 +43,7 @@ function getVersion(): string {
 }
 
 const version = getVersion()
-const minimumServerVersion = '8.0.23-aug.7'
+const minimumServerVersion = '8.1.38-aug.1'
 
 // https://vitejs.dev/config/
 export default defineConfig({

@@ -116,7 +116,10 @@ function harness(
             updateApi: { status, trigger, panelUpdate },
             showNotification,
             addPersistentNotification,
-            t: (key: string, values?: { error?: string }) => {
+            t: (key: string, values?: { error?: string; version?: string }) => {
+                if (values?.version) {
+                    return `${key}: ${values.version}`
+                }
                 const translated = dictionary?.version_history[key.split('.')[1]]
                 if (translated) {
                     return values?.error ? translated.replace('{{error}}', values.error) : translated
@@ -136,9 +139,9 @@ function harness(
                 state.updatingVersion = value
             },
             setTimeout: (callback: () => void, delay: number) => {
-                const id = ++timerID
-                timers.set(id, { at: now + delay, callback })
-                return id
+                ++timerID
+                timers.set(timerID, { at: now + delay, callback })
+                return timerID
             },
             clearTimeout: (id: number) => {
                 timers.delete(id)
@@ -152,14 +155,14 @@ function harness(
         while (true) {
             const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0]
             if (!next || next[1].at > end) {
-                break
+                now = end
+                return
             }
             timers.delete(next[0])
             now = next[1].at
             next[1].callback()
             await setImmediate()
         }
-        now = end
     }
     return {
         state,
@@ -220,6 +223,21 @@ describe('backend update status recovery', () => {
             view.cleanup?.()
         }
     )
+
+    test.each(['drain_failed', 'drain_timeout'])('reports the running version and stops on %s', async resultCode => {
+        const waiting: UpdateStatus = { ...replacing, status: 'draining', attempt_id: 'd'.repeat(32) }
+        const status = { ...waiting, status: 'error' as const, message: 'Update failed', result_code: resultCode }
+        const view = harness([status], { initialStatus: waiting })
+        await view.advance(interval * 3)
+        const message = `daily_tools.${resultCode}: ${waiting.current_version}`
+        expect(view.state.status).toMatchObject({ status: 'error', message })
+        expect(view.showNotification).toHaveBeenCalledWith(message, 'error')
+        expect(view.addPersistentNotification).toHaveBeenCalledWith(message, 'error', 'release')
+        expect(view.state.pollingReady).toBe(false)
+        expect(view.timers.size).toBe(0)
+        expect(view.trigger).not.toHaveBeenCalled()
+        view.cleanup?.()
+    })
 
     test('preserves another backend error and its persistent notification', async () => {
         const failed: UpdateStatus = {

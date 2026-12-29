@@ -75,9 +75,9 @@ interface Mismatch {
 }
 
 function bannerHarness({
-    panelVersion = 'v1.26.0-aug.7',
-    serverVersion = 'v8.0.23-aug.7',
-    minPanelVersion = 'v1.26.0-aug.1',
+    panelVersion = 'v1.29.9-aug.1',
+    serverVersion = 'v8.1.38-aug.1',
+    minPanelVersion = 'v1.29.9-aug.1',
     locale = 'en' as Language,
     dismissed = false,
 } = {}) {
@@ -130,28 +130,28 @@ describe('version compatibility', () => {
         expect(parseLooseSemver('-')).toBeNull()
     })
 
-    test('requires the backend release that provides management sessions', () => {
-        expect(minServerVersion).toBe('8.0.23-aug.7')
-        expect(compareLooseSemver([8, 0, 23, 6], [8, 0, 23, 7])).toBeLessThan(0)
-        expect(parseLooseSemver('v8.0.23-aug.7-candidate')).toEqual([8, 0, 23, 7])
+    test('requires the backend release that binds usage cleanup to a preview', () => {
+        expect(minServerVersion).toBe('8.1.38-aug.1')
+        expect(compareLooseSemver([8, 1, 38, null], [8, 1, 38, 1])).toBeLessThan(0)
+        expect(parseLooseSemver('v8.1.38-aug.1-candidate')).toEqual([8, 1, 38, 1])
     })
 
     test.each(['en', 'zh-CN', 'zh-TW', 'ru'] as const)(
         'renders the backend-upgrade warning from the actual component in %s',
         locale => {
-            const view = bannerHarness({ serverVersion: 'v8.0.23-aug.6', locale })
+            const view = bannerHarness({ serverVersion: 'v8.1.31-aug.2', locale })
             expect(view.mismatch).toEqual({
                 reason: 'server_too_old',
-                panelVersion: '1.26.0-aug.7',
-                serverVersion: '8.0.23-aug.6',
-                minServerVersion: '8.0.23-aug.7',
-                minPanelVersion: '1.26.0-aug.1',
+                panelVersion: '1.29.9-aug.1',
+                serverVersion: '8.1.31-aug.2',
+                minServerVersion: '8.1.38-aug.1',
+                minPanelVersion: '1.29.9-aug.1',
             })
             expect(view.markup).toContain('role="alert"')
             const message = view.t('compat.server_too_old', {
-                panel: '1.26.0-aug.7',
-                server: '8.0.23-aug.6',
-                min: '8.0.23-aug.7',
+                panel: '1.29.9-aug.1',
+                server: '8.1.31-aug.2',
+                min: '8.1.38-aug.1',
             })
             expect(view.markup).toContain(
                 renderToStaticMarkup(createElement('span', { className: 'message' }, message))
@@ -162,19 +162,19 @@ describe('version compatibility', () => {
     test.each(['en', 'zh-CN', 'zh-TW', 'ru'] as const)(
         'renders the panel-upgrade warning from the actual component in %s',
         locale => {
-            const view = bannerHarness({ panelVersion: 'v1.26.0', minPanelVersion: 'v1.26.0-aug.1', locale })
+            const view = bannerHarness({ panelVersion: 'v1.29.8-aug.3', minPanelVersion: 'v1.29.9-aug.1', locale })
             expect(view.mismatch).toEqual({
                 reason: 'panel_too_old',
-                panelVersion: '1.26.0',
-                serverVersion: '8.0.23-aug.7',
-                minServerVersion: '8.0.23-aug.7',
-                minPanelVersion: '1.26.0-aug.1',
+                panelVersion: '1.29.8-aug.3',
+                serverVersion: '8.1.38-aug.1',
+                minServerVersion: '8.1.38-aug.1',
+                minPanelVersion: '1.29.9-aug.1',
             })
             expect(view.markup).toContain('role="alert"')
             const message = view.t('compat.panel_too_old', {
-                panel: '1.26.0',
-                server: '8.0.23-aug.7',
-                min: '1.26.0-aug.1',
+                panel: '1.29.8-aug.3',
+                server: '8.1.38-aug.1',
+                min: '1.29.9-aug.1',
             })
             expect(view.markup).toContain(
                 renderToStaticMarkup(createElement('span', { className: 'message' }, message))
@@ -184,8 +184,8 @@ describe('version compatibility', () => {
 
     test.each([
         {},
-        { panelVersion: 'v1.26.0-aug.1' },
-        { serverVersion: 'v8.0.24-aug.1' },
+        { panelVersion: 'v1.29.9-aug.2' },
+        { serverVersion: 'v8.1.38-aug.2' },
         { panelVersion: 'dev', serverVersion: 'unknown', minPanelVersion: '' },
     ])('keeps compatible or unavailable version data without an alert: %j', options => {
         const view = bannerHarness(options)
@@ -194,7 +194,7 @@ describe('version compatibility', () => {
     })
 
     test('keeps a dismissed mismatch hidden', () => {
-        const view = bannerHarness({ serverVersion: 'v8.0.23-aug.6', dismissed: true })
+        const view = bannerHarness({ serverVersion: 'v8.1.31-aug.2', dismissed: true })
         expect(view.mismatch?.reason).toBe('server_too_old')
         expect(view.markup).toBe('')
     })

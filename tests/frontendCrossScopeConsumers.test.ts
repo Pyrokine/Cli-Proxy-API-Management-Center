@@ -106,22 +106,24 @@ function releaseLoader(reply: (page: number) => Promise<unknown>, generation = (
 }
 
 test('release history consumes all advertised backend pages before publishing the collection', async () => {
+    const total = 250
+    const pageSize = 100
     const calls: number[] = []
     const load = releaseLoader(async page => {
         calls.push(page)
         return {
             page,
-            per_page: 100,
-            total: 250,
-            releases: Array.from({ length: page === 3 ? 50 : 100 }, (_, index) => ({
-                tag_name: `v${(page - 1) * 100 + index}`,
+            per_page: pageSize,
+            total,
+            releases: Array.from({ length: page === 3 ? 50 : pageSize }, (_, index) => ({
+                tag_name: `v${(page - 1) * pageSize + index}`,
             })),
         }
     })
     const entries = await load()
     expect(calls).toEqual([1, 2, 3])
-    expect(entries).toHaveLength(250)
-    expect(entries?.[249].tag_name).toBe('v249')
+    expect(entries).toHaveLength(total)
+    expect(entries?.[total - 1].tag_name).toBe('v249')
 })
 
 test('release history exposes incomplete or repeated continuation instead of declaring a complete list', async () => {

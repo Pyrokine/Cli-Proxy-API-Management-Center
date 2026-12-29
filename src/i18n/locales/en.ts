@@ -3550,7 +3550,7 @@ export default {
         confirm_required_panel: 'Required panel',
         confirm_compatibility: 'Compatibility check',
         confirm_compatibility_ok: 'Compatibility check passed',
-        confirm_compatibility_blocked: 'The current version does not meet the target requirements',
+        confirm_compatibility_blocked: 'The selected version is incompatible with the current installation',
         confirm_compatibility_unknown:
             'The current server version could not be confirmed. Make sure the backend meets the target ' +
             'panel requirement.',
@@ -4773,6 +4773,17 @@ export default {
         copy_address: 'Copy base URL',
         copy_endpoint: 'Copy endpoint URL',
         copy_example: 'Copy configuration example',
+        in_flight: 'In-flight requests',
+        in_flight_loading: 'Checking…',
+        in_flight_unknown: 'The server does not report in-flight activity. Request count unknown.',
+        in_flight_timeout: 'The check timed out. Request count unknown.',
+        in_flight_failed: 'The check failed. Request count unknown.',
+        longest: 'Longest running: {{duration}}',
+        awaiting_route: 'Awaiting provider selection',
+        drain_failed:
+            'The wait timed out or the server could not confirm all requests had finished. The update stopped. ' +
+            'Running version: {{version}}.',
+        drain_timeout: 'The wait for active requests timed out. The update stopped. Running version: {{version}}.',
         credential_cards: 'Credential cards, including services without a key',
     },
     channels_tools: {

@@ -35,6 +35,7 @@ describe('request cancellation contracts', () => {
     test('requires an accepted installation acknowledgement without retrying the POST', async () => {
         const originalPost = apiClient.post
 
+        const serverAttempt = 'f'.repeat(32)
         const calls: { url: string; data: unknown; validateStatus?: ((status: number) => boolean) | null }[] = []
         apiClient.post = (async (
             url: string,
@@ -42,7 +43,7 @@ describe('request cancellation contracts', () => {
             options?: { validateStatus?: ((status: number) => boolean) | null }
         ) => {
             calls.push({ url, data, validateStatus: options?.validateStatus })
-            return { status: 'downloading', attempt_id: 'f'.repeat(32), target_version: 'v8.0.23-aug.4' }
+            return { status: 'downloading', attempt_id: serverAttempt, target_version: 'v8.0.23-aug.4' }
         }) as typeof apiClient.post
         try {
             const attemptID = 'a'.repeat(32)
@@ -56,7 +57,7 @@ describe('request cancellation contracts', () => {
             for (const status of [200, 201, 204, 400, 409, 429, 500]) {
                 expect(validateStatus?.(status)).toBe(false)
             }
-            expect(result.attempt_id).toBe('f'.repeat(32))
+            expect(result.attempt_id).toBe(serverAttempt)
         } finally {
             apiClient.post = originalPost
         }

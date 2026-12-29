@@ -7,7 +7,10 @@ through its Management API
 
 - Example: https://remote.router-for.me/
 - Management API base path: `/v0/management`
-- Minimum compatible backend: CLIProxyAPI `v8.0.23-aug.7`
+- Minimum compatible backend: CLIProxyAPI `v8.1.38-aug.1`
+
+When upgrading, install the server from Version History on the System page. Reconnect, then install the panel.
+Finish both upgrades before trimming usage, exporting multiple pages or recalculating historical costs.
 
 The panel manages the backend. It does not proxy model traffic
 

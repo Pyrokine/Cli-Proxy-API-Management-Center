@@ -15,6 +15,7 @@ import { safeExternalUrl } from '@/utils/validation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './VersionHistoryModal.module.scss'
+import { VersionHistoryModalInFlight } from './VersionHistoryModalInFlight'
 
 /* ---------- constants ---------- */
 
@@ -94,6 +95,7 @@ function extractBreakingHints(body: string): string[] {
     return hints
 }
 
+type HistoryRelease = Release & { officialPanel: boolean }
 type ReleaseLine = string | { heading: string }
 type ReleaseSections = Record<'features' | 'fixes' | 'other', ReleaseLine[]>
 
@@ -112,11 +114,11 @@ function classifyReleaseBody(body: string): ReleaseSections {
     let heading = ''
     for (const raw of body.split('\n')) {
         const line = raw.trimEnd()
-        const title = line.match(/^(#{1,6})\s+(.+)/)
+        const title = line.match(/^(?<level>#{1,6})\s+(?<name>.+)/)?.groups
         if (title) {
-            const [, level, name] = title
+            const { level, name } = title
             if (level.length <= 3) {
-                language = /^(English|简体中文|繁體中文|中文|Русский)$/i.test(name) ? name : ''
+                language = /^(?:English|简体中文|繁體中文|中文|Русский)$/i.test(name) ? name : ''
             }
             if (FEATURE_SECTION_PATTERN.test(name)) {
                 column = sections.features
@@ -226,8 +228,12 @@ function extractRequiredServerVersion(body: string): string | null {
     return null
 }
 
-function compareVersionStrings(current: string | null | undefined, required: string | null | undefined): number | null {
-    const currentParsed = parseLooseSemver(current || '', 'stable')
+function compareVersionStrings(
+    current: string | null | undefined,
+    required: string | null | undefined,
+    mode: 'stable' | 'tag' = 'stable'
+): number | null {
+    const currentParsed = parseLooseSemver(current || '', mode)
     const requiredParsed = parseLooseSemver(required || '', 'stable')
     if (!currentParsed || !requiredParsed) {
         return null
@@ -257,7 +263,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
 
     const authGeneration = apiClient.getAuthGeneration()
 
-    const [releases, setReleases] = useState<Release[]>([])
+    const [releases, setReleases] = useState<HistoryRelease[]>([])
 
     const [loading, setLoading] = useState(false)
 
@@ -333,7 +339,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
             !cancelled && generation === viewGeneration.current && authGeneration === apiClient.getAuthGeneration()
 
         const loadReleases = async () => {
-            const releases: Release[] = []
+            const releases: HistoryRelease[] = []
             const seen = new Set<string>()
             const pageSize = 100
             let page = 1
@@ -355,7 +361,10 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                         throw new Error(t('version_history.pagination_incomplete'))
                     }
                     seen.add(tag)
-                    releases.push(release)
+                    releases.push({
+                        ...release,
+                        officialPanel: target === 'panel' && response.compatible_release !== undefined,
+                    })
                 }
                 if (releases.length >= response.total) {
                     return releases
@@ -518,9 +527,19 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                 return
             }
             try {
-                const status = await updateApi.status({ signal: controller.signal, attemptID: expectedAttemptID })
+                const result = await updateApi.status({ signal: controller.signal, attemptID: expectedAttemptID })
                 if (!isCurrent()) {
                     return
+                }
+                let status = result
+                const drainError = result.result_code === 'drain_failed' || result.result_code === 'drain_timeout'
+                if (result.status === 'error' && drainError) {
+                    const key =
+                        result.result_code === 'drain_timeout'
+                            ? 'daily_tools.drain_timeout'
+                            : 'daily_tools.drain_failed'
+                    const version = result.current_version?.trim() || t('system_info.version_unknown')
+                    status = { ...result, message: t(key, { version }) }
                 }
                 const matchesAttempt =
                     status.attempt_id === expectedAttemptID && status.target_version === expectedVersion
@@ -654,6 +673,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
 
             let compatibility: UpdateCompatibility | null = null
             let requiredServerVersion: string | null = null
+            let requiredPanelVersion: string | null = null
             let serverVersionForCheck: string | null = serverVersion || null
             const compatibilityMessages: string[] = []
             let confirmDisabled = false
@@ -678,7 +698,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                 compatibilityMessages.push(...(compatibility.warnings ?? []))
             } else {
                 requiredServerVersion = release ? extractRequiredServerVersion(release.body) : null
-                if (requiredServerVersion) {
+                if (requiredServerVersion || release?.officialPanel) {
                     try {
                         await refreshServerVersion()
                     } catch (error) {
@@ -691,17 +711,25 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                             )
                         }
                     }
-                    serverVersionForCheck = useAuthStore.getState().serverVersion || serverVersionForCheck
-                    const serverCompare = compareVersionStrings(serverVersionForCheck, requiredServerVersion)
-                    if (serverCompare !== null && serverCompare < 0) {
-                        confirmDisabled = true
-                        compatibilityMessages.push(t('version_history.confirm_compatibility_blocked'))
-                    } else if (serverCompare !== null) {
-                        compatibilityMessages.push(t('version_history.confirm_compatibility_ok'))
-                    } else {
-                        confirmDisabled = true
-                        compatibilityMessages.push(t('version_history.confirm_compatibility_unknown'))
+                    const server = useAuthStore.getState()
+                    serverVersionForCheck = server.serverVersion || serverVersionForCheck
+                    if (release?.officialPanel) {
+                        requiredPanelVersion = server.serverMinPanelVersion || null
                     }
+                }
+                const panelCompare = compareVersionStrings(tag, requiredPanelVersion, 'tag')
+                const serverCompare = compareVersionStrings(serverVersionForCheck, requiredServerVersion)
+                if ((panelCompare ?? 0) < 0 || (serverCompare ?? 0) < 0) {
+                    confirmDisabled = true
+                    compatibilityMessages.push(t('version_history.confirm_compatibility_blocked'))
+                } else if (
+                    (requiredPanelVersion && panelCompare === null) ||
+                    (requiredServerVersion && serverCompare === null)
+                ) {
+                    confirmDisabled = true
+                    compatibilityMessages.push(t('version_history.confirm_compatibility_unknown'))
+                } else if (requiredServerVersion) {
+                    compatibilityMessages.push(t('version_history.confirm_compatibility_ok'))
                 } else {
                     compatibilityMessages.push(t('version_history.confirm_panel_requirement_missing'))
                 }
@@ -748,6 +776,10 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                       ]),
             ]
 
+            if (requiredPanelVersion) {
+                rows.push({ label: t('version_history.confirm_required_panel'), value: requiredPanelVersion })
+            }
+
             const confirmTitle = t(`version_history.confirm_${direction}_target`, {
                 version: tag,
                 target: targetLabel,
@@ -773,6 +805,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                                 </div>
                             ))}
                         </div>
+                        {target === 'cpa' && <VersionHistoryModalInFlight authGeneration={authGeneration} />}
                         {target === 'cpa' && compatibility?.requires_restart && (
                             <div className={`${styles.confirmNotice} ${styles.confirmWarning}`}>
                                 {t('version_history.confirm_requires_restart')}
@@ -993,6 +1026,11 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
     const pollMessageKey = pollingReady
         ? 'version_history.status_poll_reconnecting'
         : 'version_history.status_poll_failed'
+    const updateMessage =
+        updateStatus?.result_code === 'data_compatibility_failed'
+            ? t('version_history.status_data_compatibility_failed')
+            : updateStatus?.message
+    const showInFlight = open && target === 'cpa' && updatePhase === 'draining'
 
     return (
         <Modal
@@ -1023,9 +1061,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                                 {t(pollMessageKey)} : {pollError}
                             </span>
                         ) : (
-                            updateStatus?.message && (
-                                <span className={styles.updateMessage}>{updateStatus.message}</span>
-                            )
+                            updateStatus?.message && <span className={styles.updateMessage}>{updateMessage}</span>
                         )}
                         {pollError && !pollingReady && (
                             <Button variant="secondary" size="sm" onClick={() => setPollingReady(true)}>
@@ -1033,6 +1069,9 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                             </Button>
                         )}
                     </div>
+                    {showInFlight && !pollError && (
+                        <VersionHistoryModalInFlight key={updateStatus?.attempt_id} authGeneration={authGeneration} />
+                    )}
                     {isUpdating && !pollError && (
                         <div className={styles.progressBar}>
                             <div className={styles.progressFill} style={{ width: `${updateStatus?.percent}%` }} />

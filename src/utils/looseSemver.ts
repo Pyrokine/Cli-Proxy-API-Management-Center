@@ -13,7 +13,8 @@ export function parseLooseSemver(input: string, mode?: 'release' | 'tag' | 'stab
         return null
     }
     const suffix = parts.suffix?.toLowerCase() ?? ''
-    if (mode === 'stable' && (!parts.patch || (suffix && !/^aug\.\d+$/.test(suffix)))) {
+    const stableSuffix = !suffix || /^aug\.\d+$/.test(suffix)
+    if (mode === 'stable' && !(parts.patch && stableSuffix)) {
         return null
     }
     if (mode && suffix) {
@@ -35,35 +36,40 @@ export function parseLooseSemver(input: string, mode?: 'release' | 'tag' | 'stab
     return core
 }
 
+function comparePrerelease(left: string, right: string): number {
+    if (left === right) {
+        return 0
+    }
+    const leftNumeric = /^\d+$/.test(left)
+    const rightNumeric = /^\d+$/.test(right)
+    if (leftNumeric && rightNumeric) {
+        return Math.sign(Number(BigInt(left) - BigInt(right)))
+    }
+    if (leftNumeric !== rightNumeric) {
+        return leftNumeric ? -1 : 1
+    }
+    return left < right ? -1 : 1
+}
+
 export function compareLooseSemver(a: LooseSemver, b: LooseSemver): number {
-    const coreDifference = a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || (a[3] ?? -1) - (b[3] ?? -1)
-    if (coreDifference || (!a[4] && !b[4])) {
-        return coreDifference
+    const versionOrder = a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
+    const coreOrder = versionOrder || (a[3] ?? -1) - (b[3] ?? -1)
+    const left = a[4]
+    const right = b[4]
+    if (coreOrder || left === right) {
+        return coreOrder
     }
-    if (!a[4] || !b[4]) {
-        return a[4] ? -1 : 1
+    if (!left || !right) {
+        return left ? -1 : 1
     }
-    for (const [index, left] of a[4].entries()) {
-        const right = b[4][index]
-        if (right === undefined) {
+    for (const [index, identifier] of left.entries()) {
+        if (right[index] === undefined) {
             return 1
         }
-        if (left === right) {
-            continue
+        const order = comparePrerelease(identifier, right[index])
+        if (order) {
+            return order
         }
-        const leftNumeric = /^\d+$/.test(left)
-        const rightNumeric = /^\d+$/.test(right)
-        if (leftNumeric && rightNumeric) {
-            const order = BigInt(left) - BigInt(right)
-            if (order === 0n) {
-                continue
-            }
-            return order > 0n ? 1 : -1
-        }
-        if (leftNumeric !== rightNumeric) {
-            return leftNumeric ? -1 : 1
-        }
-        return left < right ? -1 : 1
     }
-    return a[4].length - b[4].length
+    return left.length - right.length
 }

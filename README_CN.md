@@ -7,7 +7,10 @@
 
 - 示例地址：https://remote.router-for.me/
 - Management API 基础路径：`/v0/management`
-- 最低兼容后端：CLIProxyAPI `v8.0.23-aug.7`
+- 最低兼容后端：CLIProxyAPI `v8.1.38-aug.1`
+
+从旧版升级时，先在系统页的服务端版本历史中升级后端，重新连接后再安装面板
+两端升级完成后再清理用量、跨页导出或重算历史费用
 
 本仓库只提供管理面板，不转发模型流量
 

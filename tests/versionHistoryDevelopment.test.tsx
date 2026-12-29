@@ -1,3 +1,4 @@
+import { VersionHistoryModalInFlight } from '@/components/system/VersionHistoryModalInFlight'
 import { translations } from '@/i18n/locales'
 import { apiClient } from '@/services/api/client'
 import type { releasesApi } from '@/services/api/releases'
@@ -213,6 +214,7 @@ function harness({
     compatibilityError = false,
     targetVersion = target === 'cpa' ? 'v8.0.23-aug.2' : 'v1.26.0-aug.2',
     serverVersion = 'v8.0.23-aug.2',
+    serverMinPanelVersion,
     checkingVersion = false,
     locale = 'zh-CN',
     updateStatus = null,
@@ -244,6 +246,7 @@ function harness({
     compatibilityError?: boolean
     targetVersion?: string
     serverVersion?: string
+    serverMinPanelVersion?: string
     checkingVersion?: boolean
     locale?: Locale
 } = {}) {
@@ -301,12 +304,13 @@ function harness({
     const panelUpdate = mock(async () => undefined)
     const showNotification = mock(() => undefined)
     const addPersistentNotification = mock(() => undefined)
-    const auth = { serverVersion, refreshServerVersion: mock(async () => undefined) }
+    const auth = { serverVersion, serverMinPanelVersion, refreshServerVersion: mock(async () => undefined) }
     const useAuthStore = Object.assign((select: (value: typeof auth) => unknown) => select(auth), {
         getState: () => auth,
     })
     const component = sourceCallback<(props: Record<string, unknown>) => ReactElement>(file, 'VersionHistoryModal', {
         ...helpers,
+        VersionHistoryModalInFlight,
         React: {
             createElement,
             Fragment,
@@ -382,15 +386,16 @@ function harness({
         __APP_VERSION__: 'v1.26.0-aug.2',
     })
     const props = { open, onClose: () => undefined, currentVersion, target }
+    const renderFrame = () => {
+        stateIndex = 0
+        refIndex = 0
+        return component(props)
+    }
     const render = (next: Partial<typeof props> = {}) => {
         Object.assign(props, next)
         buttons.length = 0
-        stateIndex = 0
-        refIndex = 0
-        component(props)
-        stateIndex = 0
-        refIndex = 0
-        return renderToStaticMarkup(component(props))
+        renderFrame()
+        return renderToStaticMarkup(renderFrame())
     }
     const markup = render()
     const action = (label: string) => buttons.find(button => Children.toArray(button.children).includes(label))
@@ -547,7 +552,72 @@ async function openInstall(view: ReturnType<typeof harness>, label = '安装') {
     return view.confirmations[0]
 }
 
+test.each([
+    ['v1.29.8-aug.3', true, true],
+    ['v1.29.9-aug.1', true, false],
+    ['v1.29.8-aug.3', false, false],
+] as const)('checks the panel floor for %s (official: %s)', async (tag, official, blocked) => {
+    const view = harness({
+        target: 'panel',
+        serverVersion: 'v8.1.38-aug.1',
+        serverMinPanelVersion: '1.29.9-aug.1',
+        historyList: async () => ({
+            page: 1,
+            per_page: 100,
+            total: 1,
+            ...(official ? { compatible_release: null } : {}),
+            releases: [
+                {
+                    tag_name: tag,
+                    name: tag,
+                    body: '- Required server: CLIProxyAPI v8.0.23-aug.7',
+                    draft: false,
+                    prerelease: false,
+                    published_at: '',
+                    html_url: '',
+                    assets: [],
+                },
+            ],
+        }),
+    })
+    view.loadHistory()
+    await new Promise<void>(resolve => setImmediate(resolve))
+    view.render()
+    const dialog = await openInstall(view)
+    const popup = view.confirmationView()
+    expect(popup.confirm.disabled).toBe(blocked)
+    if (blocked) {
+        expect(popup.markup).toContain('1.29.9-aug.1')
+    }
+    await dialog.onConfirm()
+    expect(view.panelUpdate).toHaveBeenCalledTimes(blocked ? 0 : 1)
+})
+
+test('only backend confirmation and active draining display in-flight monitoring', async () => {
+    const backend = harness()
+    await openInstall(backend)
+    expect(backend.confirmationView().markup).toContain('role="status"')
+    expect(backend.trigger).not.toHaveBeenCalled()
+    const panel = harness({ target: 'panel' })
+    await openInstall(panel)
+    expect(panel.confirmationView().markup).not.toContain('role="status"')
+    expect(panel.panelUpdate).not.toHaveBeenCalled()
+    const updateStatus: UpdateStatus = {
+        status: 'draining',
+        message: '',
+        target_version: 'v8.0.23-aug.4',
+        current_version: 'v8.0.23-aug.3',
+        percent: 90,
+    }
+    const draining = harness({ updateStatus, pollingReady: true })
+    expect(draining.markup.match(/role="status"/g)).toHaveLength(2)
+    expect(draining.action('安装')?.disabled).toBe(true)
+    const interrupted = harness({ updateStatus, pollingReady: true, pollError: 'HTTP 502' })
+    expect(interrupted.markup.match(/role="status"/g)).toHaveLength(1)
+})
+
 describe('development build release installation', () => {
+    const serverAttempt = 'f'.repeat(32)
     test.each(Object.keys(installLabels) as Locale[])(
         'renders the install action and development warning in %s',
         async locale => {
@@ -629,7 +699,6 @@ describe('development build release installation', () => {
         async supportsClientAttemptID => {
             const view = harness({ supportsClientAttemptID })
             const confirmation = await openInstall(view)
-            const serverAttempt = 'f'.repeat(32)
             view.trigger.mockResolvedValueOnce({ attempt_id: serverAttempt, target_version: view.targetVersion })
             await confirmation.onConfirm()
             expect(view.states[4]).toMatchObject({ attempt_id: serverAttempt, target_version: view.targetVersion })
@@ -656,16 +725,16 @@ describe('development build release installation', () => {
     test('does not bind an old-server acknowledgement for another version', async () => {
         const view = harness({ supportsClientAttemptID: null })
         const confirmation = await openInstall(view)
-        view.trigger.mockResolvedValueOnce({ attempt_id: 'f'.repeat(32), target_version: 'v8.0.23-aug.1' })
+        view.trigger.mockResolvedValueOnce({ attempt_id: serverAttempt, target_version: 'v8.0.23-aug.1' })
         await confirmation.onConfirm()
-        expect((view.states[4] as UpdateStatus).attempt_id).not.toBe('f'.repeat(32))
+        expect((view.states[4] as UpdateStatus).attempt_id).not.toBe(serverAttempt)
         expect(view.states[8]).toBeTruthy()
     })
 
     test('keeps a mismatched acknowledgement unconfirmed and queries only its requested attempt', async () => {
         const view = harness()
         const confirmation = await openInstall(view)
-        view.trigger.mockResolvedValueOnce({ attempt_id: 'f'.repeat(32), target_version: view.targetVersion })
+        view.trigger.mockResolvedValueOnce({ attempt_id: serverAttempt, target_version: view.targetVersion })
         await confirmation.onConfirm()
         expect(view.states[4]).toMatchObject({
             status: 'downloading',
@@ -745,10 +814,10 @@ describe('development build release installation', () => {
             if (reopenBeforeAck) {
                 view.render({ open: true })
             }
-            resolve({ attempt_id: 'f'.repeat(32), target_version: view.targetVersion })
+            resolve({ attempt_id: serverAttempt, target_version: view.targetVersion })
             await submitting
             view.render({ open: true })
-            expect(view.states[4]).toMatchObject({ attempt_id: 'f'.repeat(32), target_version: view.targetVersion })
+            expect(view.states[4]).toMatchObject({ attempt_id: serverAttempt, target_version: view.targetVersion })
             expect(view.states[7]).toBe(true)
             expect(view.states[8]).toBeNull()
             expect(view.showNotification).not.toHaveBeenCalled()
@@ -768,12 +837,12 @@ describe('development build release installation', () => {
         )
         const submitting = confirmation.onConfirm()
         view.render({ target: 'panel' })
-        resolve({ attempt_id: 'f'.repeat(32), target_version: view.targetVersion })
+        resolve({ attempt_id: serverAttempt, target_version: view.targetVersion })
         await submitting
         expect(view.states[4]).toBeNull()
         expect(view.states[7]).toBe(false)
         view.render({ target: 'cpa' })
-        expect(view.states[4]).toMatchObject({ attempt_id: 'f'.repeat(32) })
+        expect(view.states[4]).toMatchObject({ attempt_id: serverAttempt })
         expect(view.states[7]).toBe(true)
     })
 
@@ -831,7 +900,9 @@ describe('development build release installation', () => {
         const view = harness({ compatible: false })
         const confirmation = await openInstall(view)
         expect(confirmation.confirmDisabled).toBe(true)
-        expect(renderToStaticMarkup(createElement('div', null, confirmation.message))).toContain('不满足')
+        expect(renderToStaticMarkup(createElement('div', null, confirmation.message))).toContain(
+            '所选版本与当前安装的版本不兼容'
+        )
         expect(view.trigger).not.toHaveBeenCalled()
     })
 

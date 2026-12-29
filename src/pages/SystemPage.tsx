@@ -97,6 +97,9 @@ const compareVersions = (latest?: string | null, current?: string | null) => {
     return compareLooseSemver(latestParts, currentParts)
 }
 
+const LINK_ICON_SIZE = 22
+const EXTERNAL_LINK_ICON_SIZE = 14
+
 export function SystemPage() {
     const { t, i18n } = useTranslation()
 
@@ -777,7 +780,9 @@ export function SystemPage() {
                             ),
                             'warning'
                         )
-                    } else if (comparison > 0) {
+                        return
+                    }
+                    if (comparison > 0) {
                         const message = t(
                             compatibleRelease
                                 ? 'system_info.compatible_panel_update_available'
@@ -1084,6 +1089,14 @@ export function SystemPage() {
         }
     }, [auth.connectionStatus, handleVersionCheck, pageLayerStatus])
 
+    const updateSetting = (enabled: boolean | null, unknownKey = 'system_info.auto_update_unknown') => {
+        if (enabled === null) {
+            return t(unknownKey)
+        }
+        return t(enabled ? 'common.yes' : 'common.no')
+    }
+    const loadingModels = modelRequestLoading || modelsLoading
+    const primarySource = catalogMeta?.source ? [catalogMeta.source] : []
     return (
         <div className={styles.container}>
             <h1 className={styles.pageTitle}>{t('system_info.title')}</h1>
@@ -1104,7 +1117,7 @@ export function SystemPage() {
                                         variant="secondary"
                                         size="sm"
                                         className={styles.tileAction}
-                                        onClick={() => void handleVersionCheck({ target: 'panel' })}
+                                        onClick={() => handleVersionCheck({ target: 'panel' })}
                                         loading={checkingVersion.panel === authGeneration}
                                         disabled={auth.connectionStatus !== 'connected'}
                                         title={t('system_info.version_check_button')}
@@ -1184,7 +1197,7 @@ export function SystemPage() {
                                         variant="secondary"
                                         size="sm"
                                         className={styles.tileAction}
-                                        onClick={() => void handleVersionCheck({ target: 'cpa' })}
+                                        onClick={() => handleVersionCheck({ target: 'cpa' })}
                                         loading={checkingVersion.cpa === authGeneration}
                                         disabled={auth.connectionStatus !== 'connected'}
                                         title={t('system_info.version_check_button')}
@@ -1300,11 +1313,7 @@ export function SystemPage() {
                                     {t('system_info.auto_update_check')}
                                 </span>
                                 <span className={styles.autoUpdateSummaryValue}>
-                                    {autoCheckUpdateEnabled === null
-                                        ? t('common.not_set')
-                                        : autoCheckUpdateEnabled
-                                          ? t('common.yes')
-                                          : t('common.no')}
+                                    {updateSetting(autoCheckUpdateEnabled, 'common.not_set')}
                                 </span>
                             </div>
                             <div className={styles.autoUpdateField}>
@@ -1312,11 +1321,7 @@ export function SystemPage() {
                                     {t('system_info.auto_update_panel')}
                                 </span>
                                 <span className={styles.autoUpdateSummaryValue}>
-                                    {autoUpdatePanelEnabled === null
-                                        ? t('system_info.auto_update_unknown')
-                                        : autoUpdatePanelEnabled
-                                          ? t('common.yes')
-                                          : t('common.no')}
+                                    {updateSetting(autoUpdatePanelEnabled)}
                                 </span>
                             </div>
                             <div className={styles.autoUpdateField}>
@@ -1324,11 +1329,7 @@ export function SystemPage() {
                                     {t('system_info.auto_install_updates')}
                                 </span>
                                 <span className={styles.autoUpdateSummaryValue}>
-                                    {autoUpdateCPAEnabled === null
-                                        ? t('system_info.auto_update_unknown')
-                                        : autoUpdateCPAEnabled
-                                          ? t('common.yes')
-                                          : t('common.no')}
+                                    {updateSetting(autoUpdateCPAEnabled)}
                                 </span>
                             </div>
                             <div className={styles.autoUpdateField}>
@@ -1492,14 +1493,13 @@ export function SystemPage() {
                     {modelStatus && modelStatus.type !== 'success' && (
                         <div className={`status-badge ${modelStatus.type}`}>{modelStatus.message}</div>
                     )}
-                    {!modelRequestLoading && !modelsLoading && modelsError && (
+                    {!loadingModels && modelsError && (
                         <div className="error-box" role="alert">
                             {redactSensitiveText(modelsError)}
                         </div>
                     )}
-                    {modelRequestLoading || modelsLoading ? (
-                        <div className="hint">{t('common.loading')}</div>
-                    ) : displayedModels.length === 0 ? (
+                    {loadingModels && <div className="hint">{t('common.loading')}</div>}
+                    {!loadingModels && displayedModels.length === 0 && (
                         <div className={styles.emptyStatePanel}>
                             <div className={styles.emptyStateTitle}>{t('system_info.models_empty')}</div>
                             <p className={styles.emptyStateText}>{t('system_info.models_empty_reason')}</p>
@@ -1507,11 +1507,13 @@ export function SystemPage() {
                                 {t('credentials.model_management_manage', { defaultValue: '前往模型管理' })}
                             </Link>
                         </div>
-                    ) : filteredModels.length === 0 ? (
+                    )}
+                    {!loadingModels && displayedModels.length > 0 && filteredModels.length === 0 && (
                         <div className={styles.emptyStatePanel} role="status">
                             {t('system_info.models_no_matches')}
                         </div>
-                    ) : (
+                    )}
+                    {!loadingModels && filteredModels.length > 0 && (
                         <div className="item-list">
                             {groupedModels.map(group => {
                                 const iconSrc = getIconForCategory(group.id)
@@ -1637,7 +1639,7 @@ export function SystemPage() {
                                 <span className={styles.metaValue}>
                                     {catalogMeta.source === 'embed'
                                         ? t('system_info.catalog_source_embed')
-                                        : renderCatalogSources(catalogMeta.source ? [catalogMeta.source] : [])}
+                                        : renderCatalogSources(primarySource)}
                                 </span>
                             </div>
                             {catalogMeta.sources.length > 0 && (
@@ -1671,12 +1673,12 @@ export function SystemPage() {
                             className={styles.linkCard}
                         >
                             <div className={`${styles.linkIcon} ${styles.github}`}>
-                                <IconGithub size={22} />
+                                <IconGithub size={LINK_ICON_SIZE} />
                             </div>
                             <div className={styles.linkContent}>
                                 <div className={styles.linkTitle}>
                                     {t('system_info.link_main_repo')}
-                                    <IconExternalLink size={14} />
+                                    <IconExternalLink size={EXTERNAL_LINK_ICON_SIZE} />
                                 </div>
                                 <div className={styles.linkDesc}>{t('system_info.link_main_repo_desc')}</div>
                                 <span className={styles.linkUrl}>github.com/Pyrokine/CLIProxyAPI</span>
@@ -1690,12 +1692,12 @@ export function SystemPage() {
                             className={styles.linkCard}
                         >
                             <div className={`${styles.linkIcon} ${styles.github}`}>
-                                <IconCode size={22} />
+                                <IconCode size={LINK_ICON_SIZE} />
                             </div>
                             <div className={styles.linkContent}>
                                 <div className={styles.linkTitle}>
                                     {t('system_info.link_webui_repo')}
-                                    <IconExternalLink size={14} />
+                                    <IconExternalLink size={EXTERNAL_LINK_ICON_SIZE} />
                                 </div>
                                 <div className={styles.linkDesc}>{t('system_info.link_webui_repo_desc')}</div>
                                 <span className={styles.linkUrl}>
@@ -1711,12 +1713,12 @@ export function SystemPage() {
                             className={styles.linkCard}
                         >
                             <div className={`${styles.linkIcon} ${styles.docs}`}>
-                                <IconBookOpen size={22} />
+                                <IconBookOpen size={LINK_ICON_SIZE} />
                             </div>
                             <div className={styles.linkContent}>
                                 <div className={styles.linkTitle}>
                                     {t('system_info.link_docs')}
-                                    <IconExternalLink size={14} />
+                                    <IconExternalLink size={EXTERNAL_LINK_ICON_SIZE} />
                                 </div>
                                 <div className={styles.linkDesc}>{t('system_info.link_docs_desc')}</div>
                                 <span className={styles.linkUrl}>help.router-for.me</span>

@@ -18,6 +18,49 @@ export interface UpdateStatus {
     state_available?: boolean
 }
 
+export interface InFlightSnapshot {
+    count: number
+    longestMs: number | null
+    providers: [string, number][]
+}
+
+function readInFlightSnapshot(data: unknown, observedAt: number): InFlightSnapshot | null {
+    if (!data || typeof data !== 'object') {
+        return null
+    }
+    const {
+        observable,
+        in_flight: count,
+        by_provider: providers,
+        oldest_started_at: oldest,
+    } = data as Record<string, unknown>
+    if (observable !== true || typeof count !== 'number') {
+        return null
+    }
+    if (!Number.isSafeInteger(count) || count < 0) {
+        return null
+    }
+    if (!providers || typeof providers !== 'object' || Array.isArray(providers)) {
+        return null
+    }
+    const entries = Object.entries(providers)
+    if (
+        entries.some(([, n]) => !Number.isSafeInteger(n) || n <= 0) ||
+        entries.reduce((sum, [, n]) => sum + n, 0) !== count
+    ) {
+        return null
+    }
+    // HTTP Date 只精确到秒，同一秒开始的请求可比响应头时间晚不到 1 秒
+    const httpDatePrecisionMs = 1_000
+    const started = typeof oldest === 'string' && /^\d{4}-\d\d-\d\dT/.test(oldest) ? Date.parse(oldest) : NaN
+    const elapsed = observedAt - started
+    return {
+        count,
+        longestMs: count > 0 && started > 0 && elapsed > -httpDatePrecisionMs ? Math.max(0, elapsed) : null,
+        providers: entries,
+    }
+}
+
 export interface UpdateCompatibilityUsage {
     configured_data_dir?: string
     resolved_data_dir?: string
@@ -77,6 +120,12 @@ export const updateApi = {
             params: options?.attemptID ? { attempt_id: options.attemptID } : undefined,
         }),
 
+    async inFlight(signal: AbortSignal): Promise<InFlightSnapshot | null> {
+        const response = await apiClient.getRaw('/observability/requests/in-flight', { signal, timeout: 5000 })
+        const serverTime = Date.parse(response.headers.date)
+        return readInFlightSnapshot(response.data, Number.isFinite(serverTime) ? serverTime : Date.now())
+    },
+
     compatibility: (version: string) =>
         apiClient.get<UpdateCompatibility>(`/update-compatibility?version=${encodeURIComponent(version)}`),
 
@@ -98,15 +147,16 @@ export const updateApi = {
                 },
                 mutationReadback: async (_data, current) => {
                     receipt = current
-                    if (!current.metadata_present && !current.result && !current.recovery) {
-                        return
+                    const hasReceipt = current.metadata_present || current.result || current.recovery
+                    if (!hasReceipt) {
+                        return undefined
                     }
                     const state = await updateApi.getPanelUpdateState(version)
                     const installedDigest = normalizePanelDigest(state?.digest)
                     const targetDigest = normalizePanelDigest(state?.target_digest)
                     const matchesDigest = installedDigest !== null && installedDigest === targetDigest
                     const installedTarget = state?.installed === true && state.matches_target === true
-                    if (!installedTarget || !matchesDigest) {
+                    if (!(installedTarget && matchesDigest)) {
                         throw new Error(i18n.t('common.mutation_uncertain'))
                     }
                     alreadyCurrent =

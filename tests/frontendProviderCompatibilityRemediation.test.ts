@@ -1,5 +1,5 @@
 import { decodeVisualConfigYaml, encodeVisualConfigYaml } from '@/hooks/visualConfigCodec'
-import { expect, test } from 'bun:test'
+import { expect, mock, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import React, { type ReactElement } from 'react'
 import { matchRoutes, type RouteObject } from 'react-router'
@@ -193,7 +193,7 @@ test('version history consumes shared pagination and presents a valid page after
     expect(safePageIndex).toBe(1)
     expect(pageReleases).toEqual(['second'])
     const selected: number[] = []
-    let remembered = 0
+    const rememberPage = mock()
     const pagination = sourceExpression<
         ReactElement<{
             page: number
@@ -209,13 +209,13 @@ test('version history consumes shared pagination and presents a valid page after
         PAGE_SIZE: 1,
         // noinspection JSUnusedGlobalSymbols
         setPageIndex: (page: number) => selected.push(page),
-        rememberPage: () => ++remembered,
+        rememberPage,
     })
     expect(pagination.props).toMatchObject({ page: 2, total: 2, pageSize: 1 })
     pagination.props.onPageChange(2)
-    expect(remembered).toBe(0)
+    expect(rememberPage).not.toHaveBeenCalled()
     pagination.props.onPageChange(1)
-    expect(remembered).toBe(1)
+    expect(rememberPage).toHaveBeenCalledTimes(1)
     expect(selected).toEqual([0])
 })
 
