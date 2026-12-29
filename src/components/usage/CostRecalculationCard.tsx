@@ -1,10 +1,13 @@
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { type CostRecalculationStatus, modelPricesApi } from '@/services/api/modelPrices'
+import { type CostReview, modelsApi } from '@/services/api/models'
+import type { ApiError } from '@/types/api'
 import { formatUsd } from '@/utils/usage'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './CostRecalculationCard.module.scss'
+import { CostRecalculationReview } from './CostRecalculationReview'
 import { MaintenanceTaskTimes } from './MaintenanceTaskTimes'
 
 interface CostRecalculationCardProps {
@@ -38,6 +41,7 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
     const [requestError, setRequestError] = useState('')
     const [localRefreshKey, setLocalRefresh] = useState(0)
     const [startError, setStartError] = useState('')
+    const [reviewing, setReviewing] = useState(false)
 
     useEffect(() => {
         const controller = new AbortController()
@@ -66,7 +70,7 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
             } finally {
                 if (!controller.signal.aborted) {
                     setLoading(false)
-                    timer = setTimeout(() => void poll(), interval)
+                    timer = setTimeout(poll, interval)
                 }
             }
         }
@@ -80,17 +84,25 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
         }
     }, [localRefreshKey, refreshKey, t])
 
-    const start = async () => {
+    const start = async (review?: CostReview) => {
         setStarting(true)
         setStartError('')
         try {
-            const next = await modelPricesApi.startRecalculation()
+            const next = review ? await modelsApi.confirmCosts(review) : await modelPricesApi.startRecalculation()
             setStatus(next)
             setLocalRefresh(value => value + 1)
         } catch (err: unknown) {
-            setStartError(`${t('usage_stats.recalculate_failed')}: ${err instanceof Error ? err.message : String(err)}`)
+            const message = err instanceof Error ? err.message : String(err)
+            setStartError(
+                (err as ApiError)?.status === 412
+                    ? t('prices_tools.stale')
+                    : `${t('usage_stats.recalculate_failed')}: ${message}`
+            )
         } finally {
             setStarting(false)
+            if (review) {
+                setReviewing(false)
+            }
         }
     }
 
@@ -107,16 +119,27 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
         <Button
             variant="secondary"
             size="sm"
-            onClick={() => void start()}
+            onClick={() => setReviewing(true)}
             loading={starting}
             disabled={running || loading}
         >
-            {resumable ? t('usage_stats.recalculate_resume') : t('usage_stats.recalculate_button')}
+            {resumable ? t('prices_tools.review_again') : t('prices_tools.preview')}
         </Button>
     )
     const content = (
         <div className={styles.content}>
-            <p className={styles.description}>{t('usage_stats.recalculate_desc')}</p>
+            <p className={styles.description}>{t('prices_tools.review_all')}</p>
+            {reviewing && (
+                <CostRecalculationReview
+                    saving={starting}
+                    onClose={() => setReviewing(false)}
+                    onConfirm={start}
+                    onLegacy={async () => {
+                        await start()
+                        setReviewing(false)
+                    }}
+                />
+            )}
             {requestError && (
                 <span className={styles.error} role="alert">
                     {requestError}

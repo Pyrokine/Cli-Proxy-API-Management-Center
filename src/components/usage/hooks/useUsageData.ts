@@ -125,30 +125,26 @@ export function useUsageData(options: UseUsageDataOptions = {}): UseUsageDataRet
 
     const buildPriceSaveFeedback = useCallback(
         (result: Awaited<ReturnType<typeof saveModelPrices>>): PriceSaveFeedback => {
-            let message: string
-            let type: NotificationType = 'success'
-
+            const saved = t('usage_stats.model_price_saved')
             if (result.recalculation_error) {
-                const base =
-                    result.status === 'busy' ? t('usage_stats.recalculate_busy') : t('usage_stats.recalculate_failed')
-                message = `${t('usage_stats.model_price_saved')}, ${base}: ${result.recalculation_error}`
-                type = result.status === 'busy' ? 'warning' : 'error'
-            } else if (result.recalculation_pending) {
-                const recalculationMessage = result.already_running
-                    ? t('usage_stats.recalculate_busy')
-                    : t('usage_stats.recalculate_started')
-                message = `${t('usage_stats.model_price_saved')}, ${recalculationMessage}`
-                type = result.already_running ? 'warning' : 'success'
-            } else if (result.recalculation) {
-                message = `${t('usage_stats.model_price_saved')}, ${t('usage_stats.recalculate_success', {
+                const busy = result.status === 'busy'
+                const base = busy ? t('usage_stats.recalculate_busy') : t('usage_stats.recalculate_failed')
+                return { message: `${saved}, ${base}: ${result.recalculation_error}`, type: busy ? 'warning' : 'error' }
+            }
+            if (result.recalculation_pending) {
+                const label = result.already_running
+                    ? 'usage_stats.recalculate_busy'
+                    : 'usage_stats.recalculate_started'
+                return { message: `${saved}, ${t(label)}`, type: result.already_running ? 'warning' : 'success' }
+            }
+            if (result.recalculation) {
+                const summary = t('usage_stats.recalculate_success', {
                     days: result.recalculated_days ?? 0,
                     cost: formatUsd(result.total_cost ?? 0),
-                })}`
-            } else {
-                message = t('usage_stats.model_price_saved')
+                })
+                return { message: `${saved}, ${summary}`, type: 'success' }
             }
-
-            return { message, type }
+            return { message: saved, type: 'success' }
         },
         [t]
     )
@@ -168,7 +164,7 @@ export function useUsageData(options: UseUsageDataOptions = {}): UseUsageDataRet
 
     useEffect(() => {
         if (enabled) {
-            void loadUsageStats({ staleTimeMs: USAGE_STATS_STALE_TIME_MS }).catch(() => {})
+            loadUsageStats({ staleTimeMs: USAGE_STATS_STALE_TIME_MS }).catch(() => {})
         }
         if (!loadModelPricesEnabled) {
             return undefined
@@ -359,12 +355,7 @@ export function useUsageData(options: UseUsageDataOptions = {}): UseUsageDataRet
                         const status = await modelPricesApi.waitForRecalculation()
                         const recalculationFailed = t('usage_stats.recalculate_failed')
                         let completionFeedback: PriceSaveFeedback
-                        if (!status) {
-                            completionFeedback = {
-                                message: `${recalculationFailed}: ${t('usage_stats.recalculate_timeout')}`,
-                                type: 'error',
-                            }
-                        } else if (status.status === 'ok') {
+                        if (status?.status === 'ok') {
                             completionFeedback = {
                                 message: t('usage_stats.recalculate_success', {
                                     days: status.recalculated_days ?? 0,
@@ -373,8 +364,9 @@ export function useUsageData(options: UseUsageDataOptions = {}): UseUsageDataRet
                                 type: 'success',
                             }
                         } else {
+                            const error = status ? status.error : t('usage_stats.recalculate_timeout')
                             completionFeedback = {
-                                message: `${recalculationFailed}${status.error ? `: ${status.error}` : ''}`,
+                                message: `${recalculationFailed}${error ? `: ${error}` : ''}`,
                                 type: 'error',
                             }
                         }

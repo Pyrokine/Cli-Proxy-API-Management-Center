@@ -5,10 +5,12 @@
 import i18n from '@/i18n'
 import { normalizeApiBase } from '@/utils/connection'
 import { REQUEST_TIMEOUT_MS } from '@/utils/constants'
+import { isRecord } from '@/utils/helpers'
 import { normalizeModelList, readModelListEntries, readModelName } from '@/utils/models'
 import axios, { type AxiosRequestConfig, HttpStatusCode } from 'axios'
 import { apiCallApi, getApiCallErrorMessage, isCredentialHeaderName, prepareApiCallAuth } from './apiCall'
 import { apiClient, MUTATION_TARGET_REACHED } from './client'
+import { type CostRecalculationStatus, modelPricesApi } from './modelPrices'
 import type { RequestSpeed } from './usage'
 
 const DEFAULT_CLAUDE_BASE_URL = 'https://api.anthropic.com'
@@ -185,7 +187,31 @@ export type ModelCatalogPatchRequest = {
     alias_channel?: string
     price?: ModelCatalogPrice
     clear_price?: boolean
+    recalculate_costs?: boolean
+    revision?: string
 }
+
+export type CostRecalculationScope = { model?: string; from?: string; to?: string }
+export type CostPreviewRequest = { scope: CostRecalculationScope; price?: ModelCatalogPrice; clear_price?: boolean }
+export type CostPreview = {
+    scope: CostRecalculationScope
+    revision: string
+    price_revision: string
+    min_event_id: string
+    max_event_id: string
+    first_request?: string
+    last_request?: string
+    event_count: number
+    changed_events: number
+    before_micro: string
+    after_micro: string
+    delta_micro: string
+    unpriced_before: number
+    unpriced_after: number
+    partial_before: number
+    partial_after: number
+}
+export type CostReview = { preview: CostPreview; catalog_revision: string }
 
 export type ModelCatalogFieldChange = {
     current?: unknown
@@ -270,9 +296,6 @@ async function fetchModelList(
     )
     return parseModelListResponse(readModelPage(result, authGeneration, signal))
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
 
 function isValidModelListEntry(entry: unknown): boolean {
     if (typeof entry === 'string') {
@@ -480,8 +503,40 @@ export const modelsApi = {
         return apiClient.get<ModelCatalogResponse>('/model-catalog')
     },
 
-    async patchModelCatalogModel(request: ModelCatalogPatchRequest) {
+    async previewCosts(request: CostPreviewRequest, revision?: string, signal?: AbortSignal) {
+        return apiClient.post<CostReview>('/usage/recalculate-costs/preview', request, {
+            ...(revision ? { headers: { 'If-Match': revision } } : {}),
+            signal,
+            timeout: 610_000,
+        })
+    },
+
+    async confirmCosts({ preview, catalog_revision }: CostReview) {
+        return apiClient.post<CostRecalculationStatus>(
+            '/usage/recalculate-costs/confirm',
+            { preview, confirm: true },
+            {
+                headers: { 'If-Match': catalog_revision },
+                timeout: 130_000,
+                mutationReadback: () => modelPricesApi.getRecalculationStatus(),
+            }
+        )
+    },
+
+    async setModelsEnabled(names: string[], enabled: boolean, revision: string) {
+        return apiClient.patch<ModelCatalogResponse>(
+            '/model-catalog/enabled',
+            { names, enabled },
+            {
+                headers: { 'If-Match': revision },
+                mutationReadback: () => modelsApi.fetchModelCatalog(),
+            }
+        )
+    },
+
+    async patchModelCatalogModel({ revision, ...request }: ModelCatalogPatchRequest) {
         return apiClient.patch<ModelCatalogResponse>('/model-catalog', request, {
+            ...(revision ? { headers: { 'If-Match': revision } } : {}),
             mutationReadback: () => modelsApi.fetchModelCatalog(),
         })
     },

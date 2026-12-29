@@ -87,6 +87,22 @@
     transition: width 180ms ease-out;
 }
 
+.reviewActions,
+.reviewRange {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-sm;
+}
+
+.reviewActions {
+    justify-content: flex-end;
+}
+
+.reviewRange > * {
+    flex: 1 1 225px;
+    min-width: 0;
+}
+
 .taskTimes {
     display: flex;
     flex-wrap: wrap;

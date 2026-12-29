@@ -587,7 +587,7 @@ test('every ordinary management write registers resource readback or its special
     }
     expect(providerReadbackRegistered).toBe(true)
     expect(missing).toEqual([])
-    expect(registered).toBe(87)
+    expect(registered).toBe(89)
 })
 
 test('a confirmed receipt preserves the native reset identity validation', async () => {

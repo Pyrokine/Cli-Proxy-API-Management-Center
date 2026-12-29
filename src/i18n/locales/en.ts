@@ -4943,6 +4943,33 @@ export default {
         uncertain: 'Unconfirmed hold',
         available: 'Available',
     },
+    prices_tools: {
+        review_defaults: 'Review {{count}} selected changes',
+        review_title: 'Review historical costs',
+        review_all: 'Estimate past costs at current rates. Leave dates blank to include all past requests.',
+        review_model:
+            'Preview the proposed rate for {{model}}. Blank dates include all past requests for this billing ID.',
+        review_again: 'Review costs again',
+        from: 'Start (inclusive, local time)',
+        to: 'End (exclusive, local time)',
+        range_invalid: 'End must be after start.',
+        receipts:
+            'Preview is read-only. Confirmation updates only the reviewed estimates and preserves original pricing ' +
+            'receipts.',
+        changes: '{{changed}} of {{total}} requests will change',
+        known_cost: 'Known cost (USD)',
+        delta: 'Estimated change (USD)',
+        partial: 'Partially priced',
+        preview: 'Preview recalculation',
+        preview_failed: 'Could not preview historical costs',
+        confirm: 'Recalculate reviewed requests',
+        legacy:
+            'This server cannot preview a limited range. ' +
+            'Continuing uses the legacy operation for all historical requests.',
+        confirm_all: 'Recalculate all past requests',
+        stale: 'Configuration or history changed. Refresh and preview again.',
+        unexpected_history: 'The server saved the price and started a historical recalculation. Check task status.',
+    },
     login_tools: {
         authorized: 'Authorization granted. Checking the account…',
         saved: 'Account saved. Refresh the status to check whether the service has loaded this authorization.',
