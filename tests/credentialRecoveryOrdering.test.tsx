@@ -437,6 +437,16 @@ describe('credential recovery ordering in the consolidated page', () => {
         expect(html).toContain('claude')
     })
 
+    test('a disabled runtime verdict also protects reset controls when the boolean is absent', async () => {
+        const render = await localizedCard('en')
+        const html = render({ ...file('codex'), status: 'disabled' })
+        const reset = html
+            .match(/<button[^>]*>/g)
+            ?.find(button => button.includes(translations.en.auth_files.quota_reset_codex_title))
+        expect(reset).toContain('disabled=""')
+        expect(html).toContain(translations.en.quota_tools.reset_cost)
+    })
+
     test('gates Ultra actions by availability and Kimi international refresh by quota data', async () => {
         const auth = useAuthStore.getInitialState()
         const quota = useQuotaStore.getInitialState()
@@ -755,6 +765,32 @@ describe('credential recovery ordering in the consolidated page', () => {
                 quotaPageSize: 2,
             })
         ).toBe(1)
+    })
+
+    test('soonest recovery keeps the add action and empty result for a selected provider without API keys', () => {
+        const visibleVendors = [{ id: 'claude', createRoute: '/credentials/claude/new' }]
+        const scope = {
+            visibleVendors,
+            selectedVendors: ['claude'],
+            quotaSort: 'soonest',
+            typeFilter: 'api-key',
+            vendorData: new Map([['claude', { apiKeys: [], authFiles: [file('claude')] }]]),
+        }
+        const groupedVendors = sourceInitializer(pagePath, 'groupedVendors', scope)
+        const noApiKeys = sourceInitializer(pagePath, 'noApiKeys', { ...scope, groupedVendors })
+        expect(noApiKeys).toBe(true)
+        expect(sourceInitializer(pagePath, 'listedVendors', { ...scope, groupedVendors, noApiKeys })).toEqual(
+            visibleVendors
+        )
+        const empty = sourceExpression<ReactElement>(
+            pagePath,
+            (node, tree) =>
+                ts.isJsxElement(node) &&
+                node.getText(tree).startsWith('<div className={styles.filterHint} role="status">') &&
+                node.getText(tree).includes('credentials.no_matching_api_keys'),
+            { React, styles: {}, t }
+        )
+        expect(renderToStaticMarkup(empty)).toContain('credentials.no_matching_api_keys')
     })
 
     test('migrates soonest preferences once and saves sort, page size, and other filters together', () => {

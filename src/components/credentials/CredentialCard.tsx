@@ -65,7 +65,8 @@ interface RefreshState {
     lastRefreshTime: Date | null
     nextRefreshTime: Date | null
     isRefreshing: boolean
-    autoRefreshEnabled: boolean
+    autoRefreshEnabled: boolean | undefined
+    statusReadFailed?: boolean
     disabled?: boolean
     /** Backend scheduler status: idle/loading/success/error/banned/quota_exceeded */
     status?: string
@@ -552,9 +553,11 @@ export function CredentialCard({
         }
     }
     const quotaStatus = antigravityVerification && refreshState?.status === 'banned' ? 'error' : refreshState?.status
+    const neverQueried =
+        quotaMetadata?.status === 'idle' && !quotaMetadata.lastRefreshAt && !quotaMetadata.lastSuccessAt
     const freshnessLabel = subscriptionOnlyError
         ? t('credentials.quota_subscription_partial')
-        : quotaFreshnessLabel(quotaFreshness, t)
+        : quotaFreshnessLabel(neverQueried ? undefined : quotaFreshness, t)
     const displayFields = useMemo<CredentialField[] | undefined>(
         () =>
             quotaSubscriptionError
@@ -595,7 +598,8 @@ export function CredentialCard({
             refreshState,
         ].some(Boolean)
     const quotaActionBusy = refreshState?.isRefreshing || quotaResetState?.isResetting
-    const autoRefreshOff = refreshState && !refreshState.isRefreshing && !refreshState.autoRefreshEnabled
+    const autoRefreshOff =
+        refreshState?.autoRefreshEnabled === false && !refreshState.isRefreshing && !refreshState.statusReadFailed
     const queryDenied = queryIssue === 'access_denied' || queryIssue === 'unauthorized'
     const refreshBlocked = disabled || quotaUnavailable || queryDenied
     const nextRefreshTime =
@@ -604,7 +608,27 @@ export function CredentialCard({
             : null
     const successAt = Date.parse(quotaMetadata?.lastSuccessAt ?? '')
     const displayStats = statusBar ? { success: statusBar.totalSuccess, failure: statusBar.totalFailure } : stats
+    const status = runtimeState?.status
+    const statusText = status && t(`credentials.inspection_status_${status}`, { defaultValue: status })
+    const showInspection = runtimeState?.label && !(disabled && status === 'disabled')
+    const headerStatus = disabled ? 'disabled' : showInspection ? 'normal' : status
+    const reason = runtimeState?.reason
+    const reasonText = reason && t(`credentials.inspection_reason_${reason}`, { defaultValue: reason })
+    const showReason =
+        reasonText && reasonText !== statusText && reason !== status && !(status === 'normal' && reason === 'ok')
+    const message = runtimeState?.message?.trim()
+    const showMessage =
+        message &&
+        !(status === 'normal' && ['active', 'ok'].includes(message.toLowerCase())) &&
+        ![status, statusText, reason, reasonText].some(value => value?.toLowerCase() === message.toLowerCase())
     const providerError = runtimeState?.providerError
+    const errorAt = providerError?.observedAt
+    const previousError =
+        (status === 'normal' || status === 'disabled') &&
+        !(runtimeState?.nextRetryAfter && Date.parse(runtimeState.nextRetryAfter) > sharedNowMs) &&
+        errorAt &&
+        runtimeState?.checkedAt &&
+        Date.parse(errorAt) < Date.parse(runtimeState.checkedAt)
     const providerResetAtMs = providerError?.resetAt ? Date.parse(providerError.resetAt) : Number.NaN
     const providerResetDisplay = buildResetDisplay(
         undefined,
@@ -710,6 +734,20 @@ export function CredentialCard({
         if (quotaLoading || showFreshnessNotice || showErrorInstead) {
             return null
         }
+        if (refreshState?.statusReadFailed) {
+            return (
+                <div className={styles.quotaError} role="status">
+                    {t('credentials.quota_status_load_failed')}
+                </div>
+            )
+        }
+        if (refreshState && refreshState.autoRefreshEnabled === undefined) {
+            return (
+                <div className={styles.quotaLoading} role="status">
+                    {t('common.loading')}
+                </div>
+            )
+        }
         if (refreshState && !refreshState.lastRefreshTime) {
             return (
                 <div className={styles.quotaLoading}>
@@ -737,7 +775,6 @@ export function CredentialCard({
 
     return (
         <div className={`${styles.card} ${disabled ? styles.disabled : ''} ${selected ? styles.selected : ''}`}>
-            {disabled && <div className={styles.disabledBanner}>{t('credentials.filter_disabled')}</div>}
             {/* Header: checkbox + badge + title */}
             <div className={styles.header}>
                 {onSelect && (
@@ -753,62 +790,71 @@ export function CredentialCard({
                         className={`${styles.badge} ${badge.premium ? styles.badgePremium : ''}`}
                         style={{ color: badge.color, backgroundColor: badge.bgColor }}
                     >
-                        {badge.label}
+                        <span title={badge.label}>{badge.label}</span>
                     </span>
                 )}
-                <h3 className={styles.title} title={title}>
+                <h3 className={styles.title} title={title} tabIndex={0}>
                     {highlightTitle ?? title}
                 </h3>
-                {onAliasChange &&
-                    (editingAlias ? (
-                        <form
-                            className={styles.aliasEdit}
-                            onSubmit={handleAliasEditConfirm}
-                            onKeyDown={event => {
-                                if (event.key === 'Escape' && !savingAlias) {
-                                    event.preventDefault()
-                                    setEditingAlias(false)
-                                }
-                            }}
-                        >
-                            <input
-                                className={styles.aliasInput}
-                                value={aliasInput}
-                                onChange={e => setAliasInput(e.target.value)}
-                                aria-label={t('credentials.edit_alias')}
-                                placeholder={t('credentials.alias_placeholder')}
-                                title={t('config_management.visual.api_keys.alias_error_format')}
-                                pattern="[A-Za-z0-9_\-]*"
-                                maxLength={20}
-                                disabled={disableControls || savingAlias}
-                                autoFocus
-                            />
-                            <Button type="submit" size="xs" loading={savingAlias} disabled={disableControls}>
-                                {t('common.save')}
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="xs"
-                                disabled={savingAlias}
-                                onClick={() => setEditingAlias(false)}
-                            >
-                                {t('common.cancel')}
-                            </Button>
-                        </form>
-                    ) : (
-                        <button
-                            type="button"
-                            className={styles.aliasButton}
-                            onClick={handleAliasEditStart}
-                            disabled={disableControls}
-                            title={t('credentials.edit_alias', { defaultValue: 'Edit alias' })}
-                        >
-                            <IconPencil size={10} />
-                            <span>{alias || t('credentials.set_alias', { defaultValue: 'Set alias' })}</span>
-                        </button>
-                    ))}
+                {headerStatus && (
+                    <span className={`${styles.runtimeStatus} ${runtimeStatusClass(headerStatus)}`}>
+                        {disabled
+                            ? t('credentials.filter_disabled')
+                            : showInspection
+                              ? t('common.enabled')
+                              : statusText}
+                    </span>
+                )}
+                {onAliasChange && !editingAlias && (
+                    <button
+                        type="button"
+                        className={styles.aliasButton}
+                        onClick={handleAliasEditStart}
+                        disabled={disableControls}
+                        title={t(alias ? 'credentials.edit_alias' : 'credentials.set_alias')}
+                        aria-label={`${t(alias ? 'credentials.edit_alias' : 'credentials.set_alias')}: ${controlLabel}`}
+                    >
+                        <IconPencil size={12} />
+                    </button>
+                )}
             </div>
+            {onAliasChange && editingAlias && (
+                <form
+                    className={styles.aliasEdit}
+                    onSubmit={handleAliasEditConfirm}
+                    onKeyDown={event => {
+                        if (event.key === 'Escape' && !savingAlias) {
+                            event.preventDefault()
+                            setEditingAlias(false)
+                        }
+                    }}
+                >
+                    <input
+                        className={styles.aliasInput}
+                        value={aliasInput}
+                        onChange={e => setAliasInput(e.target.value)}
+                        aria-label={t('credentials.edit_alias')}
+                        placeholder={t('credentials.alias_placeholder')}
+                        title={t('config_management.visual.api_keys.alias_error_format')}
+                        pattern="[A-Za-z0-9_\-]*"
+                        maxLength={20}
+                        disabled={disableControls || savingAlias}
+                        autoFocus
+                    />
+                    <Button type="submit" size="xs" loading={savingAlias} disabled={disableControls}>
+                        {t('common.save')}
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        disabled={savingAlias}
+                        onClick={() => setEditingAlias(false)}
+                    >
+                        {t('common.cancel')}
+                    </Button>
+                </form>
+            )}
 
             {runtimeOnly && (
                 <div className={styles.fields}>
@@ -899,134 +945,142 @@ export function CredentialCard({
                 </div>
             )}
 
-            {runtimeState && (
-                <div className={styles.runtimeSection}>
-                    <div className={styles.runtimeHeader}>
-                        <span className={styles.sectionLabel}>
-                            {runtimeState.label ??
-                                t('credentials.inspection_runtime_status', { defaultValue: '运行状态' })}
-                        </span>
-                        <span className={`${styles.runtimeStatus} ${runtimeStatusClass(runtimeState.status)}`}>
-                            {t(`credentials.inspection_status_${runtimeState.status}`, {
-                                defaultValue: runtimeState.status,
-                            })}
-                        </span>
-                    </div>
-                    {(runtimeState.reason ||
-                        runtimeState.checkedAt ||
-                        runtimeState.nextRetryAfter ||
-                        providerError) && (
+            {runtimeState &&
+                (showInspection ||
+                    showReason ||
+                    runtimeState.checkedAt ||
+                    runtimeState.nextRetryAfter ||
+                    showMessage ||
+                    providerError?.rawDetails ||
+                    runtimeState.warning) && (
+                    <div className={styles.runtimeSection}>
                         <div className={styles.runtimeDetails}>
-                            {runtimeState.reason && (
+                            {showInspection && (
                                 <span>
-                                    {t(`credentials.inspection_reason_${runtimeState.reason}`, {
-                                        defaultValue: runtimeState.reason,
-                                    })}
+                                    {runtimeState.label}: {statusText}
                                 </span>
                             )}
-                            {providerError?.type && (
-                                <span>
-                                    {t('credentials.provider_error_type', { defaultValue: 'Type' })}{' '}
-                                    {providerError.type}
-                                </span>
-                            )}
-                            {providerError?.code && providerError.code !== providerError.type && (
-                                <span>
-                                    {t('credentials.provider_error_code', { defaultValue: 'Code' })}{' '}
-                                    {providerError.code}
-                                </span>
-                            )}
-                            {providerError?.httpStatus && (
-                                <span>
-                                    {t('credentials.provider_error_http_status', { defaultValue: 'HTTP status' })}{' '}
-                                    {providerError.httpStatus}
-                                </span>
-                            )}
-                            {providerError?.model && (
-                                <span>
-                                    {t('credentials.provider_error_model', { defaultValue: 'Model' })}{' '}
-                                    {providerError.model}
-                                </span>
-                            )}
-                            {providerError?.effectScope && (
-                                <span>
-                                    {t('credentials.provider_error_scope', { defaultValue: 'Scope' })}{' '}
-                                    {providerErrorScopeLabel(providerError.effectScope, t)}
-                                </span>
-                            )}
-                            {providerError?.effectKey && providerError.effectKey !== providerError.model && (
-                                <span>
-                                    {t('credentials.provider_error_effect_key', { defaultValue: 'Affected key' })}{' '}
-                                    {providerError.effectKey}
-                                </span>
-                            )}
-                            {providerError?.planType && (
-                                <span>
-                                    {t('credentials.provider_error_plan', { defaultValue: 'Plan' })}{' '}
-                                    {providerError.planType}
-                                </span>
-                            )}
-                            {providerError?.stateGeneration !== undefined && (
-                                <span>
-                                    {t('credentials.provider_error_state_generation', {
-                                        defaultValue: 'State version',
-                                    })}{' '}
-                                    {providerError.stateGeneration}
-                                </span>
-                            )}
+                            {showReason && <span>{reasonText}</span>}
                             {runtimeState.checkedAt && (
                                 <time dateTime={runtimeState.checkedAt}>
                                     {t('credentials.inspection_checked_at', { defaultValue: '检查时间' })}{' '}
                                     {formatDateTime(runtimeState.checkedAt, i18n.language)}
                                 </time>
                             )}
-                            {runtimeState.nextRetryAfter && (
-                                <time dateTime={runtimeState.nextRetryAfter}>
-                                    {t('credentials.provider_health_next_retry', {
-                                        defaultValue: '下次恢复/轮询',
-                                    })}{' '}
-                                    {retryDue
-                                        ? t('credentials.provider_error_retry_due', {
-                                              defaultValue: 'Awaiting recheck',
-                                          })
-                                        : formatDateTime(runtimeState.nextRetryAfter, i18n.language)}
-                                </time>
-                            )}
-                            {providerResetDisplay && (
-                                <span>
-                                    {t('credentials.provider_error_reset_at', { defaultValue: 'Provider reset' })}{' '}
-                                    {providerResetDisplay.absolute}
-                                    {providerResetDisplay.relative ? ` · ${providerResetDisplay.relative}` : ''}
-                                </span>
-                            )}
-                            {!providerResetDisplay && providerError?.resetsInSeconds !== undefined && (
-                                <span>
-                                    {t('credentials.provider_error_reset_remaining', {
-                                        seconds: providerError.resetsInSeconds,
-                                        defaultValue: 'Provider reported {{seconds}} seconds remaining',
+                        </div>
+                        {(showMessage || providerError?.rawDetails || runtimeState.nextRetryAfter) && (
+                            <div className={styles.runtimeDetails}>
+                                {providerError && (
+                                    <span className={styles.sectionLabel}>
+                                        {t(previousError ? 'credentials.previous_error' : 'credentials.provider_error')}
+                                        {errorAt && (
+                                            <time dateTime={errorAt}> {formatDateTime(errorAt, i18n.language)}</time>
+                                        )}
+                                    </span>
+                                )}
+                                {providerError?.type && (
+                                    <span>
+                                        {t('credentials.provider_error_type', { defaultValue: 'Type' })}{' '}
+                                        {providerError.type}
+                                    </span>
+                                )}
+                                {providerError?.code && providerError.code !== providerError.type && (
+                                    <span>
+                                        {t('credentials.provider_error_code', { defaultValue: 'Code' })}{' '}
+                                        {providerError.code}
+                                    </span>
+                                )}
+                                {providerError?.httpStatus && (
+                                    <span>
+                                        {t('credentials.provider_error_http_status', {
+                                            defaultValue: 'HTTP status',
+                                        })}{' '}
+                                        {providerError.httpStatus}
+                                    </span>
+                                )}
+                                {providerError?.model && (
+                                    <span>
+                                        {t('credentials.provider_error_model', { defaultValue: 'Model' })}{' '}
+                                        {providerError.model}
+                                    </span>
+                                )}
+                                {providerError?.effectScope && (
+                                    <span>
+                                        {t('credentials.provider_error_scope', { defaultValue: 'Scope' })}{' '}
+                                        {providerErrorScopeLabel(providerError.effectScope, t)}
+                                    </span>
+                                )}
+                                {providerError?.effectKey && providerError.effectKey !== providerError.model && (
+                                    <span>
+                                        {t('credentials.provider_error_effect_key', {
+                                            defaultValue: 'Affected key',
+                                        })}{' '}
+                                        {providerError.effectKey}
+                                    </span>
+                                )}
+                                {providerError?.planType && (
+                                    <span>
+                                        {t('credentials.provider_error_plan', { defaultValue: 'Plan' })}{' '}
+                                        {providerError.planType}
+                                    </span>
+                                )}
+                                {providerError?.stateGeneration !== undefined && (
+                                    <span>
+                                        {t('credentials.provider_error_state_generation', {
+                                            defaultValue: 'State version',
+                                        })}{' '}
+                                        {providerError.stateGeneration}
+                                    </span>
+                                )}
+                                {runtimeState.nextRetryAfter && (
+                                    <time dateTime={runtimeState.nextRetryAfter}>
+                                        {t('credentials.provider_health_next_retry', {
+                                            defaultValue: '下次恢复/轮询',
+                                        })}{' '}
+                                        {retryDue
+                                            ? t('credentials.provider_error_retry_due', {
+                                                  defaultValue: 'Awaiting recheck',
+                                              })
+                                            : formatDateTime(runtimeState.nextRetryAfter, i18n.language)}
+                                    </time>
+                                )}
+                                {providerResetDisplay && (
+                                    <span>
+                                        {t('credentials.provider_error_reset_at', {
+                                            defaultValue: 'Provider reset',
+                                        })}{' '}
+                                        {providerResetDisplay.absolute}
+                                        {providerResetDisplay.relative ? ` · ${providerResetDisplay.relative}` : ''}
+                                    </span>
+                                )}
+                                {!providerResetDisplay && providerError?.resetsInSeconds !== undefined && (
+                                    <span>
+                                        {t('credentials.provider_error_reset_remaining', {
+                                            seconds: providerError.resetsInSeconds,
+                                            defaultValue: 'Provider reported {{seconds}} seconds remaining',
+                                        })}
+                                    </span>
+                                )}
+                            </div>
+                        )}
+                        {showMessage && <div className={styles.runtimeMessage}>{message}</div>}
+                        {providerError?.rawDetails && (
+                            <details className={styles.runtimeRawDetails}>
+                                <summary>
+                                    {t('credentials.provider_error_raw_details', {
+                                        defaultValue: 'Original error details',
                                     })}
-                                </span>
-                            )}
-                        </div>
-                    )}
-                    {runtimeState.message && <div className={styles.runtimeMessage}>{runtimeState.message}</div>}
-                    {providerError?.rawDetails && (
-                        <details className={styles.runtimeRawDetails}>
-                            <summary>
-                                {t('credentials.provider_error_raw_details', {
-                                    defaultValue: 'Original error details',
-                                })}
-                            </summary>
-                            <pre>{providerError.rawDetails}</pre>
-                        </details>
-                    )}
-                    {runtimeState.warning && (
-                        <div className={styles.runtimeWarning} role="status">
-                            {runtimeState.warning}
-                        </div>
-                    )}
-                </div>
-            )}
+                                </summary>
+                                <pre>{providerError.rawDetails}</pre>
+                            </details>
+                        )}
+                        {runtimeState.warning && (
+                            <div className={styles.runtimeWarning} role="status">
+                                {runtimeState.warning}
+                            </div>
+                        )}
+                    </div>
+                )}
 
             {cooldownSnapshot !== undefined && (
                 <CredentialCooldowns
@@ -1040,26 +1094,25 @@ export function CredentialCard({
             {/* Request statistics: badges + status blocks */}
             {showStats && (
                 <div className={styles.statsSection}>
-                    <div className={styles.sectionLabel}>
-                        {t('credentials.request_stats_section', { defaultValue: '请求统计' })}
+                    <div className={styles.statsBadges}>
+                        <span className={styles.sectionLabel}>
+                            {t('credentials.request_stats_section', { defaultValue: '请求统计' })}
+                        </span>
+                        {/* Counts and success rate cover the same four-hour window. */}
+                        {displayStats && displayStats.success + displayStats.failure > 0 && (
+                            <>
+                                <span className={styles.statsBadgeSuccess}>
+                                    {t('common.success')}: {displayStats.success}
+                                </span>
+                                <span className={styles.statsBadgeFailure}>
+                                    {t('common.failure')}: {displayStats.failure}
+                                </span>
+                            </>
+                        )}
                     </div>
                     {statsError && (
                         <div className={styles.statsError} role="status">
                             {statsError}
-                        </div>
-                    )}
-                    {/* Badges read from statusBar so the left counts share the same
-                     4h rolling window as the right-side success rate %. Previously
-                     the left badges were cumulative while the right was windowed,
-                     which made operators second-guess which number was current. */}
-                    {displayStats && displayStats.success + displayStats.failure > 0 && (
-                        <div className={styles.statsBadges}>
-                            <span className={styles.statsBadgeSuccess}>
-                                {t('common.success')}: {displayStats.success}
-                            </span>
-                            <span className={styles.statsBadgeFailure}>
-                                {t('common.failure')}: {displayStats.failure}
-                            </span>
                         </div>
                     )}
                     {statusBar && (

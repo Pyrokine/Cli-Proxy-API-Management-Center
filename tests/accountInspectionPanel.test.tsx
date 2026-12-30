@@ -2,6 +2,8 @@ import { buildProviderHealthRows } from '@/components/credentials/providerHealth
 import type { AccountInspectionSchedule } from '@/services/api/accountInspection'
 import { apiClient } from '@/services/api/client'
 import { quotaApi, type QuotaRefreshTask } from '@/services/api/quota'
+import { isQuotaRefreshTaskTerminal } from '@/components/credentials/hooks/quotaRefreshTask'
+import type { UsageSummary } from '@/services/api/usage'
 import { expect, mock, spyOn, test } from 'bun:test'
 import assert from 'node:assert/strict'
 import React, { type ReactElement } from 'react'
@@ -333,6 +335,137 @@ function task(id: string, status: QuotaRefreshTask['status']): QuotaRefreshTask 
         },
     }
 }
+
+test('only active refresh tasks offer controls; the result filters stay outside task history', () => {
+    for (const status of [
+        'succeeded',
+        'failed',
+        'cancelled',
+        'interrupted',
+        'inconclusive',
+        'running',
+        'paused',
+    ] as const) {
+        const selectedQuotaTask = task('synthetic', status)
+        const controls = sourceExpression<ReactElement | false>(
+            panel,
+            (node, tree) =>
+                ts.isBinaryExpression(node) &&
+                node.left.getText(tree) === '!isQuotaRefreshTaskTerminal(selectedQuotaTask)',
+            { React, styles: {}, t, selectedQuotaTask, isQuotaRefreshTaskTerminal, Button: () => null, busyAction: '' }
+        )
+        expect(Boolean(controls)).toBe(status === 'running' || status === 'paused')
+    }
+    const filters = sourceExpression<ReactElement | false>(
+        panel,
+        (node, tree) =>
+            ts.isBinaryExpression(node) &&
+            node.left.getText(tree) === "detailTab === 'results'" &&
+            node.getText(tree).includes('inspection_issues_only') &&
+            node.getText(tree).includes('inspection_include_disabled'),
+        { detailTab: 'quota' }
+    )
+    expect(filters).toBe(false)
+})
+
+test('inspection refresh forwards failures from active details without starting any operation', async () => {
+    const refreshRef = { current: null as null | (() => Promise<string[]>) }
+    const { read } = panelReads()
+    const fail = () =>
+        read(
+            'usage',
+            async () => {
+                throw new Error('fixtures only')
+            },
+            noop
+        )
+    const fetchQuotaTask = mock(async () => 'quotaTask')
+    const install = sourceCallback<() => () => void>(
+        panel,
+        'useLayoutEffect',
+        {
+            refreshRef,
+            detailTab: 'quota',
+            polledTaskId: 'selected',
+            fetchData: async () => [undefined, await Promise.all([fail()])],
+            fetchQuotaTasks: async () => undefined,
+            fetchQuotaTask,
+        },
+        'refreshRef.current = async'
+    )
+    const cleanup = install()
+    expect(await refreshRef.current?.()).toEqual(['credentials.provider_health_title', 'credentials.quota_task_tab'])
+    expect(fetchQuotaTask).toHaveBeenCalledWith('selected')
+    cleanup()
+    expect(refreshRef.current).toBeNull()
+})
+
+test('provider health distinguishes inspected accounts from timed requests and file-only counters', () => {
+    const usageSummary: UsageSummary = {
+        period: { from: '2026-12-29T12:30:00Z', to: '2026-12-30T12:30:00Z' },
+        totals: {
+            requests: 3,
+            success: 0,
+            failure: 3,
+            tokens: { input: 0, output: 0, cached: 0, reasoning: 0, total: 0 },
+            cost: 0,
+        },
+        by_provider: { codex: { provider: 'codex', success: 0, failure: 3, requests: 3, error_rate: 1 } },
+        by_model: {},
+        by_credential: {},
+        by_api_key: {},
+        time_series: [],
+        time_series_by_model: {},
+        time_series_by_credential: {},
+        time_series_by_api_key: {},
+    }
+    const providerHealthRows = buildProviderHealthRows({
+        authFiles: [{ name: 'fixture.json', provider: 'claude', success: 5, failed: 0 }],
+        usageSummary,
+    })
+    expect(providerHealthRows[0]).toMatchObject({
+        provider: 'codex',
+        requestSource: 'summary',
+        accountTotal: 0,
+        requestTotal: 3,
+        errorRate: 1,
+    })
+    expect(providerHealthRows[1]).toMatchObject({
+        provider: 'claude',
+        requestSource: 'files',
+        accountTotal: 1,
+        requestTotal: 5,
+        errorRate: 0,
+    })
+    const section = sourceExpression<ReactElement>(
+        panel,
+        (node, tree) =>
+            ts.isJsxElement(node) && node.openingElement.getText(tree).includes('styles.providerHealthSection'),
+        {
+            React,
+            styles: {},
+            reads: {},
+            providerHealthRows,
+            period: usageSummary.period,
+            renderReadError: noop,
+            fetchQuotaStatus: noop,
+            fetchUsage: noop,
+            fetchAuthFiles: noop,
+            providerStatusClass: noop,
+            i18n: { language: 'en' },
+            invalidTokenLabel: 'Token',
+            formatTime: passthrough,
+            formatPercent: passthrough,
+            t: (key: string, options?: { from?: string; to?: string }) =>
+                options?.from ? `${options.from} to ${options.to}` : key,
+        }
+    )
+    const html = renderToStaticMarkup(section)
+    expect(html).toContain(`${usageSummary.period.from} to ${usageSummary.period.to}`)
+    expect(html).toContain('credentials.provider_health_file_requests')
+    expect(html).toContain('credentials.provider_health_error_rate')
+    expect(html).toContain('usage_stats.requests_count')
+})
 
 test('the task picker finds an older paused task and sends controls to that selected ID', async () => {
     const paused = task('old-paused', 'paused')

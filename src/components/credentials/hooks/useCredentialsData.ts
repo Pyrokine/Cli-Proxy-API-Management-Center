@@ -32,12 +32,16 @@ interface UseCredentialsDataReturn {
     loading: boolean
     refreshing: boolean
     error: string | null
-    refresh: () => Promise<void>
-    completeMutation: (mutation: AuthFileMutation | AuthFileMutation[]) => Promise<void>
+    refresh: (onFailure?: (section: string) => void) => Promise<void>
+    completeMutation: (
+        mutation: AuthFileMutation | AuthFileMutation[],
+        onFailure?: LoadCredentialsOptions['onFailure']
+    ) => Promise<void>
 }
 
 type LoadCredentialsOptions = {
     background?: boolean
+    onFailure?: (section: string) => void
 }
 
 const createEmptyVendorData = (): VendorData => ({
@@ -77,7 +81,10 @@ export function groupVendorAuthFiles(
  * The current list stays visible during refreshes, while only the latest request
  * from the current authenticated connection may publish data or loading state.
  */
-export function useCredentialsData(vendors: VendorDefinition[]): UseCredentialsDataReturn {
+export function useCredentialsData(
+    vendors: VendorDefinition[],
+    readQuotaStatus: () => Promise<boolean>
+): UseCredentialsDataReturn {
     const config = useConfigStore(state => state.config)
     const fetchConfig = useConfigStore(state => state.fetchConfig)
     const configLoading = useConfigStore(state => state.loading)
@@ -107,12 +114,22 @@ export function useCredentialsData(vendors: VendorDefinition[]): UseCredentialsD
                 setError(null)
             }
 
+            const quotaStatus = document.hidden ? undefined : readQuotaStatus()
             try {
-                const [, authFilesResponse] = await Promise.all([fetchConfig(undefined, true), authFilesApi.list()])
+                const [configuration, authFilesResult] = await Promise.allSettled([
+                    fetchConfig(undefined, true),
+                    authFilesApi.list(),
+                ])
                 if (!requestTrackerRef.current.isCurrent(token, apiClient.getAuthGeneration())) {
                     return
                 }
-                const files = authFilesResponse.files ?? []
+                if (configuration.status === 'rejected') {
+                    throw configuration.reason
+                }
+                if (authFilesResult.status === 'rejected') {
+                    throw authFilesResult.reason
+                }
+                const files = authFilesResult.value.files ?? []
                 authFilesRef.current = files
                 setAuthFiles(files)
                 setSummaryCount(files)
@@ -122,24 +139,28 @@ export function useCredentialsData(vendors: VendorDefinition[]): UseCredentialsD
                     return
                 }
                 setError(err instanceof Error ? err.message : 'Failed to load credentials data')
+                options?.onFailure?.('credentials.tab_credentials')
             } finally {
                 if (requestTrackerRef.current.isCurrent(token, apiClient.getAuthGeneration())) {
                     setLoading(false)
                     setRefreshing(false)
                 }
             }
+            if (quotaStatus && !(await quotaStatus)) {
+                options?.onFailure?.('credentials.quota_section_title')
+            }
         },
-        [fetchConfig, setSummaryCount]
+        [fetchConfig, readQuotaStatus, setSummaryCount]
     )
 
-    const refresh = useCallback(() => loadAll({ background: authFilesRef.current.length > 0 }), [loadAll])
+    const refresh = useCallback((onFailure?: (section: string) => void) => loadAll({ onFailure }), [loadAll])
 
     const completeMutation = useCallback(
-        async (mutation: AuthFileMutation | AuthFileMutation[]) => {
+        async (mutation: AuthFileMutation | AuthFileMutation[], onFailure?: LoadCredentialsOptions['onFailure']) => {
             const mutations = Array.isArray(mutation) ? mutation : [mutation]
             if (mutations.length === 0) {
                 // 状态写入后仍可返回错误，空成功列表也需读取服务端状态
-                await loadAll({ background: true })
+                await loadAll({ background: true, onFailure })
                 return
             }
             requestTrackerRef.current.invalidate()
@@ -159,24 +180,15 @@ export function useCredentialsData(vendors: VendorDefinition[]): UseCredentialsD
             setSummaryCount(nextFiles)
             setLoading(false)
             setRefreshing(false)
-            await loadAll({ background: true })
+            await loadAll({ background: true, onFailure })
         },
         [loadAll, setSummaryCount]
     )
 
     useEffect(() => {
-        let cancelled = false
         const requestTracker = requestTrackerRef.current
-        queueMicrotask(() => {
-            if (!cancelled) {
-                void loadAll()
-            }
-        })
-        return () => {
-            cancelled = true
-            requestTracker.invalidate()
-        }
-    }, [loadAll])
+        return () => requestTracker.invalidate()
+    }, [])
 
     const vendorData = useMemo(() => {
         const map = new Map<string, VendorData>()

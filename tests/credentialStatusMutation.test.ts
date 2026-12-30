@@ -27,7 +27,8 @@ const prepare = () => {
 
     const setSummaryCount = mock()
 
-    const loadAll = mock(async () => {})
+    const markRefreshed = mock()
+    const loadAll = mock(async (_options: { onFailure?: (section: string) => void }) => {})
 
     const invalidateAuthFileDerivedCaches = mock()
 
@@ -82,6 +83,7 @@ const prepare = () => {
         setAuthFiles,
         setSummaryCount,
         loadAll,
+        markRefreshed,
         invalidateAuthFileDerivedCaches,
         completeMutation,
     }
@@ -96,12 +98,20 @@ const batchAction = (fixture: ReturnType<typeof prepare>, setStatus: (...args: u
         useAuthFileStatusStore: { getState: () => ({ requests: new Map() }) },
         authFilesApi: { setStatus },
         completeMutation: fixture.completeMutation,
-        markRefreshed: mock(),
+        markRefreshed: fixture.markRefreshed,
         showNotification: mock(),
         t: (key: string) => key,
     })
 
 describe('credential status mutation quota preservation', () => {
+    test('failed status readback keeps the last successful refresh time', async () => {
+        const fixture = prepare()
+        fixture.loadAll.mockImplementationOnce(async options => options.onFailure?.('credentials.tab_credentials'))
+        await batchAction(fixture, async () => ({ disabled: true }))(true)
+        expect(fixture.loadAll).toHaveBeenCalledTimes(1)
+        expect(fixture.markRefreshed).not.toHaveBeenCalled()
+    })
+
     test('batch partial success updates exact identities once and preserves failed same-file siblings', async () => {
         const fixture = prepare()
         const before = useQuotaStore.getState()
@@ -127,7 +137,7 @@ describe('credential status mutation quota preservation', () => {
         expect(fixture.setAuthFiles).toHaveBeenCalledTimes(1)
         expect(fixture.setSummaryCount).toHaveBeenCalledTimes(1)
         expect(fixture.loadAll).toHaveBeenCalledTimes(1)
-        expect(fixture.loadAll).toHaveBeenCalledWith({ background: true })
+        expect(fixture.loadAll).toHaveBeenCalledWith({ background: true, onFailure: expect.any(Function) })
         expect(fixture.invalidateAuthFileDerivedCaches.mock.calls).toEqual([
             [['shared.json'], []],
             [['other.json'], []],
@@ -200,7 +210,7 @@ describe('credential status mutation quota preservation', () => {
         expect(fixture.authFilesRef.current).toBe(fixture.files)
         expect(useQuotaStore.getState()).toBe(before)
         expect(fixture.loadAll).toHaveBeenCalledTimes(1)
-        expect(fixture.loadAll).toHaveBeenCalledWith({ background: true })
+        expect(fixture.loadAll).toHaveBeenCalledWith({ background: true, onFailure: expect.any(Function) })
         expect(fixture.setAuthFiles).not.toHaveBeenCalled()
         expect(fixture.invalidateAuthFileDerivedCaches).not.toHaveBeenCalled()
     })

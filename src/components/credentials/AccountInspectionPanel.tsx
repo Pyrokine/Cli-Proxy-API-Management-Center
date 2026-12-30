@@ -33,7 +33,7 @@ import { useAuthStore } from '@/stores/useAuthStore'
 import { useNotificationStore } from '@/stores/useNotificationStore'
 import type { AuthFileItem } from '@/types/authFile'
 import { formatDateTime } from '@/utils/format'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './AccountInspectionPanel.module.scss'
 import { isQuotaRefreshTaskTerminal, quotaRefreshSkipKey } from './hooks/quotaRefreshTask'
@@ -63,6 +63,7 @@ type UIState = {
 }
 
 type AccountInspectionPanelProps = {
+    refreshRef?: RefObject<(() => Promise<string[]>) | null>
     onCredentialsChanged?: (names?: string[]) => void | Promise<void>
 }
 
@@ -349,6 +350,7 @@ export function AccountInspectionPanel(props: AccountInspectionPanelProps) {
 }
 
 function AccountInspectionSession({
+    refreshRef,
     onCredentialsChanged,
     authGeneration,
 }: AccountInspectionPanelProps & {
@@ -473,6 +475,7 @@ function AccountInspectionSession({
                 if (isCurrent()) {
                     const message = error instanceof Error && error.message ? error.message : t('common.unknown_error')
                     setReads(prev => ({ ...prev, [section]: { loading: false, error: message, scope } }))
+                    return section
                 }
             }
         },
@@ -556,12 +559,17 @@ function AccountInspectionSession({
     )
 
     const fetchOverview = useCallback(() => {
-        void Promise.all([fetchLogs(), fetchQuotaConfig(), fetchQuotaStatus(), fetchUsage(), fetchAuthFiles()])
-        return fetchStatus()
+        return Promise.all([
+            fetchStatus(),
+            fetchLogs(),
+            fetchQuotaConfig(),
+            fetchQuotaStatus(),
+            fetchUsage(),
+            fetchAuthFiles(),
+        ])
     }, [fetchAuthFiles, fetchLogs, fetchQuotaConfig, fetchQuotaStatus, fetchStatus, fetchUsage])
     const fetchData = useCallback(() => {
-        void fetchResults()
-        return fetchOverview()
+        return Promise.all([fetchResults(), fetchOverview()])
     }, [fetchOverview, fetchResults])
 
     useEffect(() => {
@@ -622,6 +630,34 @@ function AccountInspectionSession({
             ),
         [read]
     )
+    useLayoutEffect(() => {
+        if (!refreshRef) {
+            return
+        }
+        refreshRef.current = async () => {
+            const [[result, overview], tasks, task] = await Promise.all([
+                fetchData(),
+                detailTab === 'quota' ? fetchQuotaTasks() : undefined,
+                detailTab === 'quota' && polledTaskId ? fetchQuotaTask(polledTaskId) : undefined,
+            ])
+            const labels: Record<ReadSection, string> = {
+                status: 'credentials.inspection_runtime_status',
+                results: 'credentials.inspection_results_tab',
+                logs: 'credentials.inspection_logs',
+                quotaConfig: 'credentials.quota_auto_refresh',
+                quotaStatus: 'credentials.quota_section_title',
+                usage: 'credentials.provider_health_title',
+                authFiles: 'credentials.auth_files',
+                quotaTasks: 'credentials.quota_task_tab',
+                quotaTask: 'credentials.quota_task_tab',
+            }
+            return [result, ...overview, tasks, task].flatMap(section => (section ? [labels[section]] : []))
+        }
+        return () => {
+            refreshRef.current = null
+        }
+    }, [detailTab, fetchData, fetchQuotaTask, fetchQuotaTasks, polledTaskId, refreshRef])
+
     useEffect(() => {
         if (detailTab === 'quota') {
             const id = window.setTimeout(fetchQuotaTasks, 0)
@@ -673,16 +709,27 @@ function AccountInspectionSession({
 
     const handleIssuesOnlyChange = useCallback((checked: boolean) => {
         setIssuesOnly(checked)
+        if (checked) {
+            setStatusFilter(value => (value === 'normal' ? '' : value))
+        }
         setPage(1)
     }, [])
 
     const handleIncludeDisabledChange = useCallback((checked: boolean) => {
         setIncludeDisabled(checked)
+        if (!checked) {
+            setStatusFilter(value => (value === 'disabled' ? '' : value))
+        }
         setPage(1)
     }, [])
 
     const handleStatusFilterChange = useCallback((value: string) => {
         setStatusFilter(value)
+        if (value === 'normal') {
+            setIssuesOnly(false)
+        } else if (value === 'disabled') {
+            setIncludeDisabled(true)
+        }
         setPage(1)
     }, [])
 
@@ -1088,6 +1135,20 @@ function AccountInspectionSession({
                 ),
             },
             {
+                columnKey: 'reason',
+                key: 'reason',
+                header: t('credentials.inspection_reason', { defaultValue: '原因' }),
+                sortable: true,
+                sortValue: row => row.reason,
+                cell: row => renderReason(row.reason),
+            },
+            {
+                columnKey: 'advice',
+                key: 'advice',
+                header: t('credentials.inspection_advice', { defaultValue: '建议' }),
+                cell: row => <span className={styles.adviceCell}>{renderAdvice(row.advice)}</span>,
+            },
+            {
                 columnKey: 'probe',
                 key: 'probe_status',
                 header: t('credentials.inspection_probe', { defaultValue: '主动探测' }),
@@ -1121,20 +1182,6 @@ function AccountInspectionSession({
                 },
             },
             {
-                columnKey: 'reason',
-                key: 'reason',
-                header: t('credentials.inspection_reason', { defaultValue: '原因' }),
-                sortable: true,
-                sortValue: row => row.reason,
-                cell: row => renderReason(row.reason),
-            },
-            {
-                columnKey: 'advice',
-                key: 'advice',
-                header: t('credentials.inspection_advice', { defaultValue: '建议' }),
-                cell: row => <span className={styles.adviceCell}>{renderAdvice(row.advice)}</span>,
-            },
-            {
                 columnKey: 'checked_at',
                 key: 'checked_at',
                 header: t('credentials.inspection_checked_at', { defaultValue: '检查时间' }),
@@ -1166,6 +1213,7 @@ function AccountInspectionSession({
         () => buildProviderHealthRows({ inspectionStatus: status, quotaStatus, usageSummary, authFiles }),
         [authFiles, quotaStatus, status, usageSummary]
     )
+    const period = usageSummary?.period
     const lastRun = status.last_run
     const lastRunResultLabel = lastRun
         ? t('credentials.inspection_last_run_result', {
@@ -1323,9 +1371,8 @@ function AccountInspectionSession({
     const invalidTokenLabel = t('credentials.inspection_token_invalid', { defaultValue: 'Token 失效' })
     const latestQuotaTaskLabel = t('credentials.quota_task_latest', { defaultValue: 'Latest quota refresh task' })
     const disabledAccountsHidden = !includeDisabled && status.summary.disabled > 0
-    const filterIncludesDisabledStatus = statusFilter === '' || statusFilter === 'disabled'
     const sheetEmptyHint =
-        results.length === 0 && disabledAccountsHidden && filterIncludesDisabledStatus
+        results.length === 0 && disabledAccountsHidden && statusFilter === ''
             ? t('credentials.inspection_empty_disabled_hidden', {
                   count: status.summary.disabled,
                   defaultValue: '{{count}} disabled accounts are hidden by the current filter',
@@ -1334,21 +1381,6 @@ function AccountInspectionSession({
 
     return (
         <div className={styles.panel}>
-            <div className={styles.panelHeader}>
-                <div>
-                    <div className={styles.panelTitle}>
-                        {t('credentials.inspection_title', { defaultValue: '账号巡检' })}
-                    </div>
-                    <div className={styles.panelSubtitle}>
-                        {t('credentials.inspection_panel_subtitle', {
-                            defaultValue: '结果、日志和后端配额状态都保存在服务端',
-                        })}
-                    </div>
-                </div>
-                {status.status === 'running' && (
-                    <span className="loading-spinner" role="status" aria-label={t('common.loading')} />
-                )}
-            </div>
             <div className={styles.body}>
                 <div className={styles.summaryGrid}>
                     <div className={styles.metric}>
@@ -1381,6 +1413,9 @@ function AccountInspectionSession({
                     <div>
                         <div className={styles.sectionTitle}>
                             {t('credentials.inspection_runtime_status', { defaultValue: '运行状态' })}
+                            {status.status === 'running' && (
+                                <span className="loading-spinner" role="status" aria-label={t('common.loading')} />
+                            )}
                         </div>
                         <div className={styles.statusLine}>
                             {lastRun && (
@@ -1402,11 +1437,6 @@ function AccountInspectionSession({
                                     {t('credentials.inspection_refresh_failed_queue')}
                                 </span>
                             )}
-                        </div>
-                        <div className={styles.statusHint}>
-                            {t('credentials.inspection_runtime_hint', {
-                                defaultValue: '账号巡检读取服务端配额状态，再补充账号禁用、token 和供应商错误判断',
-                            })}
                         </div>
                     </div>
                     <div className={styles.actionsRow}>
@@ -1452,6 +1482,134 @@ function AccountInspectionSession({
                 </div>
 
                 {renderReadError(reads.status, fetchStatus, t('credentials.inspection_runtime_status'))}
+                {renderReadError(reads.quotaConfig, fetchQuotaConfig, t('credentials.quota_auto_refresh'))}
+                <div className={styles.disclosures}>
+                    <details id="quota-refresh-settings">
+                        <summary>{t('credentials.inspection_schedule_settings')}</summary>
+                        <div className={styles.settingsGrid}>
+                            <div className={styles.settingsCard}>
+                                <div className={styles.settingsHeader}>
+                                    <div className={styles.settingsTitle}>{t('credentials.quota_auto_refresh')}</div>
+                                    <span
+                                        className={`${styles.statusBadge} ${
+                                            quotaConfig.enabled ? styles.statusRunning : styles.statusDisabled
+                                        }`}
+                                    >
+                                        {quotaConfigLoaded ? t(quotaConfigState) : '—'}
+                                    </span>
+                                </div>
+                                <div className={styles.settingsFields}>
+                                    <ToggleSwitch
+                                        label={t('credentials.quota_auto_refresh')}
+                                        checked={quotaDraft.enabled}
+                                        disabled={
+                                            !quotaConfigLoaded ||
+                                            dataGeneration !== authGeneration ||
+                                            Boolean(busyAction)
+                                        }
+                                        onChange={enabled => updateQuotaDraft({ enabled })}
+                                    />
+                                    <Input
+                                        label={t('credentials.quota_interval_minutes')}
+                                        type="number"
+                                        min={0}
+                                        step="any"
+                                        value={quotaDraft.intervalMinutes}
+                                        disabled={
+                                            !quotaConfigLoaded ||
+                                            dataGeneration !== authGeneration ||
+                                            Boolean(busyAction)
+                                        }
+                                        onChange={event => updateQuotaDraft({ intervalMinutes: event.target.value })}
+                                    />
+                                    <Input
+                                        label={t('credentials.quota_max_interval_minutes')}
+                                        type="number"
+                                        min={0}
+                                        step="any"
+                                        value={quotaDraft.maxIntervalMinutes}
+                                        disabled={
+                                            !quotaConfigLoaded ||
+                                            dataGeneration !== authGeneration ||
+                                            Boolean(busyAction)
+                                        }
+                                        onChange={event => updateQuotaDraft({ maxIntervalMinutes: event.target.value })}
+                                    />
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={handleSaveQuotaConfig}
+                                        disabled={
+                                            !quotaConfigLoaded ||
+                                            dataGeneration !== authGeneration ||
+                                            Boolean(busyAction)
+                                        }
+                                    >
+                                        {t('common.save')}
+                                    </Button>
+                                </div>
+                            </div>
+                            <div className={styles.settingsCard}>
+                                <div className={styles.settingsHeader}>
+                                    <div className={styles.settingsTitle}>
+                                        {t('credentials.inspection_schedule_enabled')}
+                                    </div>
+                                    <ToggleSwitch
+                                        checked={status.schedule.enabled}
+                                        disabled={inspectionScheduleDisabled}
+                                        onChange={saveInspectionSchedule}
+                                        ariaLabel={t('credentials.inspection_schedule_enabled', {
+                                            defaultValue: '定时巡检',
+                                        })}
+                                    />
+                                </div>
+                                <div className={styles.settingsFields}>
+                                    {inspectionScheduleFields.map(([field, , label, min, max]) => (
+                                        <div key={field} className={styles.settingsField}>
+                                            <Input
+                                                label={t(label)}
+                                                type="number"
+                                                min={min}
+                                                max={max}
+                                                step={1}
+                                                value={scheduleDraft[field]}
+                                                onChange={event => updateScheduleDraft(field, event.target.value)}
+                                                disabled={inspectionScheduleDisabled}
+                                                error={
+                                                    invalidScheduleFields.includes(field)
+                                                        ? t('credentials.inspection_schedule_integer_range', {
+                                                              min: min.toLocaleString(i18n.language),
+                                                              max: max.toLocaleString(i18n.language),
+                                                              defaultValue:
+                                                                  'Enter a whole number from {{min}} to {{max}}',
+                                                          })
+                                                        : undefined
+                                                }
+                                            />
+                                        </div>
+                                    ))}
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        loading={busyAction === 'inspection-schedule'}
+                                        disabled={inspectionScheduleDisabled}
+                                        onClick={() => void saveInspectionSchedule()}
+                                    >
+                                        {t('common.save')}
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+                    <details>
+                        <summary>{t('credentials.inspection_help')}</summary>
+                        <div className={styles.statusHint}>{t('credentials.inspection_runtime_hint')}</div>
+                        <div className={styles.statusHint}>{t('credentials.inspection_panel_subtitle')}</div>
+                        <div className={styles.statusHint}>{t('credentials.quota_scheduler_hint')}</div>
+                        <div className={styles.statusHint}>{t('credentials.inspection_schedule_hint')}</div>
+                    </details>
+                </div>
 
                 {tokenRefreshResults !== null && (
                     <div className={styles.sectionCard}>
@@ -1462,6 +1620,7 @@ function AccountInspectionSession({
                             </Button>
                         </div>
                         <Sheet
+                            tableClassName={styles.taskTable}
                             rows={tokenRefreshResults}
                             columns={tokenRefreshColumns}
                             rowKey={(item, index) => `${item.filename}-${item.auth_index}-${index}`}
@@ -1472,257 +1631,31 @@ function AccountInspectionSession({
                     </div>
                 )}
 
-                <div className={styles.providerHealthSection}>
-                    <div className={styles.sectionHeaderCompact}>
-                        <div>
-                            <div className={styles.sectionTitle}>
-                                {t('credentials.provider_health_title', { defaultValue: 'Provider 健康概览' })}
-                            </div>
-                            <div className={styles.statusHint}>
-                                {t('credentials.provider_health_hint', {
-                                    defaultValue: '汇总账号巡检、quota 轮询、运行请求和冷却时间，详情仍以巡检结果为准',
-                                })}
-                            </div>
-                        </div>
-                    </div>
-                    {renderReadError(reads.quotaStatus, fetchQuotaStatus, t('credentials.quota_auto_refresh'))}
-                    {renderReadError(reads.usage, fetchUsage, t('nav.usage_stats'))}
-                    {renderReadError(reads.authFiles, fetchAuthFiles, t('nav.credentials'))}
-                    {providerHealthRows.length === 0 && (
-                        <div className={styles.providerHealthEmpty}>
-                            {t('credentials.provider_health_empty', { defaultValue: '暂无 provider 健康数据' })}
-                        </div>
-                    )}
-                    {providerHealthRows.length > 0 && (
-                        <div className={styles.providerHealthGrid}>
-                            {providerHealthRows.map(row => (
-                                <div className={styles.providerHealthCard} key={row.provider}>
-                                    <div className={styles.providerHealthHeader}>
-                                        <strong>{row.provider}</strong>
-                                        <span className={`${styles.statusBadge} ${providerStatusClass(row.status)}`}>
-                                            {t(`credentials.provider_health_status_${row.status}`, {
-                                                defaultValue: row.status,
-                                            })}
-                                        </span>
-                                    </div>
-                                    <div className={styles.providerHealthMetrics}>
-                                        <span>
-                                            {t('credentials.provider_health_accounts', { defaultValue: '账号' })}:{' '}
-                                            <strong>{row.accountCountsAvailable ? row.accountTotal : '—'}</strong>
-                                        </span>
-                                        <span>
-                                            {t('credentials.provider_health_abnormal', { defaultValue: '异常' })}:{' '}
-                                            <strong>{row.accountCountsAvailable ? row.abnormal : '—'}</strong>
-                                        </span>
-                                        <span>
-                                            {t('credentials.inspection_disabled', { defaultValue: '已禁用' })}:{' '}
-                                            <strong>{row.accountCountsAvailable ? row.disabled : '—'}</strong>
-                                        </span>
-                                        <span>
-                                            {t('credentials.inspection_status_unavailable', { defaultValue: '不可用' })}
-                                            : <strong>{row.accountCountsAvailable ? row.unavailable : '—'}</strong>
-                                        </span>
-                                        <span>
-                                            {invalidTokenLabel}:{' '}
-                                            <strong>{row.inspectionAvailable ? row.tokenInvalid : '—'}</strong>
-                                        </span>
-                                        <span>
-                                            {t('credentials.inspection_refresh_failed', { defaultValue: '刷新失败' })}:{' '}
-                                            <strong>{row.accountCountsAvailable ? row.refreshFailed : '—'}</strong>
-                                        </span>
-                                        <span>
-                                            {t('credentials.provider_health_quota', { defaultValue: 'Quota 异常' })}:{' '}
-                                            <strong>
-                                                {row.quotaAvailable
-                                                    ? row.quotaError + row.quotaBanned + row.quotaExceeded
-                                                    : '—'}
-                                            </strong>
-                                        </span>
-                                        <span>
-                                            {t('credentials.provider_health_error_rate', { defaultValue: '错误率' })}:{' '}
-                                            <strong>
-                                                {row.errorRate === null ? '—' : formatPercent(row.errorRate)}
-                                            </strong>
-                                        </span>
-                                    </div>
-                                    <div className={styles.providerHealthMeta}>
-                                        <span>
-                                            {t('credentials.provider_health_last_checked', {
-                                                defaultValue: '最近巡检',
-                                            })}
-                                            : {formatTime(row.lastCheckedAt)}
-                                        </span>
-                                        <span>
-                                            {t('credentials.provider_health_next_retry', {
-                                                defaultValue: '下次恢复/轮询',
-                                            })}
-                                            : {formatTime(row.nextRetryAfter ?? row.nextRefreshAt)}
-                                        </span>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
-
-                <div className={styles.settingsGrid}>
-                    <div className={styles.settingsCard} id="quota-refresh-settings">
-                        <div className={styles.settingsHeader}>
-                            <div>
-                                <div className={styles.settingsTitle}>
-                                    {t('credentials.quota_auto_refresh', { defaultValue: '后端配额轮询' })}
-                                </div>
-                                <div className={styles.settingsHint}>
-                                    {t('credentials.quota_scheduler_hint', {
-                                        defaultValue: '由后端 quota-refresh 调度器统一维护缓存和下次刷新时间',
-                                    })}
-                                </div>
-                            </div>
-                            <span
-                                className={`${styles.statusBadge} ${
-                                    quotaConfig.enabled ? styles.statusRunning : styles.statusDisabled
-                                }`}
-                            >
-                                {quotaConfigLoaded ? t(quotaConfigState) : '—'}
-                            </span>
-                        </div>
-                        {renderReadError(reads.quotaConfig, fetchQuotaConfig)}
-                        <div className={styles.settingsFields}>
-                            <ToggleSwitch
-                                label={t('credentials.quota_auto_refresh')}
-                                checked={quotaDraft.enabled}
-                                disabled={
-                                    !quotaConfigLoaded || dataGeneration !== authGeneration || Boolean(busyAction)
-                                }
-                                onChange={enabled => updateQuotaDraft({ enabled })}
-                            />
-                            <Input
-                                label={t('credentials.quota_interval_minutes')}
-                                type="number"
-                                min={0}
-                                step="any"
-                                value={quotaDraft.intervalMinutes}
-                                disabled={
-                                    !quotaConfigLoaded || dataGeneration !== authGeneration || Boolean(busyAction)
-                                }
-                                onChange={event => updateQuotaDraft({ intervalMinutes: event.target.value })}
-                            />
-                            <Input
-                                label={t('credentials.quota_max_interval_minutes')}
-                                type="number"
-                                min={0}
-                                step="any"
-                                value={quotaDraft.maxIntervalMinutes}
-                                disabled={
-                                    !quotaConfigLoaded || dataGeneration !== authGeneration || Boolean(busyAction)
-                                }
-                                onChange={event => updateQuotaDraft({ maxIntervalMinutes: event.target.value })}
-                            />
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                onClick={handleSaveQuotaConfig}
-                                disabled={
-                                    !quotaConfigLoaded || dataGeneration !== authGeneration || Boolean(busyAction)
-                                }
-                            >
-                                {t('common.save')}
-                            </Button>
-                        </div>
-                    </div>
-                    <div className={styles.settingsCard}>
-                        <div className={styles.settingsHeader}>
-                            <div>
-                                <div className={styles.settingsTitle}>
-                                    {t('credentials.inspection_schedule_enabled', { defaultValue: '定时巡检' })}
-                                </div>
-                                <div className={styles.settingsHint}>
-                                    {t('credentials.inspection_schedule_hint', {
-                                        defaultValue: '由后端账号巡检调度器保存定时任务和巡检日志',
-                                    })}
-                                </div>
-                            </div>
-                            <ToggleSwitch
-                                checked={status.schedule.enabled}
-                                disabled={inspectionScheduleDisabled}
-                                onChange={saveInspectionSchedule}
-                                ariaLabel={t('credentials.inspection_schedule_enabled', { defaultValue: '定时巡检' })}
-                            />
-                        </div>
-                        <div className={styles.settingsFields}>
-                            {inspectionScheduleFields.map(([field, , label, min, max]) => (
-                                <div key={field} className={styles.settingsField}>
-                                    <Input
-                                        label={t(label)}
-                                        type="number"
-                                        min={min}
-                                        max={max}
-                                        step={1}
-                                        value={scheduleDraft[field]}
-                                        onChange={event => updateScheduleDraft(field, event.target.value)}
-                                        disabled={inspectionScheduleDisabled}
-                                        error={
-                                            invalidScheduleFields.includes(field)
-                                                ? t('credentials.inspection_schedule_integer_range', {
-                                                      min: min.toLocaleString(i18n.language),
-                                                      max: max.toLocaleString(i18n.language),
-                                                      defaultValue: 'Enter a whole number from {{min}} to {{max}}',
-                                                  })
-                                                : undefined
-                                        }
-                                    />
-                                </div>
-                            ))}
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                loading={busyAction === 'inspection-schedule'}
-                                disabled={inspectionScheduleDisabled}
-                                onClick={() => void saveInspectionSchedule()}
-                            >
-                                {t('common.save')}
-                            </Button>
-                        </div>
-                    </div>
-                </div>
-
-                <div className={styles.filterPanel}>
-                    <ToggleSwitch
-                        checked={issuesOnly}
-                        onChange={handleIssuesOnlyChange}
-                        label={t('credentials.inspection_issues_only', { defaultValue: '只看异常' })}
-                    />
-                    <ToggleSwitch
-                        checked={includeDisabled}
-                        onChange={handleIncludeDisabledChange}
-                        label={t('credentials.inspection_include_disabled', { defaultValue: '包含禁用账号' })}
-                    />
-                </div>
-
                 {actionError && (
                     <div className={styles.error} role="alert">
                         {formatInspectionError(actionError, t)}
                     </div>
                 )}
 
-                <Tabs
-                    items={[
-                        {
-                            value: 'results',
-                            label: t('credentials.inspection_results_tab', { defaultValue: '巡检结果' }),
-                        },
-                        {
-                            value: 'quota',
-                            label: t('credentials.quota_task_tab', { defaultValue: '配额刷新任务' }),
-                        },
-                        { value: 'logs', label: t('credentials.inspection_logs', { defaultValue: '巡检日志' }) },
-                    ]}
-                    activeValue={detailTab}
-                    onChange={setDetailTab}
-                    ariaLabel={t('credentials.inspection_title', { defaultValue: '账号巡检' })}
-                    size="sm"
-                />
+                <div className={styles.tabs}>
+                    <Tabs
+                        items={[
+                            {
+                                value: 'results',
+                                label: t('credentials.inspection_results_tab', { defaultValue: '巡检结果' }),
+                            },
+                            {
+                                value: 'quota',
+                                label: t('credentials.quota_task_tab', { defaultValue: '配额刷新任务' }),
+                            },
+                            { value: 'logs', label: t('credentials.inspection_logs', { defaultValue: '巡检日志' }) },
+                        ]}
+                        activeValue={detailTab}
+                        onChange={setDetailTab}
+                        ariaLabel={t('credentials.inspection_title', { defaultValue: '账号巡检' })}
+                        size="sm"
+                    />
+                </div>
 
                 {detailTab === 'results' && (
                     <div className={styles.sectionCard}>
@@ -1754,9 +1687,24 @@ function AccountInspectionSession({
                                 ariaLabel={t('credentials.inspection_status_filter', { defaultValue: '巡检状态筛选' })}
                                 fullWidth={false}
                             />
+                            <div className={styles.filterPanel}>
+                                <ToggleSwitch
+                                    checked={issuesOnly}
+                                    onChange={handleIssuesOnlyChange}
+                                    label={t('credentials.inspection_issues_only', { defaultValue: '只看异常' })}
+                                />
+                                <ToggleSwitch
+                                    checked={includeDisabled}
+                                    onChange={handleIncludeDisabledChange}
+                                    label={t('credentials.inspection_include_disabled', {
+                                        defaultValue: '包含禁用账号',
+                                    })}
+                                />
+                            </div>
                         </div>
 
                         <Sheet
+                            tableClassName={styles.resultsTable}
                             rows={results}
                             columns={columns}
                             rowKey={rowKey}
@@ -1887,42 +1835,42 @@ function AccountInspectionSession({
                                             </span>
                                         </div>
                                     </div>
-                                    <div className={styles.actionsRow}>
-                                        <Button
-                                            variant="secondary"
-                                            size="sm"
-                                            loading={busyAction === `quota-pause-${selectedQuotaTask.id}`}
-                                            disabled={
-                                                Boolean(busyAction) ||
-                                                !['queued', 'running'].includes(selectedQuotaTask.status)
-                                            }
-                                            onClick={() => runQuotaTaskAction('quota-pause', quotaApi.pauseTask)}
-                                        >
-                                            {t('credentials.quota_task_pause', { defaultValue: '暂停' })}
-                                        </Button>
-                                        <Button
-                                            variant="secondary"
-                                            size="sm"
-                                            loading={busyAction === `quota-resume-${selectedQuotaTask.id}`}
-                                            disabled={Boolean(busyAction) || selectedQuotaTask.status !== 'paused'}
-                                            onClick={() => runQuotaTaskAction('quota-resume', quotaApi.resumeTask)}
-                                        >
-                                            {t('credentials.quota_task_resume', { defaultValue: '继续' })}
-                                        </Button>
-                                        <Button
-                                            variant="danger"
-                                            size="sm"
-                                            loading={busyAction === `quota-cancel-${selectedQuotaTask.id}`}
-                                            disabled={
-                                                Boolean(busyAction) || isQuotaRefreshTaskTerminal(selectedQuotaTask)
-                                            }
-                                            onClick={() => runQuotaTaskAction('quota-cancel', quotaApi.cancelTask)}
-                                        >
-                                            {t('credentials.quota_task_cancel', { defaultValue: '取消' })}
-                                        </Button>
-                                    </div>
+                                    {!isQuotaRefreshTaskTerminal(selectedQuotaTask) && (
+                                        <div className={styles.actionsRow}>
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                loading={busyAction === `quota-pause-${selectedQuotaTask.id}`}
+                                                disabled={
+                                                    Boolean(busyAction) ||
+                                                    !['queued', 'running'].includes(selectedQuotaTask.status)
+                                                }
+                                                onClick={() => runQuotaTaskAction('quota-pause', quotaApi.pauseTask)}
+                                            >
+                                                {t('credentials.quota_task_pause', { defaultValue: '暂停' })}
+                                            </Button>
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                loading={busyAction === `quota-resume-${selectedQuotaTask.id}`}
+                                                disabled={Boolean(busyAction) || selectedQuotaTask.status !== 'paused'}
+                                                onClick={() => runQuotaTaskAction('quota-resume', quotaApi.resumeTask)}
+                                            >
+                                                {t('credentials.quota_task_resume', { defaultValue: '继续' })}
+                                            </Button>
+                                            <Button
+                                                variant="danger"
+                                                size="sm"
+                                                loading={busyAction === `quota-cancel-${selectedQuotaTask.id}`}
+                                                disabled={Boolean(busyAction)}
+                                                onClick={() => runQuotaTaskAction('quota-cancel', quotaApi.cancelTask)}
+                                            >
+                                                {t('credentials.quota_task_cancel', { defaultValue: '取消' })}
+                                            </Button>
+                                        </div>
+                                    )}
                                 </div>
-                                <div className={styles.summaryGrid}>
+                                <div className={styles.taskSummary}>
                                     {(
                                         [
                                             ['total', selectedQuotaTask.summary.total, '目标'],
@@ -1959,6 +1907,7 @@ function AccountInspectionSession({
                             selectedQuotaTask.targets.length > 0 &&
                             renderReadError(taskRead, retryQuotaTask)}
                         <Sheet
+                            tableClassName={styles.taskTable}
                             rows={selectedQuotaTask?.targets ?? []}
                             columns={quotaTaskColumns}
                             rowKey={target => target.id}
@@ -2010,6 +1959,126 @@ function AccountInspectionSession({
                         />
                     </div>
                 )}
+                <div className={styles.providerHealthSection}>
+                    <div className={styles.sectionHeaderCompact}>
+                        <div>
+                            <div className={styles.sectionTitle}>{t('credentials.provider_health_title')}</div>
+                            <div className={styles.statusHint}>
+                                {t('credentials.provider_health_hint')}
+                                {period?.from &&
+                                    period.to &&
+                                    providerHealthRows.some(row => row.requestSource === 'summary') && (
+                                        <span className={styles.period}>
+                                            {t('credentials.provider_health_period', {
+                                                from: formatTime(period.from),
+                                                to: formatTime(period.to),
+                                            })}
+                                        </span>
+                                    )}
+                            </div>
+                        </div>
+                    </div>
+                    {renderReadError(reads.quotaStatus, fetchQuotaStatus, t('credentials.quota_auto_refresh'))}
+                    {renderReadError(reads.usage, fetchUsage, t('nav.usage_stats'))}
+                    {renderReadError(reads.authFiles, fetchAuthFiles, t('nav.credentials'))}
+                    {providerHealthRows.length === 0 &&
+                        [reads.status, reads.quotaStatus, reads.usage, reads.authFiles].every(
+                            read => read && !read.loading && !read.error
+                        ) && <div className={styles.providerHealthEmpty}>{t('credentials.provider_health_empty')}</div>}
+                    {providerHealthRows.length > 0 && (
+                        <div className={styles.providerHealthGrid}>
+                            {providerHealthRows.map(row => (
+                                <div className={styles.providerHealthCard} key={row.provider}>
+                                    <div className={styles.providerHealthHeader}>
+                                        <strong title={row.provider}>{row.provider}</strong>
+                                        <span className={`${styles.statusBadge} ${providerStatusClass(row.status)}`}>
+                                            {t(`credentials.provider_health_status_${row.status}`, {
+                                                defaultValue: row.status,
+                                            })}
+                                        </span>
+                                    </div>
+                                    <div className={styles.providerHealthMetrics}>
+                                        <span>
+                                            {t(
+                                                row.inspectionAvailable
+                                                    ? 'credentials.provider_health_accounts'
+                                                    : 'credentials.provider_health_file_accounts'
+                                            )}
+                                            : <strong>{row.accountCountsAvailable ? row.accountTotal : '—'}</strong>
+                                        </span>
+                                        <span>
+                                            {t('credentials.provider_health_abnormal', { defaultValue: '异常' })}:{' '}
+                                            <strong>{row.accountCountsAvailable ? row.abnormal : '—'}</strong>
+                                        </span>
+                                        <span>
+                                            {t('credentials.inspection_disabled', { defaultValue: '已禁用' })}:{' '}
+                                            <strong>{row.accountCountsAvailable ? row.disabled : '—'}</strong>
+                                        </span>
+                                        <span>
+                                            {t('credentials.inspection_status_unavailable', { defaultValue: '不可用' })}
+                                            : <strong>{row.accountCountsAvailable ? row.unavailable : '—'}</strong>
+                                        </span>
+                                        <span>
+                                            {invalidTokenLabel}:{' '}
+                                            <strong>{row.inspectionAvailable ? row.tokenInvalid : '—'}</strong>
+                                        </span>
+                                        <span>
+                                            {t('credentials.inspection_refresh_failed', { defaultValue: '刷新失败' })}:{' '}
+                                            <strong>{row.accountCountsAvailable ? row.refreshFailed : '—'}</strong>
+                                        </span>
+                                        <span>
+                                            {t('credentials.provider_health_quota')}:{' '}
+                                            <strong>
+                                                {row.quotaAvailable
+                                                    ? row.quotaError + row.quotaBanned + row.quotaExceeded
+                                                    : '—'}
+                                            </strong>
+                                        </span>
+                                        <span>
+                                            {t('usage_stats.failed_requests')}:{' '}
+                                            <strong>
+                                                {row.requestSource
+                                                    ? row.requestFailure.toLocaleString(i18n.language)
+                                                    : '—'}
+                                            </strong>
+                                        </span>
+                                        <span>
+                                            {t('usage_stats.requests_count')}:{' '}
+                                            <strong>
+                                                {row.requestSource
+                                                    ? row.requestTotal.toLocaleString(i18n.language)
+                                                    : '—'}
+                                            </strong>
+                                        </span>
+                                        <span>
+                                            {t('credentials.provider_health_error_rate')}:{' '}
+                                            <strong>
+                                                {row.errorRate === null ? '—' : formatPercent(row.errorRate)}
+                                            </strong>
+                                        </span>
+                                    </div>
+                                    <div className={styles.providerHealthMeta}>
+                                        {row.requestSource === 'files' && (
+                                            <span>{t('credentials.provider_health_file_requests')}</span>
+                                        )}
+                                        <span>
+                                            {t('credentials.provider_health_last_checked', {
+                                                defaultValue: '最近巡检',
+                                            })}
+                                            : {formatTime(row.lastCheckedAt)}
+                                        </span>
+                                        <span>
+                                            {t('credentials.provider_health_next_retry', {
+                                                defaultValue: '下次恢复/轮询',
+                                            })}
+                                            : {formatTime(row.nextRetryAfter ?? row.nextRefreshAt)}
+                                        </span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
             </div>
         </div>
     )

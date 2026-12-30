@@ -614,6 +614,7 @@ describe('explicit Codex quota reset', () => {
             handleResetQuota: mock(),
             authIndex: 'fixture-index',
             file: { disabled: false },
+            accountDisabled: false,
             tokenRefreshBusy: false,
             statusChanging: false,
             t,
@@ -797,6 +798,7 @@ test(
                     ...fixture.scope,
                     cleanupPending,
                     handleResetQuota: fixture.handle,
+                    accountDisabled: false,
                     tokenRefreshBusy: false,
                     statusChanging: false,
                 }
@@ -905,6 +907,7 @@ test('the actual recovery button names the cleanup-only operation and dispatches
             handleResetQuota: handle,
             authIndex: 'fixture-index',
             file: { name: 'fixture.json', disabled: false },
+            accountDisabled: false,
             tokenRefreshBusy: false,
             statusChanging: false,
             formatAuthFileDisplayName: (value: string) => value,

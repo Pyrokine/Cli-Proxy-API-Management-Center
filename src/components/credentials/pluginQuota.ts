@@ -34,6 +34,17 @@ const builtInQuotaProviders = new Set([
     'xai',
 ])
 
+export function supportsUncachedQuota(file: AuthFileItem, googleUltraAvailable: boolean): boolean {
+    const provider = normalizeAuthFileProvider(authFileQuotaProvider(file))
+    if (provider === 'google-ultra') {
+        return googleUltraAvailable && !file.disabled && file.status?.trim().toLowerCase() !== 'disabled'
+    }
+    if (provider === 'copilot') {
+        return !file.quotaPluginId
+    }
+    return builtInQuotaProviders.has(provider) && !['meta', 'kimi-ai', 'kimi.ai'].includes(provider)
+}
+
 export function isPluginQuotaFile(file: AuthFileItem): boolean {
     if (file.disabled || file.status?.trim().toLowerCase() === 'disabled') {
         return false

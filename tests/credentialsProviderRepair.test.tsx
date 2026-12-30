@@ -455,20 +455,20 @@ test('the credentials deep link selects inspection and scrolls once its tab is r
                 if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken) {
                     return false
                 }
-                return (
-                    ts.isJsxSelfClosingElement(node.right) &&
-                    node.right.tagName.getText(tree) === 'AccountInspectionPanel'
-                )
+                const child = ts.isParenthesizedExpression(node.right) ? node.right.expression : node.right
+                return ts.isJsxSelfClosingElement(child) && child.tagName.getText(tree) === 'AccountInspectionPanel'
             },
             {
                 activeTab,
                 React,
                 AccountInspectionPanel: Stub,
+                inspectionRefresh: { current: null },
                 handleCredentialsChanged: Stub,
             }
         )
         const scrollIntoView = mock()
-        const getElementById = mock(() => (panel ? { scrollIntoView } : null))
+        const settings = { open: false, scrollIntoView }
+        const getElementById = mock(() => (panel ? settings : null))
         sourceCallback<() => void>(
             file,
             'useEffect',
@@ -481,6 +481,7 @@ test('the credentials deep link selects inspection and scrolls once its tab is r
             'scrollIntoView'
         )()
         expect(activeTab).toBe(selected ? 'inspection' : 'credentials')
+        expect(settings.open).toBe(selected)
         const navigate = mock()
         sourceInitializer<(tab: string) => void>(file, 'handleTabChange', { location, activeTab, navigate })(
             selected ? 'credentials' : 'inspection'

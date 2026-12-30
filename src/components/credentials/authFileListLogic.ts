@@ -16,7 +16,7 @@ import {
     quotaWindowTrend,
 } from '@/utils/quota/history'
 import { resolveResetMs } from '@/utils/quota/resetInstants'
-import { buildPluginQuotaIdentity, isPluginQuotaFile, parsePluginQuota } from './pluginQuota'
+import { buildPluginQuotaIdentity, isPluginQuotaFile, parsePluginQuota, supportsUncachedQuota } from './pluginQuota'
 
 export const buildAuthFileWildcardSearch = (term: string): RegExp | null => {
     const normalized = term.trim()
@@ -50,7 +50,9 @@ export function matchesQuotaFilter(
     file: AuthFileItem,
     filter: QuotaFilter,
     metadata: Record<string, QuotaCacheMetadata>,
-    now: number
+    now: number,
+    quotaReadFailed = false,
+    googleUltraAvailable = false
 ): boolean {
     if (filter === 'all') {
         return true
@@ -60,7 +62,13 @@ export function matchesQuotaFilter(
     }
     const key = quotaCredentialKey(authFileQuotaProvider(file), file.name, file.authIndex)
     const meta = metadata[key]
-    if (!meta || meta.type === 'meta' || isPluginQuotaFile(file)) {
+    if (!meta) {
+        if (!supportsUncachedQuota(file, googleUltraAvailable)) {
+            return false
+        }
+        return filter === 'due' || (quotaReadFailed ? filter === 'failed' : filter === 'missing')
+    }
+    if (meta.type === 'meta' || isPluginQuotaFile(file)) {
         return false
     }
     switch (filter) {
@@ -81,6 +89,8 @@ export interface ActiveQuotaFilter {
     value: Exclude<QuotaFilter, 'all'>
     metadata: Record<string, QuotaCacheMetadata>
     now: number
+    quotaReadFailed?: boolean
+    googleUltraAvailable?: boolean
 }
 
 export function filterAuthFiles(
@@ -103,7 +113,17 @@ export function filterAuthFiles(
     const wildcard = buildAuthFileWildcardSearch(query)
     const { quota } = options
     return files.filter(file => {
-        if (quota && !matchesQuotaFilter(file, quota.value, quota.metadata, quota.now)) {
+        if (
+            quota &&
+            !matchesQuotaFilter(
+                file,
+                quota.value,
+                quota.metadata,
+                quota.now,
+                quota.quotaReadFailed,
+                quota.googleUltraAvailable
+            )
+        ) {
             return false
         }
         const quotaProvider = authFileQuotaProvider(file)

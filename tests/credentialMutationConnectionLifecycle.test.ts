@@ -185,6 +185,11 @@ describe('credential mutation connection ownership', () => {
                 expect(current.scope.showNotification).toHaveBeenCalledWith(expect.any(String), 'success')
                 if (action === 'deleteApiKey') {
                     expect(current.scope.onRefresh).toHaveBeenCalledTimes(1)
+                } else if (action === 'handleBatchDelete') {
+                    expect(current.scope.completeMutation).toHaveBeenCalledWith(
+                        { kind: 'delete', names: [fixture.name] },
+                        expect.any(Function)
+                    )
                 } else {
                     expect(current.scope.completeMutation).toHaveBeenCalledWith({
                         kind: action === 'uploadAuthFile' ? 'upload' : 'delete',
@@ -372,21 +377,33 @@ describe('credential mutation connection ownership', () => {
 
     test('unmount cancels the queued initial credentials load before it starts', () => {
         const queued: Array<() => void> = []
-        const loadAll = mock(async () => {})
+        const refreshAutomatically = mock()
         const tracker = { invalidate: mock() }
+        const aliasRequests = { current: { invalidate: mock() } }
+        const credentialInsightsTrackerRef = { current: { invalidate: mock() } }
         const cleanup = sourceCallback<() => () => void>(
-            'components/credentials/hooks/useCredentialsData.ts',
+            'pages/CredentialsPage.tsx',
             'useEffect',
             {
-                loadAll,
-                requestTrackerRef: { current: tracker },
+                refreshAutomatically,
+                aliasRequests,
+                credentialInsightsTrackerRef,
                 queueMicrotask: (work: () => void) => queued.push(work),
             },
-            'queueMicrotask'
+            'refreshAutomatically()'
+        )()
+        const cleanupFiles = sourceCallback<() => () => void>(
+            'components/credentials/hooks/useCredentialsData.ts',
+            'useEffect',
+            { requestTrackerRef: { current: tracker } },
+            'requestTracker.invalidate()'
         )()
         cleanup()
+        cleanupFiles()
         queued.forEach(work => work())
         expect(tracker.invalidate).toHaveBeenCalledTimes(1)
-        expect(loadAll).not.toHaveBeenCalled()
+        expect(aliasRequests.current.invalidate).toHaveBeenCalledTimes(1)
+        expect(credentialInsightsTrackerRef.current.invalidate).toHaveBeenCalledTimes(1)
+        expect(refreshAutomatically).not.toHaveBeenCalled()
     })
 })

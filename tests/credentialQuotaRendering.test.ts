@@ -1,3 +1,4 @@
+import { filterAuthFiles, matchesQuotaFilter } from '@/components/credentials/authFileListLogic'
 import { CredentialCard } from '@/components/credentials/CredentialCard'
 import {
     mapAntigravity,
@@ -8,7 +9,15 @@ import { antigravityVerificationForDisplay, quotaErrorForDisplay, useCredentialQ
 import i18n from '@/i18n'
 import { translations } from '@/i18n/locales'
 import type { QuotaEntry } from '@/services/api/quota'
-import { captureQuotaRequestClaim, commitQuotaSnapshot, useQuotaStore } from '@/stores/useQuotaStore'
+import {
+    captureQuotaRequestClaim,
+    commitQuotaSnapshot,
+    isQuotaRequestCurrent,
+    markQuotaRequestFailed,
+    quotaRequestClaimSignature,
+    reconcileQuotaSubjects,
+    useQuotaStore,
+} from '@/stores/useQuotaStore'
 import { useTimezoneStore } from '@/stores/useTimezoneStore'
 import type { QuotaCacheMetadata } from '@/types'
 import { formatDateTime } from '@/utils/format'
@@ -16,7 +25,7 @@ import { normalizePlanType } from '@/utils/quota/parsers'
 import { projectQuotaProgress } from '@/utils/quota/projection'
 import { buildResetDisplay } from '@/utils/quota/relativeTime'
 import { pickUrgentRecoveryRowId } from '@/utils/quota/resetSchedule'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -62,6 +71,104 @@ describe('credential quota query results', () => {
                 ...props,
             })
         )
+
+    test('cold quota reads distinguish loading, failure, disabled polling and recovery', async () => {
+        const initial = useQuotaStore.getState()
+        const file = { name: 'uncached.json', type: 'codex' }
+        const getStatus = mock(async () => ({
+            enabled: false,
+            interval_seconds: 0,
+            credentials: {},
+        })).mockRejectedValueOnce(new Error('fixture read failed'))
+        const setQuotaEnabled = mock()
+        const poll = sourceCallback<() => Promise<boolean>>(
+            'components/credentials/hooks/useBackendQuotaRegistration.ts',
+            'poll',
+            {
+                captureQuotaRequestClaim,
+                isQuotaRequestCurrent,
+                quotaRequestClaimSignature,
+                markQuotaRequestFailed,
+                reconcileQuotaSubjects,
+                i18n,
+                apiClient: { getAuthGeneration: () => 1 },
+                quotaApi: { getStatus },
+                pollPromiseRef: { current: null },
+                mounted: { current: true },
+                quotaEnabledRef: { current: false },
+                metaRef: { current: {} },
+                setQuotaEnabled,
+                setMeta: mock(),
+                setPollIntervalMs: mock(),
+                quotaMetaSnapshot: () => ({}),
+                console: { warn: mock() },
+            }
+        )
+        const renderCold = (autoRefreshEnabled?: boolean) =>
+            render({
+                quotaItems: undefined,
+                refreshState: {
+                    status: 'idle',
+                    lastRefreshTime: null,
+                    nextRefreshTime: null,
+                    isRefreshing: false,
+                    autoRefreshEnabled,
+                    statusReadFailed: useQuotaStore.getState().quotaReadFailed,
+                    onRefresh: () => {},
+                },
+            })
+        const matches = (filter: 'failed' | 'missing' | 'due') => {
+            const { quotaMetadata, quotaReadFailed } = useQuotaStore.getState()
+            return filterAuthFiles(
+                [
+                    file,
+                    { name: 'meta.json', type: 'meta' },
+                    { name: 'plugin.json', type: 'custom', supportsQuota: true },
+                    { name: 'other.json', type: 'other' },
+                ],
+                {
+                    quota: { value: filter, metadata: quotaMetadata, now: NOW, quotaReadFailed },
+                    typeFilter: 'auth-file',
+                    statusFilter: 'all',
+                    searchQuery: '',
+                    quotaStatusMap: {},
+                    vendorId: 'fixture',
+                    vendorLabel: 'Fixture',
+                    t: value => value,
+                }
+            )
+        }
+        try {
+            initial.clearQuotaCache()
+            expect(renderCold()).not.toContain(i18n.t('credentials.auto_refresh_off'))
+            expect(matches('missing')).toEqual([file])
+            const claim = captureQuotaRequestClaim(1)
+            expect(await poll()).toBe(false)
+            expect(setQuotaEnabled).not.toHaveBeenCalled()
+            expect(useQuotaStore.getState().quotaMetadata).toEqual({})
+            expect(matches('failed')).toEqual([file])
+            expect(matches('due')).toEqual([file])
+            expect(matches('missing')).toEqual([])
+            expect(renderCold(false)).toContain(i18n.t('credentials.quota_status_load_failed'))
+            expect(renderCold(false)).not.toContain(i18n.t('credentials.auto_refresh_off'))
+            expect(renderCold(false)).not.toContain(i18n.t('credentials.quota_click_refresh_detail'))
+            expect(reconcileQuotaSubjects(claim, 2, new Set())).toBe(false)
+            expect(matches('failed')).toEqual([file])
+            expect(await poll()).toBe(true)
+            expect(setQuotaEnabled).toHaveBeenCalledWith(false)
+            expect(matches('failed')).toEqual([])
+            expect(matches('missing')).toEqual([file])
+            expect(renderCold(false)).toContain(i18n.t('credentials.auto_refresh_off'))
+            expect(renderCold(false)).toContain(i18n.t('credentials.quota_click_refresh_detail'))
+            expect(matchesQuotaFilter({ ...file, type: 'google-ultra' }, 'missing', {}, NOW)).toBe(false)
+            expect(matchesQuotaFilter({ ...file, type: 'google-ultra' }, 'missing', {}, NOW, false, true)).toBe(true)
+            markQuotaRequestFailed(claim, 1, 'fixture read failed', new Date(NOW).toISOString())
+            initial.clearQuotaCache()
+            expect(useQuotaStore.getState().quotaReadFailed).toBe(false)
+        } finally {
+            useQuotaStore.setState(initial, true)
+        }
+    })
 
     test('partial endpoint failures preserve all error stages and show a partial refresh result', () => {
         const html = render({
@@ -593,7 +700,12 @@ describe('credential quota reset rendering contract', () => {
 
     test('scopes poll reuse to one claim and reacts to credentials, cache, and language changes', () => {
         expect(backendQuotaHookSource).toContain('inFlight?.claimSignature === claimSignature')
-        expect(backendQuotaHookSource).toContain('[authFiles, cacheGeneration, quotaLanguage, pollLatest]')
+        expect(backendQuotaHookSource).toContain('[cacheGeneration, quotaLanguage, pollLatest]')
+        const data = readFileSync(
+            new URL('../src/components/credentials/hooks/useCredentialsData.ts', import.meta.url),
+            'utf8'
+        )
+        expect(data).toContain('document.hidden ? undefined : readQuotaStatus()')
         expect(backendQuotaHookSource).toContain("result === 'stale_request' || result === 'stale_subject'")
         expect(backendQuotaHookSource).toContain('queueMicrotask(() => void poll())')
     })
@@ -741,6 +853,7 @@ describe('credential quota reset rendering contract', () => {
                 ...scope,
                 tokenRefreshBusy,
                 quotaResetting,
+                accountDisabled: false,
                 cleanupPending: false,
                 handleResetQuota: () => {},
                 t: i18n.getFixedT('en'),

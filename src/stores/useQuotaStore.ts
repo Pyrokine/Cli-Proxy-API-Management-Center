@@ -64,6 +64,7 @@ interface QuotaSnapshotCommit {
 
 interface QuotaStoreState {
     cacheGeneration: number
+    quotaReadFailed: boolean
     subjectVersions: Record<string, QuotaSubjectVersion>
     quotaMetadata: Record<string, QuotaCacheMetadata>
     antigravityQuota: Record<string, AntigravityQuotaState>
@@ -154,6 +155,7 @@ const invalidateQuotaSubjects = (state: QuotaStoreState, keys: Set<string>): Par
 
 export const useQuotaStore = create<QuotaStoreState>(set => ({
     cacheGeneration: 0,
+    quotaReadFailed: false,
     subjectVersions: {},
     quotaMetadata: {},
     antigravityQuota: {},
@@ -191,6 +193,7 @@ export const useQuotaStore = create<QuotaStoreState>(set => ({
     clearQuotaCache: () =>
         set(state => ({
             cacheGeneration: state.cacheGeneration + 1,
+            quotaReadFailed: false,
             subjectVersions: {},
             quotaMetadata: {},
             antigravityQuota: {},
@@ -439,7 +442,12 @@ function markQuotaFailures(
             }
             changed = true
         }
-        return changed ? { quotaMetadata } : state
+        const quotaReadFailed = seenKeys === undefined
+        if (changed) {
+            return { quotaMetadata, quotaReadFailed }
+        }
+        changed = quotaReadFailed !== state.quotaReadFailed
+        return changed ? { quotaReadFailed } : state
     })
     return changed
 }

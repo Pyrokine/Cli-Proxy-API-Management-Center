@@ -136,6 +136,58 @@ describe('credential card accessibility', () => {
         expect([...first, ...second].some(label => label.includes('account-and-token'))).toBe(false)
     })
 
+    test('keeps one header status and separates the current observation from an earlier error', () => {
+        const checkedAt = '2026-12-30T12:00:00Z'
+        const observedAt = '2026-12-29T09:00:00Z'
+        const props = { category: 'auth-file' as const, title: 'synthetic-name', controlLabel: 'fixture' }
+        for (const status of ['normal', 'disabled'] as const) {
+            const text = i18n.t(`credentials.inspection_status_${status}`)
+            const html = renderToStaticMarkup(
+                createElement(CredentialCard, {
+                    ...props,
+                    disabled: status === 'disabled',
+                    runtimeState: {
+                        status,
+                        reason: status === 'disabled' ? 'disabled' : 'ok',
+                        checkedAt,
+                        message: text,
+                    },
+                })
+            )
+            expect(html.split(text)).toHaveLength(2)
+            expect(html.indexOf(text)).toBeGreaterThan(html.indexOf('</h3>'))
+            expect(html.indexOf(text)).toBeLessThan(html.indexOf(`dateTime="${checkedAt}"`))
+            expect(html).toContain('title="synthetic-name"')
+        }
+        const html = renderToStaticMarkup(
+            createElement(CredentialCard, {
+                ...props,
+                runtimeState: {
+                    status: 'normal',
+                    reason: 'ok',
+                    checkedAt,
+                    message: 'Prior request failed',
+                    providerError: { message: 'Prior request failed', observedAt, rawDetails: 'Prior details' },
+                },
+            })
+        )
+        expect(html).toContain(i18n.t('credentials.previous_error'))
+        expect(html).toContain(`dateTime="${observedAt}"`)
+        expect(html).toContain(`dateTime="${checkedAt}"`)
+        expect(html).toContain('Prior request failed')
+        expect(html).toContain('Prior details')
+        const manual = renderToStaticMarkup(
+            createElement(CredentialCard, {
+                ...props,
+                category: 'api-key',
+                disabled: true,
+                runtimeState: { status: 'normal', label: 'Saved inspection', checkedAt },
+            })
+        )
+        expect(manual).toContain(i18n.t('credentials.filter_disabled'))
+        expect(manual).toContain(`Saved inspection: ${i18n.t('credentials.inspection_status_normal')}`)
+    })
+
     test('uses a local received timestamp for cooldown countdowns', () => {
         const receivedAtMs = 10_000
         const cooldownSeconds = 60

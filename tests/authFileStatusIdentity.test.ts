@@ -277,14 +277,10 @@ describe('credential status request identity', () => {
                 },
             ])
             expect(completeMutation).toHaveBeenCalledTimes(1)
-            expect(completeMutation).toHaveBeenCalledWith([
-                {
-                    kind: 'status',
-                    names: ['shared.json'],
-                    authIndex: 'a',
-                    disabled: false,
-                },
-            ])
+            expect(completeMutation).toHaveBeenCalledWith(
+                [{ kind: 'status', names: ['shared.json'], authIndex: 'a', disabled: false }],
+                expect.any(Function)
+            )
             expect(markRefreshed).toHaveBeenCalledTimes(1)
             expect(t).toHaveBeenCalledWith('credentials.batch_status_partial', {
                 success: 1,

@@ -38,7 +38,6 @@ import type {
     QuotaFreshness,
     XaiQuotaState,
 } from '@/types'
-import type { AuthFileItem } from '@/types/authFile'
 import { ANTIGRAVITY_VERIFICATION_URL } from '@/types/quota'
 import { formatDateTime } from '@/utils/format'
 import { buildClaudeQuotaWindows, buildKimiQuotaRows } from '@/utils/quota/builders'
@@ -69,7 +68,7 @@ interface EntryMeta {
 
 interface QuotaPollRequest {
     claimSignature: string
-    promise: Promise<void>
+    promise: Promise<boolean>
 }
 
 const quotaFreshness = (value: string | undefined): QuotaFreshness => {
@@ -142,7 +141,8 @@ const quotaMetaSnapshot = (quotaEnabled: boolean): Record<string, EntryMeta> =>
         ])
     )
 
-export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUltraAvailable = false) {
+export function useBackendQuotaRegistration(googleUltraAvailable = false) {
+    const quotaReadFailed = useQuotaStore(state => state.quotaReadFailed)
     const cacheGeneration = useQuotaStore(state => state.cacheGeneration)
     const { i18n: translation } = useTranslation()
     const quotaLanguage = translation.resolvedLanguage ?? translation.language
@@ -152,10 +152,10 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
     const metaRef = useRef<Record<string, EntryMeta>>({})
     const quotaEnabledRef = useRef(false)
     const [meta, setMeta] = useState<Record<string, EntryMeta>>({})
-    const [quotaEnabled, setQuotaEnabled] = useState(false)
+    const [quotaEnabled, setQuotaEnabled] = useState<boolean>()
     const [pollIntervalMs, setPollIntervalMs] = useState(0)
 
-    const poll = useCallback((): Promise<void> => {
+    const poll = useCallback((): Promise<boolean> => {
         const claim = captureQuotaRequestClaim(apiClient.getAuthGeneration())
 
         const claimSignature = quotaRequestClaimSignature(claim)
@@ -170,18 +170,27 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
             try {
                 const status = await quotaApi.getStatus()
                 const connectionGeneration = apiClient.getAuthGeneration()
-                if (!mounted.current) {
-                    return
+                if (!mounted.current || pollPromiseRef.current?.claimSignature !== claimSignature) {
+                    return false
                 }
                 if (!isQuotaRequestCurrent(claim, connectionGeneration)) {
                     repollCurrent = true
-                    return
+                    return false
                 }
 
+                if (
+                    typeof status.enabled !== 'boolean' ||
+                    !status.credentials ||
+                    typeof status.credentials !== 'object' ||
+                    Array.isArray(status.credentials)
+                ) {
+                    throw new Error(i18n.t('credentials.quota_status_load_failed'))
+                }
                 quotaEnabledRef.current = status.enabled
                 setQuotaEnabled(status.enabled)
                 setPollIntervalMs(status.enabled ? Math.max(status.interval_seconds, 0) * 1000 : 0)
 
+                let snapshotsValid = true
                 const seenKeys = new Set<string>()
                 const rejectedAt = new Date().toISOString()
                 for (const [credentialKey, credential] of Object.entries(status.credentials)) {
@@ -235,6 +244,9 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
                         failure: parseErrorMessage,
                     }
                     const result = commitQuotaSnapshot(claim, connectionGeneration, snapshot)
+                    if (parseErrorMessage || result !== 'committed') {
+                        snapshotsValid = false
+                    }
                     if (result === 'stale_request' || result === 'stale_subject') {
                         repollCurrent = true
                     } else if (result === 'invalid_backend_version' || result === 'older_backend_version') {
@@ -251,19 +263,20 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
                 reconcileQuotaSubjects(claim, connectionGeneration, seenKeys)
                 if (!isQuotaRequestCurrent(claim, apiClient.getAuthGeneration())) {
                     repollCurrent = true
-                    return
+                    return false
                 }
                 const newMeta = quotaMetaSnapshot(status.enabled)
                 metaRef.current = newMeta
                 setMeta(newMeta)
+                return snapshotsValid
             } catch (e) {
                 const connectionGeneration = apiClient.getAuthGeneration()
-                if (!mounted.current) {
-                    return
+                if (!mounted.current || pollPromiseRef.current?.claimSignature !== claimSignature) {
+                    return false
                 }
                 if (!isQuotaRequestCurrent(claim, connectionGeneration)) {
                     repollCurrent = true
-                    return
+                    return false
                 }
                 const message = e instanceof Error ? e.message : String(e ?? '')
                 console.warn('[QuotaScheduler] poll failed:', e)
@@ -271,6 +284,7 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
                 const newMeta = quotaMetaSnapshot(quotaEnabledRef.current)
                 metaRef.current = newMeta
                 setMeta(newMeta)
+                return false
             }
         })()
         const trackedRequest = { claimSignature, promise: request }
@@ -315,7 +329,7 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
         updateVisible()
         document.addEventListener('visibilitychange', updateVisible)
         return () => document.removeEventListener('visibilitychange', updateVisible)
-    }, [authFiles, cacheGeneration, quotaLanguage, pollLatest])
+    }, [cacheGeneration, quotaLanguage, pollLatest])
 
     useEffect(() => {
         if (pollIntervalMs <= 0) {
@@ -520,7 +534,9 @@ export function useBackendQuotaRegistration(authFiles: AuthFileItem[], googleUlt
             quotaEnabled ? (metaForIdentifier(meta, name)?.nextRefresh ?? null) : null,
         getStatus: (name: string): string => metaForIdentifier(meta, name)?.status ?? 'idle',
         isRefreshing: (name: string) => metaForIdentifier(meta, name)?.status === 'loading',
-        isAutoRefreshEnabled: () => quotaEnabled,
+        isAutoRefreshEnabled: () => (quotaReadFailed ? undefined : quotaEnabled),
+        quotaReadFailed,
+        readQuotaStatus: poll,
         refreshNow: async (name: string) => {
             await refreshMany([name], true)
         },
@@ -618,7 +634,7 @@ function emptyMetaForKey(metaKey: string): EntryMeta {
 function markQuotaMetaLoading(
     meta: Record<string, EntryMeta>,
     metaKeys: string[],
-    quotaEnabled: boolean
+    quotaEnabled: boolean | undefined
 ): Record<string, EntryMeta> {
     const next = { ...meta }
     for (const metaKey of metaKeys) {

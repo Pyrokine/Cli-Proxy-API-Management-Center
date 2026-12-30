@@ -69,6 +69,7 @@ test('card recovery wording leaves the technical error intact and uses the backe
         {
             file,
             runtimeStatus: 'error',
+            accountDisabled: false,
             requiresSignIn: true,
             t,
             providerError: { message: 'synthetic terminal renewal rejection' },

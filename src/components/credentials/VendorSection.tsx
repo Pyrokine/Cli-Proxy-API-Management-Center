@@ -79,7 +79,8 @@ interface QuotaSchedulerLike {
     getNextRefreshTime: (name: string) => Date | null
     getStatus: (name: string) => string
     isRefreshing: (name: string) => boolean
-    isAutoRefreshEnabled: () => boolean
+    isAutoRefreshEnabled: () => boolean | undefined
+    quotaReadFailed?: boolean
     refreshNow: (name: string) => void | Promise<void>
     refreshMany: (names: string[]) => void | Promise<void>
 }
@@ -646,6 +647,7 @@ export function VendorSection({
     )
 
     const filteredTotal = filteredApiKeys.length + filteredAuthFiles.length
+    const showEmptyState = expanded && (typeFilter !== 'api-key' || apiKeyCount > 0)
 
     // Sort auth files
     const sortedAuthFiles = useMemo(() => {
@@ -1263,10 +1265,12 @@ export function VendorSection({
             )}
 
             {/* Empty state */}
-            {expanded && totalCount === 0 && <div className={styles.emptyBody}>{t('credentials.no_credentials')}</div>}
+            {showEmptyState && totalCount === 0 && (
+                <div className={styles.emptyBody}>{t('credentials.no_credentials')}</div>
+            )}
 
             {/* No search results */}
-            {expanded &&
+            {showEmptyState &&
                 totalCount > 0 &&
                 filteredTotal === 0 &&
                 (query || statusFilter !== 'all' || typeFilter !== 'all') && (
@@ -1553,9 +1557,11 @@ export function AuthFileCardWithQuota({
         !/[/\\]/.test(file.name) &&
         !['api_key', 'api-key', 'apikey'].includes(String(file.account_type ?? ''))
     )
+    const runtimeStatus = file.status?.trim().toLowerCase()
+    const accountDisabled = file.disabled === true || runtimeStatus === 'disabled'
     const ultraUnavailable =
         normalizeAuthFileProvider(quotaProvider) === 'google-ultra' &&
-        (!scheduler.googleUltraAvailable || file.disabled || file.status?.trim().toLowerCase() === 'disabled')
+        (!scheduler.googleUltraAvailable || accountDisabled)
     const canRelogin =
         fileTarget &&
         !ultraUnavailable &&
@@ -1594,9 +1600,9 @@ export function AuthFileCardWithQuota({
     useEffect(() => () => pluginQuotaController.current?.abort(), [pluginQuotaIdentity])
     useEffect(
         () => () => codexResetController.current?.abort(),
-        [pluginQuotaIdentity, disableControls, tokenRefreshBusy, statusChanging]
+        [pluginQuotaIdentity, disableControls, accountDisabled, tokenRefreshBusy, statusChanging]
     )
-    resetControlsDisabledRef.current = disableControls || file.disabled === true || tokenRefreshBusy || statusChanging
+    resetControlsDisabledRef.current = disableControls || accountDisabled || tokenRefreshBusy || statusChanging
     const {
         items: quotaItems,
         lastError: quotaError,
@@ -1667,27 +1673,21 @@ export function AuthFileCardWithQuota({
               defaultValue: 'This quota snapshot predates the latest model error',
           })
         : undefined
-    const runtimeStatus = String(file.status ?? '')
-        .trim()
-        .toLowerCase()
     const runtimeState: CredentialRuntimeState = {
-        status:
-            file.disabled || runtimeStatus === 'disabled'
-                ? 'disabled'
-                : file.unavailable || runtimeStatus === 'error' || runtimeStatus === 'unavailable'
-                  ? 'unavailable'
-                  : runtimeStatus === 'active'
-                    ? 'normal'
-                    : 'unknown',
+        status: accountDisabled
+            ? 'disabled'
+            : file.unavailable || runtimeStatus === 'error' || runtimeStatus === 'unavailable'
+              ? 'unavailable'
+              : runtimeStatus === 'active'
+                ? 'normal'
+                : 'unknown',
         reason:
-            file.disabled || runtimeStatus === 'disabled'
-                ? 'disabled'
-                : file.unavailable || runtimeStatus === 'error' || runtimeStatus === 'unavailable'
-                  ? 'provider_error'
-                  : runtimeStatus === 'active'
-                    ? 'ok'
-                    : 'unknown',
-        checkedAt: runtimeObservedAt,
+            !accountDisabled &&
+            !providerError &&
+            (file.unavailable || runtimeStatus === 'error' || runtimeStatus === 'unavailable')
+                ? 'provider_error'
+                : undefined,
+        checkedAt: file.cooldownSnapshot?.observedAt ?? dateLikeToISOString(file.updatedAt),
         nextRetryAfter: providerError?.nextRetryAfter ?? dateLikeToISOString(file.nextRetryAfter),
         warning: requiresSignIn
             ? t(
@@ -2190,6 +2190,7 @@ export function AuthFileCardWithQuota({
         nextRefreshTime,
         isRefreshing,
         autoRefreshEnabled: scheduler.isAutoRefreshEnabled(),
+        statusReadFailed: scheduler.quotaReadFailed,
         status: schedulerStatus,
         onRefresh: () => void handleQuotaRefresh(),
     }
@@ -2224,7 +2225,7 @@ export function AuthFileCardWithQuota({
         // noinspection JSUnusedGlobalSymbols
         onReset: () => void handleResetQuota(cleanupPending),
         label: cleanupPending ? t('auth_files.quota_reset_codex_cleanup_only') : undefined,
-        disabled: !authIndex || file.disabled || tokenRefreshBusy || statusChanging || quotaResetting,
+        disabled: !authIndex || accountDisabled || tokenRefreshBusy || statusChanging || quotaResetting,
         title: !authIndex
             ? t('auth_files.quota_reset_manual_missing_auth_index')
             : cleanupPending
@@ -2477,7 +2478,7 @@ export function AuthFileCardWithQuota({
             })()}
             fields={fields.length ? fields : undefined}
             planComparison={planComparison ?? undefined}
-            disabled={file.disabled}
+            disabled={accountDisabled}
             disableControls={disableControls || statusChanging || quotaResetting}
             quotaCapability={
                 isPluginQuota

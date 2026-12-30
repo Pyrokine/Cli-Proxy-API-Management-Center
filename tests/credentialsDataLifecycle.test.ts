@@ -6,7 +6,8 @@ import {
     createLatestCredentialsRequestTracker,
     selectedPhysicalFileNames,
 } from '@/components/credentials/credentialsDataLifecycle'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
+import { sourceCallback } from './sourceCallbacks'
 
 describe('credentials data lifecycle', () => {
     test('only the latest request from the current auth generation can publish', () => {
@@ -18,6 +19,135 @@ describe('credentials data lifecycle', () => {
         expect(tracker.isCurrent(second, 4)).toBe(false)
         tracker.invalidate()
         expect(tracker.isCurrent(second, 3)).toBe(false)
+    })
+
+    test('inspection only advances the timestamp after all credential reads succeed', async () => {
+        const markRefreshed = mock()
+        const completeMutation = mock(async (_mutation: unknown, onFailure: (section: string) => void) => {
+            onFailure('credentials.quota_section_title')
+        })
+        const reload = sourceCallback<() => Promise<void>>('pages/CredentialsPage.tsx', 'handleCredentialsChanged', {
+            apiClient: { getAuthGeneration: () => 1 },
+            completeMutation,
+            refreshCredentialInsights: async () => {},
+            markRefreshed,
+        })
+        await reload()
+        expect(markRefreshed).not.toHaveBeenCalled()
+        completeMutation.mockResolvedValueOnce(undefined)
+        await reload()
+        expect(markRefreshed).toHaveBeenCalledTimes(1)
+    })
+
+    test('the header waits for inspection and usage, preserving the timestamp until recovery', async () => {
+        const page = 'pages/CredentialsPage.tsx'
+        const apiClient = { getAuthGeneration: () => 1 }
+        const delayed = Promise.withResolvers<string[]>()
+        let failing = true
+        const setFailedSections = mock()
+        const markRefreshed = mock()
+        const setAccountHealthByAuthIndex = mock()
+        const noop = () => {}
+        const t = (key: string, options?: { sections: string }) => options?.sections ?? key
+        const refreshCredentialInsights = sourceCallback(page, 'refreshCredentialInsights', {
+            apiClient,
+            credentialInsightsTrackerRef: { current: createLatestCredentialsRequestTracker() },
+            createCredentialUsageWindow: () => ({ startMs: 0 }),
+            usageApi: {
+                getSummary: async () => {
+                    if (failing) {
+                        throw new Error('usage failed')
+                    }
+                    return {}
+                },
+            },
+            accountInspectionApi: { getAllResults: async () => [{ auth_index: 'fixture' }] },
+            setAuthIndexUsageStats: noop,
+            setAuthIndexTimeSeries: noop,
+            setAuthIndexUsageWindow: noop,
+            setAuthIndexUsageLoadFailed: noop,
+            setAccountHealthByAuthIndex,
+            setAccountHealthLoadFailed: noop,
+        })
+        const refreshAllCredentials = sourceCallback(page, 'refreshAllCredentials', {
+            apiClient,
+            authGeneration: 1,
+            latestRefresh: { current: 0 },
+            t,
+            setFailedSections,
+            refresh: async () => {},
+            refreshAliases: async () => {},
+            refreshCredentialInsights,
+            inspectionRefresh: { current: () => (failing ? delayed.promise : Promise.resolve([])) },
+        })
+        const refresh = sourceCallback<() => Promise<void>>(page, 'handleHeaderRefresh', {
+            refreshAllCredentials,
+            markRefreshed,
+        })
+        const showNotification = mock()
+        const background = sourceCallback<() => Promise<void>>(page, 'handleRefresh', {
+            refreshAllCredentials,
+            markRefreshed,
+            apiClient,
+            authGeneration: 1,
+            showNotification,
+            t,
+            getErrorMessage: (error: Error) => error.message,
+        })
+        const warn = spyOn(console, 'warn').mockImplementation(noop)
+        try {
+            const pending = refresh()
+            await Promise.resolve()
+            expect(markRefreshed).not.toHaveBeenCalled()
+            delayed.resolve(['credentials.inspection_logs'])
+            await expect(pending).rejects.toThrow('credentials.request_stats_section · credentials.inspection_logs')
+            expect(setAccountHealthByAuthIndex).toHaveBeenCalledWith({ fixture: { auth_index: 'fixture' } })
+            expect(setFailedSections).toHaveBeenCalledWith(['credentials.request_stats_section'])
+            expect(markRefreshed).not.toHaveBeenCalled()
+            await background()
+            expect(showNotification).toHaveBeenCalledWith('credentials.request_stats_section', 'error')
+            expect(markRefreshed).not.toHaveBeenCalled()
+            failing = false
+            await refresh()
+            expect(setFailedSections).toHaveBeenLastCalledWith([])
+            expect(markRefreshed).toHaveBeenCalledTimes(1)
+        } finally {
+            warn.mockRestore()
+        }
+    })
+
+    test('refresh awaits quota status and reports both failed reads without discarding the previous list', async () => {
+        const quota = Promise.withResolvers<boolean>()
+        const setAuthFiles = mock()
+        const onFailure = mock()
+        const readQuotaStatus = mock(() => quota.promise)
+        const load = sourceCallback<(options: { onFailure: typeof onFailure }) => Promise<void>>(
+            'components/credentials/hooks/useCredentialsData.ts',
+            'loadAll',
+            {
+                apiClient: { getAuthGeneration: () => 1 },
+                authFilesRef: { current: [{ name: 'cached.json' }] },
+                requestTrackerRef: { current: createLatestCredentialsRequestTracker() },
+                setRefreshing: mock(),
+                setLoading: mock(),
+                setAuthFiles,
+                setError: mock(),
+                document: { hidden: false },
+                readQuotaStatus,
+                fetchConfig: async () => ({}),
+                authFilesApi: {
+                    list: async () => {
+                        throw new Error('unavailable')
+                    },
+                },
+            }
+        )
+        const pending = load({ onFailure })
+        expect(readQuotaStatus).toHaveBeenCalledTimes(1)
+        quota.resolve(false)
+        await pending
+        expect(setAuthFiles).not.toHaveBeenCalled()
+        expect(onFailure.mock.calls).toEqual([['credentials.tab_credentials'], ['credentials.quota_section_title']])
     })
 
     test('applies successful upload, delete, status, and field mutations locally', () => {

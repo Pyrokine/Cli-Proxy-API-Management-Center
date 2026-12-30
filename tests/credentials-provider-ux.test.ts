@@ -352,6 +352,10 @@ describe('provider identity and status UX', () => {
         expect(credentialsPageSource).toContain('createLatestCredentialsRequestTracker()')
         const calls: string[] = []
         const refreshAll = sourceCallback<() => Promise<void>>('pages/CredentialsPage.tsx', 'refreshAllCredentials', {
+            apiClient,
+            authGeneration: apiClient.getAuthGeneration(),
+            latestRefresh: { current: 0 },
+            setFailedSections: () => {},
             refresh: async () => calls.push('credentials'),
             refreshCredentialInsights: async () => calls.push('insights'),
             refreshAliases: async () => calls.push('aliases'),
@@ -359,7 +363,7 @@ describe('provider identity and status UX', () => {
         await refreshAll()
         expect(calls).toEqual(['credentials', 'insights', 'aliases'])
         expectSourceToContain(credentialsPageSource, 'useAutoRefresh(\n        refreshAllCredentials,')
-        expect(credentialsPageSource).toContain('useHeaderRefresh(handleRefresh)')
+        expect(credentialsPageSource).toContain('useHeaderRefresh(handleHeaderRefresh)')
         expect(credentialsPageSource).not.toContain('useAutoRefresh(refresh, autoRefreshMs)')
         expect(credentialsPageSource).toContain('const createCredentialUsageWindow = (nowMs = Date.now())')
         expectSourceToContain(
@@ -468,7 +472,8 @@ describe('provider identity and status UX', () => {
         expect(backendQuotaHookSource).toContain('waitForQuotaRefreshTask(initialTask')
         expect(backendQuotaHookSource).toContain('applyQuotaRefreshTaskToMeta')
         expectSourceToContain(backendQuotaHookSource, 'const { i18n: translation } = useTranslation()')
-        expect(backendQuotaHookSource).toContain('[authFiles, cacheGeneration, quotaLanguage, pollLatest]')
+        expect(backendQuotaHookSource).toContain('[cacheGeneration, quotaLanguage, pollLatest]')
+        expect(credentialsPageSource).toContain('quotaScheduler.readQuotaStatus')
         expect(backendQuotaHookSource).not.toContain('currentLastRefreshMs')
         expect(backendQuotaHookSource).not.toContain('RefreshBaseline')
         expect(accountInspectionPanelSource).toContain("value: 'quota'")

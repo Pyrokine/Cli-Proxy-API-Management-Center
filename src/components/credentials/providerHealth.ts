@@ -24,6 +24,7 @@ interface ProviderHealthRow {
     requestSuccess: number
     requestFailure: number
     requestTotal: number
+    requestSource?: 'summary' | 'files'
     errorRate: number | null
     accountCountsAvailable: boolean
     inspectionAvailable: boolean
@@ -131,12 +132,11 @@ export function buildProviderHealthRows({
         return row
     }
 
-    const providersWithUsage = new Set<string>()
     Object.values(usageSummary?.by_provider ?? {}).forEach(summary => {
         const row = getRow(summary.provider)
-        providersWithUsage.add(row.provider)
-        row.requestSuccess = toNumber(summary.success)
-        row.requestFailure = toNumber(summary.failure)
+        row.requestSource = 'summary'
+        row.requestSuccess += toNumber(summary.success)
+        row.requestFailure += toNumber(summary.failure)
     })
 
     Object.values(inspectionStatus?.summary_by_provider ?? {}).forEach(summary => {
@@ -170,13 +170,15 @@ export function buildProviderHealthRows({
                 row.abnormal++
             }
         }
-        if (!providersWithUsage.has(row.provider)) {
+        if (row.requestSource !== 'summary') {
             if (typeof item.success === 'number' || typeof item.failed === 'number') {
+                row.requestSource = 'files'
                 row.requestSuccess += toNumber(item.success)
                 row.requestFailure += toNumber(item.failed)
             } else {
                 const buckets = item.recentRequests ?? []
                 buckets.forEach(bucket => {
+                    row.requestSource = 'files'
                     row.requestSuccess += toNumber(bucket.success)
                     row.requestFailure += toNumber(bucket.failed)
                 })

@@ -176,7 +176,9 @@ describe('auth-file manual token refresh', () => {
         const vendor = readFileSync(new URL('../src/components/credentials/VendorSection.tsx', import.meta.url), 'utf8')
         expect(page).toContain('onCredentialsChanged={handleCredentialsChanged}')
         expect(vendor).not.toContain('authFilesApi.requestManualRefresh')
-        expect(vendor).toContain('disabled: !authIndex || file.disabled || tokenRefreshBusy')
+        expect(vendor).toContain("const accountDisabled = file.disabled === true || runtimeStatus === 'disabled'")
+        expect(vendor).toContain('disabled: !authIndex || accountDisabled || tokenRefreshBusy')
+        expect(vendor).toContain('resetControlsDisabledRef.current = disableControls || accountDisabled')
         for (const locale of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
             const strings = translations[locale].credentials
             expect(strings.manual_token_refresh_confirm).toBeTruthy()
