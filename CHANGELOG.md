@@ -1,5 +1,76 @@
 # Changelog
 
+## v1.29.9-aug.2
+
+- Required server: CLIProxyAPI v8.1.38-aug.3
+
+### Release basis
+
+- Previous fork release: v1.29.9-aug.1 (`313c6a78f9ee6b5de03a493892ec9af6eb01c74d`)
+- Upstream base: v1.29.9 (`98adea3111c90721ad458d7c9b547376e2829b9e`)
+- Fork point: `ee784b579cc2278563d44789afed7c9c864570a7`
+- Commit attribution: all changes in this maintenance release are from this fork.
+
+### English
+
+#### Features
+
+1. Use the same requested tier, actual processing mode and result filters in Overview and Request Details. Open a
+   failure count to see those requests, then return to the same row with the original filters intact.
+2. In a model's speed report, compare Fast and Standard requests over the same period. Each average shows how many
+   successful requests contributed throughput, time to first byte or total duration.
+3. Review missing prices for the selected period and the last hour without moving the charts. Model and API key
+   totals distinguish zero cost, partial pricing, missing prices and unavailable pricing records.
+4. Open a request in a separate side panel to inspect attempts and logs. Closing it restores the table position and
+   keyboard focus. Backup confirmation shows its scope; result and text filters apply only to CSV and JSON exports.
+
+#### Bug Fixes
+
+1. Refresh All waits for the active page and reports which reads failed. Credential refreshes keep the previous
+   timestamp when a read fails. Disabled accounts have a single status label, and inspection results appear first.
+2. The model catalog counts models rather than group headings. Searches start on the first page, and collapsing a
+   search result leaves the original catalog intact. Completed cost recalculations take less space.
+3. Editing a key alias in a draft no longer redirects routing previews to another saved key. Dialogs show key numbers
+   and aliases. You can clear a search after removing its last match.
+4. Provider tests use the selected model after a rename or deletion. Modality lists preserve commas while typing.
+   Native compaction explains its requirements and limits before you enable it.
+5. Reviewing an earlier routing attempt keeps the final decision or error visible. Failed log reads offer a retry,
+   and automatic refresh prompts for a valid interval.
+6. Plugin settings become editable only after loading. Retry failed reads or clear unmatched filters in the plugin
+   list and store.
+7. System information separates update checks from automatic panel and server installation. Version History shows
+   the exact version requirement when an installation is blocked.
+
+#### Compatibility and installation
+
+1. Install CPA v8.1.38-aug.3 or later first. Older servers cannot confirm all usage filters or report pricing coverage
+   by group. Reconnect, then install CPAM v1.29.9-aug.2 from Version History or use this release's `management.html`.
+2. GitHub Latest stays on v1.26.0-aug.6 for older updaters.
+
+### 简体中文
+
+#### 功能
+
+1. 概览和请求明细共用申请档位、实际处理模式和结果筛选，点击失败次数可查看对应请求，返回时保留原有条件和行位置
+2. 在模型速度记录中比较同期申请快速和普通档位的请求，响应吞吐、首字耗时和总耗时的均值旁分别显示参与计算的成功请求数
+3. 展开所选时段和近一小时的缺价详情时，图表位置保持不变；模型和 API Key 统计区分零费用、部分计价、未计价和未记录计价信息
+4. 在侧栏查看请求尝试和日志，关闭后恢复表格位置和键盘焦点；备份确认列出实际范围，结果和搜索条件仅用于 CSV 和 JSON 表格导出
+
+#### 修复
+
+1. 刷新全部会等待当前页面返回并列出读取失败的内容，凭证刷新失败时保留上次更新时间；禁用账号只显示一枚状态标签，巡检结果优先展示
+2. 模型目录按模型数分页，搜索从第一页开始，折叠搜索结果不改变原目录；已完成的费用重算记录默认折叠
+3. 在草稿中修改密钥别名后，路由预览不再误选其他已保存密钥；弹窗显示密钥序号和别名，移除最后一个匹配项后仍可清空搜索
+4. 模型改名或移除后，渠道测试使用当前选中的模型；输入模态列表时保留逗号，启用原生压缩前可查看使用条件和限制
+5. 查看较早的路由尝试时保留末次决策或错误，日志读取失败后可重试，开启自动刷新前会提示选择有效的刷新间隔
+6. 插件配置读取成功后才可编辑，读取失败时可重试；插件列表和商店无匹配结果时可清空筛选
+7. 中心信息分别显示定期检查、面板自动安装和服务端自动安装状态；版本历史会在安装受阻时列出具体版本要求
+
+#### 兼容性与安装
+
+1. 先安装 CPA v8.1.38-aug.3 或更高版本，旧版服务端无法确认全部用量筛选条件或提供分组计价情况；重新连接后从版本历史安装 CPAM v1.29.9-aug.2，或使用本版 `management.html`
+2. GitHub Latest 保留 v1.26.0-aug.6，供旧版更新器使用
+
 ## v1.29.9-aug.1
 
 - Required server: CLIProxyAPI v8.1.38-aug.1
