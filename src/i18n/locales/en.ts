@@ -3338,7 +3338,7 @@ export default {
         not_loaded: 'Not Loaded',
         seconds_ago: 'seconds ago',
         models_title: 'Available Models',
-        models_desc: 'Shows the runtime models registered by the current service through the Management API.',
+        models_desc: 'Runtime models registered on this server',
         models_loading: 'Loading available models...',
         models_empty: 'No models to show yet',
         models_search: 'Search models or aliases',
@@ -3356,13 +3356,6 @@ export default {
         models_source_label: 'Source',
         models_cache_label: 'Page cache',
         models_cache_off: 'No cache',
-        models_refresh_hint:
-            'This page shows the runtime models registered by the current service. ' +
-            'Click Refresh to reload the runtime list; use the adjacent catalog refresh button to fetch ' +
-            'the upstream catalog.',
-        models_refresh_interval_hint:
-            'The backend fetches the upstream model catalog every {{hours}}h; use the catalog refresh ' +
-            'button to fetch it immediately.',
         catalog_meta_title: 'Backend catalog refresh',
         catalog_meta_failed: 'Unable to load catalog refresh status',
         catalog_last_refresh: 'Last pulled from upstream',
@@ -3374,7 +3367,7 @@ export default {
         catalog_source_embed: 'Built-in catalog',
         catalog_sources_label: 'Upstream candidates',
         catalog_last_error: 'Last error',
-        catalog_refresh_button: 'Pull from upstream now',
+        catalog_refresh_button: 'Update from upstream',
         catalog_refresh_success: 'Upstream catalog refreshed',
         catalog_refresh_failed: 'Upstream refresh failed',
         catalog_refresh_results: 'Latest manual catalog refresh',
@@ -3405,14 +3398,12 @@ export default {
         latest_remote_current: 'Already latest remote',
         auto_update_title: 'Automatic update settings',
         auto_update_check: 'Periodic version check',
-        auto_check_hint: 'Only checks for new versions. Does not install updates automatically.',
         auto_update_unknown: 'Auto-update status is unavailable',
-        auto_update_panel: 'Auto-update panel',
+        auto_update_panel: 'Auto-install panel updates',
         auto_install_updates: 'Auto-install backend updates',
-        auto_install_hint: 'Automatically downloads and installs when a new version is found.',
         check_interval: 'Check interval',
         check_interval_minutes: '{{count}} min',
-        auto_update_config_link: 'Auto-update settings are managed in the configuration panel.',
+        auto_update_config_link: 'Manage update settings',
         go_to_config: 'Go to Configuration',
         auto_update_save_success: 'Automatic update settings saved',
         auto_update_save_failed: 'Failed to save automatic update settings',
@@ -3480,6 +3471,8 @@ export default {
         server_id: 'Server ID',
         server_id_ephemeral: 'changes on restart',
         server_id_read_failed: 'Unable to read the server ID',
+        auto_install_paused: 'Enabled, pending scheduled checks',
+        models_refresh_button: 'Refresh available models',
     },
     version_switcher: {
         target_label: 'Target version',
@@ -3553,8 +3546,7 @@ export default {
         confirm_compatibility_ok: 'Compatibility check passed',
         confirm_compatibility_blocked: 'The selected version is incompatible with the current installation',
         confirm_compatibility_unknown:
-            'The current server version could not be confirmed. Make sure the backend meets the target ' +
-            'panel requirement.',
+            'Unable to verify the panel and server requirements. Check both versions and try again.',
         confirm_panel_requirement_missing: 'Minimum backend version is unknown. Check compatibility first.',
         confirm_requires_restart: 'The backend update requires a service restart',
         confirm_release_notes: 'Release notes',
@@ -3576,6 +3568,11 @@ export default {
             'Database compatibility check failed. The update stopped before replacing the program. ' +
             'Check that the application database is readable and that the target version supports its ' +
             'current format. Explicitly migrate the data if needed, then start the update again',
+        confirm_target_panel_too_old: 'Target panel {{version}} is older than the server minimum of {{required}}.',
+        confirm_server_too_old: 'Current server {{version}} is older than the target panel requires ({{required}}).',
+        confirm_current_panel_too_old: 'Current panel {{version}} is older than the server minimum of {{required}}.',
+        confirm_check_mismatch:
+            'The compatibility check returned a different target version or update direction. Check again.',
     },
     notification: {
         debug_updated: 'Debug settings updated',

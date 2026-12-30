@@ -1086,24 +1086,27 @@ export function SystemPage() {
         }
     }, [auth.connectionStatus, handleVersionCheck, pageLayerStatus])
 
-    const updateSetting = (enabled: boolean | null, unknownKey = 'system_info.auto_update_unknown') => {
+    const updateSetting = (enabled: boolean | null, install = false) => {
         if (enabled === null) {
-            return t(unknownKey)
+            return t('system_info.auto_update_unknown')
         }
-        return t(enabled ? 'common.yes' : 'common.no')
+        if (install && enabled && autoCheckUpdateEnabled === false) {
+            return t('system_info.auto_install_paused')
+        }
+        return t(enabled ? 'common.enabled' : 'common.disabled')
     }
+    const cacheSeconds = Math.round(Number(modelsCachePreference.value) / 1000)
     const loadingModels = modelRequestLoading || modelsLoading
     const primarySource = catalogMeta?.source ? [catalogMeta.source] : []
     return (
         <div className={styles.container}>
-            <h1 className={styles.pageTitle}>{t('system_info.title')}</h1>
+            <div className={styles.aboutHeader}>
+                <img src={INLINE_LOGO_JPEG} alt="" className={styles.aboutLogo} />
+                <h1 className={styles.pageTitle}>{t('system_info.title')}</h1>
+                <span className={styles.aboutTitle}>{t('system_info.about_title')}</span>
+            </div>
             <div className={styles.content}>
                 <Card className={styles.aboutCard}>
-                    <div className={styles.aboutHeader}>
-                        <img src={INLINE_LOGO_JPEG} alt="CPAMC" className={styles.aboutLogo} />
-                        <div className={styles.aboutTitle}>{t('system_info.about_title')}</div>
-                    </div>
-
                     <div className={styles.aboutInfoGrid}>
                         <div className={styles.infoTile}>
                             <div className={styles.tileHeader}>
@@ -1221,21 +1224,6 @@ export function SystemPage() {
                             </div>
                             <div className={styles.tileValue}>{apiVersion}</div>
                             <div className={styles.versionMeta}>
-                                {displayedServerIdentity && (
-                                    <div className={styles.metaRow}>
-                                        <span className={styles.metaLabel}>{t('system_info.server_id')}</span>
-                                        <span className={styles.metaValue}>
-                                            {displayedServerIdentity.id}
-                                            {!displayedServerIdentity.persistent &&
-                                                ` (${t('system_info.server_id_ephemeral')})`}
-                                        </span>
-                                    </div>
-                                )}
-                                {serverIdentityError === authGeneration && (
-                                    <span className="hint" role="status">
-                                        {t('system_info.server_id_read_failed')}
-                                    </span>
-                                )}
                                 <div className={styles.metaRow}>
                                     <span className={styles.metaLabel}>{t('system_info.build_time')}</span>
                                     <span className={styles.metaValue}>{serverBuildTime}</span>
@@ -1270,7 +1258,9 @@ export function SystemPage() {
                         </div>
 
                         <div className={styles.infoTile}>
-                            <div className={styles.tileLabel}>{t('connection.status')}</div>
+                            <div className={styles.tileHeader}>
+                                <div className={styles.tileLabel}>{t('system_info.connection_status_title')}</div>
+                            </div>
                             <div className={styles.tileValue} role="status">
                                 {auth.connectionStatus === 'error'
                                     ? t('daily_tools.connection_error')
@@ -1289,18 +1279,32 @@ export function SystemPage() {
                             ) : (
                                 '-'
                             )}
+                            {(displayedServerIdentity || serverIdentityError === authGeneration) && (
+                                <div className={styles.versionMeta}>
+                                    {displayedServerIdentity && (
+                                        <div className={styles.metaRow}>
+                                            <span className={styles.metaLabel}>{t('system_info.server_id')}</span>
+                                            <span className={styles.metaValue}>
+                                                {displayedServerIdentity.id}
+                                                {!displayedServerIdentity.persistent &&
+                                                    ` (${t('system_info.server_id_ephemeral')})`}
+                                            </span>
+                                        </div>
+                                    )}
+                                    {serverIdentityError === authGeneration && (
+                                        <span className="hint" role="status">
+                                            {t('system_info.server_id_read_failed')}
+                                        </span>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
 
                     <div className={styles.autoUpdateSection}>
                         <div className={styles.autoUpdateHeader}>
-                            <div>
-                                <div className={styles.autoUpdateTitle}>{t('system_info.auto_update_title')}</div>
-                                <p className={styles.autoUpdateHint}>
-                                    {t('system_info.auto_check_hint')} {t('system_info.auto_install_hint')}
-                                </p>
-                            </div>
-                            <Link to="/config" className={styles.autoUpdateConfigLink}>
+                            <div className={styles.autoUpdateTitle}>{t('system_info.auto_update_title')}</div>
+                            <Link to="/config?field=rmAutoCheckUpdate" className={styles.autoUpdateConfigLink}>
                                 {t('system_info.auto_update_config_link')}
                             </Link>
                         </div>
@@ -1310,7 +1314,7 @@ export function SystemPage() {
                                     {t('system_info.auto_update_check')}
                                 </span>
                                 <span className={styles.autoUpdateSummaryValue}>
-                                    {updateSetting(autoCheckUpdateEnabled, 'common.not_set')}
+                                    {updateSetting(autoCheckUpdateEnabled)}
                                 </span>
                             </div>
                             <div className={styles.autoUpdateField}>
@@ -1318,7 +1322,7 @@ export function SystemPage() {
                                     {t('system_info.auto_update_panel')}
                                 </span>
                                 <span className={styles.autoUpdateSummaryValue}>
-                                    {updateSetting(autoUpdatePanelEnabled)}
+                                    {updateSetting(autoUpdatePanelEnabled, true)}
                                 </span>
                             </div>
                             <div className={styles.autoUpdateField}>
@@ -1326,7 +1330,7 @@ export function SystemPage() {
                                     {t('system_info.auto_install_updates')}
                                 </span>
                                 <span className={styles.autoUpdateSummaryValue}>
-                                    {updateSetting(autoUpdateCPAEnabled)}
+                                    {updateSetting(autoUpdateCPAEnabled, true)}
                                 </span>
                             </div>
                             <div className={styles.autoUpdateField}>
@@ -1376,7 +1380,7 @@ export function SystemPage() {
                                     loading={modelRequestLoading || modelsLoading}
                                     disabled={catalogRefreshing || auth.connectionStatus !== 'connected'}
                                 >
-                                    {t('common.refresh')}
+                                    {t('system_info.models_refresh_button')}
                                 </Button>
                                 <Button
                                     variant="secondary"
@@ -1391,47 +1395,27 @@ export function SystemPage() {
                         </div>
                     }
                 >
-                    <p className={styles.sectionDescription}>{t('system_info.models_desc')}</p>
                     {modelsCachePreference.error && (
                         <div className="error-box" role="alert">
                             {t('system_info.models_cache_storage_error', { error: modelsCachePreference.error })}
                         </div>
                     )}
-                    {modelsCache?.timestamp && (
-                        <div className={styles.modelsRuntimeMeta}>
-                            <p className={`${styles.sectionDescription} ${styles.cacheRefreshHint}`}>
-                                {t('system_info.models_last_refresh', {
-                                    defaultValue: 'Last refreshed: {{time}}',
-                                    time: formatDateTime(new Date(modelsCache.timestamp), i18n.language),
-                                })}
-                            </p>
-                            <p className={`${styles.sectionDescription} ${styles.cacheRefreshHint}`}>
-                                {t('system_info.models_cache_expiry', {
-                                    defaultValue: 'Page cache expires in {{time}}',
-                                    time: (() => {
-                                        const expiryMs = Number(modelsCachePreference.value)
-                                        if (expiryMs <= 0) {
-                                            return t('system_info.models_cache_off', { defaultValue: 'No cache' })
-                                        }
-                                        return `${Math.round(expiryMs / 1000)}s`
-                                    })(),
-                                })}
-                            </p>
-                        </div>
-                    )}
-                    <div className={styles.modelsHintBlock}>
-                        <p className={styles.sectionDescription}>{t('system_info.models_refresh_hint')}</p>
-                        <p className={`${styles.sectionDescription} ${styles.cacheRefreshHint}`}>
-                            {(catalogMeta?.interval_hours ?? 3) > 0
-                                ? t('system_info.models_refresh_interval_hint', {
-                                      defaultValue:
-                                          'The backend fetches the upstream model catalog every ' +
-                                          '{{hours}}h; use the catalog refresh button to fetch it ' +
-                                          'immediately.',
-                                      hours: catalogMeta?.interval_hours ?? 3,
-                                  })
-                                : t('system_info.catalog_refresh_interval_disabled')}
-                        </p>
+                    <div className={styles.modelsRuntimeMeta}>
+                        <span>{t('system_info.models_desc')}</span>
+                        {modelsCache?.timestamp && (
+                            <>
+                                <span>
+                                    {t('system_info.models_last_refresh', {
+                                        time: formatDateTime(new Date(modelsCache.timestamp), i18n.language),
+                                    })}
+                                </span>
+                                <span>
+                                    {cacheSeconds > 0
+                                        ? t('system_info.models_cache_expiry', { time: `${cacheSeconds} s` })
+                                        : t('system_info.models_cache_off')}
+                                </span>
+                            </>
+                        )}
                     </div>
                     {displayedCatalogRefreshResults.length > 0 && (
                         <div className={`${styles.versionMeta} ${styles.catalogMetaFooter}`} role="status">

@@ -570,7 +570,7 @@ test.each([
                 {
                     tag_name: tag,
                     name: tag,
-                    body: '- Required server: CLIProxyAPI v8.0.23-aug.7',
+                    body: '- Required server: CLIProxyAPI v8.0.23-aug.7\n#### Compatibility and installation\n#### 兼容性与安装',
                     draft: false,
                     prerelease: false,
                     published_at: '',
@@ -586,8 +586,12 @@ test.each([
     const dialog = await openInstall(view)
     const popup = view.confirmationView()
     expect(popup.confirm.disabled).toBe(blocked)
+    expect(popup.markup).not.toContain('Compatibility and installation')
+    expect(popup.markup).not.toContain('兼容性与安装')
+    expect(popup.markup).not.toContain('Required server: CLIProxyAPI')
+    expect(popup.markup).toContain('v8.0.23-aug.7')
     if (blocked) {
-        expect(popup.markup).toContain('1.29.9-aug.1')
+        expect(popup.markup).toContain(`目标面板 ${tag} 低于服务端要求的 v1.29.9-aug.1`)
     }
     await dialog.onConfirm()
     expect(view.panelUpdate).toHaveBeenCalledTimes(blocked ? 0 : 1)
@@ -906,6 +910,23 @@ describe('development build release installation', () => {
         expect(view.trigger).not.toHaveBeenCalled()
     })
 
+    test('shows the installed panel and the required minimum when the server blocks the update', async () => {
+        const view = harness()
+        view.compatibility.mockResolvedValueOnce({
+            compatible: false,
+            requires_restart: true,
+            current_version: 'dev',
+            target_version: view.targetVersion,
+            min_panel_version: '1.29.9-aug.1',
+            warnings: [],
+        })
+        const confirmation = await openInstall(view)
+        expect(confirmation.confirmDisabled).toBe(true)
+        expect(view.confirmationView().markup).toContain('当前面板 v1.26.0-aug.2 低于服务端要求的 v1.29.9-aug.1')
+        await confirmation.onConfirm()
+        expect(view.trigger).not.toHaveBeenCalled()
+    })
+
     test('reports a failed compatibility check without starting an installation', async () => {
         const view = harness({ compatibilityError: true })
         await view.action('安装')?.onClick?.()
@@ -950,6 +971,7 @@ describe('development build release installation', () => {
         const view = harness({ target: 'panel', serverVersion: 'v7.3.2-aug.1' })
         const confirmation = await openInstall(view)
         expect(confirmation.confirmDisabled).toBe(true)
+        expect(view.confirmationView().markup).toContain('当前服务端 v7.3.2-aug.1 低于目标面板要求的 v8.0.23-aug.1')
         expect(view.panelUpdate).not.toHaveBeenCalled()
     })
 
@@ -1084,6 +1106,9 @@ describe('release history directions', () => {
         view.compatibility.mockResolvedValueOnce(response)
         const confirmation = await openInstall(view, 'Downgrade')
         expect(confirmation.confirmDisabled).toBe(true)
+        if (fault !== 'blocked') {
+            expect(view.confirmationView().markup).toContain(translations.en.version_history.confirm_check_mismatch)
+        }
         await confirmation.onConfirm()
         expect(view.trigger).not.toHaveBeenCalled()
     })
@@ -1135,6 +1160,24 @@ describe('release compatibility statements', () => {
     ])('retains an affirmative warning: %s', body => {
         expect(extractBreakingHints(body)).toEqual([body])
         expect(harness({ releaseBody: body }).markup).toContain('不兼容变更')
+    })
+
+    test('compatibility notices keep warnings and drop bare headings and the displayed minimum', () => {
+        const extract = helpers.extractCompatibilityHints as (body: string, required: string) => string[]
+        const warning = '### Breaking change: Removed legacy endpoint'
+        const body = [
+            '- Required server: CLIProxyAPI v8.0.23-aug.7',
+            '#### Compatibility',
+            '#### 兼容性',
+            '#### Compatibility and builds',
+            '#### 兼容性与构建',
+            '#### Compatibility and installation',
+            '#### 兼容性与安装',
+            warning,
+            '- 需要迁移旧配置',
+            '- 需要迁移旧配置',
+        ].join('\r\n')
+        expect(extract(body, 'v8.0.23-aug.7')).toEqual(['Breaking change: Removed legacy endpoint', '需要迁移旧配置'])
     })
 
     test('keeps the parent breaking section active across nested headings', () => {

@@ -206,6 +206,50 @@ for (const [
             )
         })
 
+        test('shows scheduled checks and the two install settings independently', async () => {
+            await ready
+            const renderSettings = (
+                autoCheckUpdateEnabled: boolean | null,
+                panel: boolean | null,
+                server: boolean | null
+            ) => {
+                const updateSetting = sourceInitializer(file, 'updateSetting', { t, autoCheckUpdateEnabled })
+                const section = sourceExpression<ReactElement>(
+                    file,
+                    (node, tree) =>
+                        ts.isJsxElement(node) && node.openingElement.getText(tree).includes('styles.autoUpdateSection'),
+                    {
+                        React,
+                        styles,
+                        t,
+                        updateSetting,
+                        Link: 'a',
+                        autoCheckUpdateEnabled,
+                        autoUpdatePanelEnabled: panel,
+                        autoUpdateCPAEnabled: server,
+                        autoCheckIntervalLabel: '180',
+                    }
+                )
+                return renderToStaticMarkup(section)
+            }
+            const enabled = renderSettings(true, true, false)
+            expect(enabled).toContain('/config?field=rmAutoCheckUpdate')
+            expect(enabled).toContain(t('system_info.auto_update_config_link'))
+            const values = (html: string) =>
+                Array.from(html.matchAll(/class="autoUpdateSummaryValue">([^<]*)</g), item => item[1])
+            expect(values(enabled)).toEqual([t('common.enabled'), t('common.enabled'), t('common.disabled'), '180'])
+            expect(values(renderSettings(false, false, true))).toEqual([
+                t('common.disabled'),
+                t('common.disabled'),
+                t('system_info.auto_install_paused'),
+                '180',
+            ])
+            expect(values(renderSettings(null, null, null)).slice(0, 3)).toEqual(
+                Array(3).fill(t('system_info.auto_update_unknown'))
+            )
+            expect(enabled).not.toContain('system_info.')
+        })
+
         test('R-523 localizes metadata failures, upstream errors and recovery', async () => {
             await ready
             let failure: string | null = null

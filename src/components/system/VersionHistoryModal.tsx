@@ -185,11 +185,15 @@ function uniqueNonEmpty(lines: string[]): string[] {
     return [...new Set(lines.map(cleanReleaseLine).filter(Boolean))]
 }
 
-function extractCompatibilityHints(body: string): string[] {
+function extractCompatibilityHints(body: string, requiredServer: string | null): string[] {
     if (!body) {
         return []
     }
-    return uniqueNonEmpty(body.split('\n').filter(line => COMPATIBILITY_PATTERN.test(line))).slice(0, 6)
+    const heading =
+        /^(?:compatibility(?: and (?:installation|builds))?|兼容性(?:与安装|与构建)?|相容性(?:與安裝|與建置)?)[:：]?$/i
+    return uniqueNonEmpty(body.split('\n').filter(line => COMPATIBILITY_PATTERN.test(line)))
+        .filter(line => !heading.test(line) && line !== `Required server: CLIProxyAPI ${requiredServer}`)
+        .slice(0, 6)
 }
 
 function extractRequiredServerVersion(body: string): string | null {
@@ -668,8 +672,8 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
             const isDowngrade = direction === 'downgrade'
             const release = releases.find(item => item.tag_name === tag)
             const breakingHints = isDowngrade ? collectBreakingBetween(releases, currentVersion, tag) : []
-            const compatibilityTips = release ? extractCompatibilityHints(release.body) : []
             const currentPanel = __APP_VERSION__
+            const displayVersion = (version: string) => version.trim().replace(/^(?=\d)/, 'v')
 
             let compatibility: UpdateCompatibility | null = null
             let requiredServerVersion: string | null = null
@@ -681,9 +685,20 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
             if (target === 'cpa') {
                 compatibility = await updateApi.compatibility(tag)
                 const matchesDirection = !('direction' in compatibility) || compatibility.direction === direction
-                confirmDisabled = !compatibility.compatible || compatibility.target_version !== tag || !matchesDirection
-                if (confirmDisabled) {
-                    compatibilityMessages.push(t('version_history.confirm_compatibility_blocked'))
+                const mismatch = compatibility.target_version !== tag || !matchesDirection
+                confirmDisabled = !compatibility.compatible || mismatch
+                if (mismatch) {
+                    compatibilityMessages.push(t('version_history.confirm_check_mismatch'))
+                } else if (!compatibility.compatible) {
+                    const minimum = compatibility.min_panel_version
+                    compatibilityMessages.push(
+                        (compareVersionStrings(currentPanel, minimum) ?? 0) < 0
+                            ? t('version_history.confirm_current_panel_too_old', {
+                                  version: displayVersion(currentPanel),
+                                  required: displayVersion(minimum),
+                              })
+                            : t('version_history.confirm_compatibility_blocked')
+                    )
                 } else if (isDowngrade) {
                     compatibilityMessages.push(
                         t('version_history.confirm_downgrade_validation_pending', {
@@ -719,19 +734,39 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                 }
                 const panelCompare = compareVersionStrings(tag, requiredPanelVersion, 'tag')
                 const serverCompare = compareVersionStrings(serverVersionForCheck, requiredServerVersion)
-                if ((panelCompare ?? 0) < 0 || (serverCompare ?? 0) < 0) {
+                if (requiredPanelVersion && panelCompare !== null && panelCompare < 0) {
                     confirmDisabled = true
-                    compatibilityMessages.push(t('version_history.confirm_compatibility_blocked'))
-                } else if (
+                    compatibilityMessages.push(
+                        t('version_history.confirm_target_panel_too_old', {
+                            version: displayVersion(tag),
+                            required: displayVersion(requiredPanelVersion),
+                        })
+                    )
+                }
+                if (serverVersionForCheck && serverCompare !== null && serverCompare < 0) {
+                    confirmDisabled = true
+                    compatibilityMessages.push(
+                        t('version_history.confirm_server_too_old', {
+                            version: displayVersion(serverVersionForCheck),
+                            required: requiredServerVersion,
+                        })
+                    )
+                }
+                if (
                     (requiredPanelVersion && panelCompare === null) ||
                     (requiredServerVersion && serverCompare === null)
                 ) {
                     confirmDisabled = true
                     compatibilityMessages.push(t('version_history.confirm_compatibility_unknown'))
-                } else if (requiredServerVersion) {
-                    compatibilityMessages.push(t('version_history.confirm_compatibility_ok'))
-                } else {
-                    compatibilityMessages.push(t('version_history.confirm_panel_requirement_missing'))
+                }
+                if (!confirmDisabled) {
+                    compatibilityMessages.push(
+                        t(
+                            requiredServerVersion
+                                ? 'version_history.confirm_compatibility_ok'
+                                : 'version_history.confirm_panel_requirement_missing'
+                        )
+                    )
                 }
             }
 
@@ -739,6 +774,7 @@ export function VersionHistoryModal({ open, onClose, currentVersion, target, rep
                 return
             }
 
+            const compatibilityTips = release ? extractCompatibilityHints(release.body, requiredServerVersion) : []
             const rows = [
                 { label: t('version_history.confirm_target_version'), value: tag },
                 {

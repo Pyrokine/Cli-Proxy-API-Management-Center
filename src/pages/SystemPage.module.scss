@@ -5,64 +5,60 @@
 }
 
 .pageTitle {
+    margin: 0;
     font-size: $font-size-xl;
     font-weight: $font-weight-semibold;
     color: var(--text-primary);
-    margin: 0 0 $spacing-xl 0;
 }
 
 .content {
     display: flex;
     flex-direction: column;
-    gap: $spacing-xl;
+    gap: $spacing-md;
 }
 
-.aboutCard {
-    overflow: hidden;
-}
-
+.aboutCard,
 .modelsCard {
     min-width: 0;
+    padding: $spacing-md;
 }
 
 .aboutHeader {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    width: 100%;
-    gap: $spacing-md;
-    padding: $spacing-lg 0 $spacing-xl;
+    flex-wrap: wrap;
+    gap: $spacing-xs $spacing-sm;
+    margin-bottom: $spacing-md;
 }
 
 .aboutLogo {
-    width: 108px;
-    height: 108px;
-    border-radius: 26px;
+    width: 32px;
+    height: 32px;
+    border-radius: $radius-md;
     object-fit: cover;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
 }
 
 .aboutTitle {
-    width: min(100%, 920px);
-    font-size: clamp($font-size-display-md, 4.2vw, $font-size-display-xl);
-    font-weight: $font-weight-semibold;
-    line-height: 1.12;
-    color: var(--text-primary);
-    letter-spacing: -0.02em;
-    text-align: center;
-    text-wrap: balance;
-    white-space: normal;
+    font-size: $font-size-sm;
+    color: var(--text-secondary);
     overflow-wrap: anywhere;
 }
 
 .aboutInfoGrid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 0.7fr);
     gap: $spacing-md;
 
+    @media (max-width: 1240px) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+
+        > :last-child {
+            grid-column: 1 / -1;
+        }
+    }
+
     @media (max-width: 900px) {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 
@@ -91,13 +87,10 @@
 
 .autoUpdateHeader {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: $spacing-md;
-
-    @media (max-width: 640px) {
-        flex-direction: column;
-    }
+    flex-wrap: wrap;
+    gap: $spacing-sm;
 }
 
 .autoUpdateTitle {
@@ -116,20 +109,13 @@
 .autoUpdateSummaryLabel {
     font-size: $font-size-sm;
     color: var(--text-secondary);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .autoUpdateSummaryValue {
     font-size: $font-size-sm;
     color: var(--text-primary);
     font-weight: $font-weight-medium;
-}
-
-.autoUpdateHint {
-    margin: 0;
-    font-size: $font-size-xs;
-    color: var(--text-tertiary);
-    line-height: 1.4;
 }
 
 .autoUpdateConfigLink {
@@ -154,8 +140,8 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    min-height: 120px;
-    padding: $spacing-md $spacing-lg;
+    min-width: 0;
+    padding: $spacing-md;
     border-radius: $radius-lg;
     border: 1px solid var(--border-color);
     background: color-mix(in srgb, var(--bg-secondary) 82%, transparent);
@@ -170,23 +156,22 @@
 
 .tileHeader {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: $spacing-sm;
-    min-height: 40px;
+    min-height: $control-height-sm;
 }
 
 .tileActions {
     display: flex;
     align-items: center;
     gap: $spacing-xs;
-    flex-shrink: 0;
+    flex-wrap: wrap;
 }
 
 .tileAction {
-    flex-shrink: 0;
-    white-space: nowrap;
-    margin: -4px 0 0 0;
+    overflow-wrap: anywhere;
 }
 
 .tileValue {
@@ -235,9 +220,11 @@
 }
 
 .metaLabel {
+    flex: 0 0 auto;
+    max-width: 48%;
     font-size: $font-size-xs;
-    color: var(--text-tertiary);
-    white-space: nowrap;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
 }
 
 .metaValue {
@@ -245,7 +232,7 @@
     color: var(--text-secondary);
     font-family: $font-mono;
     text-align: right;
-    word-break: break-all;
+    overflow-wrap: anywhere;
 }
 
 .sectionDescription {
@@ -379,7 +366,7 @@
 
 .quickLinks {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
     gap: $spacing-md;
 }
 
@@ -494,21 +481,17 @@
     flex-wrap: wrap;
 }
 
-.cacheRefreshHint {
-    font-size: $font-size-xs;
-    opacity: 0.6;
-}
-
-.modelsHintBlock {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-
 .modelsRuntimeMeta {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: $spacing-xs $spacing-md;
+    font-size: $font-size-xs;
+    color: var(--text-secondary);
+
+    > :first-child {
+        font-size: $font-size-sm;
+    }
 }
 
 .catalogMetaFooter {
@@ -552,32 +535,6 @@
 
     &:hover {
         color: var(--primary-color);
-    }
-}
-
-@media (max-width: 768px) {
-    .aboutLogo {
-        width: 92px;
-        height: 92px;
-        border-radius: 22px;
-    }
-
-    .aboutTitle {
-        width: min(100%, 24ch);
-        font-size: clamp($font-size-display-sm, 6.6vw, $font-size-display-lg);
-        font-weight: $font-weight-semibold;
-        line-height: 1.18;
-        letter-spacing: -0.012em;
-    }
-}
-
-@media (max-width: 520px) {
-    .aboutTitle {
-        width: min(100%, 19ch);
-        font-size: clamp($font-size-xl, 7.2vw, $font-size-display-md);
-        font-weight: $font-weight-semibold;
-        line-height: 1.22;
-        letter-spacing: -0.006em;
     }
 }
 

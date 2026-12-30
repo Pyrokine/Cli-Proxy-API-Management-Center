@@ -363,6 +363,7 @@
 
 .confirmList {
     margin: 0;
+    overflow-wrap: anywhere;
     padding-left: $spacing-lg;
     color: var(--text-secondary);
 }
