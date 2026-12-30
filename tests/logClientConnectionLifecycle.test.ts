@@ -101,6 +101,7 @@ function fixture() {
         'setLogDiskSizeError',
         'setTotalLogLines',
         'setLogState',
+        'setLogViewportGeneration',
         'setHistoryEvicted',
         'setLogPage',
         'setExpandedLogId',
@@ -311,6 +312,59 @@ describe('log page connection ownership', () => {
         copying.resolve(true)
         await task
         expect(view.calls.showNotification).not.toHaveBeenCalled()
+    })
+})
+
+describe('log header refresh completion', () => {
+    function reader(activeTab = 'logs') {
+        const view = fixture()
+        const loadLogs = (incremental: boolean) =>
+            view.callback<(poll: boolean) => Promise<string | undefined>>('loadLogs')(incremental)
+        Object.assign(view.scope, { activeTab, loadLogs, loadErrorLogs: view.callback('loadErrorLogs') })
+        return { ...view, loadLogs, refresh: view.callback<() => Promise<void>>('refreshActiveTab') }
+    }
+
+    test('a refresh queued during polling waits for the replacement request and reports its failure', async () => {
+        const view = reader()
+        const pending = deferred<never>()
+        view.calls.fetchLogs
+            .mockImplementationOnce(() => pending.promise)
+            .mockRejectedValueOnce(new Error('read failed'))
+        const poll = view.loadLogs(true)
+        const refresh = view.refresh()
+        expect(view.calls.fetchLogs).toHaveBeenCalledTimes(1)
+        pending.reject(new DOMException('replaced', 'AbortError'))
+        await poll
+        await expect(refresh).rejects.toThrow('read failed')
+        expect(view.scope.setError).toHaveBeenLastCalledWith('read failed')
+        expect(view.calls.fetchLogs).toHaveBeenCalledTimes(2)
+        await view.refresh()
+        expect(view.scope.setError).toHaveBeenLastCalledWith('')
+    })
+
+    test('a cancelled queued refresh releases its waiter without publishing a failure', async () => {
+        const view = reader()
+        view.requests.logs.startClear(3)
+        const refresh = view.refresh()
+        view.requests.logs.invalidate()
+        await expect(refresh).rejects.toMatchObject({ name: 'AbortError' })
+        expect(view.calls.fetchLogs).not.toHaveBeenCalled()
+        expect(view.scope.setError).not.toHaveBeenCalled()
+    })
+
+    test('disk usage and error-log failures reach the header and their own page controls', async () => {
+        const logs = reader()
+        logs.calls.fetchLogSize.mockRejectedValueOnce(new Error('size unavailable'))
+        await expect(logs.refresh()).rejects.toThrow('size unavailable')
+        expect(logs.scope.setLogDiskSizeError).toHaveBeenLastCalledWith('size unavailable')
+        expect(logs.scope.setError).toHaveBeenLastCalledWith('')
+        const errors = reader('errors')
+        errors.calls.fetchErrorLogs.mockRejectedValueOnce(new Error('unavailable'))
+        await expect(errors.refresh()).rejects.toThrow('logs.error_logs_load_error: unavailable')
+        expect(errors.scope.setErrorLogsError).toHaveBeenLastCalledWith('logs.error_logs_load_error: unavailable')
+        expect(errors.calls.fetchLogs).not.toHaveBeenCalled()
+        await errors.refresh()
+        expect(errors.scope.setErrorLogsError).toHaveBeenLastCalledWith('')
     })
 })
 

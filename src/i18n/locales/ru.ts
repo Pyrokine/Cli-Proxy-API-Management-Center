@@ -2183,14 +2183,12 @@ export default {
         trace_route_invalid: 'Решение маршрутизации в журнале имеет неверный формат',
         trace_route_unavailable: 'Журнал запроса недоступен',
         trace_route_selected_only_notice:
-            'Запрос распределён службой Home. Локальный журнал содержит только выбранного кандидата, без ' +
-            'полного набора кандидатов Home.',
+            'Запрос направлен через Home. В локальном журнале указан только кандидат, выбранный при этой попытке, без полного списка.',
         trace_route_log_truncated_ready:
             'Предпросмотр журнала обрезан. Решение ниже прочитано из доступной части трассировки.',
         trace_route_candidates_truncated_notice: 'Кандидаты, пропущенные из-за лимита трассировки: {{count}}',
         trace_route_events_omitted_notice: 'События, пропущенные из-за лимита трассировки одного запроса: {{count}}',
-        trace_route_invalid_lines_notice:
-            'Некорректные строки трассировки перед последним корректным решением: {{count}}',
+        trace_route_invalid_lines_notice: 'Строк трассировки с ошибками: {{count}}',
         trace_route_strategy: 'Стратегия',
         trace_route_request_log_state: 'Состояние журнала запроса',
         trace_route_attempt: 'Номер попытки',
@@ -2206,7 +2204,7 @@ export default {
         trace_route_scope_unknown: 'Охват не записан',
         trace_route_truncated_candidates: 'Пропущено кандидатов',
         trace_route_omitted_events: 'Пропущено событий трассировки',
-        trace_route_selected: 'Выбранный кандидат',
+        trace_route_selected: 'Итоговый выбор',
         trace_route_no_selected: 'Кандидат не выбран',
         trace_route_none: 'Нет',
         trace_route_candidates: 'Кандидаты',
@@ -2309,6 +2307,12 @@ export default {
         trace_request_id_matched: 'Точное совпадение ID запроса',
         trace_nearby_model: 'Возможное совпадение · модель и время',
         trace_nearby_time: 'Возможное совпадение · только время',
+        refresh_interval_required: 'Выберите интервал, чтобы включить автообновление',
+        trace_route_invalid_latest:
+            'Последнее решение о маршрутизации имеет неверный формат. Итоговый выбор неизвестен.',
+        trace_route_selection_failed: 'При последней попытке не удалось выбрать доступный маршрут',
+        trace_route_attempt_selected: 'Кандидат, выбранный при попытке № {{attempt}}',
+        trace_route_step_selected: 'Кандидат, выбранный при этой попытке',
     },
     config_management: {
         oauth_alias_source_scope: 'Здесь можно редактировать только раздел oauth-model-alias.',

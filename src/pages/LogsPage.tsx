@@ -63,7 +63,12 @@ import {
     type PersistedLogFilters,
     STATUS_GROUPS,
 } from './hooks/logTypes'
-import type { RouteDecisionCooldown, RouteDecisionQuotaStatus, RouteStep } from './hooks/routeDecisionTrace'
+import type {
+    RouteDecisionCooldown,
+    RouteDecisionQuotaStatus,
+    RouteDecisionSnapshot,
+    RouteStep,
+} from './hooks/routeDecisionTrace'
 import { matchesLogFilters, searchLogLines, useLogFilters } from './hooks/useLogFilters'
 import { isTraceableRequestPath, useTraceResolver } from './hooks/useTraceResolver'
 import styles from './LogsPage.module.scss'
@@ -337,6 +342,29 @@ export function LogsPage() {
     const [selectedStep, setSelectedStep] = useState<RouteStep | null>(null)
     const chosenStep = selectedStep && routeDecisionTrace.steps.includes(selectedStep) ? selectedStep : null
     const routeDecision = chosenStep?.decision ?? routeDecisionTrace.decision
+    const renderRouteSelection = ({ selected }: RouteDecisionSnapshot, attempt?: number | null) => (
+        <div className={`${styles.traceInfoItem} ${styles.traceInfoItemWide}`}>
+            <span className={styles.traceInfoLabel}>
+                {attempt === undefined
+                    ? t('logs.trace_route_selected')
+                    : attempt === null
+                      ? t('logs.trace_route_step_selected')
+                      : t('logs.trace_route_attempt_selected', { attempt })}
+            </span>
+            <span className={styles.traceInfoValue}>
+                {selected
+                    ? [
+                          selected.provider,
+                          selected.targetModel || selected.model,
+                          selected.authIndex,
+                          selected.matchedRule,
+                      ]
+                          .filter(Boolean)
+                          .join(' · ')
+                    : t('logs.trace_route_no_selected')}
+            </span>
+        </div>
+    )
     const routeBackendNotProvidedLabel = t('logs.trace_route_backend_not_provided')
     const routeRequestLogStateLabel = useMemo(() => {
         switch (routeDecisionTrace.requestLogState) {
@@ -366,8 +394,11 @@ export function LogsPage() {
         if (status === 'lifecycle') {
             return routeRequestLogStateLabel
         }
+        if (status === 'invalid' && routeDecisionTrace.steps.some(step => step.decision)) {
+            return t('logs.trace_route_invalid_latest')
+        }
         return t(`logs.trace_route_${status}`)
-    }, [routeDecisionTrace.status, routeRequestLogStateLabel, t])
+    }, [routeDecisionTrace.status, routeDecisionTrace.steps, routeRequestLogStateLabel, t])
     let routeCandidateScopeLabel = ''
     if (routeDecision) {
         switch (routeDecision.candidateScope) {
@@ -488,17 +519,20 @@ export function LogsPage() {
             if (requests.diskSize.isCurrent(request, apiClient.getAuthGeneration())) {
                 setLogDiskSize({ totalBytes: size.total_bytes, fileCount: size.file_count })
                 setLogDiskSizeError('')
+                return ''
             }
         } catch (err: unknown) {
             if (requests.diskSize.isCurrent(request, apiClient.getAuthGeneration())) {
-                setLogDiskSizeError(redactSensitiveText(getErrorMessage(err) || t('common.unknown_error')))
+                const message = redactSensitiveText(getErrorMessage(err) || t('common.unknown_error'))
+                setLogDiskSizeError(message)
+                return message
             }
         } finally {
             requests.diskSize.finish(request)
         }
     }
 
-    const loadLogs = async (incremental = false) => {
+    const loadLogs = async (incremental = false): Promise<string | undefined> => {
         if (!isCurrentConnection()) {
             return
         }
@@ -509,14 +543,15 @@ export function LogsPage() {
 
         const request = requests.logs.startRead(incremental, authGeneration)
         if (request === null) {
-            return
+            return incremental ? undefined : requests.logs.waitForReload()
         }
         const requestIsCurrent = () => requests.logs.isCurrent(request, apiClient.getAuthGeneration())
 
         if (!incremental) {
             setLoading(true)
-            void loadLogDiskSize()
         }
+        const diskRead = incremental ? '' : loadLogDiskSize()
+        let failure: string | undefined
 
         try {
             for (let page = 0; page < MAX_LOG_PAGES_PER_READ; ++page) {
@@ -599,12 +634,14 @@ export function LogsPage() {
                 }
             }
         } catch (err: unknown) {
-            if (requestIsCurrent()) {
-                setCatchingUp(false)
-                setError(getErrorMessage(err) || t('logs.load_error'))
-                nextReadAtRef.current = Date.now() + retryDelayRef.current
-                retryDelayRef.current = Math.min(retryDelayRef.current * 2, MAX_RETRY_MS)
+            if (!requestIsCurrent()) {
+                return
             }
+            setCatchingUp(false)
+            failure = redactSensitiveText(getErrorMessage(err) || t('logs.load_error'))
+            setError(failure)
+            nextReadAtRef.current = Date.now() + retryDelayRef.current
+            retryDelayRef.current = Math.min(retryDelayRef.current * 2, MAX_RETRY_MS)
         } finally {
             const result = requests.logs.finish(request, apiClient.getAuthGeneration())
             if (result.finished) {
@@ -612,13 +649,23 @@ export function LogsPage() {
                     setLoading(false)
                 }
                 if (result.reload) {
-                    void loadLogs(false)
+                    requests.logs.resolveReload(loadLogs(false))
                 }
             }
         }
+        const diskFailure = await diskRead
+        return isCurrentConnection() ? failure || diskFailure : undefined
     }
 
-    const refreshActiveTab = () => (activeTab === 'errors' ? loadErrorLogs() : loadLogs(false))
+    const refreshActiveTab = async () => {
+        const failure = await (activeTab === 'errors' ? loadErrorLogs() : loadLogs(false))
+        if (failure === undefined) {
+            throw new DOMException('Log refresh cancelled', 'AbortError')
+        }
+        if (failure) {
+            throw new Error(failure)
+        }
+    }
     useHeaderRefresh(pageLayerStatus === 'current' ? refreshActiveTab : null)
 
     const clearLogs = async () => {
@@ -688,7 +735,7 @@ export function LogsPage() {
                     if (result.finished) {
                         setClearingLogs(false)
                         if (result.reload) {
-                            void loadLogs(false)
+                            requests.logs.resolveReload(loadLogs(false))
                         }
                     }
                 }
@@ -723,14 +770,15 @@ export function LogsPage() {
                 return
             }
             setErrorLogs(res.files)
+            return ''
         } catch (err: unknown) {
             if (!requests.errors.isCurrent(request, apiClient.getAuthGeneration())) {
                 return
             }
-            const message = getErrorMessage(err)
-            setErrorLogsError(
-                message ? `${t('logs.error_logs_load_error')}: ${message}` : t('logs.error_logs_load_error')
-            )
+            const message = redactSensitiveText(getErrorMessage(err))
+            const failure = message ? `${t('logs.error_logs_load_error')}: ${message}` : t('logs.error_logs_load_error')
+            setErrorLogsError(failure)
+            return failure
         } finally {
             if (requests.errors.isCurrent(request, apiClient.getAuthGeneration())) {
                 requests.errors.finish(request)
@@ -1143,7 +1191,11 @@ export function LogsPage() {
     }, [logPage, logPageSize, logScrollerRef, logState.bufferStart, reversedParsedLines, showRawLogs, wrapLogs])
 
     const logSheetContent = totalFilteredLines > 0 ? 'ready' : 'empty'
-    const logSheetStatus: DataStatusValue = loading ? 'loading' : logSheetContent
+    const logSheetStatus: DataStatusValue = loading
+        ? 'loading'
+        : error && !logState.buffer.length
+          ? 'error'
+          : logSheetContent
     const logSheetEmptyText = logState.buffer.length > 0 ? t('logs.search_empty_title') : t('logs.empty_title')
     const logSheetEmptyHint = logState.buffer.length > 0 ? t('logs.search_empty_desc') : t('logs.empty_desc')
     const logColumns = useMemo<SheetColumn<ParsedLogLine & { id: number }>[]>(
@@ -1550,11 +1602,11 @@ export function LogsPage() {
     }, [activeTab, logPanelFullscreen, pageLayerStatus])
 
     const readStatus = () => {
-        if (error) {
-            return t('logs.read_failed')
-        }
         if (loading) {
             return t('logs.loading')
+        }
+        if (error) {
+            return t('logs.read_failed')
         }
         if (catchingUp) {
             return t(autoRefresh ? 'logs.catching_up' : 'logs.more_logs')
@@ -1591,18 +1643,22 @@ export function LogsPage() {
                                 : 'logs.request_log_disabled_guide'
                         )}
                     </p>
+                    {activeTab === 'logs' && (
+                        <Button variant="ghost" size="xs" onClick={() => handleTabChange('errors')}>
+                            {t('logs.error_logs_modal_title')}
+                        </Button>
+                    )}
                 </details>
-                {activeTab === 'logs' && (
-                    <Button variant="ghost" size="xs" onClick={() => handleTabChange('errors')}>
-                        {t('logs.error_logs_modal_title')}
-                    </Button>
-                )}
             </div>
 
             <div className={styles.content}>
                 {activeTab === 'logs' && (
                     <Card className={`${styles.logCard} ${logPanelFullscreen ? styles.logCardFullscreen : ''}`}>
-                        {error && <div className="error-box">{error}</div>}
+                        {error && !loading && logState.buffer.length > 0 && (
+                            <div className="error-box" role="alert">
+                                {error} · {t('usage_stats.previous_results_shown')}
+                            </div>
+                        )}
 
                         <div className={styles.filters}>
                             <div className={styles.searchWrapper}>
@@ -1825,7 +1881,10 @@ export function LogsPage() {
                                         <ToggleSwitch
                                             checked={autoRefresh}
                                             onChange={setAutoRefreshOverride}
-                                            disabled={disableControls}
+                                            disabled={disableControls || refreshInterval <= 0}
+                                            ariaDescribedBy={
+                                                refreshInterval <= 0 ? 'logs-interval-required' : undefined
+                                            }
                                             label={
                                                 <span className={styles.switchLabel}>
                                                     <IconTimer size={TOOLBAR_ICON_SIZE} />
@@ -1841,6 +1900,11 @@ export function LogsPage() {
                                             className={styles.intervalSelect}
                                             ariaLabel={t('logs.refresh_interval')}
                                         />
+                                        {refreshInterval <= 0 && (
+                                            <span id="logs-interval-required" className={styles.logReadStatus}>
+                                                {t('logs.refresh_interval_required')}
+                                            </span>
+                                        )}
                                     </div>
                                 </div>
                                 <div className={styles.toolbarSecondary}>
@@ -1871,28 +1935,20 @@ export function LogsPage() {
                                             {t('logs.download_button')}
                                         </span>
                                     </Button>
-                                    <Button
-                                        type="button"
-                                        variant="secondary"
-                                        size="sm"
-                                        onClick={() => setLogPanelFullscreen(prev => !prev)}
-                                        className={styles.actionButton}
-                                        aria-pressed={logPanelFullscreen}
-                                        title={
-                                            logPanelFullscreen ? t('logs.fullscreen_exit') : t('logs.fullscreen_enter')
-                                        }
-                                    >
-                                        <span className={styles.buttonContent}>
-                                            {logPanelFullscreen ? (
-                                                <IconMinimize2 size={TOOLBAR_ICON_SIZE} />
-                                            ) : (
+                                    {!logPanelFullscreen && (
+                                        <Button
+                                            type="button"
+                                            variant="secondary"
+                                            size="sm"
+                                            onClick={() => setLogPanelFullscreen(true)}
+                                            className={styles.actionButton}
+                                        >
+                                            <span className={styles.buttonContent}>
                                                 <IconMaximize2 size={TOOLBAR_ICON_SIZE} />
-                                            )}
-                                            {logPanelFullscreen
-                                                ? t('logs.fullscreen_exit')
-                                                : t('logs.fullscreen_enter')}
-                                        </span>
-                                    </Button>
+                                                {t('logs.fullscreen_enter')}
+                                            </span>
+                                        </Button>
+                                    )}
                                     <Button
                                         variant="danger"
                                         size="sm"
@@ -1972,6 +2028,21 @@ export function LogsPage() {
                         </div>
 
                         <>
+                            {logPanelFullscreen && (
+                                <div className={styles.fullscreenExitBar}>
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() => setLogPanelFullscreen(false)}
+                                    >
+                                        <span className={styles.buttonContent}>
+                                            <IconMinimize2 size={TOOLBAR_ICON_SIZE} />
+                                            {t('logs.fullscreen_exit')}
+                                        </span>
+                                    </Button>
+                                </div>
+                            )}
                             <div
                                 ref={logScrollerRef}
                                 className={`${styles.logPanel} ${
@@ -1985,21 +2056,6 @@ export function LogsPage() {
                                 aria-label={t('logs.log_content')}
                                 aria-busy={loading}
                             >
-                                {logPanelFullscreen && (
-                                    <div className={styles.fullscreenExitBar}>
-                                        <Button
-                                            type="button"
-                                            variant="secondary"
-                                            size="sm"
-                                            onClick={() => setLogPanelFullscreen(false)}
-                                        >
-                                            <span className={styles.buttonContent}>
-                                                <IconMinimize2 size={TOOLBAR_ICON_SIZE} />
-                                                {t('logs.fullscreen_exit')}
-                                            </span>
-                                        </Button>
-                                    </div>
-                                )}
                                 {removedCount > 0 && (
                                     <div className={styles.loadMoreBanner}>
                                         <div className={styles.loadMoreStats}>
@@ -2034,6 +2090,12 @@ export function LogsPage() {
                                         columns={logColumns}
                                         rowKey={line => String(line.id)}
                                         status={logSheetStatus}
+                                        errorMessage={error}
+                                        onRetry={
+                                            logSheetStatus === 'error' && !refreshDisabled
+                                                ? () => loadLogs(false)
+                                                : undefined
+                                        }
                                         emptyText={logSheetEmptyText}
                                         emptyHint={logSheetEmptyHint}
                                         loadingText={t('logs.loading')}
@@ -2116,6 +2178,7 @@ export function LogsPage() {
                                             : 'empty'
                                 }
                                 errorMessage={errorLogsError}
+                                onRetry={errorLogsError && !disableControls ? loadErrorLogs : undefined}
                                 emptyText={t('logs.error_logs_empty')}
                                 loadingText={t('common.loading')}
                                 scrollClassName={styles.errorPanel}
@@ -2220,6 +2283,28 @@ export function LogsPage() {
                         <div className={styles.traceCandidatesHeader}>
                             <h3 className={styles.traceSectionTitle}>{t('logs.trace_route_decision_title')}</h3>
                         </div>
+                        {!routeDecisionTrace.decision && routeDecisionTrace.status !== 'idle' && (
+                            <div className={styles.traceNotice} role="status">
+                                {routeDecisionTrace.attempt &&
+                                    `${t('logs.trace_route_attempt')} ${routeDecisionTrace.attempt} · `}
+                                <span>{routeDecisionStatusLabel}</span>
+                                {routeRequestLogStateLabel &&
+                                    routeRequestLogStateLabel !== routeDecisionStatusLabel && (
+                                        <span> · {routeRequestLogStateLabel}</span>
+                                    )}
+                                {routeDecisionTrace.message && (
+                                    <span> · {redactSensitiveText(routeDecisionTrace.message)}</span>
+                                )}
+                            </div>
+                        )}
+                        {routeDecisionTrace.decision && renderRouteSelection(routeDecisionTrace.decision)}
+                        {routeDecisionTrace.invalidLines > 0 && (
+                            <div className={styles.traceNotice}>
+                                {t('logs.trace_route_invalid_lines_notice', {
+                                    count: routeDecisionTrace.invalidLines,
+                                })}
+                            </div>
+                        )}
                         {routeDecisionTrace.steps.length > 0 && (
                             <ol className={styles.routeSteps}>
                                 {routeDecisionTrace.steps.map((step, index) => {
@@ -2249,7 +2334,7 @@ export function LogsPage() {
                                                 <button
                                                     type="button"
                                                     aria-pressed={routeDecision === step.decision}
-                                                    onClick={() => setSelectedStep(step)}
+                                                    onClick={() => setSelectedStep(chosenStep === step ? null : step)}
                                                 >
                                                     {label}
                                                 </button>
@@ -2284,13 +2369,6 @@ export function LogsPage() {
                                     <div className={styles.traceNotice}>
                                         {t('logs.trace_route_events_omitted_notice', {
                                             count: routeDecisionTrace.omittedEvents,
-                                        })}
-                                    </div>
-                                )}
-                                {routeDecisionTrace.invalidLines > 0 && (
-                                    <div className={styles.traceNotice}>
-                                        {t('logs.trace_route_invalid_lines_notice', {
-                                            count: routeDecisionTrace.invalidLines,
                                         })}
                                     </div>
                                 )}
@@ -2372,22 +2450,9 @@ export function LogsPage() {
                                             {formatNumber(routeDecisionTrace.omittedEvents, i18n.language)}
                                         </span>
                                     </div>
-                                    <div className={`${styles.traceInfoItem} ${styles.traceInfoItemWide}`}>
-                                        <span className={styles.traceInfoLabel}>{t('logs.trace_route_selected')}</span>
-                                        <span className={styles.traceInfoValue}>
-                                            {routeDecision.selected
-                                                ? [
-                                                      routeDecision.selected.provider,
-                                                      routeDecision.selected.targetModel ||
-                                                          routeDecision.selected.model,
-                                                      routeDecision.selected.authIndex,
-                                                      routeDecision.selected.matchedRule,
-                                                  ]
-                                                      .filter(Boolean)
-                                                      .join(' · ')
-                                                : t('logs.trace_route_no_selected')}
-                                        </span>
-                                    </div>
+                                    {chosenStep?.decision &&
+                                        chosenStep.decision !== routeDecisionTrace.decision &&
+                                        renderRouteSelection(chosenStep.decision, chosenStep.attempt)}
                                 </div>
 
                                 <h4 className={styles.traceSectionTitle}>{t('logs.trace_route_candidates')}</h4>
@@ -2592,19 +2657,6 @@ export function LogsPage() {
                                 </div>
                             </>
                         )}
-                        {!routeDecision && routeDecisionTrace.status !== 'idle' && (
-                            <div className={styles.traceNotice}>
-                                <span>{routeDecisionStatusLabel}</span>
-                                {routeRequestLogStateLabel &&
-                                    routeRequestLogStateLabel !== routeDecisionStatusLabel && (
-                                        <span> · {routeRequestLogStateLabel}</span>
-                                    )}
-                                {routeDecisionTrace.message && (
-                                    <span> · {redactSensitiveText(routeDecisionTrace.message)}</span>
-                                )}
-                            </div>
-                        )}
-
                         <div className={styles.traceCandidatesHeader}>
                             <h3 className={styles.traceSectionTitle}>{t('logs.trace_candidates_title')}</h3>
                             <Button

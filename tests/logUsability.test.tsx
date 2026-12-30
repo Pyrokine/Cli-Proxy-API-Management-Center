@@ -1,9 +1,11 @@
 import { Sheet, type SheetColumn } from '@/components/common/Sheet'
 import { Button } from '@/components/ui/Button'
 import { IconChevronDown, IconChevronUp, IconCopy } from '@/components/ui/icons'
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import '@/i18n'
 import { parseLogLine } from '@/pages/hooks/logParsing'
 import type { ParsedLogLine } from '@/pages/hooks/logTypes'
+import { parseRouteDecisionTrace, type RouteStep } from '@/pages/hooks/routeDecisionTrace'
 import { isTraceableRequestPath } from '@/pages/hooks/useTraceResolver'
 import type { ErrorLogFile } from '@/services/api/logs'
 import { formatFileSize, formatLogTimestamp, formatUnixTimestamp } from '@/utils/format'
@@ -260,6 +262,142 @@ describe('log row summaries and complete details', () => {
         expect(scrollTo).toHaveBeenCalledWith({ top: 350 })
         expect(pendingViewportRestoreRef.current).toBeNull()
     })
+})
+
+test('failed first read offers retry instead of an empty log guide; cached rows stay available', () => {
+    const loadLogs = mock()
+    const state = (error: string, entries = 0, loading = false) =>
+        sourceInitializer<string>(file, 'logSheetStatus', {
+            loading,
+            error,
+            logState: { buffer: { length: entries } },
+            logSheetContent: entries ? 'ready' : 'empty',
+        })
+    expect(state('read failed', 0, true)).toBe('loading')
+    expect(state('', 0)).toBe('empty')
+    expect(state('read failed', 1)).toBe('ready')
+    const sheet = sourceExpression<ReactElement<{ onRetry: () => void }>>(
+        file,
+        (node, tree) =>
+            ts.isJsxSelfClosingElement(node) &&
+            node.tagName.getText(tree) === 'Sheet' &&
+            node.getText(tree).includes('columns={logColumns}'),
+        {
+            React,
+            Sheet,
+            styles,
+            t,
+            loadLogs,
+            refreshDisabled: false,
+            logSheetStatus: state('read failed'),
+            error: 'read failed',
+            logSheetEmptyText: 'logs.empty_title',
+            logSheetEmptyHint: 'logs.empty_desc',
+            sheetRows: [],
+            logColumns: [],
+            renderLogRow: noop,
+        }
+    )
+    const html = renderToStaticMarkup(sheet)
+    expect(html).toContain('role="alert"')
+    expect(html).toContain('read failed')
+    expect(html).not.toContain('logs.empty_')
+    sheet.props.onRetry()
+    expect(loadLogs).toHaveBeenCalledWith(false)
+})
+
+test('zero interval explains how to enable automatic refresh and keeps the interval selector active', () => {
+    const control = (refreshInterval: number) =>
+        sourceExpression<ReactElement>(
+            file,
+            (node, tree) =>
+                ts.isJsxElement(node) && node.openingElement.getText(tree).includes('styles.autoRefreshControlGroup'),
+            {
+                React,
+                styles,
+                t,
+                ToggleSwitch,
+                IconTimer: () => null,
+                Select: () => null,
+                TOOLBAR_ICON_SIZE: 16,
+                autoRefresh: false,
+                disableControls: false,
+                setAutoRefreshOverride: noop,
+                refreshIntervalOptions: [],
+                refreshInterval,
+            }
+        )
+    const zero = renderToStaticMarkup(control(0))
+    expect(zero).toContain('disabled=""')
+    expect(zero).toContain('aria-describedby="logs-interval-required"')
+    expect(zero).toContain('logs.refresh_interval_required')
+    const active = renderToStaticMarkup(control(3000))
+    expect(active).not.toContain('disabled=""')
+    expect(active).not.toContain('logs.refresh_interval_required')
+})
+
+test('opening a previous route keeps the latest result or error separate from the selected attempt', () => {
+    const decision = (attempt: number, provider: string) => ({
+        action: 'route.decision',
+        attempt,
+        decision: { strategy: 'fixture', candidates: [], selected: { provider, auth_index: provider } },
+    })
+    const invalid = { action: 'route.decision', attempt: 2, decision: {} }
+    for (const latest of [invalid, decision(2, 'latest')]) {
+        const routeDecisionTrace = parseRouteDecisionTrace(
+            ['=== ROUTE TRACE ===', JSON.stringify(decision(1, 'first')), JSON.stringify(latest)].join('\n'),
+            false
+        )
+        const scope = {
+            React,
+            styles,
+            routeDecisionTrace,
+            routeRequestLogStateLabel: '',
+            t: (key: string, options?: { attempt: number }) => (options ? `${key} ${options.attempt}` : key),
+        }
+        let choice: RouteStep | null = null
+        const steps = sourceExpression<ReactElement>(
+            file,
+            (node, tree) => ts.isJsxElement(node) && node.openingElement.getText(tree).includes('styles.routeSteps'),
+            {
+                ...scope,
+                routeDecision: routeDecisionTrace.decision,
+                chosenStep: null,
+                setSelectedStep: (step: RouteStep) => {
+                    choice = step
+                },
+            }
+        )
+        const button = elements(steps).find(node => node.type === 'button')!
+        ;(button.props.onClick as () => void)()
+        const chosenStep = sourceInitializer(file, 'chosenStep', { ...scope, selectedStep: choice })
+        const context = {
+            ...scope,
+            chosenStep,
+            routeDecisionStatusLabel: sourceCallback<() => string>(file, 'routeDecisionStatusLabel', scope)(),
+            renderRouteSelection: sourceInitializer(file, 'renderRouteSelection', scope),
+        }
+        const section = (condition: string) =>
+            renderToStaticMarkup(
+                sourceExpression<ReactNode>(
+                    file,
+                    (node, tree) =>
+                        ts.isBinaryExpression(node) &&
+                        node.left.getText(tree).startsWith(condition) &&
+                        node.right
+                            .getText(tree)
+                            .includes(condition.startsWith('!') ? 'role="status"' : 'renderRouteSelection('),
+                    context
+                )
+            )
+        const result = section('!routeDecisionTrace.decision') + section('routeDecisionTrace.decision')
+        expect(result).toContain(latest === invalid ? 'logs.trace_route_invalid_latest' : 'latest')
+        expect(result).not.toContain('first')
+        const history = section('chosenStep?.decision')
+        expect(history).toContain('logs.trace_route_attempt_selected 1')
+        expect(history).toContain('first')
+        expect(history).not.toContain('logs.trace_route_selected')
+    }
 })
 
 describe('compact error request logs', () => {

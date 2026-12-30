@@ -164,7 +164,7 @@
 
 .searchWrapper {
     flex: 1;
-    min-width: 220px;
+    min-width: min(100%, 220px);
     max-width: 420px;
 }
 
@@ -247,7 +247,7 @@
         $font-weight-normal
     );
     gap: 4px;
-    max-width: 280px;
+    max-width: min(100%, 280px);
     overflow: hidden;
     cursor: pointer;
     text-overflow: ellipsis;
@@ -301,6 +301,24 @@
     .filterChipGroup {
         flex-direction: column;
         gap: 6px;
+    }
+
+    .filterChipList,
+    .structuredFilters,
+    .toolbarPrimary,
+    .toolbarSecondary {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .toolbarSecondary {
+        justify-content: flex-start;
+    }
+
+    .autoRefreshControlGroup,
+    .switchLabel {
+        min-width: 0;
+        overflow-wrap: anywhere;
     }
 
     .filterChipLabel {
@@ -392,7 +410,6 @@
     resize: vertical;
     position: relative;
     -webkit-overflow-scrolling: touch;
-    touch-action: pan-y;
     overscroll-behavior: contain;
 
     @media (width > $breakpoint-mobile) {
@@ -454,10 +471,8 @@
     z-index: 3;
     display: flex;
     justify-content: flex-end;
-    padding: 8px;
-    border-bottom: 1px solid var(--border-color);
-    background: color-mix(in srgb, var(--bg-primary) 94%, transparent);
-    backdrop-filter: blur(8px);
+    padding-bottom: $spacing-xs;
+    background: var(--bg-primary);
 }
 
 .errorLogsHint {
@@ -954,6 +969,7 @@
 }
 
 .traceNotice {
+    overflow-wrap: anywhere;
     padding: 8px 10px;
     border-radius: $radius-md;
     border: 1px solid var(--warning-border);

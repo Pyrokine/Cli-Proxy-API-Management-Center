@@ -14,6 +14,7 @@ type RouteDecisionTraceStatus =
     | 'not_recorded'
     | 'truncated'
     | 'invalid'
+    | 'selection_failed'
     | 'unavailable'
 
 export type RouteDecisionCooldown = Readonly<{
@@ -334,7 +335,7 @@ export function parseRouteDecisionTrace(content: string, requestLogTruncated: bo
     let attempt: number | null = null
     let omittedEvents = 0
     let invalidLines = 0
-    let lastRouteDecisionInvalid = false
+    let decisionFailure: 'invalid' | 'selection_failed' | undefined
     for (const rawLine of lines) {
         const line = rawLine.trim()
         if (!line) {
@@ -364,14 +365,15 @@ export function parseRouteDecisionTrace(content: string, requestLogTruncated: bo
                 ? 0
                 : nonNegativeInteger(record.http_status)
         const snapshot = action === 'route.decision' ? parseDecision(record.decision) : null
-        if (action === 'route.decision') {
+        if (action === 'route.decision' || action === 'route.selection_failed') {
             decision = snapshot
-            lastRouteDecisionInvalid = snapshot === null
-            attempt = snapshot ? ordinal : null
-            if (lastRouteDecisionInvalid) {
+            attempt = ordinal
+            if (action === 'route.decision' && !snapshot) {
+                decisionFailure = 'invalid'
                 ++invalidLines
                 continue
             }
+            decisionFailure = snapshot ? undefined : 'selection_failed'
         }
         const selected = snapshot?.selected
         const selectedModel = selected?.targetModel || selected?.model
@@ -388,12 +390,12 @@ export function parseRouteDecisionTrace(content: string, requestLogTruncated: bo
         })
     }
 
-    const trace = { steps, invalidLines, omittedEvents, requestLogTruncated }
-    if (lastRouteDecisionInvalid) {
-        return createRouteDecisionTraceState('invalid', trace)
+    const trace = { steps, invalidLines, omittedEvents, requestLogTruncated, attempt }
+    if (decisionFailure) {
+        return createRouteDecisionTraceState(decisionFailure, trace)
     }
     if (decision) {
-        return createRouteDecisionTraceState('ready', { ...trace, decision, attempt })
+        return createRouteDecisionTraceState('ready', { ...trace, decision })
     }
     if (requestLogTruncated || omittedEvents > 0) {
         return createRouteDecisionTraceState('truncated', trace)

@@ -55,6 +55,12 @@ export function createLogRequestQueue() {
     let generation = 0
     let active: { request: LogRequest; clearing: boolean } | null = null
     let pendingFullReload = false
+    const reloadWaiters: Array<(read?: Promise<string | undefined>) => void> = []
+    const resolveReload = (read?: Promise<string | undefined>) => {
+        for (const resolve of reloadWaiters.splice(0)) {
+            resolve(read)
+        }
+    }
 
     const createRequest = (authGeneration: number): LogRequest => {
         ++generation
@@ -66,10 +72,13 @@ export function createLogRequestQueue() {
         active?.request.controller.abort()
         active = null
         pendingFullReload = false
+        resolveReload()
     }
 
     return {
         invalidate,
+        resolveReload,
+        waitForReload: () => new Promise<string | undefined>(resolve => reloadWaiters.push(resolve)),
         startRead(incremental: boolean, authGeneration: number): LogRequest | null {
             if (active) {
                 if (!incremental) {
@@ -105,6 +114,9 @@ export function createLogRequestQueue() {
             const shouldReload = pendingFullReload || reload
             pendingFullReload = false
             const finished = request.authGeneration === authGeneration
+            if (!finished) {
+                resolveReload()
+            }
             return { finished, reload: finished && shouldReload }
         },
     }

@@ -2140,15 +2140,13 @@ export default {
         trace_route_invalid: 'The route decision in the request log is invalid',
         trace_route_unavailable: 'The request log is unavailable',
         trace_route_selected_only_notice:
-            'This request was dispatched by Home. The local log contains only the selected candidate, not ' +
-            "Home's full candidate set.",
+            'Home routed this request. The local log records only the candidate chosen for this attempt, not the full list.',
         trace_route_log_truncated_ready:
             'The request-log preview is truncated. The route decision below was parsed from the available ' +
             'trace section.',
         trace_route_candidates_truncated_notice: 'Omitted candidates due to the route-trace limit: {{count}}',
         trace_route_events_omitted_notice: 'Omitted route events due to the per-request trace limit: {{count}}',
-        trace_route_invalid_lines_notice:
-            'Malformed route-trace lines ignored before the latest valid decision: {{count}}',
+        trace_route_invalid_lines_notice: 'Invalid trace lines: {{count}}',
         trace_route_strategy: 'Strategy',
         trace_route_request_log_state: 'Request Log State',
         trace_route_attempt: 'Attempt Sequence',
@@ -2164,7 +2162,7 @@ export default {
         trace_route_scope_unknown: 'Scope not recorded',
         trace_route_truncated_candidates: 'Omitted Candidates',
         trace_route_omitted_events: 'Omitted Trace Events',
-        trace_route_selected: 'Selected Candidate',
+        trace_route_selected: 'Final selection',
         trace_route_no_selected: 'No candidate selected',
         trace_route_none: 'None',
         trace_route_candidates: 'Candidates',
@@ -2264,6 +2262,11 @@ export default {
         trace_request_id_matched: 'Exact request ID',
         trace_nearby_model: 'Candidate · model and time',
         trace_nearby_time: 'Candidate · time only',
+        refresh_interval_required: 'Choose an interval before turning on auto-refresh',
+        trace_route_invalid_latest: 'The last routing decision is invalid. The final selection is unknown.',
+        trace_route_selection_failed: 'The last routing attempt found no available route',
+        trace_route_attempt_selected: 'Candidate selected on attempt {{attempt}}',
+        trace_route_step_selected: 'Candidate selected on this attempt',
     },
     config_management: {
         oauth_alias_source_scope: 'This editor accepts the oauth-model-alias section only.',

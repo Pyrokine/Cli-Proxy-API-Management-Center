@@ -158,6 +158,20 @@ describe('route decision trace parser', () => {
         expect(state).toMatchObject({ status: 'invalid', decision: null, invalidLines: 1 })
     })
 
+    test('a failed selection supersedes earlier decisions until another decision is recorded', () => {
+        const earlier = { ...routeDecisionEvent(), attempt: 1 }
+        const failure = { action: 'route.selection_failed', attempt: 2, http_status: 503 }
+        const failed = parseRouteDecisionTrace(requestLog(earlier, failure), false)
+        expect(failed).toMatchObject({ status: 'selection_failed', attempt: 2, decision: null, invalidLines: 0 })
+        expect(failed.steps[0].decision?.selected?.authIndex).toBe(earlier.decision.selected.auth_index)
+        expect(failed.steps[1].status).toBe(503)
+        const retry = { ...routeDecisionEvent(), attempt: 3 }
+        expect(parseRouteDecisionTrace(requestLog(earlier, failure, retry), false)).toMatchObject({
+            status: 'ready',
+            attempt: 3,
+        })
+    })
+
     test('reports malformed non-decision lines beside a valid latest snapshot', () => {
         const state = parseRouteDecisionTrace(
             ['=== ROUTE TRACE ===', 'not-json', JSON.stringify(routeDecisionEvent())].join('\n'),
