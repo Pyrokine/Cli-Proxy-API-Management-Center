@@ -217,6 +217,7 @@ test('reviewed writes carry revisions, skip automatic repricing and read back re
 
 test('batch selection includes collapsed matches and updates only changed rows', async () => {
     const leaves = Array.from({ length: 65 }, (_, i) => ({
+        id: `m-${i}`,
         row: {
             model: `m-${i}`,
             id: `${i}`,
@@ -227,11 +228,20 @@ test('batch selection includes collapsed matches and updates only changed rows',
             excludedCredentials: 0,
         },
     }))
-    const picked = sourceCallback<() => string[]>(page, 'filteredNames', {
-        filteredTreeTableRows: [{ key: 'closed', children: leaves }],
+    const filteredModels = sourceCallback<() => typeof leaves>(page, 'filteredModels', {
+        treeTableRows: [{ key: 'closed', children: leaves }],
+        searchValue: '',
+        unpricedOnly: false,
+        filterTreeTableRows: sourceCallback(page, 'filterTreeTableRows', {}),
         flattenTreeTableRows: sourceCallback(page, 'flattenTreeTableRows', {}),
     })()
-    expect(picked).toHaveLength(65)
+    const picked = sourceCallback<() => string[]>(page, 'filteredNames', { filteredModels })()
+    expect(picked).toEqual(leaves.map(leaf => leaf.row.model))
+    const mapPage = sourceCallback<(items: typeof leaves) => { key: string }[]>(page, 'mapPageRows', {
+        getModelTreePageRows: sourceCallback(page, 'getModelTreePageRows', {}),
+        effectiveCollapsedRows: new Set(['closed']),
+    })
+    expect(mapPage(filteredModels.slice(25, 50)).map(item => item.key)).toEqual(['closed'])
     const calls: unknown[][] = []
     let confirm: () => Promise<void> = async () => {
         throw new Error('no confirmation')

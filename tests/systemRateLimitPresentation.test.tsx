@@ -129,7 +129,7 @@ describe('bounded rate limit tables', () => {
                 })
                 const rows = sourceInitializer<RateLimitEventEntry[]>('components/common/Sheet.tsx', 'pagedRows', {
                     useMemo: (callback: () => unknown) => callback(),
-                    getPageContext: undefined,
+                    mapPageRows: undefined,
                     pagination: true,
                     sortedRows: history,
                     currentPage,

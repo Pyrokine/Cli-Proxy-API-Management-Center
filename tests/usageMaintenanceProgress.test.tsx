@@ -348,6 +348,27 @@ describe('usage maintenance progress', () => {
         }
     })
 
+    test('completed model-page recalculation keeps details and the preview action; failures stay expanded', () => {
+        const done = renderStatus(costFile, completed)
+        const summary = done.match(/<details><summary>([\s\S]*?)<\/summary>/)?.[1]
+        expect(summary).toContain(i18n.t('usage_stats.recalculate_success', { days: 3, cost: formatUsd(15) }))
+        expect(done).toContain(`dateTime="${completedAt}"`)
+        expect(done.split('</details>')[1]).toContain(i18n.t('prices_tools.preview'))
+        expect(renderStatus(costFile, completed, { requestError: 'offline' })).not.toContain('<details')
+        expect(renderStatus(costFile, completed, { startError: 'rejected' })).not.toContain('<details')
+        expect(renderStatus(costFile, { ...completed, status: 'running', running: true })).not.toContain('<details')
+        const failed = renderStatus(costFile, {
+            ...completed,
+            status: 'error',
+            phase: 'day_rollup',
+            error: 'rollup failed',
+        })
+        expect(failed).not.toContain('<details')
+        expect(failed).toContain(i18n.t('usage_stats.recalculate_interrupted'))
+        expect(failed).toContain('rollup failed')
+        expect(failed).toContain(i18n.t('prices_tools.review_again'))
+    })
+
     test('current and historical cost results remain visible alongside progress errors', () => {
         const history = renderStatus(costFile, completed, { requestError: 'synthetic read failure' })
         expect(history).toContain('role="alert"')

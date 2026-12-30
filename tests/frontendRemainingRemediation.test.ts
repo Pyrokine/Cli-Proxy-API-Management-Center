@@ -358,26 +358,25 @@ describe('remaining frontend remediation contracts', () => {
         expect(notifications).not.toContain('Message 5')
     })
 
-    test('connects model-management pagination to the actual shared table', () => {
-        const rows = Array.from({ length: 30 }, (_, index) => ({
-            key: String(index),
-            name: `Catalog item ${index}`,
-            depth: Math.min(index, 2),
-        }))
-        const getModelTreePageContext = sourceCallback<
-            (rows: readonly { depth: number }[], start: number) => unknown[]
-        >('pages/ModelManagementPage.tsx', 'getModelTreePageContext', {})
-        const table = sourceExpression<ReactElement<{ getPageContext: typeof getModelTreePageContext }>>(
-            'pages/ModelManagementPage.tsx',
-            (node, tree) =>
-                ts.isJsxSelfClosingElement(node) &&
-                node.tagName.getText(tree) === 'Sheet' &&
-                node.getText(tree).includes('visibleTreeTableRows'),
+    test('paginates models in the shared table and repeats only the group headers needed on each page', () => {
+        const file = 'pages/ModelManagementPage.tsx'
+        const rows = Array.from({ length: 30 }, (_, index) => ({ key: String(index), name: `Catalog item ${index}` }))
+        const group = { key: 'group', name: 'Generation', children: rows }
+        const provider = { key: 'provider', name: 'Provider', children: [group] }
+        const flatten = sourceCallback<(tree: object[]) => typeof rows>(file, 'flattenTreeTableRows', {})
+        const filteredModels = flatten([provider])
+        const mapPageRows = sourceCallback<(items: typeof rows) => typeof rows>(file, 'mapPageRows', {
+            getModelTreePageRows: sourceCallback(file, 'getModelTreePageRows', {}),
+            effectiveCollapsedRows: new Set(),
+        })
+        const table = sourceExpression<ReactElement<{ mapPageRows: typeof mapPageRows; rows: typeof rows }>>(
+            file,
+            (node, tree) => ts.isJsxSelfClosingElement(node) && node.tagName.getText(tree) === 'Sheet',
             {
                 React,
                 Sheet,
-                visibleTreeTableRows: rows,
-                getModelTreePageContext,
+                filteredModels,
+                mapPageRows,
                 modelColumns: [
                     {
                         key: 'name',
@@ -387,23 +386,18 @@ describe('remaining frontend remediation contracts', () => {
                 ],
                 treeStatus: 'ready',
                 error: '',
-                loadAll: noop,
-                treeEmptyText: '',
-                treeEmptyHint: '',
-                modelTree: [],
+                noMatches: false,
+                isTreeSearchActive: false,
                 modelRows: rows,
                 unpricedOnly: false,
                 catalogMeta: { impact_revision: 'test-revision' },
                 Button,
                 filteredNames: rows.map(row => row.name),
                 selectedRows: [],
-                runtimeReadyCount: rows.length,
-                enabledCount: rows.length,
                 styles: {},
                 t: translate,
                 Input: () => null,
                 searchValue: '',
-                setSearchValue: noop,
                 refreshing: false,
                 renderModelTreeRow: undefined,
             }
@@ -411,9 +405,13 @@ describe('remaining frontend remediation contracts', () => {
         const html = renderToStaticMarkup(table)
         expect(html).toContain('Catalog item 24')
         expect(html).not.toContain('Catalog item 25')
-        expect(table.props.getPageContext(rows, 0)).toEqual([])
-        expect(table.props.getPageContext(rows, 1)).toEqual([rows[0]])
-        expect(table.props.getPageContext(rows, 25)).toEqual([rows[0], rows[1]])
+        expect(html.match(/<tbody>[\s\S]*?<\/tbody>/)![0].match(/<tr\b/g)).toHaveLength(27)
+        expect(table.props.rows).toHaveLength(30)
+        expect(table.props.mapPageRows(filteredModels.slice(25))).toEqual([
+            provider,
+            group,
+            ...filteredModels.slice(25),
+        ])
     })
 
     test('retains populated event rows while displaying and clearing refresh failure feedback', () => {

@@ -12,6 +12,13 @@
     }
 }
 
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+}
+
 .scroll {
     width: 100%;
     overflow-x: auto;
@@ -20,6 +27,11 @@
         border-collapse: collapse;
         width: 100%;
         font-variant-numeric: tabular-nums;
+    }
+
+    caption {
+        color: var(--text-secondary);
+        text-align: left;
     }
 
     th,

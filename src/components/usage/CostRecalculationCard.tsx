@@ -24,11 +24,11 @@ function phaseLabel(status: CostRecalculationStatus, t: ReturnType<typeof useTra
     if (status.status === 'ok') {
         return t('usage_stats.recalculate_complete')
     }
-    if (status.phase === 'day_rollup' || status.status === 'rolling_up') {
-        return t('usage_stats.recalculate_phase_rollup')
-    }
     if (status.status === 'error' || status.status === 'interrupted') {
         return t('usage_stats.recalculate_interrupted')
+    }
+    if (status.phase === 'day_rollup' || status.status === 'rolling_up') {
+        return t('usage_stats.recalculate_phase_rollup')
     }
     return t('usage_stats.recalculate_phase_events')
 }
@@ -114,6 +114,13 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
     const taskHeading = running ? 'usage_stats.recalculate_current_task' : 'usage_stats.recalculate_latest_task'
     const isRollup = status?.phase === 'day_rollup' || status?.status === 'rolling_up'
     const isComplete = status?.status === 'ok'
+    const compact = !embedded && !running && !requestError && !startError && (isComplete || status?.status === 'idle')
+    const result = isComplete
+        ? t('usage_stats.recalculate_success', {
+              days: status.recalculated_days ?? 0,
+              cost: formatUsd(status.total_cost ?? 0),
+          })
+        : t('usage_stats.recalculate_idle')
 
     const action = (
         <Button
@@ -129,17 +136,6 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
     const content = (
         <div className={styles.content}>
             <p className={styles.description}>{t('prices_tools.review_all')}</p>
-            {reviewing && (
-                <CostRecalculationReview
-                    saving={starting}
-                    onClose={() => setReviewing(false)}
-                    onConfirm={start}
-                    onLegacy={async () => {
-                        await start()
-                        setReviewing(false)
-                    }}
-                />
-            )}
             {requestError && (
                 <span className={styles.error} role="alert">
                     {requestError}
@@ -186,14 +182,7 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
                                 })}
                             </span>
                         )}
-                        {isComplete && (
-                            <span className={styles.complete}>
-                                {t('usage_stats.recalculate_success', {
-                                    days: status.recalculated_days ?? 0,
-                                    cost: formatUsd(status.total_cost ?? 0),
-                                })}
-                            </span>
-                        )}
+                        {isComplete && !compact && <span className={styles.complete}>{result}</span>}
                         {!isComplete && status.error && <span className={styles.error}>{status.error}</span>}
                         {status.resumed && <span className={styles.hint}>{t('usage_stats.recalculate_resumed')}</span>}
                         {!isComplete && status.restart_reason && (
@@ -207,11 +196,24 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
                     />
                 </>
             )}
-            {status?.status === 'idle' && <span className={styles.hint}>{t('usage_stats.recalculate_idle')}</span>}
+            {!compact && status?.status === 'idle' && <span className={styles.hint}>{result}</span>}
         </div>
     )
 
-    return embedded ? (
+    const task = compact ? (
+        <Card className={styles.compactTask}>
+            <details>
+                <summary>
+                    <strong>{t('usage_stats.recalculate_title')}</strong>
+                    <span role="status" className={isComplete ? styles.complete : styles.hint}>
+                        {result}
+                    </span>
+                </summary>
+                {content}
+            </details>
+            {action}
+        </Card>
+    ) : embedded ? (
         <section className={styles.taskSection}>
             <div className={styles.taskHeader}>
                 <h3 className={styles.taskTitle}>{t('usage_stats.recalculate_title')}</h3>
@@ -223,5 +225,21 @@ export function CostRecalculationCard({ refreshKey = 0, embedded = false }: Cost
         <Card title={t('usage_stats.recalculate_title')} extra={action}>
             {content}
         </Card>
+    )
+    return (
+        <>
+            {task}
+            {reviewing && (
+                <CostRecalculationReview
+                    saving={starting}
+                    onClose={() => setReviewing(false)}
+                    onConfirm={start}
+                    onLegacy={async () => {
+                        await start()
+                        setReviewing(false)
+                    }}
+                />
+            )}
+        </>
     )
 }

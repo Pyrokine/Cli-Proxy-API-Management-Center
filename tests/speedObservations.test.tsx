@@ -64,10 +64,31 @@ test('model rows stay idle; closing the report or changing servers discards outs
 
 test('fast conflicts keep the reference rate separate from confirmation and link the exact interval', () => {
     let href = ''
-    const render = (value: unknown) => {
+    const queries: object[] = []
+    const TierRow = sourceCallback<(props: object) => ReactElement>(file, 'TierRow', {
+        React,
+        useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
+        useMemo: (fn: () => unknown) => fn(),
+        useUsagePerformance: (params: object) => {
+            queries.push(params)
+            return {
+                performance: {
+                    available: true,
+                    summary: {
+                        throughput: { count: 7, mean: 32.67 },
+                        ttft: { count: 0, mean: null },
+                        duration: { count: 8, mean: 623 },
+                    },
+                },
+            }
+        },
+        styles: {},
+    })
+    const render = (value: unknown, compare = false) => {
         const component = sourceCallback<(props: { model: string }) => ReactElement>(file, 'SpeedReport', {
             React,
-            useState: (initial: unknown) => [initial ?? value, () => {}],
+            useState: (initial: unknown) => [initial === false ? compare : (initial ?? value), () => {}],
+            TierRow,
             useEffect: () => {},
             useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
             formatDateTime: (date: string) => date,
@@ -88,6 +109,20 @@ test('fast conflicts keep the reference rate separate from confirmation and link
     expect(html).toContain('codex · Fast')
     expect(html).toContain('<td>63</td><td>0</td><td>63</td>')
     expect(html).toContain('×2')
+    expect(queries).toHaveLength(0)
+    const comparison = render(report, true)
+    expect(comparison).toContain('32.7 (7)')
+    expect(comparison).toContain('— (0)')
+    expect(comparison).toContain('623 (8)')
+    expect(queries).toEqual(
+        ['fast', 'standard'].map(tier => ({
+            model,
+            from: report.from,
+            to: '2026-12-26T04:59:59.999999999Z',
+            status: 'success',
+            requested_speed: [tier],
+        }))
+    )
     const link = new URL(href, 'https://panel.invalid')
     expect(link.pathname).toBe('/usage')
     expect(Object.fromEntries(link.searchParams)).toEqual({

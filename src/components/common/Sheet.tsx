@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Pagination } from '@/components/ui/Pagination'
 import { usePageViewport } from '@/hooks/usePagination'
@@ -5,6 +6,7 @@ import { Fragment, type ReactNode, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BusyOverlay } from './BusyOverlay'
 import { DataStatusCard, type DataStatusValue } from './DataStatusCard'
+import statusStyles from './DataStatusCard.module.scss'
 import styles from './Sheet.module.scss'
 
 export interface SheetColumn<T> {
@@ -39,7 +41,8 @@ interface SheetProps<T> {
     pagination?: boolean
     defaultPageSize?: number
     pageSizeOptions?: number[]
-    getPageContext?: (rows: readonly T[], start: number) => T[]
+    mapPageRows?: (rows: T[]) => T[]
+    onClearFilters?: () => void
     pageViewport?: ReturnType<typeof usePageViewport>['viewportProps']
     pageScope?: string
     onSortChange?: () => void
@@ -94,7 +97,8 @@ export function Sheet<T>({
     pagination = false,
     defaultPageSize = DEFAULT_PAGE_SIZE,
     pageSizeOptions = DEFAULT_PAGE_SIZES,
-    getPageContext,
+    mapPageRows,
+    onClearFilters,
     pageViewport,
     pageScope,
     onSortChange,
@@ -117,6 +121,11 @@ export function Sheet<T>({
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>(defaultSortDir)
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(defaultPageSize)
+    const [lastPageScope, setLastPageScope] = useState(pageScope)
+    if (lastPageScope !== pageScope) {
+        setLastPageScope(pageScope)
+        setPage(1)
+    }
 
     const filteredRows = useMemo(() => {
         if (!searchable || !searchValue.trim()) {
@@ -159,8 +168,8 @@ export function Sheet<T>({
         }
         const start = (currentPage - 1) * pageSize
         const pageRows = sortedRows.slice(start, start + pageSize)
-        return getPageContext ? [...getPageContext(sortedRows, start), ...pageRows] : pageRows
-    }, [currentPage, getPageContext, pageSize, pagination, sortedRows])
+        return mapPageRows ? mapPageRows(pageRows) : pageRows
+    }, [currentPage, mapPageRows, pageSize, pagination, sortedRows])
 
     const scope = useMemo(() => [pageScope, searchValue, sortKey, sortDir], [pageScope, searchValue, sortKey, sortDir])
     const { viewportProps, rememberPage } = usePageViewport(
@@ -243,6 +252,15 @@ export function Sheet<T>({
     }
 
     const hasToolbar = Boolean(searchable || toolbarContent || summaryContent)
+    const searchEmpty = (status === 'ready' || status === 'loaded') && rows.length > 0 && !filteredRows.length
+    const clearFilters = searchEmpty
+        ? () => {
+              setSearchValue('')
+              setPage(1)
+          }
+        : status === 'empty'
+          ? onClearFilters
+          : undefined
 
     return (
         <div className={rootClassName}>
@@ -253,6 +271,8 @@ export function Sheet<T>({
                         {toolbarContent}
                         {searchable && (
                             <Input
+                                type="search"
+                                aria-label={searchPlaceholder || t('common.search')}
                                 value={searchValue}
                                 onChange={event => {
                                     setSearchValue(event.target.value)
@@ -271,50 +291,66 @@ export function Sheet<T>({
                 </div>
             )}
 
-            <DataStatusCard
-                status={status}
-                errorMessage={errorMessage}
-                onRetry={onRetry}
-                retrying={retrying}
-                emptyText={emptyText}
-                emptyHint={emptyHint}
-                loadingText={loadingText}
-                loadingFallback={loadingFallback}
-                skeletonVariant={skeletonVariant}
-                skeletonRowCount={skeletonRowCount}
-            >
-                <div className={styles.busyShell}>
-                    {refreshing && <BusyOverlay label={refreshingText || t('common.loading')} />}
-                    <div className={scrollClasses} {...(scrollClassName ? pagingViewport : undefined)}>
-                        <div className={tableWrapClasses} {...(scrollClassName ? undefined : pagingViewport)}>
-                            <table className={tableClasses}>
-                                {colGroup}
-                                <thead>
-                                    <tr>{columns.map(renderHeader)}</tr>
-                                </thead>
-                                <tbody>{pagedRows.map((row, index) => renderSheetBodyRow(row, index))}</tbody>
-                            </table>
-                        </div>
+            {clearFilters ? (
+                <div className={statusStyles.statusRoot} role="status">
+                    <div className={statusStyles.statusText}>
+                        {searchEmpty ? t('multi_select.no_match') : emptyText}
                     </div>
-                    {pagination && sortedRows.length > 0 && (
-                        <div className={styles.paginationWrap}>
-                            <Pagination
-                                total={sortedRows.length}
-                                page={currentPage}
-                                pageSize={pageSize}
-                                maxPage={getPageContext ? totalPages : undefined}
-                                pageSizeOptions={pageSizeOptions}
-                                onPageChange={handlePageChange}
-                                onPageSizeChange={size => {
-                                    setPageSize(size)
-                                    setPage(1)
-                                }}
-                            />
-                        </div>
-                    )}
-                    {footerContent && <div className={styles.paginationWrap}>{footerContent}</div>}
+                    {!searchEmpty && emptyHint && <div className={statusStyles.statusHint}>{emptyHint}</div>}
+                    <Button type="button" variant="secondary" size="sm" onClick={clearFilters}>
+                        {t('usage_stats.clear_filters')}
+                    </Button>
                 </div>
-            </DataStatusCard>
+            ) : (
+                <DataStatusCard
+                    status={status}
+                    errorMessage={errorMessage}
+                    onRetry={onRetry}
+                    retrying={retrying}
+                    emptyText={emptyText}
+                    emptyHint={emptyHint}
+                    loadingText={loadingText}
+                    loadingFallback={loadingFallback}
+                    skeletonVariant={skeletonVariant}
+                    skeletonRowCount={skeletonRowCount}
+                >
+                    <div className={styles.busyShell}>
+                        {refreshing && <BusyOverlay label={refreshingText || t('common.loading')} />}
+                        <div
+                            key={pageScope}
+                            className={scrollClasses}
+                            {...(scrollClassName ? pagingViewport : undefined)}
+                        >
+                            <div className={tableWrapClasses} {...(scrollClassName ? undefined : pagingViewport)}>
+                                <table className={tableClasses}>
+                                    {colGroup}
+                                    <thead>
+                                        <tr>{columns.map(renderHeader)}</tr>
+                                    </thead>
+                                    <tbody>{pagedRows.map((row, index) => renderSheetBodyRow(row, index))}</tbody>
+                                </table>
+                            </div>
+                        </div>
+                        {pagination && sortedRows.length > 0 && (
+                            <div className={styles.paginationWrap}>
+                                <Pagination
+                                    total={sortedRows.length}
+                                    page={currentPage}
+                                    pageSize={pageSize}
+                                    maxPage={mapPageRows ? totalPages : undefined}
+                                    pageSizeOptions={pageSizeOptions}
+                                    onPageChange={handlePageChange}
+                                    onPageSizeChange={size => {
+                                        setPageSize(size)
+                                        setPage(1)
+                                    }}
+                                />
+                            </div>
+                        )}
+                        {footerContent && <div className={styles.paginationWrap}>{footerContent}</div>}
+                    </div>
+                </DataStatusCard>
+            )}
         </div>
     )
 }

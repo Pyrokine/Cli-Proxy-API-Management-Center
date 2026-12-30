@@ -3,9 +3,10 @@ import { Modal } from '@/components/ui/Modal'
 import { apiClient } from '@/services/api/client'
 import { useAuthStore } from '@/stores'
 import { formatDateTime } from '@/utils/format'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { useUsagePerformance } from './hooks/useUsagePerformance'
 import styles from './SpeedObservations.module.scss'
 
 type Group = {
@@ -43,6 +44,7 @@ function SpeedReport({ model, close }: { model: string; close: () => void }) {
     const { t, i18n } = useTranslation()
     const [report, setReport] = useState<Report | null>()
     const [reload, setReload] = useState(0)
+    const [compare, setCompare] = useState(false)
     useEffect(() => {
         const controller = new AbortController()
         const { signal } = controller
@@ -98,6 +100,12 @@ function SpeedReport({ model, close }: { model: string; close: () => void }) {
         }
         if (!report.available) {
             return t('speed_tools.unavailable')
+        }
+        const period = {
+            model,
+            from: report.from,
+            to: new Date(Date.parse(report.to) - 1).toISOString().replace('Z', '999999Z'),
+            status: 'success' as const,
         }
         return (
             <>
@@ -159,17 +167,48 @@ function SpeedReport({ model, close }: { model: string; close: () => void }) {
                     </>
                 )}
                 {!model.includes(',') && (
-                    <Link
-                        onClick={close}
-                        to={`/usage?${new URLSearchParams({
-                            model,
-                            from: report.from,
-                            to: new Date(Date.parse(report.to) - 1).toISOString().replace('Z', '999999Z'),
-                            status: 'success',
-                        })}`}
-                    >
-                        {t('speed_tools.details')}
-                    </Link>
+                    <>
+                        <div className={styles.actions}>
+                            <Link onClick={close} to={`/usage?${new URLSearchParams(period)}`}>
+                                {t('speed_tools.details')}
+                            </Link>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                aria-expanded={compare}
+                                onClick={() => setCompare(value => !value)}
+                            >
+                                {t('speed_tools.compare')}
+                            </Button>
+                        </div>
+                        {compare && (
+                            <div
+                                className={styles.scroll}
+                                tabIndex={0}
+                                role="region"
+                                aria-label={t('speed_tools.compare')}
+                            >
+                                <table>
+                                    <caption>{t('speed_tools.comparison_scope')}</caption>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">
+                                                {t('usage_stats.request_events_requested_speed_filter')}
+                                            </th>
+                                            <th scope="col">{t('usage_stats.performance_throughput')} (tok/s)</th>
+                                            <th scope="col">{t('usage_stats.performance_ttft')} (ms)</th>
+                                            <th scope="col">{t('usage_stats.performance_duration')} (ms)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <TierRow {...period} tier="fast" />
+                                        <TierRow {...period} tier="standard" />
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </>
                 )}
             </>
         )
@@ -194,5 +233,38 @@ function SpeedReport({ model, close }: { model: string; close: () => void }) {
                 )}
             </div>
         </Modal>
+    )
+}
+
+function TierRow({ model, from, to, tier }: { model: string; from: string; to: string; tier: 'standard' | 'fast' }) {
+    const { t, i18n } = useTranslation()
+    const params = useMemo(
+        () => ({ model, from, to, status: 'success', requested_speed: [tier] }) as const,
+        [model, from, to, tier]
+    )
+    const { performance, loading, error } = useUsagePerformance(params)
+    const summary = performance?.available && performance.summary
+    return (
+        <tr>
+            <th scope="row">{t(`usage_stats.request_events_speed_${tier}`)}</th>
+            {summary ? (
+                (['throughput', 'ttft', 'duration'] as const).map(metric => {
+                    const { count, mean } = summary[metric]
+                    const value =
+                        count > 0 && mean !== null && Number.isFinite(mean)
+                            ? mean.toLocaleString(i18n.language, { maximumFractionDigits: 1 })
+                            : '—'
+                    return (
+                        <td key={metric}>
+                            <span>
+                                {value} ({count.toLocaleString(i18n.language)})
+                            </span>
+                        </td>
+                    )
+                })
+            ) : (
+                <td colSpan={3}>{loading ? t('common.loading') : error || t('usage_stats.performance_unavailable')}</td>
+            )}
+        </tr>
     )
 }

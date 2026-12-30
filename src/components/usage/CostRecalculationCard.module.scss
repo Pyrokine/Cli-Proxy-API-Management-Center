@@ -1,5 +1,36 @@
 @use '../../styles/variables' as *;
 
+.compactTask {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: $spacing-sm;
+    padding: $spacing-sm $spacing-md;
+    font-size: $font-size-sm;
+
+    details {
+        flex: 1 1 24rem;
+        min-width: 0;
+    }
+
+    summary {
+        padding-block: 6px;
+        color: var(--text-primary);
+        line-height: $line-height-base;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+
+        strong {
+            margin-inline-end: $spacing-md;
+            font-weight: $font-weight-semibold;
+        }
+    }
+
+    .content {
+        padding-block: $spacing-sm;
+    }
+}
+
 .taskSection {
     min-width: 0;
 
@@ -15,6 +46,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    flex-wrap: wrap;
     margin-bottom: 8px;
 }
 

@@ -4375,7 +4375,7 @@ export default {
         table_count: '{{count}} models',
         empty: 'No models',
         search_empty: 'No matching models',
-        search_empty_hint: 'No model matches the current search. Clear the search to view all models.',
+        search_empty_hint: 'Clear the filters to see all models.',
         search_placeholder: 'Search models, providers, aliases',
         model: 'Model',
         display_name: 'UI display name',
@@ -4450,8 +4450,7 @@ export default {
         enable_unavailable_not_runtime: 'The current service does not support requests for this model yet',
         enable_unavailable_channel_missing: 'This model cannot be edited through the enable toggle',
         enable_channel_missing: 'This model cannot be edited through the enable toggle',
-        matrix_summary:
-            '{{providers}} providers · {{total}} models · {{requestable}} runtime-ready · {{enabled}} enabled',
+        matrix_summary: 'Matching models: {{matched}} of {{total}}',
         price_only_records: 'Price records',
         price_only_summary:
             '{{count}} records are used for cost calculation and do not mean the model is currently ' + 'requestable',
@@ -4718,6 +4717,8 @@ export default {
             'Set to 0 to disable.',
         reserve_error: 'Enter an integer from 0 to 99.',
         relay: 'WebSocket relay',
+        compare: 'Compare requested tiers',
+        comparison_scope: 'Means for successful requests in this period, with sample counts in parentheses.',
     },
     storage_tools: {
         title: 'Usage storage',

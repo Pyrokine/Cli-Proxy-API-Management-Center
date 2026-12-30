@@ -1,4 +1,9 @@
+import { DataStatusCard } from '@/components/common/DataStatusCard'
+import type { Sheet } from '@/components/common/Sheet'
 import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { Pagination } from '@/components/ui/Pagination'
+import i18n from '@/i18n'
 import { parsePriceRules, priceRulesSignature, priceRulesToInputs, withPriceRules } from '@/pages/modelPriceRules'
 import { apiClient } from '@/services/api/client'
 import {
@@ -7,12 +12,15 @@ import {
     type ModelCatalogPatchRequest,
     modelsApi,
 } from '@/services/api/models'
+import { redactSensitiveText } from '@/utils/redaction'
 import type { AxiosInstance } from 'axios'
 import { expect, spyOn, test } from 'bun:test'
 import assert from 'node:assert/strict'
 import React, { type ReactElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import { sourceCallback, sourceExpression } from './sourceCallbacks'
+import { elements } from './reactElements'
+import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const file = 'pages/ModelManagementPage.tsx'
 const noop = () => undefined
@@ -160,23 +168,41 @@ test('MAF-05: a missing alias channel blocks creation, and alias readback is req
 
 test('MAF-06: a failed refresh preserves catalogue rows and provides a separate retry alert', async () => {
     const catalog = { models: [row], meta: { load_source: 'current' } }
-    const state: { catalog: typeof catalog | null; error: string | null; loading: boolean } = {
-        catalog: null,
+    const state: {
+        rows: (typeof row)[] | null
+        meta: typeof catalog.meta | null
+        error: string | null
+        loading: boolean
+    } = {
+        rows: null,
+        meta: null,
         error: null,
         loading: false,
     }
-    let response: typeof catalog | null = null
-    const refresh = sourceCallback<() => Promise<void>>(file, 'loadAll', {
-        ...scope,
+    const readers = {
+        catalogRead: { current: 0 },
         setLoading: (value: boolean) => {
             state.loading = value
         },
         setError: (value: string | null) => {
             state.error = value
         },
-        applyCatalogResponse: (value: typeof catalog) => {
-            state.catalog = value
+    }
+    const applyCatalogResponse = sourceCallback<(value: typeof catalog) => void>(file, 'applyCatalogResponse', {
+        ...readers,
+        setSelected: noop,
+        setCatalogRows: (models: (typeof row)[]) => {
+            state.rows = models
         },
+        setCatalogMeta: (meta: typeof catalog.meta) => {
+            state.meta = meta
+        },
+    })
+    let response: typeof catalog | Promise<typeof catalog> | null = null
+    const refresh = sourceCallback<() => Promise<string | undefined>>(file, 'loadAll', {
+        ...readers,
+        applyCatalogResponse,
+        redactSensitiveText,
         modelsApi: {
             fetchModelCatalog: async () => {
                 if (!response) {
@@ -186,6 +212,14 @@ test('MAF-06: a failed refresh preserves catalogue rows and provides a separate 
             },
         },
     })
+    const refreshFromHeader = sourceExpression<() => Promise<void>>(
+        file,
+        (node, tree) => ts.isCallExpression(node) && node.expression.getText(tree) === 'useHeaderRefresh',
+        {
+            useHeaderRefresh: (handler: () => Promise<void>) => handler,
+            handleHeaderRefresh: sourceCallback(file, 'handleHeaderRefresh', { loadAll: refresh, t }),
+        }
+    )
     const staleAlert = () =>
         sourceExpression<ReactElement<{ role: string; children: ReactElement[] }> | false | null>(
             file,
@@ -203,29 +237,38 @@ test('MAF-06: a failed refresh preserves catalogue rows and provides a separate 
                 ...scope,
                 error: state.error,
                 loading: state.loading,
-                catalogMeta: state.catalog?.meta ?? null,
+                catalogMeta: state.meta,
                 loadAll: refresh,
             }
         )
     await refresh()
     expect(state.error).toBe('fixture read failed')
-    expect(state.catalog).toBeNull()
+    expect(state.rows).toBeNull()
     expect(staleAlert()).toBeFalsy()
 
     response = catalog
-    await refresh()
+    await refreshFromHeader()
+    expect(state.loading).toBe(false)
     response = null
-    await refresh()
-    expect(state.catalog?.models).toEqual([row])
+    await assert.rejects(refreshFromHeader(), /fixture read failed/)
+    expect(state.rows).toEqual([row])
     expect(state.error).toBe('fixture read failed')
     const alert = staleAlert()
     expect(alert && alert.props.role).toBe('alert')
     expect(alert && alert.props.children.some(child => child.type === Button)).toBe(true)
 
+    let finish!: (value: typeof catalog) => void
+    response = new Promise(resolve => {
+        finish = resolve
+    })
+    const pending = refreshFromHeader()
+    expect(state.loading).toBe(true)
     response = { ...catalog, models: [] }
     await refresh()
+    finish(catalog)
+    await pending
     expect(state.error).toBeNull()
-    expect(state.catalog?.models).toEqual([])
+    expect(state.rows).toEqual([])
     expect(staleAlert()).toBeFalsy()
 })
 
@@ -401,4 +444,146 @@ test('MAF-10: nested filtered counts describe only the models shown', () => {
     expect(filtered[0].children[0].children.map(({ label }) => label)).toEqual(['matched'])
     expect(filter(tree, 'Fixture')).toEqual(tree)
     expect(filter(tree, '')[0].leafCount).toBe(2)
+})
+
+test('catalog and search folds take effect immediately and clearing both filters restores the original tree', () => {
+    const leaf = { key: 'model:a', id: 'a', label: 'a', provider: 'Example', leafCount: 1 }
+    const group = { key: 'group:g', label: 'g', provider: 'Example', leafCount: 1, children: [leaf] }
+    const provider = { key: 'provider:p', label: 'Example', provider: 'Example', leafCount: 1, children: [group] }
+    const models = sourceCallback<(tree: object[]) => object[]>(file, 'flattenTreeTableRows', {})([provider])
+    const page = sourceCallback<(models: object[], folded: Set<string>) => { key: string }[]>(
+        file,
+        'getModelTreePageRows',
+        {}
+    )
+    let catalog = new Set<string>()
+    let search = new Set<string>()
+    const visible = (isTreeSearchActive: boolean) =>
+        page(
+            models,
+            sourceInitializer<Set<string>>(file, 'effectiveCollapsedRows', {
+                isTreeSearchActive,
+                collapsedRows: catalog,
+                searchCollapsedRows: search,
+            })
+        ).map(item => item.key)
+    type Fold = (value: Set<string>) => Set<string>
+    const toggle = (isTreeSearchActive: boolean, item: object) =>
+        sourceCallback<(item: object) => void>(file, 'toggleTreeRow', {
+            isTreeSearchActive,
+            setCollapsedRows: (fold: Fold) => {
+                catalog = fold(catalog)
+            },
+            setSearchCollapsedRows: (fold: Fold) => {
+                search = fold(search)
+            },
+        })(item)
+    const expanded = [provider.key, group.key, leaf.key]
+    expect(visible(false)).toEqual(expanded)
+    toggle(false, group)
+    expect(visible(false)).toEqual([provider.key, group.key])
+    expect(visible(true)).toEqual(expanded)
+    toggle(true, provider)
+    expect(visible(true)).toEqual([provider.key])
+    toggle(true, provider)
+    expect(visible(true)).toEqual(expanded)
+    toggle(true, group)
+    let keyword = 'no match'
+    let query = '?tab=models&unpriced=1'
+    const reset = {
+        setSearchCollapsedRows: (value: Set<string>) => {
+            search = value
+        },
+    }
+    sourceInitializer<() => void>(file, 'clearFilters', {
+        unpricedOnly: true,
+        changeSearch: sourceInitializer(file, 'changeSearch', {
+            ...reset,
+            setSearchValue: (value: string) => {
+                keyword = value
+            },
+        }),
+        changeUnpriced: sourceInitializer(file, 'changeUnpriced', {
+            ...reset,
+            location: { search: query },
+            navigate: (value: { search: string }) => {
+                query = value.search
+            },
+        }),
+    })()
+    expect(keyword).toBe('')
+    expect(query).toBe('tab=models')
+    expect(visible(false)).toEqual([provider.key, group.key])
+    expect(visible(true)).toEqual(expanded)
+})
+
+test('shared table resets only the page on a scope change and clears a search miss without a reload', () => {
+    const sheetFile = 'components/common/Sheet.tsx'
+    const states: unknown[] = []
+    let index = 0
+    const render = sourceCallback<typeof Sheet>(sheetFile, 'Sheet', {
+        React,
+        Button,
+        Input,
+        Pagination,
+        DataStatusCard,
+        Fragment: React.Fragment,
+        styles: {},
+        statusStyles: {},
+        DEFAULT_PAGE_SIZE: 25,
+        DEFAULT_PAGE_SIZES: [10, 25],
+        useTranslation: () => ({ t }),
+        useMemo: (read: () => unknown) => read(),
+        useState: (initial: unknown) => {
+            const slot = index++
+            if (slot >= states.length) {
+                states.push(initial)
+            }
+            return [
+                states[slot],
+                (value: unknown) => {
+                    states[slot] = value
+                },
+            ]
+        },
+        usePageViewport: () => ({ viewportProps: {}, rememberPage: noop }),
+        mergeClassNames: sourceCallback(sheetFile, 'mergeClassNames', {}),
+    })
+    const rows = Array.from({ length: 55 }, (_, index) => `item-${index}`)
+    const view = (pageScope: string, status: 'ready' | 'error' = 'ready') => {
+        index = 0
+        return render({
+            pageScope,
+            status,
+            pagination: true,
+            searchable: true,
+            rows,
+            rowKey: value => value,
+            searchPredicate: (value, query) => value.includes(query),
+            columns: [{ key: 'name', header: 'Name', cell: value => value }],
+            onRetry: () => {
+                throw new Error('local search reloaded the catalog')
+            },
+        })
+    }
+    const pager = (scope: string) => elements(view(scope)).find(item => item.type === Pagination)!.props
+    ;(pager('false:').onPageSizeChange as (size: number) => void)(10)
+    for (const [previous, next] of [
+        ['false:', 'false:a'],
+        ['false:a', 'true:a'],
+    ]) {
+        ;(pager(previous).onPageChange as (page: number) => void)(2)
+        expect(pager(previous).page).toBe(2)
+        view(next)
+        expect(pager(next)).toMatchObject({ page: 1, pageSize: 10 })
+    }
+    const input = elements(view('true:a')).find(item => item.type === Input)!
+    ;(input.props.onChange as (event: object) => void)({ target: { value: 'absent' } })
+    const empty = view('true:a')
+    expect(renderToStaticMarkup(empty)).toContain('multi_select.no_match')
+    expect(renderToStaticMarkup(view('true:a', 'error'))).toContain(i18n.t('common.retry'))
+    const clear = elements(empty).find(item => item.type === Button)!
+    expect(clear.props.children).toBe('usage_stats.clear_filters')
+    ;(clear.props.onClick as () => void)()
+    expect(renderToStaticMarkup(view('true:a'))).toContain('item-0')
 })

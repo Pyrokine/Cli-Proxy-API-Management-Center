@@ -10,6 +10,7 @@ import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { CostRecalculationCard } from '@/components/usage/CostRecalculationCard'
 import { CostRecalculationReview } from '@/components/usage/CostRecalculationReview'
 import { SpeedObservations } from '@/components/usage/SpeedObservations'
+import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
 import { apiClient } from '@/services/api/client'
 import {
     type CostReview,
@@ -35,7 +36,8 @@ import {
     modelLeaves,
     type ModelTreeNode,
 } from '@/utils/modelTree'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { redactSensitiveText } from '@/utils/redaction'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import {
@@ -103,6 +105,7 @@ type ModelTreeTableRow = {
     leafCount: number
     row?: ModelRow
     children?: ModelTreeTableRow[]
+    ancestors?: ModelTreeTableRow[]
 }
 
 type EditDraft = {
@@ -602,26 +605,32 @@ function buildTreeTableRows(
     })
 }
 
-function flattenTreeTableRows(rows: ModelTreeTableRow[], collapsed: Set<string>): ModelTreeTableRow[] {
-    return rows.flatMap(row => {
-        if (!row.children?.length || collapsed.has(row.key)) {
-            return [row]
-        }
-        return [row, ...flattenTreeTableRows(row.children, collapsed)]
-    })
+function flattenTreeTableRows(rows: ModelTreeTableRow[], ancestors: ModelTreeTableRow[] = []): ModelTreeTableRow[] {
+    return rows.flatMap(item =>
+        item.children ? flattenTreeTableRows(item.children, [...ancestors, item]) : [{ ...item, ancestors }]
+    )
 }
 
-function getModelTreePageContext(rows: readonly ModelTreeTableRow[], start: number): ModelTreeTableRow[] {
-    const context: ModelTreeTableRow[] = []
-    let depth = rows[start]?.depth ?? 0
-    for (let index = start - 1; index >= 0 && depth > 0; index--) {
-        const row = rows[index]
-        if (row.depth < depth) {
-            context.unshift(row)
-            depth = row.depth
+function getModelTreePageRows(models: ModelTreeTableRow[], collapsed: ReadonlySet<string>): ModelTreeTableRow[] {
+    const rows: ModelTreeTableRow[] = []
+    const headers = new Set<string>()
+    for (const model of models) {
+        let visible = true
+        for (const group of model.ancestors ?? []) {
+            if (!headers.has(group.key)) {
+                headers.add(group.key)
+                rows.push(group)
+            }
+            if (collapsed.has(group.key)) {
+                visible = false
+                break
+            }
+        }
+        if (visible) {
+            rows.push(model)
         }
     }
-    return context
+    return rows
 }
 
 function filterTreeTableRows(rows: ModelTreeTableRow[], keyword: string, unpricedOnly = false): ModelTreeTableRow[] {
@@ -643,50 +652,24 @@ function filterTreeTableRows(rows: ModelTreeTableRow[], keyword: string, unprice
         ].some(value => value.toLowerCase().includes(query))
 
     const visit = (row: ModelTreeTableRow): ModelTreeTableRow | null => {
-        const children = row.children?.map(visit).filter((child): child is ModelTreeTableRow => child !== null)
-        if (unpricedOnly) {
-            const model = row.row
-            if (!model && !children?.length) {
-                return null
-            }
-            if (
-                model?.price &&
-                model.price.status !== 'unpriced' &&
-                model.billingPrices.every(item => item.price && item.price.status !== 'unpriced')
-            ) {
-                return null
-            }
+        if (row.children) {
+            const children = row.children.map(visit).filter((child): child is ModelTreeTableRow => child !== null)
+            const leafCount = children.reduce((count, child) => count + child.leafCount, 0)
+            return leafCount ? { ...row, children, leafCount } : null
         }
-        if (matchesRow(row) || children?.length) {
-            const leafCount = children ? children.reduce((count, child) => count + child.leafCount, 0) : row.leafCount
-            return { ...row, children, leafCount }
+        const model = row.row
+        if (
+            unpricedOnly &&
+            model?.price &&
+            model.price.status !== 'unpriced' &&
+            model.billingPrices.every(item => item.price && item.price.status !== 'unpriced')
+        ) {
+            return null
         }
-        return null
+        return matchesRow(row) ? row : null
     }
 
     return rows.map(visit).filter((row): row is ModelTreeTableRow => row !== null)
-}
-
-function collectDefaultCollapsedRows(rows: ModelTreeTableRow[]): Set<string> {
-    const keys = new Set<string>()
-    const visit = (row: ModelTreeTableRow) => {
-        if (row.children?.length && row.depth >= 1) {
-            keys.add(row.key)
-        }
-        row.children?.forEach(visit)
-    }
-    rows.forEach(visit)
-    return keys
-}
-
-function mergeCollapsedRows(
-    defaultCollapsed: Set<string>,
-    manualCollapsed: Set<string>,
-    manualExpanded: Set<string>
-): Set<string> {
-    const keys = new Set([...defaultCollapsed, ...manualCollapsed])
-    manualExpanded.forEach(key => keys.delete(key))
-    return keys
 }
 
 function modelSubtitle(row: ModelRow): string {
@@ -760,7 +743,7 @@ function ModelManagement({ generation }: { generation: number }) {
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
     const [savingModel, setSavingModel] = useState<string | null>(null)
-    const [expandedRows, setExpandedRows] = useState<Set<string>>(() => new Set())
+    const [searchCollapsedRows, setSearchCollapsedRows] = useState<Set<string>>(() => new Set())
     const [collapsedRows, setCollapsedRows] = useState<Set<string>>(() => new Set())
     const [searchValue, setSearchValue] = useState('')
     const [editDraft, setEditDraft] = useState<EditDraft | null>(null)
@@ -780,24 +763,41 @@ function ModelManagement({ generation }: { generation: number }) {
     const [updatePage, setUpdatePage] = useState(0)
     const [recalculationRefresh, setRecalculationRefresh] = useState(0)
 
+    const catalogRead = useRef(0)
     const applyCatalogResponse = useCallback((catalog: ModelCatalogResponse) => {
+        ++catalogRead.current
+        setLoading(false)
+        setError(null)
         setSelected(new Set())
         setCatalogRows(catalog.models ?? [])
         setCatalogMeta(catalog.meta)
     }, [])
 
     const loadAll = useCallback(async () => {
+        const request = ++catalogRead.current
         setLoading(true)
         try {
             const catalog = await modelsApi.fetchModelCatalog()
-            applyCatalogResponse(catalog)
-            setError(null)
+            if (request === catalogRead.current) {
+                applyCatalogResponse(catalog)
+            }
         } catch (err: unknown) {
-            setError(err instanceof Error ? err.message : String(err ?? ''))
-        } finally {
-            setLoading(false)
+            const message = redactSensitiveText(err instanceof Error ? err.message : String(err ?? ''))
+            if (request === catalogRead.current) {
+                setLoading(false)
+                setError(message)
+            }
+            return message
         }
     }, [applyCatalogResponse])
+
+    const handleHeaderRefresh = useCallback(async () => {
+        const failure = await loadAll()
+        if (failure !== undefined) {
+            throw new Error(failure || t('notification.refresh_failed'))
+        }
+    }, [loadAll, t])
+    useHeaderRefresh(handleHeaderRefresh)
 
     const loadDefaultUpdatePreview = useCallback(
         async (skipped?: ReadonlySet<string>) => {
@@ -919,25 +919,16 @@ function ModelManagement({ generation }: { generation: number }) {
         const rowsByModel = new Map(modelRows.map(row => [row.model, row]))
         return buildTreeTableRows(modelTree, rowsByModel)
     }, [modelRows, modelTree])
-    const defaultCollapsedRows = useMemo(() => collectDefaultCollapsedRows(treeTableRows), [treeTableRows])
-    const effectiveCollapsedRows = useMemo(
-        () => mergeCollapsedRows(defaultCollapsedRows, collapsedRows, expandedRows),
-        [collapsedRows, defaultCollapsedRows, expandedRows]
-    )
     const isTreeSearchActive = unpricedOnly || searchValue.trim().length > 0
-    const filteredTreeTableRows = useMemo(
-        () => filterTreeTableRows(treeTableRows, searchValue, unpricedOnly),
+    const effectiveCollapsedRows = isTreeSearchActive ? searchCollapsedRows : collapsedRows
+    const filteredModels = useMemo(
+        () => flattenTreeTableRows(filterTreeTableRows(treeTableRows, searchValue, unpricedOnly)),
         [searchValue, treeTableRows, unpricedOnly]
     )
-    const visibleTreeTableRows = useMemo(
-        () => flattenTreeTableRows(filteredTreeTableRows, isTreeSearchActive ? new Set() : effectiveCollapsedRows),
-        [effectiveCollapsedRows, filteredTreeTableRows, isTreeSearchActive]
-    )
-
-    const filteredNames = useMemo(
-        () =>
-            flattenTreeTableRows(filteredTreeTableRows, new Set()).flatMap(item => (item.row ? [item.row.model] : [])),
-        [filteredTreeTableRows]
+    const filteredNames = useMemo(() => filteredModels.map(item => item.id), [filteredModels])
+    const mapPageRows = useCallback(
+        (rows: ModelTreeTableRow[]) => getModelTreePageRows(rows, effectiveCollapsedRows),
+        [effectiveCollapsedRows]
     )
     const selectedRows = modelRows.filter(row => row.selected)
     const runtimeReadyCount = modelRows.filter(row => row.runtimeReady).length
@@ -1548,39 +1539,42 @@ function ModelManagement({ generation }: { generation: number }) {
     } else {
         status = modelRows.length === 0 ? 'empty' : 'ready'
     }
-    const treeStatus: DataStatusValue = status === 'ready' && visibleTreeTableRows.length === 0 ? 'empty' : status
-    const treeEmptyText =
-        isTreeSearchActive && modelRows.length > 0
-            ? t('model_management.search_empty', { defaultValue: '没有匹配的模型' })
-            : t('model_management.empty')
-    const treeEmptyHint =
-        isTreeSearchActive && modelRows.length > 0
-            ? t('model_management.search_empty_hint', { defaultValue: '当前筛选没有命中，清空搜索可查看全部模型' })
-            : undefined
+    const treeStatus: DataStatusValue = status === 'ready' && filteredModels.length === 0 ? 'empty' : status
+    const noMatches = treeStatus === 'empty' && isTreeSearchActive && modelRows.length > 0
+
+    const changeSearch = (value: string) => {
+        setSearchValue(value)
+        setSearchCollapsedRows(new Set())
+    }
+    const changeUnpriced = (checked: boolean) => {
+        const query = new URLSearchParams(location.search)
+        if (checked) {
+            query.set('unpriced', '1')
+        } else {
+            query.delete('unpriced')
+        }
+        setSearchCollapsedRows(new Set())
+        void navigate({ search: query.toString() }, { replace: true })
+    }
+    const clearFilters = () => {
+        changeSearch('')
+        if (unpricedOnly) {
+            changeUnpriced(false)
+        }
+    }
 
     const toggleTreeRow = useCallback(
         (item: ModelTreeTableRow) => {
-            const currentlyCollapsed = effectiveCollapsedRows.has(item.key)
-            setCollapsedRows(prev => {
-                const next = new Set(prev)
-                if (currentlyCollapsed) {
-                    next.delete(item.key)
-                } else {
+            const setRows = isTreeSearchActive ? setSearchCollapsedRows : setCollapsedRows
+            setRows(previous => {
+                const next = new Set(previous)
+                if (!next.delete(item.key)) {
                     next.add(item.key)
-                }
-                return next
-            })
-            setExpandedRows(prev => {
-                const next = new Set(prev)
-                if (currentlyCollapsed) {
-                    next.add(item.key)
-                } else {
-                    next.delete(item.key)
                 }
                 return next
             })
         },
-        [effectiveCollapsedRows]
+        [isTreeSearchActive]
     )
 
     const modelColumns = useMemo<SheetColumn<ModelTreeTableRow>[]>(
@@ -1635,7 +1629,7 @@ function ModelManagement({ generation }: { generation: number }) {
             const row = item.row
             if (!row) {
                 const expandable = Boolean(item.children?.length)
-                const expanded = isTreeSearchActive || !effectiveCollapsedRows.has(item.key)
+                const expanded = !effectiveCollapsedRows.has(item.key)
                 const levelClass = item.depth === 0 ? styles.providerRow : styles.groupLevelRow
                 const rowClassName = `${styles.groupRow} ${levelClass}`
                 return (
@@ -1645,6 +1639,7 @@ function ModelManagement({ generation }: { generation: number }) {
                                 <button
                                     type="button"
                                     className={styles.matrixExpand}
+                                    aria-label={item.label}
                                     aria-expanded={expandable ? expanded : undefined}
                                     disabled={!expandable}
                                     onClick={event => {
@@ -1674,6 +1669,7 @@ function ModelManagement({ generation }: { generation: number }) {
                 )
             }
             const firstAlias = row.aliases[0]
+            const subtitle = modelSubtitle(row)
             const runtimeLabel = runtimeSummary(row, t)
             const notReadyLabel = row.notReadyReason
                 ? t(`model_management.not_requestable_${row.notReadyReason}`, {
@@ -1729,7 +1725,11 @@ function ModelManagement({ generation }: { generation: number }) {
                                         </span>
                                     ) : null}
                                 </span>
-                                <span className={styles.modelMeta}>{modelSubtitle(row)}</span>
+                                {subtitle && (
+                                    <span className={styles.modelMeta} title={subtitle}>
+                                        {subtitle}
+                                    </span>
+                                )}
                                 {row.runtimeIDs?.length > 0 && (
                                     <span className={styles.modelMeta}>
                                         {t('prices_tools.public_id')}: {row.runtimeIDs.join(', ')}
@@ -1761,7 +1761,7 @@ function ModelManagement({ generation }: { generation: number }) {
                                 <ToggleSwitch
                                     checked={row.enabled}
                                     disabled={Boolean(savingModel)}
-                                    ariaLabel={t('model_management.enable_toggle', { defaultValue: '启用开关' })}
+                                    ariaLabel={`${row.model} ${t('model_management.enable_toggle')}`}
                                     onChange={value => handleSetModelEnabled(row, value)}
                                 />
                             </div>
@@ -1797,11 +1797,13 @@ function ModelManagement({ generation }: { generation: number }) {
                                         disabled={Boolean(savingModel)}
                                         onChange={value => handleSetModelSpeed(row, value)}
                                     />
-                                    <span className={styles.muted}>
-                                        {row.channel}
-                                        {row.speed === 'ultrafast' && ' · Responses'}
-                                    </span>
-                                    <SpeedObservations model={row.model} />
+                                    <div className={styles.speedMeta}>
+                                        <span className={styles.muted}>
+                                            {row.channel}
+                                            {row.speed === 'ultrafast' && ' · Responses'}
+                                        </span>
+                                        <SpeedObservations model={row.model} />
+                                    </div>
                                 </div>
                             ) : (
                                 <span className={styles.muted}>
@@ -1894,6 +1896,7 @@ function ModelManagement({ generation }: { generation: number }) {
                                     variant="secondary"
                                     size="xs"
                                     onClick={() => openEditModal(row)}
+                                    aria-label={`${t('common.edit')} ${row.model}`}
                                     disabled={Boolean(savingModel)}
                                 >
                                     {t('common.edit')}
@@ -1903,6 +1906,7 @@ function ModelManagement({ generation }: { generation: number }) {
                                         variant="danger"
                                         size="xs"
                                         onClick={() => deleteModel(row)}
+                                        aria-label={`${t('common.delete')} ${row.model}`}
                                         disabled={Boolean(savingModel)}
                                     >
                                         {t('common.delete')}
@@ -1919,7 +1923,6 @@ function ModelManagement({ generation }: { generation: number }) {
             handleSetModelSpeed,
             effectiveCollapsedRows,
             handleSetModelEnabled,
-            isTreeSearchActive,
             modelColumns.length,
             openEditModal,
             savingModel,
@@ -2174,77 +2177,35 @@ function ModelManagement({ generation }: { generation: number }) {
                 </div>
             )}
 
-            <div className={styles.statsGrid}>
-                <Card
-                    className={styles.statCard}
-                    title={t('model_management.provider_count', { defaultValue: '供应商' })}
-                >
-                    <strong>{modelTree.length}</strong>
-                    <span>{t('model_management.provider_count_hint', { defaultValue: '按模型所属供应商分组' })}</span>
-                </Card>
-                <Card
-                    className={styles.statCard}
-                    title={t('model_management.requestable_models', { defaultValue: '运行就绪模型' })}
-                >
-                    <strong>{runtimeReadyCount}</strong>
-                    <span>
-                        {t('model_management.requestable_summary', {
-                            defaultValue: '已启用且有可用凭证；实际访问以调用方的 API Key 和可选凭证为准',
-                        })}
-                    </span>
-                    <span>
-                        {t('model_management.enabled_summary', {
-                            defaultValue: '{{enabled}} 个启用，{{disabled}} 个停用',
-                            enabled: enabledCount,
-                            disabled: disabledCount,
-                        })}
-                    </span>
-                </Card>
-                <Card
-                    className={styles.statCard}
-                    title={t('model_management.total_models', { defaultValue: '模型总数' })}
-                >
-                    <strong>{modelRows.length}</strong>
-                    <span>
-                        {t('model_management.total_models_hint', {
-                            defaultValue: '合并 models.json 与运行时发现的模型',
-                        })}
-                    </span>
-                    <span>
-                        {t('model_management.user_created_summary', {
-                            defaultValue: '{{count}} 个用户新增',
-                            count: userCreatedCount,
-                        })}
-                    </span>
-                </Card>
-            </div>
-
-            <details className={styles.callGuideDisclosure}>
-                <summary>
-                    <span>{t('model_management.image_call_title')}</span>
-                    <code>POST /v1/images/generations</code>
-                    <code>POST /v1/images/edits</code>
-                </summary>
-                <div className={styles.callGuideContent}>
-                    <div>
-                        <span className={styles.callGuideLabel}>{t('model_management.image_call_endpoint_label')}</span>
-                        <span className={styles.callGuideText}>{t('model_management.image_call_endpoint_desc')}</span>
-                    </div>
-                    <div>
-                        <span className={styles.callGuideLabel}>{t('model_management.image_call_token_label')}</span>
-                        <span className={styles.callGuideText}>{t('model_management.image_call_token_desc')}</span>
-                    </div>
-                    <div>
-                        <span className={styles.callGuideLabel}>{t('model_management.image_call_config_label')}</span>
-                        <span className={styles.callGuideText}>{t('model_management.image_call_config_desc')}</span>
-                    </div>
-                </div>
-            </details>
-
             <Card
                 className={styles.modelMatrixCard}
                 title={t('model_management.model_table_title', { defaultValue: '模型与价格记录' })}
+                extra={
+                    catalogMeta && (
+                        <div className={styles.catalogStats}>
+                            <span title={t('model_management.total_models_hint')}>
+                                {t('model_management.total_models')} <strong>{modelRows.length}</strong>
+                            </span>
+                            <span title={t('model_management.provider_count_hint')}>
+                                {t('model_management.provider_count')} <strong>{modelTree.length}</strong>
+                            </span>
+                            <span title={t('model_management.requestable_summary')}>
+                                {t('model_management.requestable_models')} <strong>{runtimeReadyCount}</strong>
+                            </span>
+                            <span>
+                                {t('model_management.enabled_summary', {
+                                    enabled: enabledCount,
+                                    disabled: disabledCount,
+                                })}
+                            </span>
+                            <span>
+                                {t('model_management.user_created_summary')} <strong>{userCreatedCount}</strong>
+                            </span>
+                        </div>
+                    )
+                }
             >
+                <p className={styles.sourceHelp}>{t('model_management.source_help')}</p>
                 {error !== null && catalogMeta && (
                     <div className={styles.recoveryWarning} role="alert">
                         <strong>
@@ -2259,47 +2220,38 @@ function ModelManagement({ generation }: { generation: number }) {
                     </div>
                 )}
                 <Sheet
-                    rows={visibleTreeTableRows}
+                    rows={filteredModels}
                     pagination
                     defaultPageSize={25}
-                    getPageContext={getModelTreePageContext}
+                    mapPageRows={mapPageRows}
                     pageScope={`${unpricedOnly}:${searchValue.trim().toLowerCase()}`}
                     columns={modelColumns}
                     rowKey={item => item.key}
                     status={treeStatus}
                     errorMessage={error ?? undefined}
-                    onRetry={loadAll}
-                    emptyText={treeEmptyText}
-                    emptyHint={treeEmptyHint}
+                    onRetry={treeStatus === 'error' ? loadAll : undefined}
+                    onClearFilters={noMatches ? clearFilters : undefined}
+                    emptyText={noMatches ? t('model_management.search_empty') : t('model_management.empty')}
+                    emptyHint={noMatches ? t('model_management.search_empty_hint') : undefined}
                     skeletonRowCount={8}
                     summaryContent={
-                        <div className={styles.treeSummary}>
-                            <span className={styles.treeMeta}>
+                        catalogMeta && (
+                            <span className={styles.treeMeta} role="status">
                                 {t('model_management.matrix_summary', {
-                                    defaultValue:
-                                        '{{providers}} 个供应商 · {{total}} 个模型 · ' +
-                                        '{{requestable}} 个运行就绪 · {{enabled}} 个启用',
-                                    providers: modelTree.length,
+                                    matched: filteredModels.length,
                                     total: modelRows.length,
-                                    requestable: runtimeReadyCount,
-                                    enabled: enabledCount,
                                 })}
                             </span>
-                            <span className={styles.sourceHelp}>
-                                {t('model_management.source_help', {
-                                    defaultValue:
-                                        '目录包含已保存和运行时发现的模型，价格只用于计费；' +
-                                        '实际访问以调用方的 API Key 和可选凭证为准',
-                                })}
-                            </span>
-                        </div>
+                        )
                     }
                     toolbarContent={
                         <div className={styles.bulkTools}>
                             <div className={styles.matrixSearch}>
                                 <Input
+                                    type="search"
+                                    aria-label={t('model_management.search_placeholder')}
                                     value={searchValue}
-                                    onChange={event => setSearchValue(event.target.value)}
+                                    onChange={event => changeSearch(event.target.value)}
                                     placeholder={t('model_management.search_placeholder')}
                                 />
                             </div>
@@ -2307,30 +2259,29 @@ function ModelManagement({ generation }: { generation: number }) {
                                 <input
                                     type="checkbox"
                                     checked={unpricedOnly}
-                                    onChange={event => {
-                                        const query = new URLSearchParams(location.search)
-                                        if (event.target.checked) {
-                                            query.set('unpriced', '1')
-                                        } else {
-                                            query.delete('unpriced')
-                                        }
-                                        void navigate({ search: query.toString() }, { replace: true })
-                                    }}
+                                    onChange={event => changeUnpriced(event.target.checked)}
                                 />{' '}
                                 {t('prices_tools.unpriced')}
                             </label>
+                            {isTreeSearchActive && !noMatches && (
+                                <Button variant="ghost" size="sm" onClick={clearFilters}>
+                                    {t('usage_stats.clear_filters')}
+                                </Button>
+                            )}
                             {catalogMeta?.impact_revision && (
                                 <>
-                                    <Button
-                                        variant="secondary"
-                                        size="sm"
-                                        disabled={!filteredNames.length || refreshing}
-                                        onClick={() =>
-                                            setSelected(previous => new Set([...previous, ...filteredNames]))
-                                        }
-                                    >
-                                        {t('prices_tools.select_all', { count: filteredNames.length })}
-                                    </Button>
+                                    {filteredNames.length > 0 && (
+                                        <Button
+                                            variant="secondary"
+                                            size="sm"
+                                            disabled={refreshing}
+                                            onClick={() =>
+                                                setSelected(previous => new Set([...previous, ...filteredNames]))
+                                            }
+                                        >
+                                            {t('prices_tools.select_all', { count: filteredNames.length })}
+                                        </Button>
+                                    )}
                                     {selectedRows.length > 0 && (
                                         <>
                                             <span role="status">
@@ -2379,6 +2330,28 @@ function ModelManagement({ generation }: { generation: number }) {
                     renderRow={renderModelTreeRow}
                 />
             </Card>
+
+            <details className={styles.callGuideDisclosure}>
+                <summary>
+                    <span>{t('model_management.image_call_title')}</span>
+                    <code>POST /v1/images/generations</code>
+                    <code>POST /v1/images/edits</code>
+                </summary>
+                <div className={styles.callGuideContent}>
+                    <div>
+                        <span className={styles.callGuideLabel}>{t('model_management.image_call_endpoint_label')}</span>
+                        <span className={styles.callGuideText}>{t('model_management.image_call_endpoint_desc')}</span>
+                    </div>
+                    <div>
+                        <span className={styles.callGuideLabel}>{t('model_management.image_call_token_label')}</span>
+                        <span className={styles.callGuideText}>{t('model_management.image_call_token_desc')}</span>
+                    </div>
+                    <div>
+                        <span className={styles.callGuideLabel}>{t('model_management.image_call_config_label')}</span>
+                        <span className={styles.callGuideText}>{t('model_management.image_call_config_desc')}</span>
+                    </div>
+                </div>
+            </details>
 
             <Modal
                 open={editDraft !== null}
