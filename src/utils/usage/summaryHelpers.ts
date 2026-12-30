@@ -1,6 +1,7 @@
 import type { SummaryApiKeyStats, SummaryCredentialStats, SummaryModelStats } from '@/services/api/usage'
 import { maskApiKey } from '@/utils/format'
-import { normalizeUsageSourceId } from '@/utils/usage'
+import { formatUsd, getSummaryTrendValue, normalizeUsageSourceId } from '@/utils/usage'
+import type { TFunction } from 'i18next'
 
 export interface ModelStat {
     key?: string
@@ -8,11 +9,30 @@ export interface ModelStat {
     requests: number
     successCount: number
     failureCount: number
-    tokens: number
+    tokens: number | null
     cost: number
+    costCoverage?: SummaryModelStats['cost_coverage']
     averageLatencyMs: number | null
     totalLatencyMs?: number | null
     latencySampleCount: number
+}
+
+export function formatSummaryCost(cost: number, requests: number, coverage: ModelStat['costCoverage'], t: TFunction) {
+    if (coverage && requests === 0) {
+        return { value: t('service_health.no_requests') }
+    }
+    if (requests > 0 && coverage?.unpriced?.requests === requests) {
+        return { value: t('usage_stats.request_events_pricing_unpriced') }
+    }
+    const priced = coverage?.complete?.requests || coverage?.partial?.requests
+    if (!Number.isFinite(cost) || cost < 0 || (requests > 0 && !priced && cost === 0)) {
+        return { value: t('usage_stats.request_events_not_recorded') }
+    }
+    return {
+        value: cost > 0 && cost < 0.005 ? `<${formatUsd(0.01)}` : formatUsd(cost),
+        exact: formatUsd(cost, 6),
+        partial: Boolean(coverage?.partial?.requests || coverage?.unpriced?.requests),
+    }
 }
 
 export interface SummaryCredentialEntry {
@@ -100,19 +120,23 @@ export function summaryToCredentialEntries(
     return Array.from(merged.values())
 }
 
-/** Convert summary by_model to ModelStat[] */
-export function summaryToModelStats(byModel: Record<string, SummaryModelStats>): ModelStat[] {
-    return Object.entries(byModel).map(([model, stats]) => ({
-        model,
+function summaryMetrics(stats: SummaryModelStats) {
+    return {
         requests: stats.requests,
         successCount: stats.success,
         failureCount: stats.failure,
-        tokens: stats.tokens.total,
+        tokens: getSummaryTrendValue(stats, 'tokens'),
         cost: stats.cost,
+        costCoverage: stats.cost_coverage,
         averageLatencyMs: stats.average_latency_ms ?? null,
         totalLatencyMs: stats.total_latency_ms ?? null,
         latencySampleCount: stats.latency_sample_count ?? 0,
-    }))
+    }
+}
+
+/** Convert summary by_model to ModelStat[] */
+export function summaryToModelStats(byModel: Record<string, SummaryModelStats>): ModelStat[] {
+    return Object.entries(byModel).map(([model, stats]) => ({ model, ...summaryMetrics(stats) }))
 }
 
 /** Keep API key identity separate from the server-provided alias or safe display. */
@@ -126,14 +150,7 @@ export function summaryToApiKeyStats(
         return {
             key,
             model: alias ?? (isMasked ? key : maskApiKey(key)),
-            requests: stats.requests,
-            successCount: stats.success,
-            failureCount: stats.failure,
-            tokens: stats.tokens.total,
-            cost: stats.cost,
-            averageLatencyMs: stats.average_latency_ms ?? null,
-            totalLatencyMs: stats.total_latency_ms ?? null,
-            latencySampleCount: stats.latency_sample_count ?? 0,
+            ...summaryMetrics(stats),
         }
     })
 }

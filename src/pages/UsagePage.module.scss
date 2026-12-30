@@ -37,8 +37,12 @@
     background-color: rgba($error-color, 0.1);
     border: 1px solid var(--error-color);
     border-radius: $radius-sm;
-    color: var(--error-color);
+    color: var(--failure-badge-text);
     font-size: $font-size-sm;
+
+    button {
+        margin-inline-start: $spacing-sm;
+    }
 }
 
 .refreshingHint {
@@ -92,10 +96,6 @@
     color: var(--text-secondary);
 }
 
-.cardLoadingShell {
-    position: relative;
-}
-
 // Stats Grid
 
 .statSuccess {
@@ -142,12 +142,58 @@
     max-height: 28rem;
     overflow: auto;
     overscroll-behavior: contain;
+    scrollbar-gutter: stable;
 
     th {
         position: sticky;
         top: 0;
         z-index: 1;
+        color: var(--text-secondary);
     }
+
+    th:not(:first-child),
+    td:not(:first-child) {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    th:not(:first-child) > button {
+        justify-content: flex-end;
+        text-align: right;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+
+.statsTable {
+    table-layout: fixed;
+    min-width: 64rem;
+
+    .requestCountColumn {
+        width: 24%;
+    }
+
+    .numericColumn {
+        width: 11.5%;
+    }
+
+    .costColumn {
+        width: 21%;
+    }
+}
+
+.costCell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 0 8px;
+    overflow-wrap: anywhere;
+}
+
+.costStatus {
+    font-size: $font-size-xs;
+    color: var(--text-secondary);
 }
 
 // Table (80%比例)
@@ -171,17 +217,12 @@
     vertical-align: middle;
 }
 
-.requestCountColumn,
-.numericColumn {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-}
-
 .requestCountCell {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: flex-end;
-    gap: 6px;
+    gap: 0 6px;
     width: 100%;
     font-variant-numeric: tabular-nums;
 }
@@ -200,14 +241,22 @@
 
 // Chart Section (80%比例)
 
+.breakdownPlot,
+.chartWrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
 .chartWrapper {
     padding: 14px;
     background-color: var(--bg-secondary);
     border-radius: $radius-lg;
     border: 1px solid var(--border-color);
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+
+    @include tablet {
+        padding: 8px;
+    }
 }
 
 .chartLegend {
@@ -247,6 +296,7 @@
     }
 
     @include mobile {
+        flex: 0 0 auto;
         max-width: 180px;
     }
 }

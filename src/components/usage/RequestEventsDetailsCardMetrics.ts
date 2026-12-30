@@ -94,7 +94,7 @@ export function diagnosisSummary(diagnosis: Diagnosis, failed: boolean, lang: st
     } else if (diagnosis.not_dispatched === true) {
         label = t('diagnosis_tools.not_dispatched')
     }
-    return [label, summary].filter(Boolean).join(' · ')
+    return [summary, label].filter(Boolean).join(' · ')
 }
 
 export function generationSpeed(diagnosis: Diagnosis, output: number | null): number | null {

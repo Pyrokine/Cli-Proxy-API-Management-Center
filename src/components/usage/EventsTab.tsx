@@ -8,6 +8,7 @@ interface EventsTabProps {
     rangeLoading?: boolean
     onClearFilters?: () => void
     refreshToken?: number
+    onRefreshSettled?: (token: number, error?: Error) => void
     geminiKeys: GeminiKeyConfig[]
     claudeConfigs: ProviderKeyConfig[]
     codexConfigs: ProviderKeyConfig[]
@@ -37,6 +38,7 @@ export function EventsTab({
     rangeLoading,
     onClearFilters,
     refreshToken,
+    onRefreshSettled,
     geminiKeys,
     claudeConfigs,
     codexConfigs,
@@ -67,6 +69,7 @@ export function EventsTab({
                 rangeLoading={rangeLoading}
                 onClearFilters={onClearFilters}
                 refreshToken={refreshToken}
+                onRefreshSettled={onRefreshSettled}
                 geminiKeys={geminiKeys}
                 claudeConfigs={claudeConfigs}
                 codexConfigs={codexConfigs}

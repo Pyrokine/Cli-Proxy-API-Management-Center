@@ -125,8 +125,8 @@ export function failureSelection(
         apiKeys: 'apiKey' in target ? [target.apiKey] : selection.apiKeys,
         credentials: 'credentials' in target ? target.credentials : selection.credentials,
         heatmapPageOffset: 0,
-        speeds: [],
-        requestedSpeeds: [],
+        speeds: selection.speeds,
+        requestedSpeeds: selection.requestedSpeeds,
     }
 }
 

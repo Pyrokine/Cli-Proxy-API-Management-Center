@@ -1,3 +1,4 @@
+import { usageFilters } from './fixtures/usageFilters'
 import { Button } from '@/components/ui/Button'
 import {
     usageSummaryRequestKey,
@@ -90,9 +91,7 @@ test('all-range summary failures expose an error, release loading and recover on
     const effectiveDateTo = '2026-10-23T20:00:00.000Z'
     const filters = {
         effectiveDateTo,
-        selectedModels: [],
-        selectedCredentials: [],
-        selectedApiKeys: [],
+        requestFilters: usageFilters(),
     }
     const key = () =>
         sourceInitializer<string>(usagePage, 'allSummaryResolutionKey', { ...filters, summaryRefreshToken: token() })
@@ -171,7 +170,10 @@ test('a failed new live filter hides previous and late totals until retry recove
             useCallback: <T>(callback: T) => callback,
             useUsageReload: useReload,
             usageApi: { getSummary },
-        })({ from: '2026-10-23T10:08Z', to: '2026-10-23T11:08Z', granularity: 'hourly', model }, options)
+        })(
+            { from: '2026-10-23T10:08Z', to: '2026-10-23T11:08Z', granularity: 'hourly', model },
+            options ?? { refreshToken: token() }
+        )
     const loadLive = async (refreshToken: number) => {
         const options = sourceExpression<{ enabled: boolean; refreshToken: number }>(
             usagePage,
@@ -235,6 +237,7 @@ test('a failed new live filter hides previous and late totals until retry recove
             React,
             styles: {},
             liveSummaryError,
+            summaryError: '',
             previousCharts: null,
             reuseSummaryForLive: false,
             t: (key: string) => key,
@@ -295,7 +298,10 @@ test('all-range selection and sequential filter clearing replace the resolved ea
         [[], [], ['credential'], '2026-10-15T00:00:00Z'],
         [[], [], [], '2019-10-01T00:00:00Z'],
     ] as const) {
-        const selection = { selectedModels, selectedApiKeys, selectedCredentials, effectiveDateTo: range.to }
+        const selection = {
+            requestFilters: usageFilters({ selectedModels, selectedApiKeys, selectedCredentials }),
+            effectiveDateTo: range.to,
+        }
         const key = sourceInitializer<string>(usagePage, 'allSummaryResolutionKey', {
             ...selection,
             summaryRefreshToken: 0,

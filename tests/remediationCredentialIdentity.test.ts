@@ -1,3 +1,4 @@
+import { usageFilters } from './fixtures/usageFilters'
 import { formatAuthFileDisplayName, inferProviderFromAuthFileName } from '@/features/authFiles/constants'
 import { REQUEST_SPEEDS, type SummaryCredentialStats, type UsageEvent, type UsageSummary } from '@/services/api/usage'
 import type { CredentialInfo } from '@/types/sourceInfo'
@@ -437,9 +438,7 @@ describe('R-474 credential identity contract', () => {
             effectiveDateFrom: '2026-11-01',
             effectiveDateTo: '2026-11-09',
             summaryGranularity: 'daily',
-            selectedModels: [],
-            selectedApiKeys: [],
-            selectedCredentials,
+            requestFilters: usageFilters({ selectedCredentials }),
             chartDimension: 'credential',
         })()
         expect(params.credential).toBe(`codex:${identity}`)

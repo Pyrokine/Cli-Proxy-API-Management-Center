@@ -402,10 +402,11 @@ export function UsageRetentionCard() {
                             <ToggleSwitch
                                 id={`${fieldId}-days-enabled`}
                                 checked={draft.daysEnabled}
+                                ariaDescribedBy={`${fieldId}-days-hint`}
                                 onChange={enabled => setDraft(d => ({ ...d, daysEnabled: enabled }))}
                             />
                         </div>
-                        {draft.daysEnabled ? (
+                        {draft.daysEnabled && (
                             <>
                                 <div className={styles.presets}>
                                     {RETENTION_PRESETS.map(preset => (
@@ -430,17 +431,13 @@ export function UsageRetentionCard() {
                                     className={styles.input}
                                 />
                             </>
-                        ) : (
-                            <span className={styles.disabledHint}>{t('usage_stats.retention_days_disabled')}</span>
                         )}
                         <span id={`${fieldId}-days-hint`} className={styles.hint}>
-                            {t('usage_stats.retention_days_hint')}
+                            {draft.daysEnabled
+                                ? t('usage_stats.retention_days_hint')
+                                : t('usage_stats.retention_days_disabled')}
                         </span>
                     </div>
-
-                    {!draft.daysEnabled && (
-                        <div className={styles.warning}>{t('usage_stats.retention_no_trim_warning')}</div>
-                    )}
 
                     <div className={styles.field}>
                         <label htmlFor={`${fieldId}-max-size`} className={styles.label}>

@@ -6,12 +6,7 @@ import styles from '@/pages/UsagePage.module.scss'
 import type { UsageSummary } from '@/services/api/usage'
 import type { GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types'
 import type { CredentialInfo } from '@/types/sourceInfo'
-import {
-    buildCandidateUsageSourceIds,
-    collectUsageDetails,
-    formatCompactNumber,
-    normalizeAuthIndex,
-} from '@/utils/usage'
+import { buildCandidateUsageSourceIds, collectUsageDetails, normalizeAuthIndex } from '@/utils/usage'
 import {
     formatUsageProviderLabel as capitalizeProvider,
     type SummaryCredentialEntry,
@@ -398,9 +393,10 @@ export function CredentialStatsCard({
                 sortValue: row => row.total,
                 cell: row => (
                     <span className={styles.requestCountCell}>
-                        <span>{formatCompactNumber(row.total)}</span>
+                        <span>{row.total.toLocaleString()}</span>
                         <span className={styles.requestBreakdown}>
-                            (<span className={styles.statSuccess}>{row.success.toLocaleString()}</span>{' '}
+                            (<span className={styles.statSuccess}>{row.success.toLocaleString()}</span>
+                            <span className={styles.requestBreakdownSeparator}>·</span>
                             <FailureCount
                                 count={row.failure}
                                 label={row.displayName}

@@ -3,9 +3,9 @@
 
 .filterBar {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
     align-items: stretch;
-    gap: 16px;
+    gap: 12px;
 }
 
 .filters {
@@ -20,7 +20,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px 16px;
+    gap: 10px 16px;
 
     @include mobile {
         gap: 10px;
@@ -33,14 +33,15 @@
     gap: 8px;
     min-width: 0;
     max-width: 100%;
+    flex: 1 1 max-content;
 
     @include mobile {
-        width: 100%;
+        flex-basis: 100%;
     }
 }
 
 .rangeFilterItem {
-    container: usage-date-range / inline-size;
+    min-width: 0;
 }
 
 .filterLabel {
@@ -51,32 +52,39 @@
     flex-shrink: 0;
 }
 
-.filterSelect {
-    min-width: 126px;
-    max-width: 280px;
-
-    @include mobile {
-        min-width: 100px;
-        flex: 1;
-    }
+.filterSelect,
+.statusSelect {
+    flex: 1;
+    min-width: 108px;
+    width: 118px;
 }
 
 .credentialSelect {
-    width: clamp(180px, 24vw, 360px);
-    max-width: 100%;
-
-    @include mobile {
-        width: auto;
-    }
+    width: 204px;
 }
 
 .statusSelect {
-    min-width: 110px;
-    max-width: 140px;
+    width: 104px;
+}
 
-    @include mobile {
-        min-width: 100px;
-        flex: 1;
+@media (min-width: 104rem) {
+    .filters {
+        display: contents;
+    }
+
+    .rangeFilterItem {
+        flex: 1 1 63rem;
+    }
+
+    .criteriaFilters {
+        order: 1;
+        flex-basis: 100%;
+    }
+
+    .actions {
+        align-self: center;
+        max-width: 25rem;
+        justify-content: flex-end;
     }
 }
 

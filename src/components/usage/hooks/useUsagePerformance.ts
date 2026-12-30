@@ -1,28 +1,6 @@
 import { type PerformanceParams, usageApi, type UsagePerformance } from '@/services/api/usage'
 import { useCallback, useRef, useState } from 'react'
-import { useUsageReload } from './useUsageSummary'
-
-function performanceTimeKey(value: string | undefined): string | number {
-    if (!value) {
-        return ''
-    }
-    const timestamp = new Date(value).getTime()
-    return Number.isFinite(timestamp) ? timestamp : value
-}
-
-function performanceRequestKey(params: PerformanceParams = {}): string {
-    return JSON.stringify({
-        from: performanceTimeKey(params.from),
-        to: performanceTimeKey(params.to),
-        granularity: params.granularity ?? '',
-        group_by: params.group_by ?? '',
-        model: params.model ?? '',
-        credential: params.credential ?? '',
-        api_key: typeof params.api_key === 'string' ? params.api_key : [...(params.api_key ?? [])],
-        api_key_identity: params.api_key_identity ?? '',
-        speed: [...(params.speed ?? [])],
-    })
-}
+import { useUsageReload, usageSummaryRequestKey } from './useUsageSummary'
 
 interface UseUsagePerformanceReturn {
     performance: UsagePerformance | null
@@ -42,15 +20,16 @@ export function useUsagePerformance(
     const { enabled = true, refreshToken } = options ?? {}
     const [result, setResult] = useState<{
         key: string
+        refreshToken?: number
         performance: UsagePerformance | null
         loading: boolean
         error: string
     } | null>(null)
     const inflightRef = useRef<AbortController | null>(null)
-    const current = enabled && result?.key === performanceRequestKey(params) ? result : null
+    const current = enabled && result?.key === usageSummaryRequestKey(params) ? result : null
     const performance = current?.performance ?? null
-    const loading = enabled && (current?.loading ?? true)
-    const error = current?.error ?? ''
+    const loading = enabled && (!current || current.refreshToken !== refreshToken || current.loading)
+    const error = loading ? '' : (current?.error ?? '')
 
     const reload = useCallback(async () => {
         if (!enabled) {
@@ -62,9 +41,10 @@ export function useUsagePerformance(
         const controller = new AbortController()
         inflightRef.current = controller
 
-        const key = performanceRequestKey(params)
+        const key = usageSummaryRequestKey(params)
         setResult(previous => ({
             key,
+            refreshToken,
             performance: previous?.key === key ? previous.performance : null,
             loading: true,
             error: '',
@@ -74,12 +54,13 @@ export function useUsagePerformance(
             if (controller.signal.aborted) {
                 return null
             }
-            setResult({ key, performance: data, loading: false, error: '' })
+            setResult({ key, refreshToken, performance: data, loading: false, error: '' })
             return data
         } catch (err: unknown) {
             if (!controller.signal.aborted) {
                 setResult(previous => ({
                     key,
+                    refreshToken,
                     performance: previous?.key === key ? previous.performance : null,
                     loading: false,
                     error: err instanceof Error ? err.message : 'Failed to load usage performance',
@@ -91,7 +72,7 @@ export function useUsagePerformance(
                 inflightRef.current = null
             }
         }
-    }, [enabled, params])
+    }, [enabled, params, refreshToken])
 
     useUsageReload(enabled, refreshToken, reload, inflightRef)
 

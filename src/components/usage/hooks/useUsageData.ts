@@ -4,6 +4,7 @@ import { type RequestSpeedFilter, usageApi } from '@/services/api/usage'
 import { USAGE_STATS_STALE_TIME_MS, useNotificationStore, useUsageStatsStore } from '@/stores'
 import type { NotificationType } from '@/types'
 import { downloadBlob } from '@/utils/download'
+import { formatDateTime } from '@/utils/format'
 import { formatUsd, loadModelPrices, type ModelPrice, saveModelPrices } from '@/utils/usage'
 import { type ChangeEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -199,10 +200,26 @@ export function useUsageData(options: UseUsageDataOptions = {}): UseUsageDataRet
     )
 
     const handleExport = (filters?: ExportFilters) => {
+        const speeds = (values?: RequestSpeedFilter) =>
+            (typeof values === 'string' ? [values] : (values ?? []))
+                .filter(Boolean)
+                .map(speed => t(`usage_stats.request_events_speed_${speed}`))
+                .join(', ')
+        const scope = [
+            filters?.from && filters.to && `${formatDateTime(filters.from)} – ${formatDateTime(filters.to)}`,
+            filters?.model && `${t('usage_stats.request_events_filter_model')}: ${filters.model}`,
+            filters?.credential && `${t('usage_stats.credential_name')} × ${filters.credential.split(',').length}`,
+            filters?.api_key?.length && `API Key × ${typeof filters.api_key === 'string' ? 1 : filters.api_key.length}`,
+            filters?.speed?.length && `${t('usage_stats.request_events_actual_speed')}: ${speeds(filters.speed)}`,
+            filters?.requested_speed?.length &&
+                `${t('usage_stats.request_events_requested_speed_filter')}: ${speeds(filters.requested_speed)}`,
+        ]
+            .filter(Boolean)
+            .join(' · ')
         requestBackupPassword({
             title: t('usage_stats.export'),
             confirmText: t('usage_stats.export'),
-            message: t('usage_stats.backup_export_scope'),
+            message: t('usage_stats.backup_export_scope', { scope: scope || t('usage_stats.filter_all') }),
             onConfirm: async backupPassword => {
                 const generation = apiClient.getAuthGeneration()
                 exportControllerRef.current?.abort()

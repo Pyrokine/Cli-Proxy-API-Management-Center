@@ -16,7 +16,12 @@ import {
 } from '@/utils/usage'
 import { buildChartOptions, getHourChartMinWidth, isolatedPointRadii } from '@/utils/usage/chartConfig'
 import { buildPerformanceSeries, PERFORMANCE_STATS } from '@/utils/usage/performance'
-import { summaryToApiKeyStats, summaryToCredentialEntries, summaryToModelStats } from '@/utils/usage/summaryHelpers'
+import {
+    formatSummaryCost,
+    summaryToApiKeyStats,
+    summaryToCredentialEntries,
+    summaryToModelStats,
+} from '@/utils/usage/summaryHelpers'
 import { expect, test } from 'bun:test'
 import type { ChartOptions, TooltipItem, TooltipModel } from 'chart.js'
 import React, { type ReactNode } from 'react'
@@ -72,6 +77,10 @@ const chartScope = {
     styles,
     pageStyles: styles,
     useTranslation: () => ({ t, i18n: { language: 'en' } }),
+    useId: () => 'coverage-id',
+    useRef: () => ({ current: null }),
+    Link: 'a',
+    formatSummaryCost,
     useTimezoneStore: () => 'UTC',
     buildChartOptions,
     getHourChartMinWidth,
@@ -389,6 +398,88 @@ test('the cache read curve shows bucket values and hit rate in the tooltip', () 
         env.restore()
     }
 })
+
+test('cost disclosure expands outside the chart, preserving the plotted amount and missing price link', () => {
+    const env = themeEnvironment()
+    const count = (requests: number) => ({ requests, tokens: requests * 9 })
+    const cost_coverage = { complete: count(0), partial: count(1), unpriced: count(1) }
+    const view = mount(unifiedFile, 'UnifiedTrendChart', {
+        summary: { ...summary, totals: { ...totals, cost_coverage } },
+        loading: false,
+        chartDimension: 'total',
+        metric: 'cost',
+    })
+    try {
+        const control = () => view.elements().find(node => node.props['data-usage-section'] === 'prices')!
+        const panel = () => view.elements().find(node => node.props.id === control().props['aria-controls'])!
+        const chart = view.charts()[0]
+        expect(control().type).toBe('button')
+        expect(control().props['aria-expanded']).toBe(false)
+        expect(panel().props.hidden).toBe(true)
+        expect(view.elements().filter(node => node.props.role === 'group')).toHaveLength(0)
+        ;(control().props.onClick as () => void)()
+        expect(control().props['aria-expanded']).toBe(true)
+        expect(panel().props.hidden).toBe(false)
+        expect(elements(panel()).some(node => node.props.to === '/models?unpriced=1')).toBe(true)
+        expect(elements(panel()).some(node => node.type === 'line-chart')).toBe(false)
+        expect(view.charts()[0].props.data).toBe(chart.props.data)
+        const tooltip = (chart.props.options as ChartOptions<'line'>).plugins?.tooltip
+        expect(
+            tooltip?.callbacks?.footer?.call({} as TooltipModel<'line'>, [
+                { parsed: { y: totals.cost } } as TooltipItem<'line'>,
+            ])
+        ).toBe('usage_stats.dimension_total: $0.002')
+        ;(control().props.onClick as () => void)()
+        expect(panel().props.hidden).toBe(true)
+    } finally {
+        view.unmount()
+        env.restore()
+    }
+})
+
+for (const metric of ['tokens', 'token_breakdown']) {
+    test(`${metric} uses compact units and retains precise total and hourly counts`, () => {
+        const env = themeEnvironment()
+        const withTokens = (total: number) => ({
+            ...summary,
+            totals: { ...totals, tokens: { ...totals.tokens, total } },
+        })
+        const view = mount(unifiedFile, 'UnifiedTrendChart', {
+            summary: withTokens(51_868_789_321),
+            liveSummary: withTokens(70_201_134),
+            loading: false,
+            chartDimension: 'total',
+            metric,
+        })
+        try {
+            const options = view.charts()[0].props.options as {
+                scales: { y: { ticks: { callback: (n: number) => string } } }
+            }
+            const tick = options.scales.y.ticks.callback
+            expect([0, 1_500, 70_201_134, 999_999_999, 51_868_789_321, 1_234_567_890_123].map(tick)).toEqual([
+                '0',
+                '1.5K',
+                '70.2M',
+                '1.0B',
+                '51.9B',
+                '1.2T',
+            ])
+            const total = view.elements().find(node => node.props.className === styles.summaryTotal)!
+            const live = view.elements().find(node => node.props.className === styles.summaryLive)!
+            expect(total.props.title).toBe('51,868,789,321')
+            expect(live.props.title).toBe('70,201,134')
+            expect(React.Children.toArray(total.props.children)).toContain('51.9B')
+            expect(React.Children.toArray(live.props.children)).toContain('70.2M')
+            if (metric === 'token_breakdown') {
+                expect(view.elements().some(node => node.props.className === styles.chartWrapper)).toBe(false)
+                expect(view.elements().filter(node => node.props.className === styles.metricTitle)).toHaveLength(1)
+            }
+        } finally {
+            view.unmount()
+            env.restore()
+        }
+    })
+}
 
 test('the cache reading curve and tooltip have labels in all bundled locales', () => {
     for (const { usage_stats: labels } of Object.values(translations)) {

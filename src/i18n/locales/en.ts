@@ -1616,7 +1616,6 @@ export default {
         request_events_response_url_unavailable: 'Response has no usable URL',
         request_events_response_url_no_response: 'No upstream response received',
         request_events_response_url_source: 'URL evidence',
-        request_events_upstream_mode: 'Upstream mode',
         request_events_redirect_target: 'Final response URL',
         request_events_usage_cost: 'Usage / cost',
         request_events_result_duration: 'Result / duration',
@@ -1625,7 +1624,7 @@ export default {
             'The server did not confirm filtering by actual processing mode. Upgrade the server and retry.',
         request_events_requested_speed_filter: 'Requested tier',
         request_events_requested_speed_filter_unsupported:
-            'The server did not confirm filtering by requested processing mode. Upgrade the server and retry.',
+            'The server did not confirm the requested tier filter. Update the server and retry.',
         request_events_actual_speed: 'Actual processing mode',
         request_events_speed_standard: 'Standard',
         request_events_speed_fast: 'Fast',
@@ -1638,8 +1637,7 @@ export default {
         request_events_speed_source_response_service_tier: 'Returned tier field',
         request_events_speed_source_unknown: 'No recognized return evidence',
         request_events_speed_hint:
-            'Processing mode affects response speed and rates. The actual mode comes from the upstream ' +
-            'response; the requested mode is shown separately. Missing response data is shown as unknown.',
+            'Processing mode affects response speed and pricing. The requested tier uses the first available value: requested speed, tier sent by CPA, legacy tier, then client tier. The actual mode is unknown unless the upstream response confirms it.',
         request_events_pricing_speed_source: 'Speed evidence',
         request_events_pricing_reference_speed: 'Reference processing mode',
         request_events_pricing_reference_speed_source_request_speed: 'Requested speed field',
@@ -1657,7 +1655,7 @@ export default {
         request_events_client_model: 'Client-requested model',
         request_events_upstream_url: 'CPA request target',
         request_events_upstream_model: 'Forwarded model',
-        request_events_requested_tier: 'Requested tier',
+        request_events_requested_tier: 'Client-requested tier',
         request_events_sent_tier: 'Forwarded tier',
         request_events_requested_speed: 'Requested speed',
         request_events_upstream_reported: 'Reported by upstream',
@@ -1829,8 +1827,6 @@ export default {
         request_events_empty_desc: 'No request details are available for the selected time range.',
         request_events_no_result_title: 'No matching events',
         request_events_no_result_desc: 'Try different filters or clear the current filters.',
-        request_events_count: '{{count}} total events',
-        request_events_limit_hint: 'Showing {{shown}} of {{total}} events to keep rendering responsive.',
         request_events_request_id: 'Request ID',
         request_events_ttfb: 'First byte',
         request_events_total_duration: 'Total duration',
@@ -1888,11 +1884,10 @@ export default {
         tab_settings: 'Settings',
         retention_title: 'Data Retention',
         retention_db_size: 'Database size',
-        retention_days: 'Trim by Age',
-        retention_days_hint: 'Records older than this are deleted from the database',
-        retention_days_disabled: 'Age-based trimming disabled',
+        retention_days: 'Auto-delete by age',
+        retention_days_hint: 'Automatically delete request records older than the specified number of days',
+        retention_days_disabled: 'Records are not automatically deleted based on age',
         retention_preset_days: '{{count}} days',
-        retention_no_trim_warning: 'Age-based trimming is disabled. Data will be kept forever.',
         retention_save: 'Save',
         retention_saved: 'Data retention settings saved',
         retention_saved_size_failed: 'Settings saved; failed to read database size: {{error}}',
@@ -1939,13 +1934,9 @@ export default {
         request_events_log_disabled: 'request-log off',
         request_events_log_enable_hint_short: 'Enable in Logs or Config',
         request_events_log_enabled_guide:
-            'Full request logging is on for new requests. Each row shows its recorded log state; use View ' +
-            'log or Download when available. Manage logging in Logs Viewer.',
+            'Full logging is on for new requests. Open request details to check the log status and preview or download available logs. Change this setting in Logs Viewer.',
         request_events_log_disabled_guide:
-            'Full request logging is off. Failed API requests, including HTTP 4xx/5xx and forwarding ' +
-            'errors, still produce error request logs. Open Error Request Logs in Logs Viewer to preview ' +
-            'or download them; use Enable request log on the Log Content tab to capture new successful ' +
-            'requests too. Existing rows keep their recorded log states.',
+            'Full logging is off. Failed API requests, including HTTP 4xx/5xx and forwarding errors, still appear in Error Request Logs for preview or download. Enable request logging in Log Content to record new successful requests. Past log states stay unchanged.',
         request_events_metric_guide:
             'Total duration measures the whole request as recorded by the proxy; Recorded is the latency ' +
             'from older usage records. Logs Viewer shows the duration recorded in the proxy access log; ' +
@@ -1985,12 +1976,15 @@ export default {
         backup_password_export_hint: 'Keep this password to restore the file later.',
         backup_password_import_hint: 'Enter the password used to export this file.',
         backup_export_scope:
-            'The backup uses the selected dates, models, credentials, client API keys and actual speeds. ' +
-            'Result and search filters apply only to CSV and JSON exports from the table.',
+            'Backup scope: {{scope}}\nResult and search filters apply only to CSV and JSON table exports.',
         import_confirm_unknown: 'Import this file? The record count is unknown.',
         import_success_counts: 'Import complete: added {{added}}, skipped {{skipped}}',
         trim_success_deleted: 'Trim complete. Records deleted: {{count}}',
         trim_size_failed: 'Trim complete. Could not read the current database size: {{error}}',
+        status_filter_unsupported: 'The server did not confirm the result filter. Update the server and retry.',
+        performance_no_success: 'No successful requests match these filters.',
+        summary_precision_unavailable:
+            'Historical records lack the detail needed for this query. Shorten the time range or clear the filters.',
     },
     stats: {
         success: 'Success',
@@ -4836,6 +4830,7 @@ export default {
         partial_cost: 'Partially priced: {{requests}} requests ({{tokens}} tokens)',
         unpriced_cost: 'Unpriced: {{requests}} requests ({{tokens}} tokens)',
         review_prices: 'View models with missing prices',
+        incomplete_cost: 'Incomplete pricing',
     },
     daily_tools: {
         connection_error: 'Connection error',

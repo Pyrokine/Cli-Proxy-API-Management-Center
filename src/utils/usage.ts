@@ -452,20 +452,23 @@ function normalizeCredentialFilterValue(value: string): string {
     return normalizeUsageSourceId(source)
 }
 
+const compactNumber = new Intl.NumberFormat('en', {
+    notation: 'compact',
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+})
+
 /**
  * 格式化紧凑数字
  */
 export function formatCompactNumber(value: number): string {
     const num = Number(value)
-    if (!Number.isFinite(num)) {
+    if (!Number.isFinite(num) || num === 0) {
         return '0'
     }
     const abs = Math.abs(num)
-    if (abs >= 1_000_000) {
-        return `${(num / 1_000_000).toFixed(1)}M`
-    }
     if (abs >= 1_000) {
-        return `${(num / 1_000).toFixed(1)}K`
+        return compactNumber.format(num)
     }
     return abs >= 1 ? num.toFixed(0) : num.toFixed(2)
 }
@@ -473,15 +476,14 @@ export function formatCompactNumber(value: number): string {
 /**
  * 格式化美元
  */
-export function formatUsd(value: number): string {
+export function formatUsd(value: number, maximumFractionDigits = 2): string {
     const num = Number(value)
     if (!Number.isFinite(num)) {
         return '$0.00'
     }
-    const fixed = num.toFixed(2)
-    const parts = Number(fixed).toLocaleString(undefined, {
+    const parts = num.toLocaleString(undefined, {
         minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
+        maximumFractionDigits,
     })
     return `$${parts}`
 }
@@ -829,6 +831,7 @@ interface ChartDataset {
     id?: string
     label: string
     data: Array<number | null>
+    unpriced?: boolean
     comparison?: { data: Array<number | null>; rates: Array<number | null>; borderColor: string }
     borderColor: string
     backgroundColor: string | CanvasGradient | ((context: ScriptableContext<'line'>) => string | CanvasGradient)
@@ -1055,10 +1058,12 @@ export function buildChartDataFromSummary(
             ? selectedGroups.map(({ id, label, summaryKey }) => ({
                   id,
                   label,
+                  summaryKey,
                   points: summaryKey === undefined ? [] : (groups.get(summaryKey) ?? []),
               }))
             : Array.from(groups, ([id, points]) => ({
                   id,
+                  summaryKey: id,
                   points,
                   label: isTotal
                       ? totalLabel
@@ -1079,7 +1084,13 @@ export function buildChartDataFromSummary(
     const timeIndex = new Map(sortedTimes.map((time, index) => [time, index]))
     const style = METRIC_COLORS[metric]
     const emptySeries = () => new Array<number | null>(labels.length).fill(null)
-    const datasets = rows.map(({ id, points, label }) => {
+    const unpriced = (stats?: Pick<SummaryTotals, 'requests' | 'cost_coverage'>) =>
+        Boolean(stats?.requests && stats.cost_coverage?.unpriced?.requests === stats.requests)
+    const grouped = dimension === 'model' || dimension === 'api_key' ? summary?.[`by_${dimension}`] : undefined
+    const datasets = rows.map(({ id, points, label, summaryKey }) => {
+        const hideCost =
+            metric === 'cost' &&
+            (unpriced(summary?.totals) || (summaryKey !== undefined && unpriced(grouped?.[summaryKey])))
         const data = emptySeries()
         const [borderColor, comparisonColor] = isTotal
             ? [style.border, metric === 'requests' ? '#345fb7' : '#a33c77']
@@ -1092,7 +1103,7 @@ export function buildChartDataFromSummary(
             if (index === undefined || !(point.requests > 0)) {
                 continue
             }
-            const value = getSummaryTrendValue(point, metric)
+            const value = hideCost ? null : getSummaryTrendValue(point, metric)
             data[index] = value
             sum += value ?? 0
             if (comparison && metric === 'requests') {
@@ -1125,6 +1136,7 @@ export function buildChartDataFromSummary(
                 label,
                 data,
                 comparison,
+                unpriced: hideCost && points.some(point => point.requests > 0),
                 borderColor,
                 backgroundColor: isTotal
                     ? (context: ScriptableContext<'line'>) => buildAreaGradient(context, style.border, style.soft)

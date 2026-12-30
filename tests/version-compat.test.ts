@@ -75,8 +75,8 @@ interface Mismatch {
 }
 
 function bannerHarness({
-    panelVersion = 'v1.29.9-aug.1',
-    serverVersion = 'v8.1.38-aug.1',
+    panelVersion = 'v1.29.9-aug.2',
+    serverVersion = 'v8.1.38-aug.3',
     minPanelVersion = 'v1.29.9-aug.1',
     locale = 'en' as Language,
     dismissed = false,
@@ -130,10 +130,13 @@ describe('version compatibility', () => {
         expect(parseLooseSemver('-')).toBeNull()
     })
 
-    test('requires the backend release that binds usage cleanup to a preview', () => {
-        expect(minServerVersion).toBe('8.1.38-aug.1')
+    test('requires the backend that confirms usage filters and reports pricing coverage by group', () => {
+        expect(minServerVersion).toBe('8.1.38-aug.3')
         expect(compareLooseSemver([8, 1, 38, null], [8, 1, 38, 1])).toBeLessThan(0)
         expect(parseLooseSemver('v8.1.38-aug.1-candidate')).toEqual([8, 1, 38, 1])
+        for (const serverVersion of ['v8.1.38-aug.1', 'v8.1.38-aug.2']) {
+            expect(bannerHarness({ serverVersion }).mismatch?.reason).toBe('server_too_old')
+        }
     })
 
     test.each(['en', 'zh-CN', 'zh-TW', 'ru'] as const)(
@@ -142,16 +145,16 @@ describe('version compatibility', () => {
             const view = bannerHarness({ serverVersion: 'v8.1.31-aug.2', locale })
             expect(view.mismatch).toEqual({
                 reason: 'server_too_old',
-                panelVersion: '1.29.9-aug.1',
+                panelVersion: '1.29.9-aug.2',
                 serverVersion: '8.1.31-aug.2',
-                minServerVersion: '8.1.38-aug.1',
+                minServerVersion: '8.1.38-aug.3',
                 minPanelVersion: '1.29.9-aug.1',
             })
             expect(view.markup).toContain('role="alert"')
             const message = view.t('compat.server_too_old', {
-                panel: '1.29.9-aug.1',
+                panel: '1.29.9-aug.2',
                 server: '8.1.31-aug.2',
-                min: '8.1.38-aug.1',
+                min: '8.1.38-aug.3',
             })
             expect(view.markup).toContain(
                 renderToStaticMarkup(createElement('span', { className: 'message' }, message))
@@ -166,14 +169,14 @@ describe('version compatibility', () => {
             expect(view.mismatch).toEqual({
                 reason: 'panel_too_old',
                 panelVersion: '1.29.8-aug.3',
-                serverVersion: '8.1.38-aug.1',
-                minServerVersion: '8.1.38-aug.1',
+                serverVersion: '8.1.38-aug.3',
+                minServerVersion: '8.1.38-aug.3',
                 minPanelVersion: '1.29.9-aug.1',
             })
             expect(view.markup).toContain('role="alert"')
             const message = view.t('compat.panel_too_old', {
                 panel: '1.29.8-aug.3',
-                server: '8.1.38-aug.1',
+                server: '8.1.38-aug.3',
                 min: '1.29.9-aug.1',
             })
             expect(view.markup).toContain(
@@ -184,8 +187,8 @@ describe('version compatibility', () => {
 
     test.each([
         {},
-        { panelVersion: 'v1.29.9-aug.2' },
-        { serverVersion: 'v8.1.38-aug.2' },
+        { panelVersion: 'v1.29.9-aug.1' },
+        { serverVersion: 'v8.1.38-aug.4' },
         { panelVersion: 'dev', serverVersion: 'unknown', minPanelVersion: '' },
     ])('keeps compatible or unavailable version data without an alert: %j', options => {
         const view = bannerHarness(options)

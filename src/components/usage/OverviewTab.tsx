@@ -42,6 +42,7 @@ interface OverviewTabProps {
     summary?: UsageSummary | null
     granularity?: 'hourly' | 'daily'
     liveSummary?: UsageSummary | null
+    failuresOnly?: boolean
     performance?: UsagePerformance | null
     livePerformance?: UsagePerformance | null
     performanceLoading?: boolean
@@ -77,6 +78,7 @@ export function OverviewTab({
     summary,
     granularity,
     liveSummary,
+    failuresOnly,
     performance,
     livePerformance,
     performanceLoading,
@@ -142,33 +144,39 @@ export function OverviewTab({
         return []
     }, [summary, aliases])
 
-    const hasPrices = modelPrices ? Object.keys(modelPrices).length > 0 : false
+    const hasPrices = Boolean(
+        (modelPrices && Object.keys(modelPrices).length > 0) ||
+        modelStats.some(row => row.costCoverage || row.cost > 0) ||
+        apiKeyStats.some(row => row.costCoverage || row.cost > 0)
+    )
+    const showSummary = !summaryError || Boolean(summary)
     const hasCredentialData = !!summary?.by_credential && Object.keys(summary.by_credential).length > 0
 
     return (
         <>
-            {/* Three metrics side by side */}
-            <div className={styles.metricsGrid}>
-                {(['requests', 'tokens', 'cost'] as const).map(metric => (
-                    <UnifiedTrendChart
-                        key={metric}
-                        summary={summary ?? null}
-                        granularity={granularity}
-                        liveSummary={liveSummary ?? null}
-                        loading={loading}
-                        error={summaryError}
-                        chartDimension={chartDimension}
-                        selectedGroups={selectedGroups}
-                        isMobile={isMobile}
-                        metric={metric}
-                        onVisitPrices={onVisitPrices}
-                        aliases={aliases}
-                    />
-                ))}
-            </div>
+            {showSummary && (
+                <div className={styles.metricsGrid}>
+                    {(['requests', 'tokens', 'cost'] as const).map(metric => (
+                        <UnifiedTrendChart
+                            key={metric}
+                            summary={summary ?? null}
+                            granularity={granularity}
+                            liveSummary={liveSummary ?? null}
+                            loading={loading}
+                            chartDimension={chartDimension}
+                            selectedGroups={selectedGroups}
+                            isMobile={isMobile}
+                            metric={metric}
+                            onVisitPrices={onVisitPrices}
+                            aliases={aliases}
+                        />
+                    ))}
+                </div>
+            )}
 
             <PerformanceTrends
-                performance={performance ?? null}
+                failuresOnly={failuresOnly}
+                performance={failuresOnly ? null : (performance ?? null)}
                 livePerformance={livePerformance ?? null}
                 loading={performanceLoading ?? false}
                 error={performanceError}
@@ -181,17 +189,19 @@ export function OverviewTab({
                 isMobile={isMobile}
             />
 
-            <ServiceHealthCard
-                loading={heatmapLoading ?? loading}
-                summary={heatmapSummary ?? null}
-                paging={heatmapPaging}
-                fromMs={fromMs}
-                toMs={toMs}
-                error={heatmapError}
-                onOpenFailures={onOpenFailures}
-                onRefresh={onRefresh}
-                refreshing={refreshing}
-            />
+            {(!heatmapError || heatmapError !== summaryError || heatmapSummary) && (
+                <ServiceHealthCard
+                    loading={heatmapLoading ?? loading}
+                    summary={heatmapSummary ?? null}
+                    paging={heatmapPaging}
+                    fromMs={fromMs}
+                    toMs={toMs}
+                    error={heatmapError}
+                    onOpenFailures={onOpenFailures}
+                    onRefresh={onRefresh}
+                    refreshing={refreshing}
+                />
+            )}
 
             {modelStats.length > 0 && (
                 <ModelStatsCard
@@ -229,14 +239,15 @@ export function OverviewTab({
                 />
             )}
 
-            <TokenBreakdownChart
-                summary={summary ?? null}
-                granularity={granularity}
-                liveSummary={liveSummary}
-                error={summaryError}
-                loading={loading}
-                isMobile={isMobile}
-            />
+            {showSummary && (
+                <TokenBreakdownChart
+                    summary={summary ?? null}
+                    granularity={granularity}
+                    liveSummary={liveSummary}
+                    loading={loading}
+                    isMobile={isMobile}
+                />
+            )}
         </>
     )
 }

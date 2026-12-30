@@ -233,26 +233,6 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
         onAfterPricesSaved: handleUsageViewsRefresh,
     })
 
-    const setActiveTab = useCallback(
-        (next: UsageTab) => {
-            if (next === 'overview' && onBack) {
-                onBack()
-                return
-            }
-            setActiveTabState(next)
-            setEventsVisibleDateRange(null)
-            if (next === 'overview') {
-                setLiveWindowAnchorMs(Date.now())
-            }
-            try {
-                localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, next)
-            } catch {
-                /* ignore */
-            }
-        },
-        [onBack]
-    )
-
     // Auto-derive chart dimension from filter state (priority: model > api_key > credential)
     let chartDimension: ChartDimension = 'total'
     if (selectedModels.length > 0) {
@@ -338,13 +318,30 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
 
     const isAllPreset = dateRange.preset === 'all'
     const effectiveDateTo = dateRange.to
-    const allSummaryResolutionKey = JSON.stringify([
-        effectiveDateTo,
-        selectedModels,
-        selectedApiKeys,
-        selectedCredentials,
-        summaryRefreshToken,
-    ])
+    const requestFilters = useMemo(
+        () =>
+            ({
+                api_key_identity: 'canonical' as const,
+                model: selectedModels.length > 0 ? selectedModels.join(',') : undefined,
+                api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
+                credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
+                speed: selectedEventSpeeds.length > 0 ? selectedEventSpeeds : undefined,
+                requested_speed: selectedEventRequestedSpeeds.length > 0 ? selectedEventRequestedSpeeds : undefined,
+                status:
+                    selectedEventStatus === 'failure' || selectedEventStatus === 'success'
+                        ? selectedEventStatus
+                        : undefined,
+            }) as const,
+        [
+            selectedModels,
+            selectedApiKeys,
+            selectedCredentials,
+            selectedEventSpeeds,
+            selectedEventRequestedSpeeds,
+            selectedEventStatus,
+        ]
+    )
+    const allSummaryResolutionKey = JSON.stringify([effectiveDateTo, requestFilters, summaryRefreshToken])
     const [allSummaryResolution, setAllSummaryResolution] = useState<{
         key: string
         from?: string
@@ -359,8 +356,15 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
     const effectiveRangeReady = !isAllPreset || Boolean(resolvedAll?.from)
     const hourWindowHours = calcHourWindow(effectiveDateFrom, effectiveDateTo)
     const summaryGranularity: 'hourly' | 'daily' = (hourWindowHours ?? 0) > 7 * 24 ? 'daily' : 'hourly'
-    const hasSelectionFilters =
-        selectedModels.length > 0 || selectedCredentials.length > 0 || selectedApiKeys.length > 0
+    const hasSelectionFilters = Boolean(
+        requestFilters.model ||
+        requestFilters.credential ||
+        requestFilters.api_key ||
+        requestFilters.speed ||
+        requestFilters.requested_speed ||
+        requestFilters.status
+    )
+    const failuresOnly = requestFilters.status === 'failure'
 
     useEffect(() => {
         if (!isAllPreset || !usageStatsTabActive) {
@@ -375,10 +379,13 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
                     to: effectiveDateTo,
                     page: 1,
                     page_size: 1,
-                    api_key_identity: 'canonical',
-                    model: selectedModels.length > 0 ? selectedModels.join(',') : undefined,
-                    source: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
-                    api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
+                    api_key_identity: requestFilters.api_key_identity,
+                    model: requestFilters.model,
+                    source: requestFilters.credential,
+                    api_key: requestFilters.api_key,
+                    status: requestFilters.status,
+                    speed: requestFilters.speed,
+                    requested_speed: requestFilters.requested_speed,
                     sort: 'timestamp',
                     order: 'asc',
                     view: 'compact',
@@ -408,38 +415,17 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
             })
 
         return () => controller.abort()
-    }, [
-        isAllPreset,
-        usageStatsTabActive,
-        allSummaryResolutionKey,
-        effectiveDateTo,
-        selectedModels,
-        selectedCredentials,
-        selectedApiKeys,
-        t,
-    ])
+    }, [isAllPreset, usageStatsTabActive, allSummaryResolutionKey, effectiveDateTo, requestFilters, t])
 
-    // Summary API (pre-aggregated data from backend)
     const summaryParams = useMemo(
         () => ({
+            ...requestFilters,
             from: effectiveDateFrom,
             to: effectiveDateTo,
             granularity: summaryGranularity,
-            api_key_identity: 'canonical' as const,
-            model: selectedModels.length > 0 ? selectedModels.join(',') : undefined,
-            api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
-            credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
             groups: chartDimension === 'total' ? ('none' as const) : ('all' as const),
         }),
-        [
-            effectiveDateFrom,
-            effectiveDateTo,
-            summaryGranularity,
-            selectedModels,
-            selectedApiKeys,
-            selectedCredentials,
-            chartDimension,
-        ]
+        [requestFilters, effectiveDateFrom, effectiveDateTo, summaryGranularity, chartDimension]
     )
     const {
         summary,
@@ -450,30 +436,18 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
         refreshToken: summaryRefreshToken,
     })
 
-    // Per-request performance series share the overview range and selections.
     const performanceParams = useMemo(
         () => ({
+            ...requestFilters,
             from: effectiveDateFrom,
             to: effectiveDateTo,
             granularity: summaryGranularity,
-            api_key_identity: 'canonical' as const,
-            model: selectedModels.length > 0 ? selectedModels.join(',') : undefined,
-            api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
-            credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
             ...(chartDimension === 'total' ? {} : { group_by: chartDimension }),
         }),
-        [
-            effectiveDateFrom,
-            effectiveDateTo,
-            summaryGranularity,
-            selectedModels,
-            selectedApiKeys,
-            selectedCredentials,
-            chartDimension,
-        ]
+        [requestFilters, effectiveDateFrom, effectiveDateTo, summaryGranularity, chartDimension]
     )
     const hasRange = Boolean(effectiveDateFrom && effectiveDateTo)
-    const performanceEnabled = overviewActive && effectiveRangeReady && hasRange
+    const performanceEnabled = overviewActive && effectiveRangeReady && hasRange && !failuresOnly
     const {
         performance,
         loading: performanceLoading,
@@ -493,28 +467,16 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
 
     const liveSummaryParams = useMemo(
         () => ({
-            from: liveSummaryRange.from,
-            to: liveSummaryRange.to,
+            ...requestFilters,
+            ...liveSummaryRange,
             granularity: 'hourly' as const,
-            api_key_identity: 'canonical' as const,
-            model: selectedModels.length > 0 ? selectedModels.join(',') : undefined,
-            api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
-            credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
             groups: chartDimension === 'total' ? ('none' as const) : ('all' as const),
         }),
-        [liveSummaryRange, selectedModels, selectedApiKeys, selectedCredentials, chartDimension]
+        [requestFilters, liveSummaryRange, chartDimension]
     )
     const livePerformanceParams = useMemo(
-        () => ({
-            from: liveSummaryRange.from,
-            to: liveSummaryRange.to,
-            granularity: 'hourly' as const,
-            api_key_identity: 'canonical' as const,
-            model: selectedModels.length > 0 ? selectedModels.join(',') : undefined,
-            api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
-            credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
-        }),
-        [liveSummaryRange, selectedModels, selectedApiKeys, selectedCredentials]
+        () => ({ ...requestFilters, ...liveSummaryRange, granularity: 'hourly' as const }),
+        [requestFilters, liveSummaryRange]
     )
     const {
         performance: livePerformance,
@@ -569,6 +531,7 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
     const needsFilterOptions = activeTab === 'events' || hasSelectionFilters
     const {
         summary: filterOptionsSummary,
+        loading: optionsLoading,
         error: optionsError,
         reload: reloadOptions,
     } = useUsageSummary(filterOptionsParams, {
@@ -580,16 +543,13 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
     const { from: heatmapFrom, to: heatmapTo, pageCount: heatmapPageCount } = heatmapPage
     const heatmapSummaryParams = useMemo(
         () => ({
+            ...requestFilters,
             from: heatmapFrom,
             to: heatmapTo,
             granularity: 'hourly' as const,
-            api_key_identity: 'canonical' as const,
-            model: selectedModels.length > 0 ? selectedModels.join(',') : undefined,
-            api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
-            credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
             groups: 'none' as const,
         }),
-        [heatmapFrom, heatmapTo, selectedModels, selectedApiKeys, selectedCredentials]
+        [requestFilters, heatmapFrom, heatmapTo]
     )
     const reuseSummaryForHeatmap =
         usageSummaryRequestKey(summaryParams) === usageSummaryRequestKey(heatmapSummaryParams)
@@ -620,6 +580,29 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
             ? eventsVisibleDateRange.range
             : eventsDateRange
 
+    const setActiveTab = useCallback(
+        (next: UsageTab) => {
+            if (next === 'overview' && onBack) {
+                onBack()
+                return
+            }
+            if (activeTab === 'events' && dateRange.preset === '24h' && visibleDateRange.to !== dateRange.to) {
+                setDateRange({ ...visibleDateRange, preset: '24h' })
+            }
+            setActiveTabState(next)
+            setEventsVisibleDateRange(null)
+            if (next === 'overview') {
+                setLiveWindowAnchorMs(Date.now())
+            }
+            try {
+                localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, next)
+            } catch {
+                /* ignore */
+            }
+        },
+        [activeTab, dateRange, onBack, visibleDateRange]
+    )
+
     const combinedSummaryLoading = (usageStatsTabActive && rangeResolutionLoading) || summaryLoading
     const combinedSummaryError = rangeResolutionError ?? summaryError
     const combinedPerformanceLoading = rangeResolutionLoading || performanceLoading
@@ -647,7 +630,7 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
     // Keep both rows on the same selection while the matching range and live reads finish.
     const previousRange = retained?.charts
     const hasPriorData = previousRange?.summary || previousRange?.performance
-    const missingData = ![summary, performance, liveSummary, livePerformance].every(Boolean)
+    const missingData = !summary || !liveSummary || (performanceEnabled && (!performance || !livePerformance))
     const chartError = [combinedSummaryError, performanceError, liveSummaryError, livePerformanceError].some(Boolean)
     const keepPrevious = !rangeEmpty && missingData && (chartsLoading || chartError)
     const previousCharts = keepPrevious && hasPriorData ? previousRange : null
@@ -667,7 +650,7 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
         setLastRangeResults({ range: dateRange, options: currentOptionsSummary ?? retained?.options ?? null, charts })
     }
 
-    const changeSummarySelection = (setSelection: (values: string[]) => void, values: string[]) => {
+    const changeSummarySelection = <T,>(setSelection: (values: T) => void, values: T) => {
         retainVisibleResults()
         setSelection(values)
         setHeatmapPageOffset(0)
@@ -730,12 +713,58 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
         pendingRestore.current = undefined
     }, [overviewActive, chartsLoading, combinedHeatmapLoading, authFileMapLoading])
 
-    useHeaderRefresh(active ? handleRefresh : null)
+    const pendingRefresh = useRef<{
+        token: number
+        resolve: () => void
+        reject: (error: Error) => void
+    } | null>(null)
+    const [eventsResult, setEventsResult] = useState<{ token: number; error?: Error } | null>(null)
+    const onRefreshSettled = useCallback((token: number, failure?: Error) => {
+        if (pendingRefresh.current) {
+            setEventsResult({ token, error: failure })
+        }
+    }, [])
+    const cancelHeaderRefresh = useCallback(() => {
+        pendingRefresh.current?.reject(new DOMException('Usage refresh cancelled', 'AbortError'))
+        pendingRefresh.current = null
+    }, [])
+    useLayoutEffect(() => cancelHeaderRefresh, [active, activeTab, cancelHeaderRefresh])
+    const refreshFromHeader = useCallback(() => {
+        cancelHeaderRefresh()
+        return new Promise<void>((resolve, reject) => {
+            pendingRefresh.current = { token: summaryRefreshToken + 1, resolve, reject }
+            handleRefresh()
+        })
+    }, [cancelHeaderRefresh, handleRefresh, summaryRefreshToken])
+    useHeaderRefresh(usageStatsTabActive ? refreshFromHeader : null)
 
-    const filtersBlocked = !effectiveRangeReady && hasSelectionFilters
-    const canClearFilters = filtersBlocked && (activeTab === 'overview' || Boolean(rangeResolutionError))
+    const eventsPending = activeTab === 'events' && effectiveRangeReady && eventsResult?.token !== eventsRefreshToken
+    const refreshLoading = chartsLoading || combinedHeatmapLoading || optionsLoading || eventsPending
+    const refreshError =
+        combinedSummaryError ||
+        liveSummaryError ||
+        combinedHeatmapError ||
+        performanceError ||
+        livePerformanceError ||
+        optionsError ||
+        (activeTab === 'events' && effectiveRangeReady && eventsResult?.error?.message)
+    useEffect(() => {
+        const current = pendingRefresh.current
+        if (!current || current.token > summaryRefreshToken || refreshLoading) {
+            return
+        }
+        pendingRefresh.current = null
+        if (refreshError) {
+            current.reject(new Error(refreshError))
+        } else {
+            current.resolve()
+        }
+    }, [summaryRefreshToken, refreshLoading, refreshError])
+
+    const canClearFilters = hasSelectionFilters && (activeTab === 'overview' || Boolean(rangeResolutionError))
     const failureHistory = activeTab === 'events' && onBack && selectedEventStatus === 'failure'
-    const emptyOverview = rangeEmpty && !hasSelectionFilters
+    const overviewUnavailable =
+        rangeResolutionError || (summaryError && !summary && performanceError === summaryError && !performance)
     return (
         <div ref={pageRef} className={styles.container}>
             {loading && !usage && (
@@ -780,13 +809,13 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
                     onSelectedCredentialsChange={values => changeSummarySelection(setSelectedCredentials, values)}
                     selectedApiKeys={selectedApiKeys}
                     onSelectedApiKeysChange={values => changeSummarySelection(setSelectedApiKeys, values)}
-                    selectedStatus={activeTab === 'events' ? selectedEventStatus : undefined}
-                    onSelectedStatusChange={activeTab === 'events' ? setSelectedEventStatus : undefined}
-                    selectedSpeeds={activeTab === 'events' ? selectedEventSpeeds : undefined}
-                    onSelectedSpeedsChange={activeTab === 'events' ? setSelectedEventSpeeds : undefined}
-                    selectedRequestedSpeeds={activeTab === 'events' ? selectedEventRequestedSpeeds : undefined}
-                    onSelectedRequestedSpeedsChange={
-                        activeTab === 'events' ? setSelectedEventRequestedSpeeds : undefined
+                    selectedStatus={selectedEventStatus}
+                    onSelectedStatusChange={value => changeSummarySelection(setSelectedEventStatus, value)}
+                    selectedSpeeds={selectedEventSpeeds}
+                    onSelectedSpeedsChange={values => changeSummarySelection(setSelectedEventSpeeds, values)}
+                    selectedRequestedSpeeds={selectedEventRequestedSpeeds}
+                    onSelectedRequestedSpeedsChange={values =>
+                        changeSummarySelection(setSelectedEventRequestedSpeeds, values)
                     }
                     summary={summary}
                     optionsSummary={currentOptionsSummary ?? retained?.options}
@@ -800,8 +829,8 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
                             api_key: selectedApiKeys.length > 0 ? selectedApiKeys : undefined,
                             api_key_identity: 'canonical',
                             credential: selectedCredentials.length > 0 ? selectedCredentials.join(',') : undefined,
-                            speed: activeTab === 'events' ? selectedEventSpeeds : undefined,
-                            requested_speed: activeTab === 'events' ? selectedEventRequestedSpeeds : undefined,
+                            speed: selectedEventSpeeds,
+                            requested_speed: selectedEventRequestedSpeeds,
                         })
                     }
                     exportDisabled={!effectiveRangeReady || !visibleDateRange.from || !visibleDateRange.to}
@@ -827,9 +856,6 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
 
             {error && <div className={styles.errorBox}>{error}</div>}
             {failureHistory && <div className={styles.scopeHint}>{t('usageui_tools.failure_history')}</div>}
-            {activeTab === 'events' && selectedEventRequestedSpeeds.length > 0 && (
-                <div className={styles.scopeHint}>{t('usageui_tools.requested_speed_hint')}</div>
-            )}
             {optionsError && (
                 <div className={styles.errorBox} role="alert">
                     {t('usageui_tools.filter_options_error')}: {optionsError}
@@ -841,13 +867,12 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
             {rangeResolutionError && (
                 <div className={styles.errorBox} role="alert">
                     {t('notification.load_failed')}: {rangeResolutionError}
-                    {previousCharts && <> · {t('usage_stats.previous_results_shown')}</>}
                     <button type="button" className="btn btn-secondary" onClick={handleRefresh}>
                         {t('common.retry')}
                     </button>
                 </div>
             )}
-            {liveSummaryError && !reuseSummaryForLive && (
+            {liveSummaryError && !reuseSummaryForLive && liveSummaryError !== summaryError && (
                 <div className={styles.errorBox} role="alert">
                     {t('usage_stats.unified_latest_label')}: {liveSummaryError}
                     {previousCharts?.liveSummary && <> · {t('usage_stats.previous_results_shown')}</>}
@@ -860,14 +885,14 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
             {activeTab === 'overview' && summaryError && (
                 <div className={styles.errorBox} role="alert">
                     {summaryError}
-                    {charts.summary && <> · {t('usage_stats.previous_results_shown')}</>}
+                    {charts.summary && !overviewUnavailable && <> · {t('usage_stats.previous_results_shown')}</>}
                     <button type="button" className="btn btn-secondary" onClick={handleRefresh}>
                         {t('common.retry')}
                     </button>
                 </div>
             )}
-            {activeTab === 'overview' && emptyOverview && <EmptyState title={t('service_health.no_requests')} />}
-            {activeTab === 'overview' && !emptyOverview && (
+            {activeTab === 'overview' && rangeEmpty && <EmptyState title={t('service_health.no_requests')} />}
+            {activeTab === 'overview' && !rangeEmpty && !overviewUnavailable && (
                 <OverviewTab
                     usage={filteredUsage}
                     loading={combinedSummaryLoading || retainedChartsLoading}
@@ -886,6 +911,7 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
                     granularity={charts.granularity}
                     summary={charts.summary}
                     liveSummary={charts.liveSummary}
+                    failuresOnly={failuresOnly}
                     performance={charts.performance}
                     livePerformance={charts.livePerformance}
                     performanceLoading={combinedPerformanceLoading || retainedChartsLoading}
@@ -922,6 +948,7 @@ function UsageView({ initial, active, position, onBack, remember }: UsageViewPro
                     rangeLoading={rangeResolutionLoading}
                     onClearFilters={clearUsageFilters}
                     refreshToken={eventsRefreshToken}
+                    onRefreshSettled={onRefreshSettled}
                     geminiKeys={config?.geminiApiKeys || []}
                     claudeConfigs={config?.claudeApiKeys || []}
                     codexConfigs={config?.codexApiKeys || []}

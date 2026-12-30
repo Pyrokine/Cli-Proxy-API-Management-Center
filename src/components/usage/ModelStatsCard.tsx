@@ -2,8 +2,8 @@ import { Sheet, type SheetColumn } from '@/components/common/Sheet'
 import { Card } from '@/components/ui/Card'
 import { useDataStatus } from '@/hooks/useDataStatus'
 import styles from '@/pages/UsagePage.module.scss'
-import { formatCompactNumber, formatDurationMs, formatUsd, LATENCY_SOURCE_FIELD } from '@/utils/usage'
-import type { ModelStat } from '@/utils/usage/summaryHelpers'
+import { formatCompactNumber, formatDurationMs, LATENCY_SOURCE_FIELD } from '@/utils/usage'
+import { formatSummaryCost, type ModelStat } from '@/utils/usage/summaryHelpers'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { FailureTarget, OpenFailures } from './hooks/useUsageNavigation'
@@ -106,7 +106,6 @@ export function ModelStatsCard({
                 header: t('usage_stats.requests_count'),
                 sortable: true,
                 sortValue: row => row.requests,
-                className: styles.requestCountColumn,
                 headerClassName: styles.requestCountColumn,
                 cell: row => (
                     <span className={styles.requestCountCell}>
@@ -129,14 +128,21 @@ export function ModelStatsCard({
                 key: 'tokens',
                 header: t('usage_stats.tokens_count'),
                 sortable: true,
-                sortValue: row => row.tokens,
-                cell: row => formatCompactNumber(row.tokens),
+                sortValue: row => row.tokens ?? -1,
+                headerClassName: styles.numericColumn,
+                cell: row =>
+                    row.tokens === null ? (
+                        t('usage_stats.request_events_not_recorded')
+                    ) : (
+                        <span title={row.tokens.toLocaleString(i18n.language)}>{formatCompactNumber(row.tokens)}</span>
+                    ),
             },
             {
                 key: 'averageLatencyMs',
                 header: <span title={latencyHint}>{t('usage_stats.avg_time')}</span>,
                 sortable: true,
                 sortValue: row => row.averageLatencyMs ?? -1,
+                headerClassName: styles.numericColumn,
                 cell: row => formatDurationMs(row.averageLatencyMs, { locale: i18n.language }),
             },
             {
@@ -144,6 +150,7 @@ export function ModelStatsCard({
                 header: t('usage_stats.success_rate'),
                 sortable: true,
                 sortValue: row => row.successRate,
+                headerClassName: styles.numericColumn,
                 cell: row => <SuccessRateCell value={row.successRate} />,
             },
         ]
@@ -153,9 +160,16 @@ export function ModelStatsCard({
                 header: t('usage_stats.total_cost'),
                 sortable: true,
                 sortValue: row => row.cost,
-                className: styles.numericColumn,
-                headerClassName: styles.numericColumn,
-                cell: row => (row.cost > 0 ? formatUsd(row.cost) : '--'),
+                headerClassName: styles.costColumn,
+                cell: row => {
+                    const cost = formatSummaryCost(row.cost, row.requests, row.costCoverage, t)
+                    return (
+                        <span className={styles.costCell}>
+                            {cost.partial && <span className={styles.costStatus}>{t('prices_tools.partial')}</span>}
+                            <span title={cost.exact}>{cost.value}</span>
+                        </span>
+                    )
+                },
             })
         }
         return items
@@ -178,6 +192,7 @@ export function ModelStatsCard({
                 columns={columns}
                 rowKey={row => row.key ?? row.model}
                 tableWrapClassName={styles.statsTableWrapper}
+                tableClassName={styles.statsTable}
                 status={status}
                 emptyText={t('usage_stats.no_data')}
                 loadingText={t('common.loading')}

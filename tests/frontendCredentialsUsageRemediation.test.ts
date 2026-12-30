@@ -1,3 +1,4 @@
+import { usageFilters } from './fixtures/usageFilters'
 import { buildManualKeyCardItems } from '@/components/credentials/apiKeyStatus'
 import { filterAuthFiles } from '@/components/credentials/authFileListLogic'
 import { groupVendorAuthFiles } from '@/components/credentials/hooks/useCredentialsData'
@@ -16,7 +17,7 @@ import {
     type ServiceHealthData,
 } from '@/utils/usage'
 import { isolatedPointRadii } from '@/utils/usage/chartConfig'
-import { summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
+import { formatSummaryCost, summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
 import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
 import ts from 'typescript'
@@ -304,7 +305,7 @@ describe('frontend credential and usage remediation', () => {
                         granularity: string
                     }
                 >('pages/UsagePage.tsx', name, {
-                    ...selection,
+                    requestFilters: usageFilters(selection),
                     effectiveDateFrom,
                     effectiveDateTo,
                     heatmapFrom: effectiveDateFrom,
@@ -420,18 +421,15 @@ describe('frontend credential and usage remediation', () => {
 
     test('passes precise live totals through the token breakdown consumer', () => {
         const liveSummary = { totals: { tokens: { total: 1300 } } }
-        const component = sourceCallback<
-            (props: object) => {
-                props: { children: { props: { liveSummary: unknown } } }
-            }
-        >('components/usage/TokenBreakdownChart.tsx', 'TokenBreakdownChart', {
-            React: { createElement },
-            useTranslation: () => ({ t: (key: string) => key }),
-            Card: 'section',
-            UnifiedTrendChart: 'trend',
-        })
+        const component = sourceCallback<(props: object) => ReactElement<{ liveSummary: unknown; metric: string }>>(
+            'components/usage/TokenBreakdownChart.tsx',
+            'TokenBreakdownChart',
+            { React: { createElement }, UnifiedTrendChart: 'trend' }
+        )
         const tree = component({ summary: { time_series: [] }, liveSummary, loading: false, isMobile: false })
-        expect(tree.props.children.props.liveSummary).toBe(liveSummary)
+        expect(tree.type).toBe('trend')
+        expect(tree.props.metric).toBe('token_breakdown')
+        expect(tree.props.liveSummary).toBe(liveSummary)
         const values = sourceCallback<() => { live: string }>(
             'components/usage/UnifiedTrendChart.tsx',
             'summaryValues',
@@ -476,7 +474,8 @@ describe('frontend credential and usage remediation', () => {
                         metric,
                         getSummaryTrendValue,
                         formatCompactNumber,
-                        formatUsd,
+                        formatSummaryCost,
+                        t: (key: string) => key,
                     }
                 )()
             const total = metric === 'cost' ? formatUsd(0.213625) : metric === 'requests' ? '100' : '900'

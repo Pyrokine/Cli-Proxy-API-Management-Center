@@ -1,3 +1,4 @@
+import i18n from '@/i18n'
 import { apiClient } from '@/services/api/client'
 import { usageApi, type UsagePerformance } from '@/services/api/usage'
 import { buildPerformanceSeries } from '@/utils/usage/performance'
@@ -89,7 +90,12 @@ describe('performance series', () => {
 
 describe('performance API', () => {
     test('serializes the shared range, selections, identity and repeated filters', async () => {
-        const grouped: UsagePerformance = { ...performance, group_by: 'api_key', groups: { 'key-a': [], '(none)': [] } }
+        const grouped: UsagePerformance = {
+            ...performance,
+            group_by: 'api_key',
+            groups: { 'key-a': [], '(none)': [] },
+            speed_filters: ['ultrafast', 'fast'],
+        }
         const get = spyOn(apiClient, 'get').mockResolvedValue(grouped)
         try {
             const result = await usageApi.getPerformance({
@@ -118,6 +124,56 @@ describe('performance API', () => {
             expect(query.get('group_by')).toBe('api_key')
             expect(query.getAll('speed')).toEqual(['fast', 'ultrafast'])
             expect(config?.timeout).toBe(60 * 1000)
+        } finally {
+            get.mockRestore()
+        }
+    })
+
+    test('both aggregate endpoints require echoes for every active request filter', async () => {
+        const get = spyOn(apiClient, 'get')
+        const params = { speed: ['standard', 'unknown'], requested_speed: ['fast'], status: 'success' } as const
+        const echo = {
+            speed_filters: ['unknown', 'standard'],
+            requested_speed_filter: 'fast',
+            status_filter: 'success',
+        }
+        try {
+            for (const read of [usageApi.getPerformance, usageApi.getSummary]) {
+                get.mockResolvedValue(echo)
+                await read(params)
+                const query = new URL(String(get.mock.calls[get.mock.calls.length - 1][0]), 'https://fixture.invalid')
+                    .searchParams
+                expect(query.getAll('speed')).toEqual(['standard', 'unknown'])
+                expect(query.getAll('requested_speed')).toEqual(['fast'])
+                expect(query.getAll('status')).toEqual(['success'])
+                for (const invalid of [
+                    {},
+                    { ...echo, speed_filters: ['fast', 'unknown'] },
+                    { ...echo, requested_speed_filter: 'standard' },
+                    { ...echo, status_filter: undefined },
+                    { ...echo, status_filter: 'failure' },
+                ]) {
+                    get.mockResolvedValue(invalid)
+                    await assert.rejects(read(params))
+                }
+                get.mockResolvedValue({ speed_filter: 'fast', requested_speed_filters: ['flex', 'standard'] })
+                await read({ speed: ['fast'], requested_speed: ['standard', 'flex'] })
+            }
+        } finally {
+            get.mockRestore()
+        }
+    })
+
+    test('distinguishes incomplete historical summaries from unrelated conflicts', async () => {
+        const get = spyOn(apiClient, 'get')
+        const conflict = Object.assign(new Error('unrelated'), { status: 409, data: { error: 'other' } })
+        try {
+            get.mockRejectedValue({ status: 409, data: { error: 'summary_precision_unavailable' } })
+            await assert.rejects(usageApi.getSummary({ status: 'failure' }), {
+                message: i18n.t('usage_stats.summary_precision_unavailable'),
+            })
+            get.mockRejectedValue(conflict)
+            await assert.rejects(usageApi.getSummary(), error => error === conflict)
         } finally {
             get.mockRestore()
         }

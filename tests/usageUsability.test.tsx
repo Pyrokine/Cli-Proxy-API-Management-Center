@@ -1,3 +1,4 @@
+import { usageFilters } from './fixtures/usageFilters'
 import { Button } from '@/components/ui/Button'
 import { usageSummaryRequestKey } from '@/components/usage/hooks/useUsageSummary'
 import { ModelStatsCard } from '@/components/usage/ModelStatsCard'
@@ -84,7 +85,7 @@ test('every usage summary path requests canonical identities and uses a distinct
             const params = sourceCallback<() => Parameters<typeof usageApi.getSummary>[0]>(
                 'pages/UsagePage.tsx',
                 name,
-                scope
+                { ...scope, requestFilters: usageFilters(scope) }
             )()!
             expect(params.api_key_identity).toBe('canonical')
             expect(usageSummaryRequestKey(params)).not.toBe(
@@ -164,9 +165,7 @@ test(
                 {
                     ALL_PRESET_PLACEHOLDER_FROM: '2020-01-01T00:00',
                     effectiveDateTo: '',
-                    selectedModels: [],
-                    selectedCredentials: [],
-                    selectedApiKeys: ['(none)'],
+                    requestFilters: usageFilters({ selectedApiKeys: ['(none)'] }),
                 }
             )!
             expect(earliest).toMatchObject({ api_key_identity: 'canonical', api_key: ['(none)'], page_size: 1 })

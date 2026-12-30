@@ -18,9 +18,9 @@ import {
     type TrendGroup,
 } from '@/utils/usage'
 import { buildChartOptions, getHourChartMinWidth, isolatedPointRadii } from '@/utils/usage/chartConfig'
-import { summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
+import { formatSummaryCost, summaryToApiKeyStats } from '@/utils/usage/summaryHelpers'
 import type { ChartOptions } from 'chart.js'
-import { type CSSProperties, useCallback, useMemo, useState } from 'react'
+import { type CSSProperties, useCallback, useId, useMemo, useRef, useState } from 'react'
 import { Line } from 'react-chartjs-2'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -35,7 +35,6 @@ interface UnifiedTrendChartProps {
     aliases?: Record<string, string>
     onVisitPrices?: (source: HTMLElement) => void
     loading: boolean
-    error?: string
     chartDimension: ChartDimension
     selectedGroups?: readonly TrendGroup[]
     isMobile?: boolean
@@ -58,7 +57,6 @@ export function UnifiedTrendChart({
     aliases,
     onVisitPrices,
     loading,
-    error,
     chartDimension,
     selectedGroups,
     isMobile = false,
@@ -70,6 +68,9 @@ export function UnifiedTrendChart({
     const { t, i18n } = useTranslation()
     const [internalMetric, setInternalMetric] = useState<Metric>('requests')
     const [hiddenSeries, setHiddenSeries] = useState<Set<string>>(new Set())
+    const [coverageOpen, setCoverageOpen] = useState(false)
+    const coverageId = useId()
+    const coverageButton = useRef<HTMLButtonElement>(null)
     const metric = fixedMetric ?? internalMetric
     const accent = METRIC_ACCENTS[metric]
     const metricLabel = t(accent.labelKey)
@@ -118,7 +119,7 @@ export function UnifiedTrendChart({
                       summaryToApiKeyStats(summary?.by_api_key ?? {}, aliases).map(row => [row.key!, row.model])
                   )
                 : undefined
-        const data = buildChartDataFromSummary(
+        return buildChartDataFromSummary(
             summary,
             metric,
             chartDimension,
@@ -130,13 +131,6 @@ export function UnifiedTrendChart({
                 selectedGroups,
             }
         )
-        const totals = summary?.totals
-        if (metric === 'cost' && totals?.requests && totals.cost_coverage?.unpriced?.requests === totals.requests) {
-            for (const series of data.datasets) {
-                series.data = series.data.map(() => null)
-            }
-        }
-        return data
     }, [summary, metric, chartDimension, selectedGroups, t, aliases, timezone, granularity])
 
     const summaryValues = useMemo(() => {
@@ -152,18 +146,7 @@ export function UnifiedTrendChart({
             if (metric !== 'cost') {
                 return formatCompactNumber(value)
             }
-            const coverage = totals.cost_coverage
-            if (coverage && totals.requests === 0) {
-                return t('service_health.no_requests')
-            }
-            if (totals.requests && coverage?.unpriced?.requests === totals.requests) {
-                return t('usage_stats.request_events_pricing_unpriced')
-            }
-            const hasPricedRequests = coverage?.complete?.requests || coverage?.partial?.requests
-            if (totals.requests && !hasPricedRequests && value === 0) {
-                return t('usage_stats.request_events_not_recorded')
-            }
-            return value > 0 && value < 0.005 ? `<${formatUsd(0.01)}` : formatUsd(value)
+            return formatSummaryCost(value, totals.requests, totals.cost_coverage, t).value
         }
         return { total: format(summary), live: format(liveSummary) }
     }, [summary, liveSummary, metric, t])
@@ -195,9 +178,12 @@ export function UnifiedTrendChart({
             }
             if (missing.length) {
                 costNotes.push(
-                    <span key={label}>
-                        {label}: {missing.join(' · ')}
-                    </span>
+                    <div key={label}>
+                        <strong>{label}</strong>
+                        {missing.map(line => (
+                            <span key={line}>{line}</span>
+                        ))}
+                    </div>
                 )
             }
         }
@@ -261,7 +247,12 @@ export function UnifiedTrendChart({
             isMobile,
             totalLabel: t('usage_stats.dimension_total'),
             locale: i18n.language,
+            formatValue: metric === 'cost' ? value => formatUsd(value, 6) : undefined,
         })
+        const y = base.scales?.y
+        if ((metric === 'tokens' || metric === 'token_breakdown') && y && 'ticks' in y && y.ticks) {
+            y.ticks.callback = value => (Number.isInteger(Number(value)) ? formatCompactNumber(Number(value)) : '')
+        }
         if (metric === 'token_breakdown') {
             return {
                 ...base,
@@ -379,18 +370,17 @@ export function UnifiedTrendChart({
         )
     }
 
-    if (error && !summary) {
-        return (
-            <div className={styles.container}>
-                <div className={pageStyles.hint}>{error}</div>
-            </div>
-        )
-    }
-
-    const legendClass = `${pageStyles.chartLegend} ${metric === 'token_breakdown' ? '' : styles.trendLegend}`
+    const exactCount = (source?: UsageSummary | null) =>
+        source?.totals
+            ? getSummaryTrendValue(source.totals, metric === 'requests' ? 'requests' : 'tokens')?.toLocaleString(
+                  i18n.language
+              )
+            : undefined
+    const breakdown = metric === 'token_breakdown'
+    const legendClass = `${pageStyles.chartLegend} ${breakdown ? '' : styles.trendLegend}`
     const { legendItem, legendItemHidden } = pageStyles
-    return (
-        <div className={styles.container}>
+    const card = (
+        <div className={`${styles.container} ${fixedMetric && !breakdown ? styles.aligned : ''}`}>
             <div
                 className={styles.accentBackdrop}
                 style={{ background: `radial-gradient(ellipse at top right, ${accent.soft} 0%, transparent 55%)` }}
@@ -424,34 +414,37 @@ export function UnifiedTrendChart({
                 </div>
             )}
 
-            <div className={pageStyles.cardLoadingShell}>
+            <div className={styles.chartContent}>
                 {loading && summary && <BusyOverlay label={t('common.loading')} />}
                 <div className={styles.summaryBar}>
-                    <span className={styles.summaryTotal}>
+                    <span className={styles.summaryTotal} title={metric === 'cost' ? undefined : exactCount(summary)}>
                         {summaryValues.total}
                         <span className={styles.summaryLabel}>{t('usage_stats.unified_total_label')}</span>
                     </span>
-                    <span className={styles.summaryLive}>
+                    <span
+                        className={styles.summaryLive}
+                        title={metric === 'cost' ? undefined : exactCount(liveSummary)}
+                    >
                         <span className={styles.liveDot} />
                         {summaryValues.live}
                         <span className={styles.summaryLabel}>{t('usage_stats.unified_latest_label')}</span>
                     </span>
-                </div>
-
-                {costNotes.length > 0 && (
-                    <div className={styles.costCoverage}>
-                        {costNotes}
-                        <Link
-                            to="/models?unpriced=1"
+                    {costNotes.length > 0 && (
+                        <button
+                            type="button"
+                            ref={coverageButton}
+                            className={styles.coverageButton}
+                            aria-controls={coverageId}
+                            aria-expanded={coverageOpen}
                             data-usage-section="prices"
-                            onClick={event => onVisitPrices?.(event.currentTarget)}
+                            onClick={() => setCoverageOpen(open => !open)}
                         >
-                            {t('usageui_tools.review_prices')}
-                        </Link>
-                    </div>
-                )}
+                            {t('usageui_tools.incomplete_cost')}
+                        </button>
+                    )}
+                </div>
                 <div className={styles.chartBody}>
-                    <div className={pageStyles.chartWrapper}>
+                    <div className={breakdown ? pageStyles.breakdownPlot : pageStyles.chartWrapper}>
                         {(selectedGroups || visibleChartData.datasets.length > 1) && (
                             <div className={legendClass} role="group" aria-label={metricLabel}>
                                 {visibleChartData.datasets.map(dataset => (
@@ -472,9 +465,12 @@ export function UnifiedTrendChart({
                                             }}
                                         />
                                         <span className={pageStyles.legendLabel}>{dataset.label}</span>
-                                        {selectedGroups && dataset.data.every(value => value === null) && (
+                                        {(dataset.unpriced ||
+                                            (selectedGroups && dataset.data.every(value => value === null))) && (
                                             <span className={styles.legendStatus}>
-                                                {t('usage_stats.request_events_not_recorded')}
+                                                {dataset.unpriced
+                                                    ? t('usage_stats.request_events_pricing_unpriced')
+                                                    : t('usage_stats.request_events_not_recorded')}
                                             </span>
                                         )}
                                     </button>
@@ -501,9 +497,26 @@ export function UnifiedTrendChart({
                             </div>
                         </div>
                     </div>
+                    {isEmpty && !costNotes.length && <div className={styles.emptyHint}>{t('usage_stats.no_data')}</div>}
                 </div>
-                {isEmpty && !costNotes.length && <div className={styles.emptyHint}>{t('usage_stats.no_data')}</div>}
             </div>
         </div>
+    )
+    if (!costNotes.length) {
+        return card
+    }
+    return (
+        <>
+            {card}
+            <div id={coverageId} className={styles.costCoverage} hidden={!coverageOpen}>
+                {costNotes}
+                <Link
+                    to="/models?unpriced=1"
+                    onClick={event => onVisitPrices?.(coverageButton.current ?? event.currentTarget)}
+                >
+                    {t('usageui_tools.review_prices')}
+                </Link>
+            </div>
+        </>
     )
 }

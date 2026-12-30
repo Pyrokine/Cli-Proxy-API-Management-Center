@@ -1,3 +1,4 @@
+import { usageFilters } from './fixtures/usageFilters'
 import { usageSummaryRequestKey, type useUsageReload } from '@/components/usage/hooks/useUsageSummary'
 import { errorLogViewerReducer, type ErrorLogViewerState } from '@/pages/hooks/errorLogViewer'
 import { createLogRequestGuard, createLogRequestQueue } from '@/pages/hooks/logRequests'
@@ -128,9 +129,11 @@ test('long heatmap ranges query only the selected hourly page without losing bou
                 {
                     heatmapFrom: range.from,
                     heatmapTo: range.to,
-                    selectedModels: ['hourly-model'],
-                    selectedApiKeys: ['fixture-key'],
-                    selectedCredentials: ['fixture-credential'],
+                    requestFilters: usageFilters({
+                        selectedModels: ['hourly-model'],
+                        selectedApiKeys: ['fixture-key'],
+                        selectedCredentials: ['fixture-credential'],
+                    }),
                 }
             )()
             await usageApi.getSummary(params)
@@ -176,9 +179,7 @@ test('F03: empty history has no date range; a recorded event keeps its exact ins
             usageStatsTabActive: true,
             allSummaryResolutionKey: key,
             effectiveDateTo: '2026-11-23T21:00:00Z',
-            selectedModels: [],
-            selectedCredentials: [],
-            selectedApiKeys: [],
+            requestFilters: usageFilters(),
             setAllSummaryResolution: (next: typeof resolvedAll) => {
                 resolvedAll = next
             },
@@ -544,6 +545,7 @@ test('F09: explicit refresh repeats the summary request with identical date para
         usageApi,
         usageSummaryRequestKey,
         inflightRef,
+        refreshToken: 0,
         setResult: noop,
     })
     let dependencies: readonly unknown[] = []

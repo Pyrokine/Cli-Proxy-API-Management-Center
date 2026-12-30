@@ -418,21 +418,6 @@ describe('remaining frontend remediation contracts', () => {
 
     test('retains populated event rows while displaying and clearing refresh failure feedback', () => {
         const requestEventColumns = [{ key: 'name', header: 'Name', cell: (row: { name: string }) => row.name }]
-        const renderRequestEventRow = sourceCallback<(row: { id: string; name: string }) => ReactElement>(
-            eventFile,
-            'renderRequestEventRow',
-            {
-                React,
-                Fragment: React.Fragment,
-                styles: {},
-                requestDetails: null,
-                requestEventColumns,
-                RequestObservationDetails: () => null,
-                renderRequestLog: noop,
-                requestLogLabel: 'Request log',
-                t: translate,
-            }
-        )
         const render = (fetchError: string | null) =>
             sourceExpression<ReactElement>(
                 eventFile,
@@ -465,7 +450,6 @@ describe('remaining frontend remediation contracts', () => {
                     viewportProps: undefined,
                     rememberPage: noop,
                     requestEventColumns,
-                    renderRequestEventRow,
                     Sheet,
                     Pagination: ({ page }: { page: number }) => createElement('span', { 'data-page': page }),
                     page: 2,

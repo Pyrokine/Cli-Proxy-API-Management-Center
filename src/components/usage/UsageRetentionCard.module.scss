@@ -16,7 +16,6 @@
 .fieldHeader {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
 }
 
@@ -59,13 +58,7 @@
 
 .hint {
     font-size: $font-size-sm;
-    color: var(--text-tertiary);
-}
-
-.disabledHint {
-    font-size: $font-size-sm;
-    color: var(--text-tertiary);
-    font-style: italic;
+    color: var(--text-secondary);
 }
 
 .warning {

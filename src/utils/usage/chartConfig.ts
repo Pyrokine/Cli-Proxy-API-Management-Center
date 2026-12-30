@@ -21,6 +21,7 @@ interface ChartConfigOptions {
     isMobile: boolean
     totalLabel: string
     locale: string
+    formatValue?: (value: number) => string
 }
 
 /**
@@ -32,6 +33,7 @@ export function buildChartOptions({
     isMobile,
     totalLabel,
     locale,
+    formatValue = value => (Number.isInteger(value) ? value.toLocaleString(locale) : value.toFixed(2)),
 }: ChartConfigOptions): ChartOptions<'line'> {
     const tickFontSize = isMobile ? 10 : 12
     const maxTickLabelCount = isMobile ? (period === 'hour' ? 8 : 6) : period === 'hour' ? 12 : 10
@@ -72,13 +74,11 @@ export function buildChartOptions({
                             return sum + (context.chart.isDatasetVisible(index) && typeof v === 'number' ? v : 0)
                         }, 0)
                         const pct = total > 0 ? ((raw / total) * 100).toFixed(1) : '0.0'
-                        const display = Number.isInteger(raw) ? raw.toLocaleString(locale) : raw.toFixed(2)
-                        return `${label}: ${display} (${pct}%)`
+                        return `${label}: ${formatValue(raw)} (${pct}%)`
                     },
                     footer: items => {
                         const total = items.reduce((sum, item) => sum + (item.parsed.y ?? 0), 0)
-                        const display = Number.isInteger(total) ? total.toLocaleString(locale) : total.toFixed(2)
-                        return `${totalLabel}: ${display}`
+                        return `${totalLabel}: ${formatValue(total)}`
                     },
                 },
             },

@@ -1,9 +1,21 @@
 import type { SummaryTimePoint, SummaryTokens, UsageSummary } from '@/services/api/usage'
 
 import { buildChartDataFromSummary, buildTokenBreakdownChartData, resolveUsageTokenMetrics } from '@/utils/usage'
+import { summaryToApiKeyStats, summaryToModelStats } from '@/utils/usage/summaryHelpers'
 import { describe, expect, test } from 'bun:test'
 
 describe('canonical usage token metrics', () => {
+    test('both tables distinguish legacy token numbers, zero and missing totals', () => {
+        const rows = {
+            legacy: { tokens: 51_868_789_321 },
+            zero: { tokens: { total: 0 } },
+            missing: { tokens: {} },
+        } as unknown as UsageSummary['by_model']
+        for (const stats of [summaryToModelStats(rows), summaryToApiKeyStats(rows)]) {
+            expect(stats.map(row => row.tokens)).toEqual([51_868_789_321, 0, null])
+        }
+    })
+
     test('uses canonical cache buckets without double-counting totals or cache hits', () => {
         expect(
             resolveUsageTokenMetrics({
@@ -179,6 +191,35 @@ describe('request and cache read trends from preaggregated summaries', () => {
                 comparison: { data: [80, 30, 0, null, null, null], rates: [0.4, null, 0, null, null, null] },
             })
             expect(cost.datasets[0].data).toEqual([0, 0, 0, 0, 0, null])
+        }
+    })
+
+    test('unpriced groups leave gaps while zero-priced groups keep zero even with the same alias', () => {
+        const count = (requests: number) => ({ requests, tokens: 0 })
+        const stats = (unpriced: number) => ({
+            ...paired,
+            cost_coverage: { complete: count(4 - unpriced), partial: count(0), unpriced: count(unpriced) },
+        })
+        const grouped = {
+            ...summary,
+            by_model: { first: stats(4), second: stats(0) },
+            by_api_key: { first: stats(4), second: stats(0) },
+        }
+        const selectedGroups = ['first', 'second'].map(summaryKey => ({ id: summaryKey, summaryKey, label: 'Shared' }))
+        for (const dimension of ['model', 'api_key'] as const) {
+            const [missing, free] = buildChartDataFromSummary(
+                grouped,
+                'cost',
+                dimension,
+                {},
+                { selectedGroups }
+            ).datasets
+            expect(missing.unpriced).toBe(true)
+            expect(missing.data.every(value => value === null)).toBe(true)
+            expect(free.unpriced).toBeFalsy()
+            expect(free.data).toEqual([null, 0, null, 0, 0, null])
+            const requests = buildChartDataFromSummary(grouped, 'requests', dimension, {}, { selectedGroups })
+            expect(requests.datasets[0].data).toContain(4)
         }
     })
 

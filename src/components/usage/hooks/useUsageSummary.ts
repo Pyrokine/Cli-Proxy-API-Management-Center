@@ -1,18 +1,5 @@
-import { usageApi, type UsageSummary } from '@/services/api/usage'
+import { type PerformanceParams, usageApi, type UsageSummary, type UsageSummaryParams } from '@/services/api/usage'
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
-
-type Granularity = 'hourly' | 'daily'
-
-interface UsageSummaryParams {
-    from?: string
-    to?: string
-    granularity?: Granularity
-    model?: string
-    api_key?: string | readonly string[]
-    api_key_identity?: 'canonical'
-    credential?: string
-    groups?: 'none' | 'all'
-}
 
 function summaryTimeKey(value: string | undefined): string | number {
     if (!value) {
@@ -26,7 +13,7 @@ function summaryTimeKey(value: string | undefined): string | number {
     return Number.isFinite(timestamp) ? timestamp : value
 }
 
-export function usageSummaryRequestKey(params: UsageSummaryParams = {}): string {
+export function usageSummaryRequestKey(params: UsageSummaryParams & PerformanceParams = {}): string {
     return JSON.stringify({
         from: summaryTimeKey(params.from),
         to: summaryTimeKey(params.to),
@@ -36,6 +23,12 @@ export function usageSummaryRequestKey(params: UsageSummaryParams = {}): string 
         api_key_identity: params.api_key_identity ?? '',
         credential: params.credential ?? '',
         groups: params.groups ?? '',
+        group_by: params.group_by ?? '',
+        status: params.status ?? '',
+        speed: params.speed ?? [],
+        requested_speed: params.requested_speed ?? [],
+        auth_index_groups: params.auth_index_groups,
+        auth_index_granularity: params.auth_index_granularity,
     })
 }
 
@@ -80,6 +73,7 @@ export function useUsageSummary(params?: UsageSummaryParams, options?: UseUsageS
     const { enabled = true, refreshToken } = options ?? {}
     const [result, setResult] = useState<{
         key: string
+        refreshToken?: number
         summary: UsageSummary | null
         loading: boolean
         error: string
@@ -87,8 +81,8 @@ export function useUsageSummary(params?: UsageSummaryParams, options?: UseUsageS
     const inflightRef = useRef<AbortController | null>(null)
     const current = enabled && result?.key === usageSummaryRequestKey(params) ? result : null
     const summary = current?.summary ?? null
-    const loading = enabled && (current?.loading ?? true)
-    const error = current?.error ?? ''
+    const loading = enabled && (!current || current.refreshToken !== refreshToken || current.loading)
+    const error = loading ? '' : (current?.error ?? '')
     const resolved = !loading && !error && summary !== null
 
     const reload = useCallback(
@@ -107,6 +101,7 @@ export function useUsageSummary(params?: UsageSummaryParams, options?: UseUsageS
             const key = usageSummaryRequestKey(merged)
             setResult(previous => ({
                 key,
+                refreshToken,
                 summary: previous?.key === key ? previous.summary : null,
                 loading: true,
                 error: '',
@@ -116,12 +111,13 @@ export function useUsageSummary(params?: UsageSummaryParams, options?: UseUsageS
                 if (controller.signal.aborted) {
                     return null
                 }
-                setResult({ key, summary: data, loading: false, error: '' })
+                setResult({ key, refreshToken, summary: data, loading: false, error: '' })
                 return data
             } catch (err: unknown) {
                 if (!controller.signal.aborted) {
                     setResult(previous => ({
                         key,
+                        refreshToken,
                         summary: previous?.key === key ? previous.summary : null,
                         loading: false,
                         error: err instanceof Error ? err.message : 'Failed to load usage summary',
@@ -134,7 +130,7 @@ export function useUsageSummary(params?: UsageSummaryParams, options?: UseUsageS
                 }
             }
         },
-        [enabled, params]
+        [enabled, params, refreshToken]
     )
 
     useUsageReload(enabled, refreshToken, reload, inflightRef)

@@ -1,6 +1,9 @@
 import { Sheet, type SheetColumn } from '@/components/common/Sheet'
 import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
 import { MultiSelect } from '@/components/ui/MultiSelect'
+import { RequestDiagnosisDetails } from '@/components/usage/RequestEventsDetailsCardDiagnosis'
+import { diagnosisSummary, generationSpeed } from '@/components/usage/RequestEventsDetailsCardMetrics'
 import {
     createUsageEventExport,
     USAGE_EVENT_EXPORT_PAGE_SIZE,
@@ -34,6 +37,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import React, { type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { Link, MemoryRouter } from 'react-router'
 import { compile } from 'sass'
 import ts from 'typescript'
 import { elements } from './reactElements'
@@ -72,6 +76,8 @@ type RequestEventRow = {
 }
 const helpers: Record<string, unknown> = {
     REQUEST_SPEEDS,
+    diagnosisSummary,
+    generationSpeed,
     resolveSourceDisplay,
     formatDateTime,
     formatNumber,
@@ -118,6 +124,7 @@ const renderDetails = sourceCallback<(props: { row: RequestEventRow; t: unknown 
     {
         React,
         Fragment: React.Fragment,
+        RequestDiagnosisDetails,
         styles,
         REQUEST_OBSERVATION_GROUPS: sourceInitializer(file, 'REQUEST_OBSERVATION_GROUPS', {}),
     }
@@ -321,7 +328,7 @@ test('R-711 / R-712 real API events reach the actual row and Sheet cells', async
     expect(html).toContain('upstream.example.test')
     expect(html).not.toContain('/v1/responses')
     const details = renderToStaticMarkup(renderDetails({ row: rows[0], t }))
-    expect(details).toContain('Requested tier</dt><dd>priority')
+    expect(details).toContain('Client-requested tier</dt><dd>priority')
     expect(details).toContain('Returned tier</dt><dd>default')
     expect(details).toContain('upstream.example.test')
 
@@ -334,7 +341,7 @@ test('R-711 / R-712 real API events reach the actual row and Sheet cells', async
     })
     expect(forwarded).toMatchObject({ requestServiceTier: 'flex', sentServiceTier: 'priority', speed: 'unknown' })
     const htmlForwarded = renderToStaticMarkup(renderDetails({ row: forwarded, t }))
-    expect(htmlForwarded).toContain('Requested tier</dt><dd>flex')
+    expect(htmlForwarded).toContain('Client-requested tier</dt><dd>flex')
     expect(htmlForwarded).toContain('Forwarded tier</dt><dd>priority')
     expect(rowFor({ ...baseEvent, sent_service_tier: 'priority', service_tier: 'priority' }).requestServiceTier).toBe(
         ''
@@ -376,7 +383,7 @@ test('request summary shows reasoning, service class, performance, token splits 
         '推理设置',
         'xhigh',
         '申请档位: 快速',
-        '上游返回: 普通',
+        '实际处理模式: 普通',
         '首字耗时',
         '响应吞吐',
         '25 tok/s',
@@ -412,17 +419,16 @@ test('request summary shows reasoning, service class, performance, token splits 
     )
 })
 
-test('request summary labels the requested and upstream modes in order and preserves the original tiers', async () => {
+test('summary compares requested and actual modes and distinguishes client and forwarded tiers', async () => {
     const instance = await locale('zh-CN')
     const translate = instance.t.bind(instance)
+    const modelCell = (event: UsageEvent, t = translate) =>
+        columns(t)
+            .find(column => column.key === 'model')!
+            .cell(rowFor(event, t))
     const modes = (event: UsageEvent, t = translate) => {
-        const { cell } = columns(t).find(column => column.key === 'model')!
-        const rendered = cell(rowFor(event, t))
-        const line = elements(rendered).find(node => node.props.className === styles.requestEventsResultLine)!
-        return elements(line.props.children).map(element => {
-            expect(element.props.className).toBe(styles.requestEventsSubline)
-            return (element.props.children as string[]).join('')
-        })
+        const line = elements(modelCell(event, t)).find(node => node.props.className === styles.requestEventsModes)!
+        return elements(line.props.children).map(element => (element.props.children as string[]).join(''))
     }
     const event = {
         ...baseEvent,
@@ -430,42 +436,104 @@ test('request summary labels the requested and upstream modes in order and prese
         sent_service_tier: 'priority',
         response_service_tier: 'default',
     }
-    expect(modes(event)).toEqual(['申请档位: 普通', '出站档位: 快速', '上游返回: 普通'])
+    expect(modes(event)).toEqual(['申请档位: 快速', '实际处理模式: 普通'])
+    expect(modes({ ...event, speed: 'unknown' })).toEqual(['申请档位: 快速', '实际处理模式: 未知'])
     for (const responseTier of ['priority', 'fast']) {
         expect(modes({ ...event, response_service_tier: responseTier })).toEqual([
-            '申请档位: 普通',
-            '出站档位: 快速',
-            '上游返回: 快速',
+            '申请档位: 快速',
+            '实际处理模式: 快速',
         ])
     }
-    expect(modes({ ...event, sent_service_tier: 'default' })).toEqual(['申请档位: 普通', '上游返回: 普通'])
+    expect(modes({ ...event, sent_service_tier: 'default' })).toEqual(['申请档位: 普通', '实际处理模式: 普通'])
+    expect(modes({ ...event, sent_service_tier: '', service_tier: 'flex' })).toEqual([
+        '申请档位: 弹性低价',
+        '实际处理模式: 普通',
+    ])
     expect(modes({ ...baseEvent, request_service_tier: 'ultrafast', response_service_tier: 'default' })).toEqual([
         '申请档位: 极速',
-        '上游返回: 普通',
+        '实际处理模式: 普通',
     ])
-    expect(modes({ ...baseEvent, sent_service_tier: 'priority' })).toEqual(['出站档位: 快速', '上游返回: 未知'])
-    expect(modes({ ...baseEvent, provider: 'claude', request_speed: 'fast', response_speed: 'standard' })).toEqual([
-        '申请速度: 快速',
-        '上游返回: 普通',
-    ])
-    expect(modes({ ...event, sent_service_tier: 'future-tier' })).toEqual([
+    expect(modes({ ...baseEvent, sent_service_tier: 'priority' })).toEqual(['申请档位: 快速', '实际处理模式: 未知'])
+    expect(modes({ ...event, provider: 'claude', request_speed: 'standard', response_speed: 'fast' })).toEqual([
         '申请档位: 普通',
-        '出站档位: 未知',
-        '上游返回: 普通',
+        '实际处理模式: 快速',
     ])
-
-    for (const [language, request, forwarded, upstream] of [
-        ['en', 'Requested tier: Standard', 'Forwarded tier: Fast', 'Upstream mode: Standard'],
-        ['zh-TW', '申請檔位: 一般', '送出檔位: 快速', '上游回傳: 一般'],
-        ['ru', 'Запрошенный уровень: Стандартный', 'Отправленный уровень: Быстрый', 'Режим в ответе: Стандартный'],
-    ] as const) {
+    expect(modes({ ...event, sent_service_tier: 'future-tier' })).toEqual(['申请档位: 未知', '实际处理模式: 普通'])
+    expect(modes(baseEvent)).toEqual(['申请档位: 未知', '实际处理模式: 未知'])
+    for (const language of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
         const localized = await locale(language)
-        expect(modes(event, localized.t.bind(localized))).toEqual([request, forwarded, upstream])
+        const tr = localized.t.bind(localized)
+        const fast = tr('usage_stats.request_events_speed_fast')
+        const standard = tr('usage_stats.request_events_speed_standard')
+        expect(modes(event, tr)).toEqual([
+            `${tr('usage_stats.request_events_requested_speed_filter')}: ${fast}`,
+            `${tr('usage_stats.request_events_actual_speed')}: ${standard}`,
+        ])
+        const summary = renderToStaticMarkup(modelCell(event, tr))
+        expect(summary).toContain(`${tr('usage_stats.request_events_requested_tier')}: ${standard}`)
+        expect(summary).toContain(`${tr('usage_stats.request_events_sent_tier')}: ${fast}`)
+        expect(summary).not.toContain('usage_stats.')
     }
     const details = renderToStaticMarkup(renderDetails({ row: rowFor(event, translate), t: translate }))
     expect(details).toContain('申请档位</dt><dd>default')
     expect(details).toContain('出站档位</dt><dd>priority')
     expect(details).toContain('返回档位</dt><dd>default')
+})
+
+test('the result and usage columns group related metrics and prioritize the failure before timings', async () => {
+    const local = await locale('en')
+    const translate = local.t.bind(local)
+    const byKey = columns(translate)
+    const event = {
+        ...baseEvent,
+        metadata_recorded: true,
+        total_duration_ms: 2000,
+        time_to_first_byte_ms: 100,
+        diagnosis: {
+            status_code: 200,
+            attempts: [{ outcome: 'completed', first_output_ms: 100, generation_ms: 500 }],
+        },
+    } satisfies UsageEvent
+    const groupText = (key: string, value = rowFor(event, translate)) => {
+        const cell = byKey.find(column => column.key === key)!.cell(value) as ReactElement<{
+            children: React.ReactNode
+        }>
+        return React.Children.toArray(cell.props.children).map(item => renderToStaticMarkup(item))
+    }
+    const [result, durations, rates] = groupText('result')
+    expect(result).toContain(translate('stats.success'))
+    expect(result).not.toContain(translate('usage_stats.request_events_completed'))
+    expect(result).toContain('HTTP 200')
+    expect(durations).toContain('100ms')
+    expect(durations).toContain('2s')
+    expect(rates).toContain('0.5 tok/s')
+    expect(rates).toContain('2 tok/s')
+    const [total, split, cache] = groupText('tokens')
+    expect(total).toContain('$0.00')
+    expect(total).toContain(translate('usage_stats.total_tokens'))
+    for (const metric of ['input_short', 'output_short', 'reasoning_short']) {
+        expect(split).toContain(translate(`usage_stats.request_events_${metric}`))
+    }
+    for (const metric of ['cache_read_short', 'cache_write_short', 'cache_hit_rate']) {
+        expect(cache).toContain(translate(`usage_stats.request_events_${metric}`))
+    }
+    const failure = rowFor(
+        {
+            ...event,
+            failed: true,
+            completed: false,
+            diagnosis: { category: 'rate_limited', status_code: 429, attempts: [{ outcome: 'failed' }] },
+        },
+        translate
+    )
+    const [failed] = groupText('result', failure)
+    const reason = translate('diagnosis_tools.rate_limited')
+    expect(failed).toContain(reason)
+    expect(failed).toContain('HTTP 429')
+    expect(failed).toContain(translate('usage_stats.request_events_incomplete'))
+    expect(failed.indexOf(reason)).toBeLessThan(
+        failed.indexOf(translate('diagnosis_tools.attempt_count', { count: 1 }))
+    )
 })
 
 test('summary keeps unrecorded performance explicit instead of displaying measured zero', () => {
@@ -482,7 +550,7 @@ test('summary keeps unrecorded performance explicit instead of displaying measur
     expect(renderToStaticMarkup(renderDetails({ row: measured, t }))).toContain('0ms')
 })
 
-test('R-712 each request expands into a full-width detail row and collapses without fetching history', () => {
+test('R-712 request details open outside the table and restore focus to the matching row action', () => {
     const row = rowFor(fixture.events[0])
     const selected: { current: RequestEventRow | null } = { current: null }
     const select = (value: RequestEventRow | null) => {
@@ -505,28 +573,38 @@ test('R-712 each request expands into a full-width detail row and collapses with
         'tokens',
         'details',
     ])
-    const renderRow = sourceCallback<(row: RequestEventRow) => ReactElement>(file, 'renderRequestEventRow', {
-        React,
-        Fragment: React.Fragment,
-        styles,
-        requestDetails: selected.current,
-        requestEventColumns: actualColumns,
-        RequestObservationDetails: renderDetails,
-        renderRequestLog: () => null,
-        requestLogLabel: 'Request log',
-        t,
-    })
     const html = renderToStaticMarkup(
-        <Sheet rows={[row]} columns={actualColumns} rowKey={value => value.id} status="ready" renderRow={renderRow} />
+        <Sheet rows={[row]} columns={actualColumns} rowKey={value => value.id} status="ready" />
     )
-    expect(html).toContain('colSpan="6"')
+    expect(html).toContain('aria-haspopup="dialog"')
     expect(html).toContain('aria-expanded="true"')
-    expect(html).toContain('Reported by upstream')
-    expect(html).toContain('body.response.provider')
-    const collapse = elements(actualColumns.find(column => column.key === 'details')!.cell(row)).find(
-        element => element.type === Button
-    )!
-    ;(collapse.props.onClick as () => void)()
+    expect(html).not.toContain('body.response.provider')
+    const dialog = sourceExpression<ReactElement<React.ComponentProps<typeof Modal>>>(
+        file,
+        (node, tree) =>
+            ts.isJsxElement(node) && node.openingElement.getText(tree).includes('styles.requestDetailsPanel'),
+        {
+            React,
+            Modal,
+            styles,
+            requestDetails: selected.current,
+            setRequestDetails: select,
+            RequestObservationDetails: renderDetails,
+            renderRequestLog: () => <span>log actions</span>,
+            requestLogLabel: 'Request log',
+            t,
+        }
+    )
+    expect(dialog.props.returnFocusId).toBeTruthy()
+    expect(action.props.id).toBe(dialog.props.returnFocusId)
+    expect(html).toContain(`aria-controls="${dialog.props.initialFocusId}"`)
+    const details = renderToStaticMarkup(dialog)
+    expect(details).toContain('role="dialog"')
+    expect(details).toContain(`id="${dialog.props.initialFocusId}"`)
+    expect(details).toContain('Reported by upstream')
+    expect(details).toContain('body.response.provider')
+    expect(details).toContain('log actions')
+    dialog.props.onClose()
     expect(selected.current).toBeNull()
 })
 
@@ -810,17 +888,42 @@ test('R-712 upstream self-reports stay escaped text in the actual details', () =
     expect(html).not.toContain('synthetic-')
 })
 
-test('R-712 structured observations also reach the existing raw-log preview', () => {
+test('R-712 log preview starts with the log and keeps structured observations in a closed disclosure', () => {
     const row = rowFor(fixture.events[0])
-    const details = sourceExpression<ReactElement>(
+    const content = 'log line\n'.repeat(300)
+    const preview = sourceExpression<ReactElement>(
         file,
         (node, tree) =>
-            ts.isJsxSelfClosingElement(node) &&
-            node.tagName.getText(tree) === 'RequestObservationDetails' &&
-            node.getText(tree).includes('requestLogPreview.observations'),
-        { React, RequestObservationDetails: renderDetails, requestLogPreview: { observations: row }, t }
+            ts.isJsxElement(node) && node.openingElement.getText(tree).includes('styles.requestLogPreviewModal'),
+        {
+            React,
+            Modal,
+            Button,
+            styles,
+            enabled: true,
+            requestDetails: row,
+            requestLogPreview: {
+                id: 'fixture',
+                homeIp: '',
+                content,
+                truncated: true,
+                totalLines: 302,
+                observations: row,
+            },
+            requestLogPreviewing: new Set(),
+            requestLogDownloading: new Set(),
+            requestLogKey: sourceCallback(file, 'requestLogKey', {}),
+            requestLogError: '',
+            RequestObservationDetails: renderDetails,
+            t,
+        }
     )
-    expect(renderToStaticMarkup(details)).toContain('body.response.provider')
+    const html = renderToStaticMarkup(preview)
+    expect(html).toContain(content)
+    expect(html).toContain('Preview truncated')
+    expect(html).toContain('body.response.provider')
+    expect(html.indexOf('</pre>')).toBeLessThan(html.indexOf('<details>'))
+    expect(html.indexOf('<details>')).toBeLessThan(html.indexOf('body.response.provider'))
 })
 
 test('R-711 / R-712 actual JSON and CSV exports preserve observations and existing identity', async () => {
@@ -912,6 +1015,11 @@ test('R-712 existing responsive tokens compile for the added details', () => {
     expect(css).toContain('grid-template-columns: minmax(0, 1fr)')
     expect(css).toContain('overflow-wrap: anywhere')
     expect(css).toContain('.requestPricingReceipt')
+    expect(css).toMatch(/\.requestDetailsOverlay:global\(\.modal-overlay\) \{[^}]*justify-content: flex-end;/)
+    expect(css).toMatch(
+        /\.requestDetailsPanel:global\(\.modal\) :global\(\.modal-body\) \{[^}]*overscroll-behavior: contain;/
+    )
+    expect(css).not.toMatch(/\.requestLogPreview \{[^}]*(?:max-height|overflow: auto)/)
     expect(css).toMatch(
         /\.requestLogPreviewModal :global\(\.modal-title\) \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/
     )
@@ -1184,7 +1292,7 @@ test('multi-mode requests require the same distinct modes in the list and export
     }
 })
 
-test('the six-option filter and unchanged backup action carry speed only in the Events tab', async () => {
+test('the six-option filter and backup action share both speed conditions across overview and events', async () => {
     for (const language of ['en', 'ru', 'zh-CN', 'zh-TW'] as const) {
         const instance = await locale(language)
         let selected: string[] = []
@@ -1216,24 +1324,25 @@ test('the six-option filter and unchanged backup action carry speed only in the 
         expect(renderToStaticMarkup(view)).toContain(instance.t('usage_stats.request_events_actual_speed'))
     }
     for (const activeTab of ['events', 'overview']) {
-        const selected = sourceExpression<string[] | undefined>(
-            'pages/UsagePage.tsx',
-            (node, tree) =>
-                ts.isConditionalExpression(node) && jsxAttribute(node)?.name.getText(tree) === 'selectedSpeeds',
-            {
-                activeTab,
-                selectedEventSpeeds: ['fast', 'batch'],
-            }
-        )
-        expect(selected).toEqual(activeTab === 'events' ? ['fast', 'batch'] : undefined)
+        const filters = {
+            activeTab,
+            selectedEventSpeeds: ['fast', 'batch'],
+            selectedEventRequestedSpeeds: ['ultrafast'],
+        }
+        const selection = (prop: string) =>
+            sourceExpression<string[]>(
+                'pages/UsagePage.tsx',
+                (node, tree) => ts.isIdentifier(node) && jsxAttribute(node)?.name.getText(tree) === prop,
+                filters
+            )
+        expect(selection('selectedSpeeds')).toEqual(['fast', 'batch'])
+        expect(selection('selectedRequestedSpeeds')).toEqual(['ultrafast'])
         let exported: EventsParams | undefined
         const onExport = sourceExpression<() => void>(
             'pages/UsagePage.tsx',
             (node, tree) => ts.isArrowFunction(node) && jsxAttribute(node)?.name.getText(tree) === 'onExport',
             {
-                activeTab,
-                selectedEventSpeeds: ['fast', 'batch'],
-                selectedEventRequestedSpeeds: ['ultrafast'],
+                ...filters,
                 visibleDateRange: { from: 'from', to: 'to' },
                 selectedModels: ['model'],
                 selectedApiKeys: ['client'],
@@ -1244,9 +1353,9 @@ test('the six-option filter and unchanged backup action carry speed only in the 
             }
         )
         onExport()
-        expect(exported?.speed).toEqual(activeTab === 'events' ? ['fast', 'batch'] : undefined)
-        expect(exported?.requested_speed).toEqual(activeTab === 'events' ? ['ultrafast'] : undefined)
         expect(exported).toMatchObject({
+            speed: ['fast', 'batch'],
+            requested_speed: ['ultrafast'],
             from: 'from',
             to: 'to',
             model: 'model',
@@ -1271,6 +1380,96 @@ test('the six-option filter and unchanged backup action carry speed only in the 
         STATUS_ALL: '',
     })
     clear()
+})
+
+test('manual refresh reports only the last active page of each nonzero generation, including errors', async () => {
+    const onRefreshSettled = mock<(token: number, error?: Error) => void>()
+    const tab = sourceCallback<(props: object) => ReactElement>('components/usage/EventsTab.tsx', 'EventsTab', {
+        React,
+        RequestEventsDetailsCard: noop,
+    })({ refreshToken: 1, onRefreshSettled })
+    expect(elements(tab).find(element => element.props.refreshToken === 1)?.props.onRefreshSettled).toBe(
+        onRefreshSettled
+    )
+
+    const reportedRefreshToken = { current: 0 }
+    const eventsRequestControllerRef = { current: null as AbortController | null }
+    const setPage = mock()
+    let settledRequestSignature = ''
+    let fetchError = ''
+    const load = async (token: number, page: number, response: EventsResponse | Error, abort = false) => {
+        const eventsParams = { page }
+        const eventsRequestSignature = sourceInitializer<string>(file, 'eventsRequestSignature', {
+            eventsParams,
+            refreshToken: token,
+            pageRetry: 0,
+            useMemo: (read: () => string) => read(),
+        })
+        const cleanup = sourceCallback<() => () => void>(
+            file,
+            'useEffect',
+            {
+                enabled: true,
+                eventsParams,
+                eventsRequestSignature,
+                eventsRequestControllerRef,
+                pageResetSignature: 'filters',
+                setPage,
+                setLastEvents: noop,
+                setFetchError: (message: string) => {
+                    fetchError = message
+                },
+                setSettledRequestSignature: (key: string) => {
+                    settledRequestSignature = key
+                },
+                usageApi: {
+                    getEvents: () => (response instanceof Error ? Promise.reject(response) : Promise.resolve(response)),
+                },
+            },
+            '.getEvents(eventsParams'
+        )()
+        if (abort) {
+            cleanup()
+        }
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+        const fetching = sourceInitializer<boolean>(file, 'fetching', {
+            enabled: true,
+            settledRequestSignature,
+            eventsRequestSignature,
+        })
+        const notify = (enabled: boolean) =>
+            sourceCallback<() => void>(
+                file,
+                'useEffect',
+                {
+                    enabled,
+                    refreshToken: token,
+                    fetchError,
+                    isLoading: fetching,
+                    onRefreshSettled,
+                    reportedRefreshToken,
+                },
+                'onRefreshSettled?.('
+            )()
+        const count = onRefreshSettled.mock.calls.length
+        notify(false)
+        expect(onRefreshSettled.mock.calls).toHaveLength(count)
+        notify(true)
+        cleanup()
+    }
+    await load(0, 1, fixture)
+    await load(1, 1, new Error('stale'), true)
+    await load(2, 4, { ...fixture, page: 4, total_pages: 3, accessible_pages: 2 })
+    expect(setPage).toHaveBeenCalledWith(2)
+    expect(onRefreshSettled).not.toHaveBeenCalled()
+    await load(2, 2, { ...fixture, page: 2, total_pages: 2 })
+    await load(2, 1, fixture)
+    expect(onRefreshSettled.mock.calls).toEqual([[2, undefined]])
+    await load(3, 1, new Error('page failed'))
+    expect(onRefreshSettled.mock.calls).toHaveLength(2)
+    expect(onRefreshSettled.mock.calls[1]).toEqual([3, new Error('page failed')])
 })
 
 test('actual filter, page reset and export builder share the same server-side speed condition', () => {
@@ -2152,11 +2351,12 @@ test('the field guide explains processing mode and costs without extra states', 
                 ts.isJsxElement(node) &&
                 node.openingElement.tagName.getText(tree) === 'details' &&
                 node.getText(tree).includes('request_events_field_guide_title'),
-            { React, t: translate }
+            { React, styles, Link, config: { requestLog: false }, t: translate }
         )
-        const html = renderToStaticMarkup(guide)
+        const html = renderToStaticMarkup(<MemoryRouter>{guide}</MemoryRouter>)
         expect(guide.props).not.toHaveProperty('open', true)
-        for (const key of ['field_guide_title', 'metric_guide', 'speed_hint', 'cost_guide']) {
+        expect(html).toContain('href="/logs"')
+        for (const key of ['field_guide_title', 'metric_guide', 'speed_hint', 'cost_guide', 'log_disabled_guide']) {
             const text = translate(`usage_stats.request_events_${key}`)
             expect(text).not.toStartWith('usage_stats.')
             expect(html).toContain(text)

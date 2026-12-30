@@ -1,3 +1,4 @@
+import { usageFilters } from './fixtures/usageFilters'
 import { ModelStatsCard } from '@/components/usage/ModelStatsCard'
 import i18n from '@/i18n'
 import { apiClient } from '@/services/api/client'
@@ -32,6 +33,44 @@ test('model and API Key adapters keep the actual total and zero-millisecond samp
             { synthetic: 'Client name' }
         )[0]
     ).toMatchObject({ model: 'Client name', averageLatencyMs: 0, totalLatencyMs: 0, latencySampleCount: 3 })
+})
+
+test('both billing tables keep amounts, distinguish pricing coverage and expose exact token counts', () => {
+    const count = (requests: number) => ({ requests, tokens: 0 })
+    const priced = (complete: number, partial: number, unpriced: number, cost: number) => ({
+        ...raw,
+        cost,
+        tokens: { ...tokens, total: 51_868_789_321 },
+        cost_coverage: { complete: count(complete), partial: count(partial), unpriced: count(unpriced) },
+    })
+    const stats = {
+        free: priced(3, 0, 0, 0),
+        mixed: priced(1, 0, 2, 1.251234),
+        partial: priced(0, 3, 0, 0.000368),
+        missing: priced(0, 0, 3, 0),
+        legacy: raw,
+        legacyPaid: { ...raw, cost: 0.125 },
+    }
+    for (const rows of [summaryToModelStats(stats), summaryToApiKeyStats(stats)]) {
+        expect(rows.map(row => row.cost)).toEqual([0, 1.251234, 0.000368, 0, 0, 0.125])
+        const html = renderToStaticMarkup(<ModelStatsCard modelStats={rows} loading={false} hasPrices />)
+        const costs = [...html.matchAll(/<tr>(.*?)<\/tr>/g)].slice(1).map(([, row]) => {
+            const cells = [...row.matchAll(/<td[^>]*>(.*?)<\/td>/g)]
+            expect(cells).toHaveLength(6)
+            return cells[5][1].replace(/<[^>]+>/g, '')
+        })
+        expect(costs).toEqual([
+            '$0.00',
+            `${i18n.t('prices_tools.partial')}$1.25`,
+            `${i18n.t('prices_tools.partial')}&lt;$0.01`,
+            i18n.t('usage_stats.request_events_pricing_unpriced'),
+            i18n.t('usage_stats.request_events_not_recorded'),
+            '$0.13',
+        ])
+        expect(html).toContain('title="$1.251234"')
+        expect(html).toContain('title="$0.000368"')
+        expect(html).toContain(`title="${stats.free.tokens.total.toLocaleString(i18n.language)}">51.9B`)
+    }
 })
 
 test('visible latency summary uses the complete sample denominator including a zero-millisecond row', () => {
@@ -115,9 +154,11 @@ for (const scenario of [
             {
                 effectiveDateFrom: '2026-11-06T08:00:00Z',
                 effectiveDateTo: '2026-11-06T10:00:00Z',
-                selectedModels: ['filtered-model'],
-                selectedApiKeys: ['synthetic-client'],
-                selectedCredentials: ['synthetic-credential'],
+                requestFilters: usageFilters({
+                    selectedModels: ['filtered-model'],
+                    selectedApiKeys: ['synthetic-client'],
+                    selectedCredentials: ['synthetic-credential'],
+                }),
                 summaryGranularity: 'hourly',
                 chartDimension: 'total',
             }

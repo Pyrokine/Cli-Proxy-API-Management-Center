@@ -42,6 +42,7 @@ const STAT_LABEL_KEYS: Record<PerformanceStat, string> = {
 }
 
 interface PerformanceTrendsProps {
+    failuresOnly?: boolean
     performance: UsagePerformance | null
     livePerformance?: UsagePerformance | null
     loading: boolean
@@ -63,6 +64,7 @@ function formatStatValue(value: number | null | undefined, language: string): st
 }
 
 export function PerformanceTrends({
+    failuresOnly,
     performance,
     livePerformance,
     loading,
@@ -157,7 +159,7 @@ export function PerformanceTrends({
                     {performance && <> · {t('usage_stats.previous_results_shown')}</>}
                 </div>
             )}
-            {liveError && (
+            {liveError && liveError !== error && (
                 <div className={styles.message} role="alert">
                     {t('usage_stats.unified_latest_label')}: {liveError}
                     {livePerformance && <> · {t('usage_stats.previous_results_shown')}</>}
@@ -182,6 +184,14 @@ export function PerformanceTrends({
             )}
         </>
     )
+
+    if (failuresOnly) {
+        return (
+            <div className={styles.message} role="status">
+                {t('usage_stats.performance_no_success')}
+            </div>
+        )
+    }
 
     if (loading && !performance) {
         return (

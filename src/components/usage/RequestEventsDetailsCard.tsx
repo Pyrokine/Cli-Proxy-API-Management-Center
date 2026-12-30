@@ -179,6 +179,7 @@ interface RequestEventsDetailsCardProps {
     rangeLoading?: boolean
     onClearFilters?: () => void
     refreshToken?: number
+    onRefreshSettled?: (token: number, error?: Error) => void
     geminiKeys: GeminiKeyConfig[]
     claudeConfigs: ProviderKeyConfig[]
     codexConfigs: ProviderKeyConfig[]
@@ -691,7 +692,7 @@ const REQUEST_OBSERVATION_GROUPS = [
             ['responseUrlLabel', 'usage_stats.request_events_redirect_target', 'Final response URL'],
             ['responseUrlSourceLabel', 'usage_stats.request_events_response_url_source', 'Response URL source'],
             ['upstreamModel', 'usage_stats.request_events_upstream_model', 'Forwarded model'],
-            ['requestServiceTier', 'usage_stats.request_events_requested_tier', 'Requested tier'],
+            ['requestServiceTier', 'usage_stats.request_events_requested_tier', 'Client-requested tier'],
             ['sentServiceTier', 'usage_stats.request_events_sent_tier', 'Forwarded tier'],
             ['requestSpeed', 'usage_stats.request_events_requested_speed', 'Requested speed'],
         ],
@@ -776,6 +777,7 @@ function RequestObservationDetails({
                     {t('diagnosis_tools.unknown_failure')}
                 </section>
             )}
+            {children}
             {groups.map(({ title, fields }) => (
                 <section key={title}>
                     <h3>{title}</h3>
@@ -827,7 +829,6 @@ function RequestObservationDetails({
                     <span>{t('usage_stats.request_events_pricing_receipt_missing')}</span>
                 )}
             </section>
-            {children}
         </div>
     )
 }
@@ -865,6 +866,7 @@ function readRequestEventFields(
         responseModel: event.response_model?.trim() || '',
         responseProvider: event.response_provider?.trim() || '',
         responseProviderSource: event.response_provider_source?.trim() || '',
+        serviceTier: event.service_tier?.trim() || '',
         requestServiceTier:
             event.requested_service_tier?.trim() ||
             event.request_service_tier?.trim() ||
@@ -1027,6 +1029,7 @@ export function RequestEventsDetailsCard({
     rangeLoading,
     onClearFilters,
     refreshToken = 0,
+    onRefreshSettled,
     geminiKeys,
     claudeConfigs,
     codexConfigs,
@@ -1255,26 +1258,25 @@ export function RequestEventsDetailsCard({
             .getEvents(eventsParams, { signal: controller.signal })
             .then(data => {
                 if (eventsRequestControllerRef.current === controller && !controller.signal.aborted) {
-                    const lastPage = data.accessible_pages ?? data.total_pages
-                    if (lastPage > 0 && data.page > lastPage) {
+                    const lastPage = Math.max(1, data.accessible_pages ?? data.total_pages)
+                    if (data.page > lastPage) {
                         setPage(lastPage)
                     } else {
                         setLastEvents({ data, pageResetSignature })
                         setFetchError('')
+                        setSettledRequestSignature(eventsRequestSignature)
                     }
                 }
             })
             .catch((err: unknown) => {
                 if (eventsRequestControllerRef.current === controller && !controller.signal.aborted) {
-                    setFetchError(err instanceof Error ? err.message : 'request failed')
+                    setFetchError(err instanceof Error && err.message ? err.message : 'request failed')
+                    setSettledRequestSignature(eventsRequestSignature)
                 }
             })
             .finally(() => {
                 if (eventsRequestControllerRef.current === controller) {
                     eventsRequestControllerRef.current = null
-                    if (!controller.signal.aborted) {
-                        setSettledRequestSignature(eventsRequestSignature)
-                    }
                 }
             })
 
@@ -1385,6 +1387,19 @@ export function RequestEventsDetailsCard({
     const isInitialLoading = fetching && !eventsData
     const isRefreshingRows = fetching && rows.length > 0
     const isLoading = rangeLoading || fetching
+    const reportedRefreshToken = useRef(0)
+    useEffect(() => {
+        if (!refreshToken) {
+            reportedRefreshToken.current = 0
+            return
+        }
+        if (!enabled || isLoading || reportedRefreshToken.current === refreshToken) {
+            return
+        }
+        reportedRefreshToken.current = refreshToken
+        onRefreshSettled?.(refreshToken, fetchError ? new Error(fetchError) : undefined)
+    }, [enabled, isLoading, refreshToken, fetchError, onRefreshSettled])
+
     const accessiblePages =
         eventsData &&
         (eventsData.accessible_pages ??
@@ -1757,6 +1772,7 @@ export function RequestEventsDetailsCard({
                         {!available && <span className={styles.requestEventsLogDisabled}>{stateLabel}</span>}
                         {(available || row.requestLogState === 'pending') && (
                             <Button
+                                id={`${row.detailsId}-log`}
                                 variant="secondary"
                                 size="sm"
                                 loading={requestLogPreviewing.has(key)}
@@ -1820,45 +1836,55 @@ export function RequestEventsDetailsCard({
                         headerClassName: `${styles.sortableHeader} ${styles.requestEventsModelCell}`,
                         className: styles.requestEventsModelCell,
                         cell: row => {
-                            const requestModes = [
-                                ['usage_stats.request_events_requested_tier', row.requestServiceTier, true],
-                                ['usage_stats.request_events_requested_speed', row.requestSpeed, false],
-                                [
-                                    'usage_stats.request_events_sent_tier',
-                                    row.sentServiceTier === row.requestServiceTier ? '' : row.sentServiceTier,
-                                    true,
-                                ],
-                            ] as const
+                            const tier = (value: string) => requestSpeedFromValue(normalizeSpeedValue(value), true)
+                            const requested = row.requestSpeed
+                                ? requestSpeedFromValue(normalizeSpeedValue(row.requestSpeed))
+                                : tier(row.sentServiceTier || row.serviceTier || row.requestServiceTier)
+                            const client = tier(row.requestServiceTier)
+                            const sent = tier(row.sentServiceTier)
+                            const showClient = row.requestServiceTier && client !== requested
+                            const showSent = row.sentServiceTier && (sent !== client || sent !== requested)
                             return (
                                 <div className={styles.requestEventsSummaryStack}>
-                                    <div className={styles.requestEventsModelPrimary}>{row.model}</div>
+                                    <div className={styles.requestEventsResultLine}>
+                                        <strong className={styles.requestEventsModelPrimary}>{row.model}</strong>
+                                        <span className={styles.requestEventsSubline}>
+                                            {t('usage_stats.request_events_thinking_column')}: {row.thinkingLabel}
+                                        </span>
+                                    </div>
                                     <time className={styles.mobileTimestamp} dateTime={row.timestamp}>
                                         {row.timestampLabel}
                                     </time>
+                                    <div className={styles.requestEventsModes}>
+                                        <span>
+                                            {t('usage_stats.request_events_requested_speed_filter')}:{' '}
+                                            {t(`usage_stats.request_events_speed_${requested}`)}
+                                        </span>
+                                        <span title={row.speedSourceLabel}>
+                                            {t('usage_stats.request_events_actual_speed')}: {row.speedLabel}
+                                        </span>
+                                    </div>
+                                    {(showClient || showSent) && (
+                                        <div className={styles.requestEventsMetrics}>
+                                            {showClient && (
+                                                <span>
+                                                    {t('usage_stats.request_events_requested_tier')}:{' '}
+                                                    {t(`usage_stats.request_events_speed_${client}`)}
+                                                </span>
+                                            )}
+                                            {showSent && (
+                                                <span>
+                                                    {t('usage_stats.request_events_sent_tier')}:{' '}
+                                                    {t(`usage_stats.request_events_speed_${sent}`)}
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
                                     {row.clientModel && row.clientModel !== row.model && (
                                         <div className={styles.requestEventsSubline}>
                                             {t('usage_stats.request_events_client_model')}: {row.clientModel}
                                         </div>
                                     )}
-                                    <div className={styles.requestEventsSubline}>
-                                        {t('usage_stats.request_events_thinking_column')}: {row.thinkingLabel}
-                                    </div>
-                                    <div className={styles.requestEventsResultLine}>
-                                        {requestModes.map(([label, value, serviceTier]) => {
-                                            if (!value) {
-                                                return null
-                                            }
-                                            const speed = requestSpeedFromValue(normalizeSpeedValue(value), serviceTier)
-                                            return (
-                                                <span className={styles.requestEventsSubline} key={label}>
-                                                    {t(label)}: {t(`usage_stats.request_events_speed_${speed}`)}
-                                                </span>
-                                            )
-                                        })}
-                                        <span className={styles.requestEventsSubline} title={row.speedSourceLabel}>
-                                            {t('usage_stats.request_events_upstream_mode')}: {row.speedLabel}
-                                        </span>
-                                    </div>
                                     {row.upstreamUrl && (
                                         <div className={styles.requestEventsSubline}>
                                             {t('usage_stats.request_events_upstream_url')}:{' '}
@@ -1914,14 +1940,10 @@ export function RequestEventsDetailsCard({
                             const completionKey = row.completed
                                 ? 'usage_stats.request_events_completed'
                                 : 'usage_stats.request_events_incomplete'
-                            const completion = row.completed === null ? notRecordedLabel : t(completionKey)
-                            let duration = notRecordedLabel
-                            if (row.totalDurationMs !== null) {
-                                const label = t('usage_stats.request_events_total_duration')
-                                duration = `${label}: ${row.totalDurationLabel}`
-                            } else if (row.latencyMs !== null) {
-                                duration = `${t('usage_stats.request_events_recorded_latency')}: ${row.latencyLabel}`
-                            }
+                            const duration =
+                                row.totalDurationMs === null && row.latencyMs !== null
+                                    ? `${t('usage_stats.request_events_recorded_latency')}: ${row.latencyLabel}`
+                                    : `${t('usage_stats.request_events_total_duration')}: ${row.totalDurationLabel}`
                             return (
                                 <div className={styles.requestEventsSummaryStack}>
                                     <div className={styles.requestEventsResultLine}>
@@ -1934,23 +1956,31 @@ export function RequestEventsDetailsCard({
                                         >
                                             {row.failed ? t('stats.failure') : t('stats.success')}
                                         </span>
-                                        <span className={styles.requestEventsSubline}>{completion}</span>
+                                        {row.diagnosisLabel && (
+                                            <span className={styles.diagnosisSummary}>{row.diagnosisLabel}</span>
+                                        )}
+                                        {(row.failed || row.completed !== true) && (
+                                            <span className={styles.requestEventsSubline}>
+                                                {row.completed === null ? notRecordedLabel : t(completionKey)}
+                                            </span>
+                                        )}
                                     </div>
-                                    {row.diagnosisLabel && (
-                                        <div className={styles.diagnosisSummary}>{row.diagnosisLabel}</div>
-                                    )}
-                                    <div className={styles.requestEventsSubline}>{duration}</div>
-                                    <div className={styles.requestEventsSubline}>
-                                        {t('usage_stats.request_events_ttfb')}: {row.timeToFirstByteLabel}
+                                    <div className={styles.requestEventsMetrics}>
+                                        <span>
+                                            {t('usage_stats.request_events_ttfb')}: {row.timeToFirstByteLabel}
+                                        </span>
+                                        <span>{duration}</span>
                                     </div>
-                                    <div className={styles.requestEventsSubline}>
-                                        {t('usage_stats.request_events_throughput')}: {row.throughputLabel}
+                                    <div className={styles.requestEventsMetrics}>
+                                        <span>
+                                            {t('usage_stats.request_events_throughput')}: {row.throughputLabel}
+                                        </span>
+                                        {row.diagnosis && row.generationSpeedLabel !== notRecordedLabel && (
+                                            <span>
+                                                {t('diagnosis_tools.generation_speed')}: {row.generationSpeedLabel}
+                                            </span>
+                                        )}
                                     </div>
-                                    {row.diagnosis && row.generationSpeedLabel !== notRecordedLabel && (
-                                        <div className={styles.requestEventsSubline}>
-                                            {t('diagnosis_tools.generation_speed')}: {row.generationSpeedLabel}
-                                        </div>
-                                    )}
                                 </div>
                             )
                         },
@@ -1964,28 +1994,35 @@ export function RequestEventsDetailsCard({
                             <div className={styles.requestEventsSummaryStack}>
                                 <div className={styles.requestEventsResultLine}>
                                     <span className={styles.requestEventsMetricPrimary}>{row.costLabel}</span>
+                                    {row.failed && row.totalTokens === 0 ? (
+                                        <span className={styles.requestEventsNoUsage}>{renderFailedNoUsage(t)}</span>
+                                    ) : (
+                                        <span className={styles.requestEventsMetricPrimary}>
+                                            {t('usage_stats.total_tokens')}: {row.totalTokensLabel}
+                                        </span>
+                                    )}
                                 </div>
-                                {row.failed && row.totalTokens === 0 ? (
-                                    <span className={styles.requestEventsNoUsage}>{renderFailedNoUsage(t)}</span>
-                                ) : (
-                                    <span className={styles.requestEventsMetricPrimary}>
-                                        {t('usage_stats.total_tokens')}: {row.totalTokensLabel}
+                                <div className={styles.requestEventsMetrics}>
+                                    <span>
+                                        {t('usage_stats.request_events_input_short')}: {row.inputTokensLabel}
                                     </span>
-                                )}
-                                <div className={styles.requestEventsSubline}>
-                                    {t('usage_stats.request_events_input_short')}: {row.inputTokensLabel}
-                                    {' · '}
-                                    {t('usage_stats.request_events_output_short')}: {row.outputTokensLabel}
-                                    {' · '}
-                                    {t('usage_stats.request_events_reasoning_short')}: {row.reasoningTokensLabel}
+                                    <span>
+                                        {t('usage_stats.request_events_output_short')}: {row.outputTokensLabel}
+                                    </span>
+                                    <span>
+                                        {t('usage_stats.request_events_reasoning_short')}: {row.reasoningTokensLabel}
+                                    </span>
                                 </div>
-                                <div className={styles.requestEventsSubline}>
-                                    {t('usage_stats.request_events_cache_read_short')}: {row.cacheReadTokensLabel}
-                                    {' · '}
-                                    {t('usage_stats.request_events_cache_write_short')}: {row.cacheWriteTokensLabel}
-                                </div>
-                                <div className={styles.requestEventsSubline}>
-                                    {t('usage_stats.request_events_cache_hit_rate')}: {row.cacheHitRateLabel}
+                                <div className={styles.requestEventsMetrics}>
+                                    <span>
+                                        {t('usage_stats.request_events_cache_read_short')}: {row.cacheReadTokensLabel}
+                                    </span>
+                                    <span>
+                                        {t('usage_stats.request_events_cache_write_short')}: {row.cacheWriteTokensLabel}
+                                    </span>
+                                    <span>
+                                        {t('usage_stats.request_events_cache_hit_rate')}: {row.cacheHitRateLabel}
+                                    </span>
                                 </div>
                             </div>
                         ),
@@ -1999,49 +2036,22 @@ export function RequestEventsDetailsCard({
                             <Button
                                 variant="ghost"
                                 size="sm"
+                                id={`${row.detailsId}-trigger`}
+                                aria-haspopup="dialog"
                                 aria-expanded={requestDetails?.id === row.id}
-                                aria-controls={row.detailsId}
+                                aria-controls={requestDetails?.id === row.id ? row.detailsId : undefined}
                                 aria-label={`${t('usage_stats.request_events_observation_details')} · ${
                                     row.model
                                 } · ${row.timestampLabel}`}
-                                onClick={() => setRequestDetails(current => (current?.id === row.id ? null : row))}
+                                onClick={() => setRequestDetails(row)}
                             >
-                                {t(requestDetails?.id === row.id ? 'common.collapse' : 'common.expand')}
+                                {t('common.expand')}
                             </Button>
                         ),
                     },
                 ] satisfies SheetColumn<RequestEventRow>[]
             ).filter(column => !hiddenColumns.includes(column.key)),
         [apiKeyLabel, hiddenColumns, identityLabel, notRecordedLabel, renderSortableHeader, requestDetails, t]
-    )
-
-    const renderRequestEventRow = useCallback(
-        (row: RequestEventRow) => (
-            <Fragment>
-                <tr>
-                    {requestEventColumns.map(column => (
-                        <td key={column.key} className={column.className}>
-                            {column.cell(row)}
-                        </td>
-                    ))}
-                </tr>
-                {requestDetails?.id === row.id && (
-                    <tr className={styles.requestEventsDetailsRow}>
-                        <td colSpan={requestEventColumns.length}>
-                            <div id={row.detailsId}>
-                                <RequestObservationDetails row={row} t={t}>
-                                    <section className={styles.requestLogSection}>
-                                        <h3>{requestLogLabel}</h3>
-                                        {renderRequestLog(row)}
-                                    </section>
-                                </RequestObservationDetails>
-                            </div>
-                        </td>
-                    </tr>
-                )}
-            </Fragment>
-        ),
-        [renderRequestLog, requestDetails, requestEventColumns, requestLogLabel, t]
     )
 
     // First-load skeleton: page=1 + no data + still fetching = haven't shown
@@ -2096,15 +2106,14 @@ export function RequestEventsDetailsCard({
             }
         >
             <div className={styles.requestEventsToolbar}>
-                <div className={styles.requestEventsFilterItem}>
-                    <input
-                        type="text"
-                        className={styles.requestEventsSearch}
-                        placeholder={t('usage_stats.request_events_search_placeholder')}
-                        value={searchInput}
-                        onChange={e => setSearchInput(e.target.value)}
-                    />
-                </div>
+                <input
+                    type="text"
+                    className={styles.requestEventsSearch}
+                    placeholder={t('usage_stats.request_events_search_placeholder')}
+                    aria-label={t('usage_stats.request_events_search_placeholder')}
+                    value={searchInput}
+                    onChange={e => setSearchInput(e.target.value)}
+                />
                 <details className={styles.columnChooser}>
                     <summary>{t('diagnosis_tools.columns')}</summary>
                     <div>
@@ -2134,24 +2143,24 @@ export function RequestEventsDetailsCard({
                         </Button>
                     </div>
                 </details>
-            </div>
-
-            <div className={styles.requestEventsGuide}>
-                <details>
+                <details className={styles.requestEventsGuide}>
                     <summary>{t('usage_stats.request_events_field_guide_title')}</summary>
                     <p>{t('usage_stats.request_events_metric_guide')}</p>
                     <p>{t('diagnosis_tools.metrics')}</p>
                     <p>{t('usage_stats.request_events_speed_hint')}</p>
                     <p>{t('usage_stats.request_events_cost_guide')}</p>
+                    <p>
+                        {t(
+                            config?.requestLog
+                                ? 'usage_stats.request_events_log_enabled_guide'
+                                : 'usage_stats.request_events_log_disabled_guide'
+                        )}{' '}
+                        <Link to="/logs">{t('logs.title')}</Link>
+                    </p>
                 </details>
-                <p>
-                    {t(
-                        config?.requestLog
-                            ? 'usage_stats.request_events_log_enabled_guide'
-                            : 'usage_stats.request_events_log_disabled_guide'
-                    )}{' '}
-                    <Link to="/logs">{t('logs.title')}</Link>
-                </p>
+                <span className={styles.requestEventsRefreshingHint} aria-live="polite">
+                    {isRefreshingRows && t('common.loading')}
+                </span>
             </div>
 
             {modelAliasError && (
@@ -2187,30 +2196,11 @@ export function RequestEventsDetailsCard({
                 />
             ) : (
                 <div className={styles.cardLoadingShell}>
-                    <div className={styles.requestEventsMeta}>
-                        <span>{t('usage_stats.request_events_count', { count: totalCount })}</span>
-                        <span className={styles.requestEventsLimitHint}>
-                            {t('usage_stats.request_events_limit_hint', {
-                                shown: rows.length,
-                                total: totalCount,
-                            })}
-                        </span>
-                        <span
-                            className={`${styles.requestEventsRefreshingHint} ${
-                                isRefreshingRows ? '' : styles.requestEventsRefreshingHintIdle
-                            }`}
-                            aria-live="polite"
-                        >
-                            {t('common.loading')}
-                        </span>
-                    </div>
-
                     <Sheet
                         className={styles.eventsSheet}
                         rows={rows}
                         columns={requestEventColumns}
                         rowKey={row => row.id}
-                        renderRow={renderRequestEventRow}
                         status="ready"
                         pageViewport={viewportProps}
                         tableWrapClassName={styles.requestEventsTableWrapper}
@@ -2264,8 +2254,36 @@ export function RequestEventsDetailsCard({
 
             {backupPasswordDialog}
 
+            {requestDetails && enabled && (
+                <Modal
+                    open
+                    title={t('usage_stats.request_events_observation_details')}
+                    onClose={() => setRequestDetails(null)}
+                    width={960}
+                    className={styles.requestDetailsPanel}
+                    overlayClassName={styles.requestDetailsOverlay}
+                    initialFocusId={requestDetails.detailsId}
+                    returnFocusId={`${requestDetails.detailsId}-trigger`}
+                >
+                    <div id={requestDetails.detailsId} tabIndex={0}>
+                        <RequestObservationDetails row={requestDetails} t={t}>
+                            <section className={styles.requestLogSection}>
+                                <h3>{requestLogLabel}</h3>
+                                {renderRequestLog(requestDetails)}
+                            </section>
+                        </RequestObservationDetails>
+                    </div>
+                </Modal>
+            )}
+
             <Modal
-                open={requestLogPreview !== null}
+                open={requestLogPreview !== null && enabled}
+                returnFocusId={
+                    requestDetails &&
+                    !requestLogPreviewing.has(requestLogKey(requestDetails.requestId, requestDetails.requestLogHomeIp))
+                        ? `${requestDetails.detailsId}-log`
+                        : requestDetails?.detailsId
+                }
                 closeDisabled={
                     requestLogPreview !== null &&
                     requestLogDownloading.has(requestLogKey(requestLogPreview.id, requestLogPreview.homeIp))
@@ -2346,9 +2364,6 @@ export function RequestEventsDetailsCard({
                     </>
                 }
             >
-                {requestLogPreview?.observations && (
-                    <RequestObservationDetails row={requestLogPreview.observations} t={t} />
-                )}
                 {requestLogError && (
                     <div className={styles.requestLogError} role="alert">
                         {requestLogError}
@@ -2380,8 +2395,16 @@ export function RequestEventsDetailsCard({
                                 </span>
                             )}
                         </div>
-                        <pre className={styles.requestLogPreview}>{requestLogPreview.content}</pre>
+                        <pre className={styles.requestLogPreview} tabIndex={0}>
+                            {requestLogPreview.content}
+                        </pre>
                     </>
+                )}
+                {requestLogPreview?.observations && (
+                    <details>
+                        <summary tabIndex={0}>{t('usage_stats.request_events_observation_details')}</summary>
+                        <RequestObservationDetails row={requestLogPreview.observations} t={t} />
+                    </details>
                 )}
             </Modal>
         </Card>

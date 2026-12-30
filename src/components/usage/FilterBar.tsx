@@ -343,7 +343,7 @@ export function FilterBar({
                     )}
                     {selectedRequestedSpeeds !== undefined && onSelectedRequestedSpeedsChange && (
                         <div className={styles.filterItem}>
-                            <span className={styles.filterLabel}>
+                            <span className={styles.filterLabel} title={t('usageui_tools.requested_speed_hint')}>
                                 {t('usage_stats.request_events_requested_speed_filter')}
                             </span>
                             <MultiSelect

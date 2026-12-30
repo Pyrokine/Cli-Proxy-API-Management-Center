@@ -258,6 +258,7 @@ export interface SummaryModelStats {
     failure: number
     tokens: SummaryTokens
     cost: number
+    cost_coverage?: SummaryCostCoverage
     average_latency_ms?: number | null
     total_latency_ms?: number | null
     latency_sample_count?: number
@@ -283,6 +284,7 @@ export interface SummaryApiKeyStats {
     failure: number
     tokens: SummaryTokens
     cost: number
+    cost_coverage?: SummaryCostCoverage
     average_latency_ms?: number | null
     total_latency_ms?: number | null
     latency_sample_count?: number
@@ -306,7 +308,7 @@ export interface SummaryTimePoint {
     has_cost: boolean
 }
 
-export interface UsageSummary {
+export interface UsageSummary extends OverviewFilterResponse {
     period: { from: string; to: string; granularity?: 'hourly' | 'daily' }
     totals: SummaryTotals
     by_model: Record<string, SummaryModelStats>
@@ -556,12 +558,19 @@ export interface EventsParams {
     view?: 'compact'
 }
 
-export interface EventsResponse {
-    export_snapshot?: string
+interface SpeedFilterResponse {
     speed_filter?: RequestSpeed
     speed_filters?: RequestSpeed[]
     requested_speed_filter?: RequestSpeed
     requested_speed_filters?: RequestSpeed[]
+}
+
+interface OverviewFilterResponse extends SpeedFilterResponse {
+    status_filter?: 'success' | 'failure'
+}
+
+export interface EventsResponse extends SpeedFilterResponse {
+    export_snapshot?: string
     events: UsageEvent[]
     total: number
     page: number
@@ -596,30 +605,39 @@ export interface PerformanceMetricSummary {
     duration: PerformanceStatValues
 }
 
-export interface UsagePerformance {
+export interface UsagePerformance extends OverviewFilterResponse {
     available: boolean
     period: { from: string; to: string; granularity?: 'hourly' | 'daily' }
     buckets: PerformanceBucket[]
     summary?: PerformanceMetricSummary
     group_by?: PerformanceGroupBy
     groups?: Record<string, PerformanceBucket[]>
-    speed_filter?: RequestSpeed
-    speed_filters?: RequestSpeed[]
 }
 
-export interface PerformanceParams {
+interface UsageQueryParams {
     from?: string
     to?: string
     granularity?: 'hourly' | 'daily'
-    group_by?: PerformanceGroupBy
     model?: string
     credential?: string
     api_key?: string | readonly string[]
     api_key_identity?: 'canonical'
+    status?: EventsParams['status']
     speed?: readonly RequestSpeed[]
+    requested_speed?: readonly RequestSpeed[]
 }
 
-function usageQueryParams(params?: Omit<PerformanceParams, 'group_by' | 'speed'>): URLSearchParams {
+export interface PerformanceParams extends UsageQueryParams {
+    group_by?: PerformanceGroupBy
+}
+
+export interface UsageSummaryParams extends UsageQueryParams {
+    groups?: 'none' | 'all'
+    auth_index_groups?: boolean
+    auth_index_granularity?: '10m' | 'hourly' | 'daily'
+}
+
+function usageQueryParams(params?: UsageQueryParams) {
     const query = new URLSearchParams()
     if (params?.from) {
         query.set('from', localToIsoUtc(params.from))
@@ -640,7 +658,22 @@ function usageQueryParams(params?: Omit<PerformanceParams, 'group_by' | 'speed'>
     if (params?.api_key_identity) {
         query.set('api_key_identity', params.api_key_identity)
     }
-    return query
+    if (params?.status) {
+        query.set('status', params.status)
+    }
+    const speeds = speedFilterValues(params?.speed)
+    const requestedSpeeds = speedFilterValues(params?.requested_speed)
+    appendQueryValues(query, 'speed', speeds)
+    appendQueryValues(query, 'requested_speed', requestedSpeeds)
+    // 旧服务端会忽略不认识的条件，显示统计前先确认实际采用的筛选
+    const validate = (response: OverviewFilterResponse) => {
+        validateSpeedFilter(response, speeds)
+        validateRequestedSpeedFilter(response, requestedSpeeds)
+        if (params?.status && response.status_filter !== params.status) {
+            throw new Error(i18n.t('usage_stats.status_filter_unsupported'))
+        }
+    }
+    return { searchParams: query, validate }
 }
 
 function eventQueryParams(params?: EventsParams) {
@@ -831,22 +864,8 @@ export const usageApi = {
     /**
      * 获取聚合后的使用统计摘要
      */
-    getSummary: async (
-        params?: {
-            from?: string
-            to?: string
-            granularity?: 'hourly' | 'daily'
-            model?: string
-            api_key?: string | readonly string[]
-            credential?: string
-            groups?: 'none' | 'all'
-            api_key_identity?: 'canonical'
-            auth_index_groups?: boolean
-            auth_index_granularity?: '10m' | 'hourly' | 'daily'
-        },
-        options?: { signal?: AbortSignal }
-    ) => {
-        const searchParams = usageQueryParams(params)
+    getSummary: async (params?: UsageSummaryParams, options?: { signal?: AbortSignal }) => {
+        const { searchParams, validate } = usageQueryParams(params)
         if (params?.groups) {
             searchParams.set('groups', params.groups)
         }
@@ -857,13 +876,25 @@ export const usageApi = {
             searchParams.set('auth_index_granularity', params.auth_index_granularity)
         }
         const qs = searchParams.toString()
-        const summary = await apiClient.get<UsageSummary>(`/usage/summary${qs ? `?${qs}` : ''}`, {
-            timeout: USAGE_TIMEOUT_MS,
-            signal: options?.signal,
-        })
+        const summary = await apiClient
+            .get<UsageSummary>(`/usage/summary${qs ? `?${qs}` : ''}`, {
+                timeout: USAGE_TIMEOUT_MS,
+                signal: options?.signal,
+            })
+            .catch((error: unknown) => {
+                const failure = error as { status?: number; data?: { error?: string } } | null
+                if (
+                    failure?.status === HttpStatusCode.Conflict &&
+                    failure.data?.error === 'summary_precision_unavailable'
+                ) {
+                    throw new Error(i18n.t('usage_stats.summary_precision_unavailable'))
+                }
+                throw error
+            })
         if (!summary || typeof summary !== 'object' || Array.isArray(summary)) {
             throw new Error('Invalid usage summary response')
         }
+        validate(summary)
         return summary
     },
 
@@ -871,8 +902,7 @@ export const usageApi = {
      * 获取逐请求性能统计（响应吞吐、首字耗时、总耗时）
      */
     getPerformance: async (params?: PerformanceParams, options?: { signal?: AbortSignal }) => {
-        const searchParams = usageQueryParams(params)
-        appendQueryValues(searchParams, 'speed', params?.speed)
+        const { searchParams, validate } = usageQueryParams(params)
         if (params?.group_by) {
             searchParams.set('group_by', params.group_by)
         }
@@ -891,6 +921,7 @@ export const usageApi = {
                 throw new Error('Invalid usage performance groups')
             }
         }
+        validate(performance)
         return performance
     },
 

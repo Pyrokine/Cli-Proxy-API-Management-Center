@@ -1,15 +1,54 @@
+import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { parseVisualConfigInteger, VISUAL_INTEGER_FIELDS } from '@/hooks/visualConfigCodec'
 import i18n from '@/i18n'
 import { apiClient } from '@/services/api/client'
 import { usageApi, type UsageRetention } from '@/services/api/usage'
 import { AxiosError, type AxiosInstance } from 'axios'
 import { expect, mock, test } from 'bun:test'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 import { jsxAttribute, sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const bytesPerMiB = 1024 ** 2
 const file = 'components/usage/UsageRetentionCard.tsx'
 type Draft = { daysEnabled: boolean; days: string; maxDbSizeMb: string; warningThresholdPct: string }
+
+test('the retention switch and day input describe only the selected deletion policy', () => {
+    const renderDays = (daysEnabled: boolean) =>
+        renderToStaticMarkup(
+            sourceExpression<React.ReactElement>(
+                file,
+                (node, tree) =>
+                    ts.isJsxElement(node) &&
+                    node.openingElement.attributes.getText(tree) === 'className={styles.field}' &&
+                    node.getText(tree).includes('retention_days'),
+                {
+                    React,
+                    Button,
+                    Input,
+                    ToggleSwitch,
+                    draft: { daysEnabled, days: '30' },
+                    fieldId: 'retention',
+                    styles: {},
+                    RETENTION_PRESETS: sourceInitializer(file, 'RETENTION_PRESETS', {}),
+                    t: (key: string) => key,
+                }
+            )
+        )
+    const disabled = renderDays(false)
+    expect(disabled).toContain('aria-describedby="retention-days-hint"')
+    expect(disabled).toContain('usage_stats.retention_days_disabled')
+    expect(disabled).not.toContain('usage_stats.retention_days_hint')
+    expect(disabled).not.toContain('type="number"')
+    const enabled = renderDays(true)
+    expect(enabled).not.toContain('usage_stats.retention_days_disabled')
+    expect(enabled).toContain('usage_stats.retention_days_hint')
+    expect(enabled).toContain('type="number"')
+    expect(enabled).toContain('value="30"')
+})
 
 test.each(['saved', 'unavailable'] as const)(
     'keeps zero retention disabled and saves other edits: %s',

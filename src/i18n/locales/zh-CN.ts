@@ -1510,14 +1510,13 @@ export default {
         request_events_response_url_unavailable: '响应未提供可用地址',
         request_events_response_url_no_response: '尚未取得上游响应',
         request_events_response_url_source: '地址依据',
-        request_events_upstream_mode: '上游返回',
         request_events_redirect_target: '最终响应地址',
         request_events_usage_cost: '用量与费用',
         request_events_result_duration: '结果与耗时',
         request_events_request_summary: '请求',
         request_events_speed_filter_unsupported: '服务端未确认实际处理模式筛选，请升级服务端后重试',
         request_events_requested_speed_filter: '申请档位',
-        request_events_requested_speed_filter_unsupported: '服务端未确认申请处理模式筛选，请升级服务端后重试',
+        request_events_requested_speed_filter_unsupported: '服务端未确认申请档位筛选，请升级服务端后重试',
         request_events_actual_speed: '实际处理模式',
         request_events_speed_standard: '普通',
         request_events_speed_fast: '快速',
@@ -1530,7 +1529,7 @@ export default {
         request_events_speed_source_response_service_tier: '返回档位字段',
         request_events_speed_source_unknown: '缺少可识别的返回证据',
         request_events_speed_hint:
-            '处理模式影响响应速度和单价，实际值来自上游响应，客户端申请值单独展示；缺少响应记录时显示未知',
+            '处理模式影响响应速度和单价；申请档位按申请速度、CPA 发出的档位、旧版记录的档位、客户端申请档位的顺序取第一个非空值；实际处理模式以上游响应为准，无法确认时显示未知',
         request_events_pricing_speed_source: '速度证据来源',
         request_events_pricing_reference_speed: '参考档位',
         request_events_pricing_reference_speed_source_request_speed: '申请速度字段',
@@ -1548,7 +1547,7 @@ export default {
         request_events_client_model: '客户端请求模型',
         request_events_upstream_url: 'CPA 请求目标',
         request_events_upstream_model: '实际转发模型',
-        request_events_requested_tier: '申请档位',
+        request_events_requested_tier: '客户端申请档位',
         request_events_sent_tier: '出站档位',
         request_events_requested_speed: '申请速度',
         request_events_upstream_reported: '上游自报',
@@ -1715,8 +1714,6 @@ export default {
         request_events_empty_desc: '当前时间范围内暂无可用的请求明细数据',
         request_events_no_result_title: '没有匹配结果',
         request_events_no_result_desc: '请尝试调整筛选条件，或清空当前筛选',
-        request_events_count: '共 {{count}} 条事件',
-        request_events_limit_hint: '当前页展示 {{shown}} 条，服务端总计 {{total}} 条',
         request_events_request_id: 'Request ID',
         request_events_ttfb: '首字耗时',
         request_events_total_duration: '总耗时',
@@ -1774,11 +1771,10 @@ export default {
         tab_settings: '设置',
         retention_title: '数据保留设置',
         retention_db_size: '当前数据库大小',
-        retention_days: '按时间裁剪',
-        retention_days_hint: '超过此天数的请求记录将从数据库删除',
-        retention_days_disabled: '按时间裁剪已禁用',
+        retention_days: '按天自动清理',
+        retention_days_hint: '自动删除超过保留天数的请求记录',
+        retention_days_disabled: '不按天数自动删除',
         retention_preset_days: '{{count}} 天',
-        retention_no_trim_warning: '按时间裁剪已禁用,数据将永久保留',
         retention_save: '保存',
         retention_saved: '数据保留设置已保存',
         retention_saved_size_failed: '设置已保存，数据库大小读取失败：{{error}}',
@@ -1823,12 +1819,9 @@ export default {
         request_events_log_disabled: 'request-log 关闭',
         request_events_log_enable_hint_short: '在日志查看或配置面板开启',
         request_events_log_enabled_guide:
-            '新请求已开启完整请求日志，每行状态反映该请求的实际日志记录情况，' +
-            '提供查看日志或下载操作时可读取对应日志；日志开关位于日志查看',
+            '新请求已开启完整日志；打开请求详情可查看日志状态，日志可用时可预览或下载；可在日志查看中更改设置',
         request_events_log_disabled_guide:
-            '当前关闭完整请求日志，API 失败请求（包括 HTTP 4xx/5xx 和转发错误）仍会保留错误请求日志，' +
-            '可在日志查看的错误请求日志中预览或下载；在日志查看的日志内容页点击开启请求日志后，' +
-            '新成功请求也会记录；已有行保留各自的日志状态',
+            '完整请求日志已关闭；API 失败请求（含 HTTP 4xx/5xx 和转发错误）仍保留错误日志，可在「错误请求日志」中预览或下载；在「日志内容」中开启请求日志后，新成功请求也会记录；历史请求的日志状态保持不变',
         request_events_metric_guide:
             '总耗时是代理记录的整次请求时长，记录耗时来自旧用量记录；日志查看中的耗时来自代理访问日志，' +
             '单次上游尝试的耗时请查看请求日志；输入 Tokens 是请求回报的输入用量；' +
@@ -1858,13 +1851,14 @@ export default {
         backup_password_mismatch: '两次输入的密码不一致',
         backup_password_export_hint: '请保留此密码，恢复此文件时需要使用',
         backup_password_import_hint: '请输入导出此文件时使用的密码',
-        backup_export_scope:
-            '备份按所选日期、模型、凭证、客户端 API Key 和实际速度导出；结果和搜索条件仅用于表格的 CSV 和 ' +
-            'JSON 导出',
+        backup_export_scope: '备份范围：{{scope}}\n结果和搜索条件仅用于表格的 CSV 和 JSON 导出',
         import_confirm_unknown: '导入此文件？当前记录数未知',
         import_success_counts: '导入完成，新增：{{added}}，跳过：{{skipped}}',
         trim_success_deleted: '清理完成，已删除 {{count}} 条记录',
         trim_size_failed: '清理完成，当前数据库占用读取失败：{{error}}',
+        status_filter_unsupported: '服务端未确认请求结果筛选，请升级服务端后重试',
+        performance_no_success: '当前筛选没有成功请求',
+        summary_precision_unavailable: '这段历史记录缺少筛选所需的明细，请缩短时间范围或清空筛选',
     },
     stats: {
         success: '成功',
@@ -4439,6 +4433,7 @@ export default {
         partial_cost: '部分计价 {{requests}} 次（共 {{tokens}} Token）',
         unpriced_cost: '未计价 {{requests}} 次（共 {{tokens}} Token）',
         review_prices: '查看缺价模型',
+        incomplete_cost: '计价不完整',
     },
     daily_tools: {
         connection_error: '连接出错',

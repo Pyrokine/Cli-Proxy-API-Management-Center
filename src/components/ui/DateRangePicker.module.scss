@@ -6,7 +6,7 @@
 }
 
 @supports (grid-template-rows: subgrid) {
-    @container usage-date-range (width > 40rem) {
+    @media (min-width: 56rem) {
         .container {
             grid-template-areas:
                 '. from to .'
@@ -45,7 +45,7 @@
         }
     }
 
-    @container usage-date-range (40rem < width <= 62rem) {
+    @media (min-width: 56rem) and (max-width: 78rem) {
         .container {
             grid-template-areas:
                 '. from to'

@@ -125,7 +125,7 @@ function eventQuery(filters: Partial<UsageSelection>) {
     })()
 }
 
-test('failure links narrow one dimension, leave the overview intact and drop event-only mode filters', () => {
+test('failure links narrow one dimension and keep both speed filters without changing the overview', () => {
     const cases: [FailureTarget, string, string[], string][] = [
         [{ model }, model, selection.apiKeys, selection.credentials.join(',')],
         [{ apiKey: key }, selection.models.join(','), [key], selection.credentials.join(',')],
@@ -135,8 +135,15 @@ test('failure links narrow one dimension, leave the overview intact and drop eve
     const before = structuredClone(selection)
     for (const [target, models, keys, source] of cases) {
         const details = failureSelection(selection, dateRange, target)
-        expect(details).toMatchObject({ tab: 'events', speeds: [], requestedSpeeds: [], status: 'failure' })
+        expect(details).toMatchObject({
+            tab: 'events',
+            speeds: selection.speeds,
+            requestedSpeeds: selection.requestedSpeeds,
+            status: 'failure',
+        })
         expect(eventQuery(details)).toEqual({
+            speed: selection.speeds,
+            requested_speed: selection.requestedSpeeds,
             page: 1,
             page_size: 25,
             from: dateRange.from,
@@ -499,4 +506,55 @@ test('hidden pages suspend metrics, and an active Fast detail only loads filter 
         selectedModels: ['example'],
     })
     expect(reads).toHaveLength(1)
+    const children = (node: ReactElement) => React.Children.toArray((node.props as { children: ReactNode }).children)
+    const propsFor = (node: ReactElement, type: string) =>
+        (
+            children(node).find(child => React.isValidElement(child) && child.type === type) as ReactElement<{
+                onChange: (tab: string) => void
+                onSelectedStatusChange: (status: string) => void
+                onSelectedSpeedsChange: (speeds: string[]) => void
+                onClearFilters: () => void
+                failuresOnly?: boolean
+            }>
+        ).props
+    const filters = propsFor(tree, 'filters')
+    filters.onSelectedStatusChange('success')
+    filters.onSelectedSpeedsChange(['unknown', 'standard'])
+    propsFor(tree, 'tabs').onChange('overview')
+    reads.length = 0
+    index = 0
+    const overview = view({ initial, active: true })
+    expect(propsFor(overview, 'filters')).toMatchObject({
+        selectedModels: ['example'],
+        selectedStatus: 'success',
+        selectedSpeeds: ['unknown', 'standard'],
+        selectedRequestedSpeeds: ['fast'],
+    })
+    const scoped = reads.filter(row => 'model' in row)
+    expect(scoped.length).toBeGreaterThanOrEqual(4)
+    for (const query of scoped) {
+        expect(query).toMatchObject({
+            model: 'example',
+            status: 'success',
+            speed: ['unknown', 'standard'],
+            requested_speed: ['fast'],
+        })
+    }
+    expect(reads.filter(row => !('model' in row))).toHaveLength(1)
+    propsFor(overview, 'filters').onSelectedStatusChange('failure')
+    reads.length = 0
+    index = 0
+    const failures = view({ initial, active: true })
+    expect(propsFor(failures, 'overview').failuresOnly).toBe(true)
+    expect(reads.some(query => !('groups' in query))).toBe(false)
+    propsFor(failures, 'filters').onClearFilters()
+    propsFor(failures, 'tabs').onChange('events')
+    index = 0
+    const cleared = view({ initial, active: true })
+    expect(propsFor(cleared, 'events')).toMatchObject({
+        selectedStatus: '',
+        selectedSpeeds: [],
+        selectedRequestedSpeeds: [],
+        selectedModels: [],
+    })
 })

@@ -1,3 +1,4 @@
+import { usageSummaryRequestKey } from '@/components/usage/hooks/useUsageSummary'
 import type { PerformanceTrends as PerformanceTrendsComponent } from '@/components/usage/PerformanceTrends'
 import type { PerformanceParams, UsagePerformance, UsageSummary } from '@/services/api/usage'
 import { HOUR_MS } from '@/utils/time/durations'
@@ -35,6 +36,68 @@ const hidden = () => null
 type ReadState = { performance: UsagePerformance | null; loading: boolean; error: string }
 type Result = (ReadState & { key: string }) | null
 
+test('header refresh waits for this request, reports unread data and cancels stale work', async () => {
+    const pendingRefresh = { current: null }
+    const handleRefresh = mock(noop)
+    const cancelHeaderRefresh = sourceCallback<() => void>(pageFile, 'cancelHeaderRefresh', { pendingRefresh })
+    const start = sourceCallback<() => Promise<void>>(pageFile, 'refreshFromHeader', {
+        pendingRefresh,
+        cancelHeaderRefresh,
+        handleRefresh,
+        summaryRefreshToken: 5,
+    })
+    const settle = (token: number, overrides: Record<string, unknown> = {}) => {
+        const state = {
+            activeTab: 'overview',
+            effectiveRangeReady: true,
+            eventsResult: null,
+            eventsRefreshToken: 2,
+            chartsLoading: false,
+            combinedHeatmapLoading: false,
+            optionsLoading: false,
+            combinedSummaryError: '',
+            liveSummaryError: '',
+            combinedHeatmapError: '',
+            performanceError: '',
+            livePerformanceError: '',
+            optionsError: '',
+            ...overrides,
+        }
+        const eventsPending = sourceInitializer<boolean>(pageFile, 'eventsPending', state)
+        sourceCallback<() => void>(
+            pageFile,
+            'useEffect',
+            {
+                pendingRefresh,
+                summaryRefreshToken: token,
+                refreshLoading: sourceInitializer(pageFile, 'refreshLoading', { ...state, eventsPending }),
+                refreshError: sourceInitializer(pageFile, 'refreshError', state),
+            },
+            'const current = pendingRefresh.current'
+        )()
+    }
+    const first = start()
+    settle(5)
+    for (const field of ['chartsLoading', 'combinedHeatmapLoading', 'optionsLoading']) {
+        settle(6, { [field]: true })
+        expect(pendingRefresh.current).not.toBeNull()
+    }
+    settle(6, { livePerformanceError: 'live failed' })
+    await expect(first).rejects.toThrow('live failed')
+    const details = start()
+    settle(6, { activeTab: 'events', eventsResult: { token: 1 } })
+    expect(pendingRefresh.current).not.toBeNull()
+    settle(6, { activeTab: 'events', eventsResult: { token: 2, error: new Error('event failed') } })
+    await expect(details).rejects.toThrow('event failed')
+    const stale = start()
+    const empty = start()
+    await expect(stale).rejects.toMatchObject({ name: 'AbortError' })
+    settle(6, { activeTab: 'events', effectiveRangeReady: false })
+    await empty
+    expect(handleRefresh).toHaveBeenCalledTimes(4)
+    expect(pendingRefresh.current).toBeNull()
+})
+
 function performanceReader() {
     let result: Result = null
     let reload: () => Promise<UsagePerformance | null>
@@ -42,12 +105,10 @@ function performanceReader() {
     const getPerformance = mock((_params?: PerformanceParams, _options?: { signal: AbortSignal }) =>
         Promise.resolve(performance)
     )
-    const performanceTimeKey = sourceCallback(hookFile, 'performanceTimeKey', {})
-    const performanceRequestKey = sourceCallback(hookFile, 'performanceRequestKey', { performanceTimeKey })
     const hook = sourceCallback<
         (params: PerformanceParams, options: { enabled: boolean; refreshToken: number }) => ReadState
     >(hookFile, 'useUsagePerformance', {
-        performanceRequestKey,
+        usageSummaryRequestKey,
         useState: () => [
             result,
             (update: Result | ((previous: Result) => Result)) => {
@@ -64,7 +125,7 @@ function performanceReader() {
         }),
         usageApi: { getPerformance },
     })
-    const read = (selection = params, enabled = true) => hook(selection, { enabled, refreshToken: 1 })
+    const read = (selection = params, enabled = true, refreshToken = 1) => hook(selection, { enabled, refreshToken })
     return {
         getPerformance,
         read,
@@ -392,6 +453,26 @@ test('a failed same-range refresh preserves the chart, announces the retained re
     expect(alerts(PerformanceTrends(reader.read()))).toBe('')
 })
 
+test('a shared read failure is shown once and does not hide independent performance results', () => {
+    const error = 'missing details'
+    const failed = { summary: null, loading: false, error }
+    const page = (performanceError: string) =>
+        usagePageComponent(
+            () => ({ performance: performanceError ? null : performance, loading: false, error: performanceError }),
+            {
+                useUsageSummary: (_params: unknown, options: { enabled: boolean }) =>
+                    options.enabled ? failed : { ...failed, error: '' },
+            }
+        )()
+    const unavailable = page(error)
+    expect(alerts(unavailable).split(error)).toHaveLength(2)
+    expect(elements(unavailable).some(item => item.type === OverviewTab)).toBe(false)
+    const partial = page('')
+    const overview = elements(partial).find(item => item.type === OverviewTab)!
+    expect(elements(OverviewTab(overview.props)).some(item => item.type === hidden)).toBe(false)
+    expect(renderToStaticMarkup(partial)).toContain('data-chart="performance"')
+})
+
 test('retained empty or unavailable results still show a failed refresh', () => {
     for (const previous of [
         { ...performance, available: false },
@@ -455,6 +536,25 @@ test('live errors remain visible while range data is loading, empty or unavailab
         )
         expect(renderToStaticMarkup(tree)).toContain('synthetic separate live failure')
     }
+})
+
+test('refresh waits for this generation, and modes, status and exact bounds have separate identities', async () => {
+    const reader = performanceReader()
+    await reader.reload()
+    expect(reader.read(params, true, 2)).toEqual({ performance, loading: true, error: '' })
+    for (const delta of [
+        { speed: ['unknown'] },
+        { requested_speed: ['fast'] },
+        { status: 'success' },
+        { to: '2026-12-01T01:00:00.000000001Z' },
+    ] as const) {
+        expect(reader.read({ ...params, ...delta })).toEqual({ performance: null, loading: true, error: '' })
+    }
+    const empty = renderToStaticMarkup(
+        PerformanceTrends({ performance, loading: false, failuresOnly: true, chartDimension: 'model' })
+    )
+    expect(empty).toContain('usage_stats.performance_no_success')
+    expect(empty).not.toContain('data-chart')
 })
 
 test('aggregate and grouped performance have separate request identities', async () => {

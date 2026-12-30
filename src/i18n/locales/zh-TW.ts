@@ -2943,14 +2943,13 @@ export default {
         request_events_response_url_unavailable: '回應未提供可用位址',
         request_events_response_url_no_response: '尚未取得上游回應',
         request_events_response_url_source: '位址依據',
-        request_events_upstream_mode: '上游回傳',
         request_events_redirect_target: '最終回應位址',
         request_events_usage_cost: '用量與費用',
         request_events_result_duration: '結果與耗時',
         request_events_request_summary: '請求',
         request_events_speed_filter_unsupported: '服務端未確認實際處理模式篩選，請升級服務端後重試',
         request_events_requested_speed_filter: '申請檔位',
-        request_events_requested_speed_filter_unsupported: '服務端未確認申請處理模式篩選，請升級服務端後重試',
+        request_events_requested_speed_filter_unsupported: '伺服器未確認申請檔位篩選，請升級伺服器後重試',
         request_events_actual_speed: '實際處理模式',
         request_events_speed_standard: '一般',
         request_events_speed_fast: '快速',
@@ -2963,7 +2962,7 @@ export default {
         request_events_speed_source_response_service_tier: '返回檔位欄位',
         request_events_speed_source_unknown: '缺少可識別的返回證據',
         request_events_speed_hint:
-            '處理模式影響回應速度和單價，實際值來自上游回應，用戶端申請值個別顯示；缺少回應記錄時顯示未知',
+            '處理模式影響回應速度和單價；申請檔位依序採用申請速度、CPA 送出的檔位、舊版記錄的檔位、用戶端申請檔位中第一個非空值；實際處理模式以上游回應為準，無法確認時顯示未知',
         request_events_pricing_speed_source: '速度證據來源',
         request_events_pricing_reference_speed: '參考檔位',
         request_events_pricing_reference_speed_source_request_speed: '申請速度欄位',
@@ -2981,7 +2980,7 @@ export default {
         request_events_client_model: '用戶端請求模型',
         request_events_upstream_url: 'CPA 請求目標',
         request_events_upstream_model: '實際轉發模型',
-        request_events_requested_tier: '申請檔位',
+        request_events_requested_tier: '用戶端申請檔位',
         request_events_sent_tier: '送出檔位',
         request_events_requested_speed: '申請速度',
         request_events_upstream_reported: '上游自報',
@@ -3148,8 +3147,6 @@ export default {
         request_events_empty_desc: '目前時間範圍內暫無可用的請求明細數據',
         request_events_no_result_title: '沒有符合結果',
         request_events_no_result_desc: '請嘗試調整篩選條件，或清空目前篩選',
-        request_events_count: '共 {{count}} 條事件',
-        request_events_limit_hint: '目前頁展示 {{shown}} 條，伺服器端總計 {{total}} 條',
         request_events_request_id: 'Request ID',
         request_events_ttfb: '首字耗時',
         request_events_total_duration: '總耗時',
@@ -3207,11 +3204,10 @@ export default {
         tab_settings: '設定',
         retention_title: '數據保留設定',
         retention_db_size: '目前數據庫大小',
-        retention_days: '按時間裁剪',
-        retention_days_hint: '超過此天數的請求記錄將從數據庫刪除',
-        retention_days_disabled: '按時間裁剪已停用',
+        retention_days: '按天自動清理',
+        retention_days_hint: '自動刪除超過保留天數的請求記錄',
+        retention_days_disabled: '不按天數自動刪除',
         retention_preset_days: '{{count}} 天',
-        retention_no_trim_warning: '按時間裁剪已停用,數據將永久保留',
         retention_save: '儲存',
         retention_saved: '數據保留設定已儲存',
         retention_saved_size_failed: '設定已儲存，數據庫大小讀取失敗：{{error}}',
@@ -3256,12 +3252,9 @@ export default {
         request_events_log_disabled: 'request-log 關閉',
         request_events_log_enable_hint_short: '在日誌查看或設定面板開啟',
         request_events_log_enabled_guide:
-            '新請求已開啟完整請求日誌，每列狀態反映該請求的實際日誌記錄情況，' +
-            '提供查看日誌或下載操作時可讀取對應日誌；日誌開關位於記錄檢視',
+            '新請求已開啟完整記錄；開啟請求詳情可查看記錄狀態，記錄可用時可預覽或下載；可在記錄檢視中變更設定',
         request_events_log_disabled_guide:
-            '目前關閉完整請求日誌，API 失敗請求（包括 HTTP 4xx/5xx 和轉送錯誤）仍會保留錯誤請求記錄，' +
-            '可在記錄檢視的錯誤請求記錄中預覽或下載；在記錄檢視的記錄內容頁點擊開啟請求日誌後，' +
-            '新成功請求也會記錄；既有列保留各自的日誌狀態',
+            '完整請求記錄已關閉；失敗的 API 請求（含 HTTP 4xx/5xx 和轉送錯誤）仍保留錯誤記錄，可在「錯誤請求記錄」中預覽或下載；在「記錄內容」中開啟請求記錄後，新的成功請求也會記錄；歷史請求的記錄狀態維持不變',
         request_events_metric_guide:
             '總耗時是代理記錄的整次請求時長，記錄耗時來自舊用量記錄；記錄檢視中的耗時來自代理存取記錄，' +
             '單次上游嘗試的耗時請查看請求日誌；輸入 Tokens 是請求回報的輸入用量；' +
@@ -3292,13 +3285,14 @@ export default {
         backup_password_mismatch: '兩次輸入的密碼不一致',
         backup_password_export_hint: '請保留此密碼，還原此檔案時需要使用',
         backup_password_import_hint: '請輸入匯出此檔案時使用的密碼',
-        backup_export_scope:
-            '備份依選取的日期、模型、憑證、用戶端 API Key 和實際速度匯出；結果和搜尋條件僅用於表格的 CSV ' +
-            '和 JSON 匯出',
+        backup_export_scope: '備份範圍：{{scope}}\n結果和搜尋條件僅用於表格的 CSV 和 JSON 匯出',
         import_confirm_unknown: '匯入此檔案？目前記錄數未知',
         import_success_counts: '匯入完成，新增：{{added}}，略過：{{skipped}}',
         trim_success_deleted: '清理完成，已刪除 {{count}} 筆記錄',
         trim_size_failed: '清理完成，目前資料庫用量讀取失敗：{{error}}',
+        status_filter_unsupported: '伺服器未確認請求結果篩選，請升級伺服器後重試',
+        performance_no_success: '目前篩選條件下沒有成功的請求',
+        summary_precision_unavailable: '這段歷史記錄缺少篩選所需的明細，請縮短時間範圍或清除篩選條件',
     },
     version_switcher: {
         target_label: '目標版本',
@@ -4445,6 +4439,7 @@ export default {
         partial_cost: '部分計價 {{requests}} 次（共 {{tokens}} Token）',
         unpriced_cost: '未計價 {{requests}} 次（共 {{tokens}} Token）',
         review_prices: '查看缺價模型',
+        incomplete_cost: '計價不完整',
     },
     daily_tools: {
         connection_error: '連線發生錯誤',
