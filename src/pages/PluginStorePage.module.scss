@@ -3,6 +3,11 @@
 
 @include management-page-shell;
 
+.page :global(.empty-state) {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+}
+
 .header {
     display: flex;
     align-items: flex-start;
@@ -54,6 +59,11 @@
 
 .warningBox {
     flex-direction: column;
+    overflow-wrap: anywhere;
+}
+
+.securityBanner > svg {
+    flex-shrink: 0;
 }
 
 .statsGrid {
@@ -78,15 +88,12 @@
     display: flex;
     align-items: center;
     gap: $spacing-md;
+    flex-wrap: wrap;
 
     > :first-child {
         flex: 1 1 360px;
+        min-width: 0;
         margin: 0;
-    }
-
-    @include tablet {
-        flex-direction: column;
-        align-items: stretch;
     }
 }
 
@@ -105,6 +112,10 @@
 
 .filterChips {
     justify-content: flex-end;
+
+    @include mobile {
+        justify-content: flex-start;
+    }
 }
 
 .filterChip {
@@ -147,7 +158,7 @@
 
 .cardGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
     gap: $spacing-md;
 }
 
@@ -155,6 +166,8 @@
     display: flex;
     flex-direction: column;
     gap: $spacing-md;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .cardTop {
@@ -202,6 +215,7 @@
     }
 
     span {
+        display: block;
         overflow: hidden;
         color: var(--text-tertiary);
         font-family: $font-mono;
@@ -231,6 +245,7 @@
     display: inline-flex;
     align-items: center;
     width: fit-content;
+    max-width: 100%;
     gap: 6px;
     padding: 3px 8px;
     border: 1px solid var(--border-color);
@@ -255,6 +270,7 @@
     justify-content: space-between;
     gap: $spacing-sm;
     margin-top: auto;
+    flex-wrap: wrap;
 }
 
 .links a {
@@ -280,6 +296,7 @@
 
 .installForm,
 .gateBody {
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: $spacing-md;

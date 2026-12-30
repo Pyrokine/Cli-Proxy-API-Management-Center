@@ -4,7 +4,8 @@ import type { PluginEntry } from '@/services/api/plugins'
 import { normalizeApiBase } from '@/utils/connection'
 import { getErrorMessage } from '@/utils/helpers'
 import { describe, expect, mock, test } from 'bun:test'
-import { sourceCallback, sourceInitializer } from './sourceCallbacks'
+import ts from 'typescript'
+import { sourceCallback, sourceExpression, sourceInitializer } from './sourceCallbacks'
 
 const sessionToken = 'a'.repeat(64)
 const page = 'pages/PluginResourcePage.tsx'
@@ -200,6 +201,25 @@ describe('plugin resource request ownership', () => {
             expect(flow.frames).toEqual([])
         })
     }
+
+    test('only an active resource refresh rejects the header operation and leaves an error for retry', async () => {
+        const flow = setup()
+        const refresh = sourceExpression<() => Promise<void>>(
+            page,
+            (node, tree) => ts.isCallExpression(node) && node.expression.getText(tree) === 'useHeaderRefresh',
+            { useHeaderRefresh: (handler: unknown) => handler, loadResource: flow.callback() }
+        )
+        flow.fetch.mockResolvedValueOnce({ ok: false, status: 503, statusText: 'Unavailable' })
+        await expect(refresh()).rejects.toThrow('503 Unavailable')
+        expect(flow.errors[flow.errors.length - 1]).toBe('503 Unavailable')
+        flow.list.mockResolvedValueOnce({ ...listing, plugins: [] })
+        await expect(refresh()).rejects.toThrow('plugin_resource.not_found')
+        await refresh()
+        expect(flow.errors[flow.errors.length - 1]).toBe('')
+        const pending = refresh()
+        flow.replaceConnection()
+        await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    })
 
     test('an old HTTP failure cannot replace a newer request result', async () => {
         const flow = setup()

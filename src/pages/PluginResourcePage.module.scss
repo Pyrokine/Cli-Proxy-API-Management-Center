@@ -20,6 +20,11 @@
     align-items: center;
     justify-content: center;
     min-height: 420px;
+    overflow-wrap: anywhere;
+
+    :global(.empty-state) {
+        flex-wrap: wrap;
+    }
 }
 
 .statusPanel {

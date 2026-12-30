@@ -513,7 +513,8 @@ describe('plugin login selection ownership', () => {
                         pageFile,
                         'useEffect',
                         {
-                            operationBusy: false,
+                            writing: false,
+                            connectionStatus: 'connected',
                             window: { setTimeout: () => 1, clearTimeout },
                         },
                         'readPlugins()'
@@ -568,6 +569,7 @@ describe('plugin login selection ownership', () => {
                 isCurrentConnection: () => true,
                 apiClient: { getAuthGeneration: () => 3 },
                 pluginsApi: { list: async () => data },
+                readStoreDetails: async () => '',
                 setData,
                 setStatus,
                 setError: mock(),

@@ -13,6 +13,7 @@ import {
 } from '@/pages/pluginReleaseVersions'
 import {
     buildRepositoryURL,
+    findPluginStoreUpdate,
     getPluginConfirmToken,
     getPluginLogo,
     getPluginStoreDisplay,
@@ -335,12 +336,22 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
 
     const noop = () => null
     const styles = { actionCell: 'fixture-action-cell', oauthLogo: 'fixture-oauth-logo' }
+    let refresh!: () => Promise<void>
+    const list = mock<() => Promise<unknown>>()
+    const details = mock(async (): Promise<PluginStoreResponse> => ({ ...listing, plugins: [] }))
+    const getConfig = mock(async (_id: string) => ({ priority: '3' }))
+    const beginPluginOperation = mock<() => (() => void) | undefined>(() => noop)
+    const showNotification = mock()
 
     const scope = {
         React,
         apiClient: { getAuthGeneration: () => generation },
-        pluginsApi: { list: mock() },
-        pluginStoreApi: { list: mock() },
+        pluginsApi: { list, getConfig },
+        pluginStoreApi: { list: isManagement ? details : list },
+        findPluginStoreUpdate,
+        beginPluginOperation,
+        getErrorMessage,
+        isAbortError: sourceInitializer(storePage, 'isAbortError', {}),
         useTranslation: () => ({ i18n: { language: 'en' }, t }),
         useNavigate: () => mock(),
         useAuthStore: (selector: (state: unknown) => unknown) =>
@@ -349,7 +360,7 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
                 managementKey: 'fixture-key',
                 connectionStatus: 'connected',
             }),
-        useNotificationStore: () => ({ showNotification: mock() }),
+        useNotificationStore: () => ({ showNotification }),
         useConfigStore: () => mock(),
         useState: (initial: unknown) => {
             const name = names[index]
@@ -371,7 +382,9 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
         useLocation: () => ({ key: 'fixture', state: null }),
         useSyncExternalStore: () => false,
         subscribePluginOperations: noop,
-        useHeaderRefresh: noop,
+        useHeaderRefresh: (handler: () => Promise<void>) => {
+            refresh = handler
+        },
         useCallback: (work: unknown) => work,
         useMemo: (work: () => unknown) => work(),
         Sheet,
@@ -380,7 +393,7 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
             ? Button
             : ({ children, disabled }: { children: React.ReactNode; disabled?: boolean }) =>
                   React.createElement('button', { disabled }, children),
-        Input: noop,
+        Input: isManagement ? 'input' : noop,
         Modal: isManagement ? Modal : noop,
         Select: noop,
         ToggleSwitch,
@@ -450,6 +463,12 @@ function renderPage(file: string, values: Record<string, unknown>, nextGeneratio
         states,
         render,
         view: render(),
+        list,
+        details,
+        getConfig,
+        beginPluginOperation,
+        showNotification,
+        refresh: () => refresh(),
         changeGeneration: (next: number) => {
             generation = next
         },
@@ -777,6 +796,115 @@ test('store renders unknown values on a failed first read, real zero on success,
     expect(stale).toContain('plugin_store.stale')
     expect(stale).toContain('Fixture')
     expect(stale).toContain('<button disabled="">plugin_store.update</button>')
+})
+
+test('store clears both filters locally and separates no matches from loading and a failed source', () => {
+    const page = renderPage(
+        storePage,
+        { data: listing, filter: 'missing', statusFilter: 'notInstalled', loading: false },
+        1
+    )
+    const markup = renderToStaticMarkup(page.view)
+    expect(markup).toContain('plugin_store.no_matches')
+    expect(markup).not.toContain('plugin_store.no_plugins')
+    const action = React.Children.toArray(page.view.props.children).find(
+        (child): child is ReactElement<{ action: ReactElement<{ onClick: () => void }> }> =>
+            React.isValidElement<{ title: string }>(child) && child.props.title === 'plugin_store.no_matches'
+    )!.props.action
+    expect(renderToStaticMarkup(action)).toContain('usage_stats.clear_filters')
+    page.states.error = 'offline'
+    const stale = renderToStaticMarkup(page.render())
+    expect(stale).toContain('plugin_store.stale')
+    expect(stale).toContain('usage_stats.clear_filters')
+    page.states.error = ''
+    action.props.onClick()
+    expect(page.states.filter).toBe('')
+    expect(page.states.statusFilter).toBe('all')
+    expect(renderToStaticMarkup(page.render())).toContain('Fixture')
+    expect(page.list).not.toHaveBeenCalled()
+    page.states.loading = true
+    expect(renderToStaticMarkup(page.render())).toContain('common.loading')
+    page.states.loading = false
+    page.states.data = { ...listing, plugins: [], source_errors: [{ source_id: 'source', message: 'offline' }] }
+    const failed = renderToStaticMarkup(page.render())
+    expect(failed).toContain('offline')
+    expect(failed).toContain('common.retry')
+    expect(failed).not.toContain('plugin_store.no_plugins')
+})
+
+test('plugin configuration shows no editable controls until retry reads the stored values', async () => {
+    const page = renderPage(managementPage, { editingPlugin: plugin, configReadState: 'loading' }, 1)
+    const loading = renderToStaticMarkup(page.view)
+    expect(loading).toContain('common.loading')
+    expect(loading).not.toContain('type="number"')
+    page.states.configReadState = 'error'
+    page.states.configError = 'Fixture unavailable'
+    const failed = page.render()
+    const html = renderToStaticMarkup(failed)
+    expect(html).toContain('Fixture unavailable')
+    expect(html).not.toContain('type="number"')
+    const dialog = React.Children.toArray(failed.props.children).find(
+        (child): child is ReactElement<React.PropsWithChildren> =>
+            React.isValidElement<{ open: boolean }>(child) && child.type === Modal && child.props.open
+    )!
+    const alert = React.Children.only(
+        React.Children.toArray(dialog.props.children)[0]
+    ) as ReactElement<React.PropsWithChildren>
+    const retry = React.Children.toArray(alert.props.children).find(
+        (child): child is ReactElement<{ onClick: () => Promise<void> }> =>
+            React.isValidElement(child) && child.type === Button
+    )!
+    await retry.props.onClick()
+    expect(page.getConfig).toHaveBeenCalledWith(plugin.id)
+    expect(renderToStaticMarkup(page.render())).toContain('value="3"')
+})
+
+for (const file of [managementPage, storePage]) {
+    test(`${file} leaves the busy notification to the header without starting another read`, async () => {
+        const page = renderPage(file, {}, 1)
+        page.beginPluginOperation.mockReturnValueOnce(undefined)
+        await expect(page.refresh()).rejects.toThrow('plugin_store.operation_busy')
+        expect(page.showNotification).not.toHaveBeenCalled()
+        expect(page.list).not.toHaveBeenCalled()
+    })
+
+    test(`${file} header refresh rejects failed reads, preserves the page error and recovers`, async () => {
+        const page = renderPage(file, {}, 1)
+        page.list.mockRejectedValueOnce(new Error('Fixture read failure'))
+        await expect(page.refresh()).rejects.toThrow('Fixture read failure')
+        expect(renderToStaticMarkup(page.render())).toContain('Fixture read failure')
+        page.list.mockResolvedValueOnce(file === storePage ? listing : oauthList)
+        await page.refresh()
+        expect(renderToStaticMarkup(page.render())).not.toContain('Fixture read failure')
+        expect(page.list).toHaveBeenCalledTimes(2)
+    })
+}
+
+test('a failed store lookup rejects the management refresh without discarding installed plugins', async () => {
+    const page = renderPage(managementPage, {}, 1)
+    page.list.mockResolvedValue(oauthList)
+    page.details.mockRejectedValueOnce(new Error('updates unavailable'))
+    await expect(page.refresh()).rejects.toThrow('updates unavailable')
+    const html = renderToStaticMarkup(page.render())
+    expect(html).toContain('updates unavailable')
+    expect(html).toContain('fixture-action-cell')
+    await page.refresh()
+    expect(renderToStaticMarkup(page.render())).not.toContain('updates unavailable')
+    expect(page.details).toHaveBeenCalledTimes(2)
+})
+
+test('the store header distinguishes cancellation, invalid listings and a partial source response', async () => {
+    const page = renderPage(storePage, { data: listing, loading: false }, 1)
+    page.list.mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'))
+    await expect(page.refresh()).rejects.toMatchObject({ name: 'AbortError' })
+    expect(page.states.error).toBe('')
+    page.list.mockResolvedValueOnce({})
+    await expect(page.refresh()).rejects.toThrow('plugin_store.load_failed')
+    page.list.mockResolvedValueOnce({ ...listing, source_errors: [{ source_id: 'other', message: 'offline' }] })
+    await expect(page.refresh()).rejects.toThrow('plugin_store.source_errors_title')
+    const html = renderToStaticMarkup(page.render())
+    expect(html).toContain('Fixture')
+    expect(html).toContain('offline')
 })
 
 describe('plugin management connection ownership', () => {

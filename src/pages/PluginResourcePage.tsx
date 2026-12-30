@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh'
 import { apiClient, MANAGEMENT_SESSION_HEADER } from '@/services/api/client'
@@ -75,18 +76,15 @@ export function PluginResourcePage() {
                     entry => entry.pluginID === pluginID && entry.resourceKey === resourceKey
                 )
                 if (!resource) {
-                    setError(t('plugin_resource.not_found', { defaultValue: 'Plugin page not found' }))
-                    return
+                    throw new Error(t('plugin_resource.not_found', { defaultValue: 'Plugin page not found' }))
                 }
                 const src = resolvePluginAssetURL(resource.menu.path, apiBase)
                 if (!src) {
-                    setError(t('plugin_resource.empty_src', { defaultValue: 'Plugin page path is empty' }))
-                    return
+                    throw new Error(t('plugin_resource.empty_src', { defaultValue: 'Plugin page path is empty' }))
                 }
                 const resourceURL = trustedPluginResourceURL(src, apiBase)
                 if (!resourceURL) {
-                    setError(t('plugin_resource.invalid_src', { defaultValue: 'Plugin page path is invalid' }))
-                    return
+                    throw new Error(t('plugin_resource.invalid_src', { defaultValue: 'Plugin page path is invalid' }))
                 }
                 const headers = sessionToken ? { [MANAGEMENT_SESSION_HEADER]: sessionToken } : undefined
                 const response = await fetch(resourceURL.toString(), {
@@ -99,16 +97,15 @@ export function PluginResourcePage() {
                     return
                 }
                 if (!response.ok) {
-                    setError(`${response.status} ${response.statusText}`.trim())
-                    return
+                    throw new Error(`${response.status} ${response.statusText}`.trim())
                 }
                 setIframeSrc(resourceURL.toString())
+                return ''
             } catch (err: unknown) {
                 if (isCurrentRequest()) {
-                    setError(
-                        getErrorMessage(err) ||
-                            t('plugin_resource.load_failed', { defaultValue: 'Failed to load plugin page' })
-                    )
+                    const message = getErrorMessage(err) || t('plugin_resource.load_failed')
+                    setError(message)
+                    return message
                 }
             } finally {
                 if (isCurrentRequest()) {
@@ -122,7 +119,15 @@ export function PluginResourcePage() {
         [apiBase, authGeneration, pluginID, resourceKey, sessionToken, t]
     )
 
-    useHeaderRefresh(loadResource)
+    useHeaderRefresh(async () => {
+        const failure = await loadResource()
+        if (failure === undefined) {
+            throw new DOMException('Resource refresh cancelled', 'AbortError')
+        }
+        if (failure) {
+            throw new Error(failure)
+        }
+    })
 
     useEffect(() => {
         const id = window.setTimeout(loadResource, 0)
@@ -142,15 +147,20 @@ export function PluginResourcePage() {
     return (
         <div className={styles.page}>
             {loading && (
-                <div className={styles.stateShell}>
+                <div className={styles.stateShell} role="status">
                     <div className={styles.statusPanel}>{t('common.loading')}</div>
                 </div>
             )}
             {!loading && error && (
-                <div className={styles.stateShell}>
+                <div className={styles.stateShell} role="alert">
                     <EmptyState
                         title={t('plugin_resource.unavailable', { defaultValue: 'Plugin page unavailable' })}
                         description={error}
+                        action={
+                            <Button type="button" variant="secondary" size="sm" onClick={() => loadResource()}>
+                                {t('common.retry')}
+                            </Button>
+                        }
                     />
                 </div>
             )}

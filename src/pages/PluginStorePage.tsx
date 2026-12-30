@@ -23,7 +23,12 @@ import { getErrorMessage } from '@/utils/helpers'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
-import { beginPluginOperation, isPluginOperationBusy, subscribePluginOperations } from './pluginOperations'
+import {
+    beginPluginOperation,
+    currentPluginOperation,
+    isPluginOperationBusy,
+    subscribePluginOperations,
+} from './pluginOperations'
 import { waitForPluginStoreState } from './pluginPolling'
 import {
     buildGitHubReleasesPageURL,
@@ -95,7 +100,9 @@ export function PluginStorePage() {
     const apiBase = useAuthStore(state => state.apiBase)
     const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const clearConfigCache = useConfigStore(state => state.clearCache)
-    const operationBusy = useSyncExternalStore(subscribePluginOperations, () => isPluginOperationBusy(authGeneration))
+    const operation = useSyncExternalStore(subscribePluginOperations, () => currentPluginOperation(authGeneration))
+    const operationBusy = Boolean(operation)
+    const writing = operation === 'write'
     const { showNotification } = useNotificationStore()
     const mountedRef = useRef(true)
     const loadAbortRef = useRef<AbortController | null>(null)
@@ -164,18 +171,20 @@ export function PluginStorePage() {
                     signal: controller.signal,
                     ...(options?.refresh ? { params: { refresh: true } } : {}),
                 })
-                if (isActive()) {
-                    if (Array.isArray(response?.plugins)) {
-                        setData(response)
-                    } else {
-                        setError(t('plugin_store.load_failed', { defaultValue: '加载插件商店失败' }))
-                    }
+                if (!isActive()) {
+                    return
                 }
+                if (!Array.isArray(response?.plugins)) {
+                    throw new Error(t('plugin_store.load_failed'))
+                }
+                setData(response)
+                setError('')
+                return response.source_errors?.length ? t('plugin_store.source_errors_title') : ''
             } catch (err: unknown) {
                 if (!isAbortError(err) && isActive()) {
-                    setError(
-                        getErrorMessage(err) || t('plugin_store.load_failed', { defaultValue: '加载插件商店失败' })
-                    )
+                    const message = getErrorMessage(err) || t('plugin_store.load_failed')
+                    setError(message)
+                    return message
                 }
             } finally {
                 if (isActive()) {
@@ -190,14 +199,16 @@ export function PluginStorePage() {
     )
 
     useEffect(() => {
-        if (operationBusy) {
+        if (writing) {
             return
         }
         const id = window.setTimeout(() => {
-            void loadStore({ skipLeadingState: true })
+            if (!loadAbortRef.current || loadAbortRef.current.signal.aborted) {
+                void loadStore({ skipLeadingState: true })
+            }
         }, 0)
         return () => window.clearTimeout(id)
-    }, [loadStore, operationBusy])
+    }, [loadStore, writing])
 
     useEffect(() => {
         mountedRef.current = true
@@ -283,18 +294,25 @@ export function PluginStorePage() {
         if (!isCurrentConnection()) {
             return
         }
-        const release = beginPluginOperation(authGeneration)
+        const release = beginPluginOperation(authGeneration, 'refresh')
         if (!release) {
-            showNotification(t('plugin_store.operation_busy'), 'warning')
-            return
+            return t('plugin_store.operation_busy')
         }
         try {
-            await loadStore({ refresh: true })
+            return await loadStore({ refresh: true })
         } finally {
             release()
         }
-    }, [authGeneration, isCurrentConnection, loadStore, showNotification, t])
-    useHeaderRefresh(refreshStore)
+    }, [authGeneration, isCurrentConnection, loadStore, t])
+    useHeaderRefresh(async () => {
+        const failure = await refreshStore()
+        if (failure === undefined) {
+            throw new DOMException('Store refresh cancelled', 'AbortError')
+        }
+        if (failure) {
+            throw new Error(failure)
+        }
+    })
 
     const loadReleaseVersions = useCallback(
         async (entry: PluginStoreEntry) => {
@@ -814,6 +832,11 @@ export function PluginStorePage() {
         ? t('plugin_store.release_versions_loading', { defaultValue: '正在获取 GitHub Releases...' })
         : t('plugin_store.release_versions_empty', { defaultValue: '未获取到 GitHub Release，可手动输入版本' })
     const emptyResult = !loading && data && visiblePlugins.length === 0
+    const hasPlugins = Boolean(data?.plugins.length)
+    const clearFilters = () => {
+        setFilter('')
+        setStatusFilter('all')
+    }
     return (
         <div className={styles.page}>
             <div className={styles.header}>
@@ -829,7 +852,7 @@ export function PluginStorePage() {
                     loading={loading}
                 >
                     <IconRefreshCw size={16} />
-                    {t('common.refresh')}
+                    {t(error || data?.source_errors?.length ? 'common.retry' : 'common.refresh')}
                 </Button>
             </div>
 
@@ -854,7 +877,7 @@ export function PluginStorePage() {
                 </div>
             )}
             {(data?.source_errors ?? []).length > 0 && (
-                <div className={styles.warningBox}>
+                <div className={styles.warningBox} role="alert">
                     <strong>{t('plugin_store.source_errors_title', { defaultValue: '部分插件源拉取失败' })}</strong>
                     {(data?.source_errors ?? []).map((sourceError, index) => (
                         <div key={`${sourceError.source_id}-${index}`}>
@@ -892,7 +915,8 @@ export function PluginStorePage() {
                 <Input
                     type="search"
                     value={filter}
-                    disabled={!data}
+                    disabled={!hasPlugins && !filter}
+                    aria-label={t('plugin_store.search_placeholder')}
                     onChange={event => setFilter(event.target.value)}
                     placeholder={t('plugin_store.search_placeholder', {
                         defaultValue: '搜索插件名称、ID、作者、标签或来源',
@@ -908,7 +932,7 @@ export function PluginStorePage() {
                                 statusFilter === item.key ? styles.filterChipActive : ''
                             }`}
                             onClick={() => setStatusFilter(item.key)}
-                            disabled={!data}
+                            disabled={!hasPlugins && statusFilter === 'all'}
                             aria-pressed={statusFilter === item.key}
                         >
                             {item.label}
@@ -920,10 +944,12 @@ export function PluginStorePage() {
 
             {loading && (
                 <Card>
-                    <div className={styles.loadingState}>{t('common.loading')}</div>
+                    <div className={styles.loadingState} role="status">
+                        {t('common.loading')}
+                    </div>
                 </Card>
             )}
-            {!loading && !data && (
+            {!loading && !data && error && (
                 <EmptyState
                     title={t('plugin_store.load_failed')}
                     description={error}
@@ -940,10 +966,20 @@ export function PluginStorePage() {
                     }
                 />
             )}
-            {emptyResult && (
+            {emptyResult && hasPlugins && (
                 <EmptyState
-                    title={t('plugin_store.no_plugins', { defaultValue: '没有匹配的插件' })}
-                    description={t('plugin_store.no_plugins_desc', { defaultValue: '调整筛选条件，或检查插件源配置' })}
+                    title={t('plugin_store.no_matches')}
+                    action={
+                        <Button type="button" variant="secondary" size="sm" onClick={clearFilters}>
+                            {t('usage_stats.clear_filters')}
+                        </Button>
+                    }
+                />
+            )}
+            {emptyResult && !hasPlugins && !error && !data.source_errors?.length && (
+                <EmptyState
+                    title={t('plugin_store.no_plugins')}
+                    description={t('plugin_store.no_plugins_desc')}
                     action={
                         <Button
                             type="button"

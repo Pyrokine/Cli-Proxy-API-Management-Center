@@ -30,7 +30,12 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useS
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import styles from './PluginManagementPage.module.scss'
-import { beginPluginOperation, isPluginOperationBusy, subscribePluginOperations } from './pluginOperations'
+import {
+    beginPluginOperation,
+    currentPluginOperation,
+    isPluginOperationBusy,
+    subscribePluginOperations,
+} from './pluginOperations'
 import { waitForPluginRuntimeState } from './pluginPolling'
 import {
     buildPluginResourceRoute,
@@ -134,7 +139,9 @@ export function PluginManagementPage() {
     const connectionStatus = useAuthStore(state => state.connectionStatus)
     const authGeneration = useAuthStore(() => apiClient.getAuthGeneration())
     const { showNotification } = useNotificationStore()
-    const operationBusy = useSyncExternalStore(subscribePluginOperations, () => isPluginOperationBusy(authGeneration))
+    const operation = useSyncExternalStore(subscribePluginOperations, () => currentPluginOperation(authGeneration))
+    const operationBusy = Boolean(operation)
+    const writing = operation === 'write'
     const startPluginOperation = useCallback(() => {
         const release = beginPluginOperation(authGeneration)
         if (!release) {
@@ -217,7 +224,6 @@ export function PluginManagementPage() {
     if (oauthSelection && !oauthEntry) {
         setOAuthSelection(null)
     }
-    const needsStoreLogos = plugins.some(plugin => !plugin.logo?.trim() && !plugin.metadata?.logo?.trim())
     const currentStoreLogos =
         storeLogos?.apiBase === apiBase && storeLogos.authGeneration === authGeneration ? storeLogos : null
     const logoEntries = currentStoreLogos?.entries ?? EMPTY_PLUGIN_STORE_ENTRIES
@@ -228,6 +234,44 @@ export function PluginManagementPage() {
             mountedRef.current = false
         }
     }, [authGeneration])
+
+    const storeAbortRef = useRef<AbortController | null>(null)
+    useEffect(() => () => storeAbortRef.current?.abort(), [authGeneration, connectionStatus, writing])
+
+    const readStoreDetails = useCallback(
+        async (isCurrent: () => boolean) => {
+            if (connectionStatus !== 'connected') {
+                return
+            }
+            storeAbortRef.current?.abort()
+            const controller = new AbortController()
+            storeAbortRef.current = controller
+            try {
+                const response = await pluginStoreApi.list({ signal: controller.signal, timeout: 15_000 })
+                if (!isCurrent() || controller.signal.aborted) {
+                    return
+                }
+                if (!Array.isArray(response?.plugins)) {
+                    throw new Error('Invalid plugin store response')
+                }
+                const failedSources = new Set(response.source_errors?.map(({ source_id }) => source_id))
+                const error = failedSources.size ? t('plugin_store.source_errors_title') : ''
+                setStoreLogos({ apiBase, authGeneration, entries: response.plugins, failedSources, error })
+                return error
+            } catch (err: unknown) {
+                if (isCurrent() && !controller.signal.aborted) {
+                    const error = getErrorMessage(err) || t('common.unknown_error')
+                    setStoreLogos({ apiBase, authGeneration, entries: [], failedSources: new Set(), error })
+                    return error
+                }
+            } finally {
+                if (storeAbortRef.current === controller) {
+                    storeAbortRef.current = null
+                }
+            }
+        },
+        [apiBase, authGeneration, connectionStatus, t]
+    )
 
     const fetchPlugins = useCallback(
         async ({ silent = false }: { silent?: boolean } = {}) => {
@@ -250,85 +294,62 @@ export function PluginManagementPage() {
                 }
                 setData({ ...next, authGeneration })
                 setStatus(next.plugins.length > 0 ? 'ready' : 'empty')
+                return next.plugins.length ? await readStoreDetails(isCurrent) : ''
             } catch (err: unknown) {
                 if (!isCurrent()) {
                     return
                 }
-                const message = err instanceof Error ? err.message : String(err ?? '')
-                setError(message || t('common.unknown_error'))
+                const message = (err instanceof Error ? err.message : String(err ?? '')) || t('common.unknown_error')
+                setError(message)
                 setStatus('error')
+                return message
             } finally {
                 if (isCurrent()) {
                     setRefreshing(false)
                 }
             }
         },
-        [authGeneration, isCurrentConnection, t]
+        [authGeneration, isCurrentConnection, readStoreDetails, t]
     )
 
     const readPlugins = useEffectEvent(() => {
-        void fetchPlugins({ silent: currentData !== null })
+        if (!refreshing) {
+            void fetchPlugins({ silent: currentData !== null })
+        }
     })
     useEffect(() => {
-        if (operationBusy) {
+        if (writing || connectionStatus !== 'connected') {
             return
         }
         const timer = window.setTimeout(() => {
             readPlugins()
         }, 0)
         return () => window.clearTimeout(timer)
-    }, [apiBase, authGeneration, operationBusy])
-
-    useEffect(() => {
-        if (connectionStatus !== 'connected' || !currentData?.plugins.length || operationBusy) {
-            return
-        }
-        const controller = new AbortController()
-        pluginStoreApi
-            .list({ signal: controller.signal, timeout: 15_000 })
-            .then(response => {
-                if (!Array.isArray(response.plugins)) {
-                    throw new Error('Invalid plugin store response')
-                }
-                if (!controller.signal.aborted && isCurrentConnection()) {
-                    setStoreLogos({
-                        apiBase,
-                        authGeneration,
-                        entries: response.plugins,
-                        error: '',
-                        failedSources: new Set(response.source_errors?.map(({ source_id }) => source_id)),
-                    })
-                }
-            })
-            .catch((err: unknown) => {
-                if (!controller.signal.aborted && isCurrentConnection()) {
-                    setStoreLogos({
-                        apiBase,
-                        authGeneration,
-                        entries: [],
-                        failedSources: new Set(),
-                        error: getErrorMessage(err),
-                    })
-                }
-            })
-        return () => controller.abort()
-    }, [apiBase, connectionStatus, currentData, isCurrentConnection, authGeneration, operationBusy])
+    }, [apiBase, authGeneration, connectionStatus, writing])
 
     const refreshPlugins = useCallback(async () => {
         if (!isCurrentConnection()) {
             return
         }
-        const release = startPluginOperation()
+        const release = beginPluginOperation(authGeneration, 'refresh')
         if (!release) {
-            return
+            return t('plugin_store.operation_busy')
         }
         try {
-            await fetchPlugins({ silent: true })
+            return await fetchPlugins({ silent: true })
         } finally {
             release()
         }
-    }, [fetchPlugins, isCurrentConnection, startPluginOperation])
-    useHeaderRefresh(refreshPlugins)
+    }, [authGeneration, fetchPlugins, isCurrentConnection, t])
+    useHeaderRefresh(async () => {
+        const failure = await refreshPlugins()
+        if (failure === undefined) {
+            throw new DOMException('Plugin refresh cancelled', 'AbortError')
+        }
+        if (failure) {
+            throw new Error(failure)
+        }
+    })
 
     const openConfig = useCallback(
         async (plugin: PluginEntry) => {
@@ -539,11 +560,11 @@ export function PluginManagementPage() {
 
     const handleConfigValueChange = useCallback(
         (field: string, value: string) => {
-            if (isCurrentConnection()) {
+            if (isCurrentConnection() && configReadState === 'ready' && !savingConfig) {
                 setConfigDraft(prev => ({ ...prev, [field]: value }))
             }
         },
-        [isCurrentConnection]
+        [configReadState, isCurrentConnection, savingConfig]
     )
 
     const handleSaveConfig = useCallback(async () => {
@@ -694,6 +715,7 @@ export function PluginManagementPage() {
             return (
                 <ToggleSwitch
                     checked={value === 'true'}
+                    disabled={savingConfig}
                     onChange={next => handleConfigValueChange(field.name, String(next))}
                     ariaLabel={field.name}
                 />
@@ -704,6 +726,7 @@ export function PluginManagementPage() {
                 <Select
                     value={value}
                     options={field.enum_values.map(item => ({ value: item, label: item }))}
+                    disabled={savingConfig}
                     onChange={next => handleConfigValueChange(field.name, next)}
                     placeholder={t('plugin_management.select_placeholder')}
                 />
@@ -713,6 +736,7 @@ export function PluginManagementPage() {
             return (
                 <textarea
                     className={styles.textarea}
+                    disabled={savingConfig}
                     aria-label={field.name}
                     value={value}
                     onChange={event => handleConfigValueChange(field.name, event.target.value)}
@@ -724,6 +748,7 @@ export function PluginManagementPage() {
             <Input
                 aria-label={field.name}
                 type={field.type === 'number' || field.type === 'integer' ? 'number' : 'text'}
+                disabled={savingConfig}
                 value={value}
                 onChange={event => handleConfigValueChange(field.name, event.target.value)}
             />
@@ -1070,7 +1095,7 @@ export function PluginManagementPage() {
             )}
 
             <Card title={t('plugin_management.list_title')}>
-                {needsStoreLogos && currentStoreLogos?.error && (
+                {plugins.length > 0 && currentStoreLogos?.error && (
                     <p role="alert" className={styles.storeLogoError}>
                         {t('plugin_store.load_failed')}: {currentStoreLogos.error}
                     </p>
@@ -1081,7 +1106,8 @@ export function PluginManagementPage() {
                     rowKey={plugin => plugin.id}
                     status={status}
                     errorMessage={error ?? undefined}
-                    onRetry={() => fetchPlugins()}
+                    onRetry={refreshPlugins}
+                    retrying={operationBusy || refreshing}
                     emptyText={t('plugin_management.empty_title')}
                     emptyHint={t('plugin_management.empty_desc')}
                     searchable={status === 'ready'}
@@ -1146,18 +1172,35 @@ export function PluginManagementPage() {
                     </div>
                 }
             >
-                {editingPlugin && (
+                {configReadState === 'loading' && <div role="status">{t('common.loading')}</div>}
+                {editingPlugin && configReadState === 'error' && (
+                    <div className={`error-box ${styles.configError}`} role="alert">
+                        <span>{configError || t('plugin_management.config_load_failed')}</span>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => openConfig(editingPlugin)}
+                            disabled={savingConfig}
+                        >
+                            {t('common.retry')}
+                        </Button>
+                    </div>
+                )}
+                {editingPlugin && configReadState === 'ready' && (
                     <div className={styles.configForm}>
                         <div className={styles.configRow}>
                             <label>{t('plugin_management.enabled')}</label>
                             <ToggleSwitch
                                 checked={(configDraft.enabled ?? editingPlugin.config.enabled) === 'true'}
+                                disabled={savingConfig}
                                 onChange={next => handleConfigValueChange('enabled', String(next))}
                                 ariaLabel={t('plugin_management.enabled')}
                             />
                         </div>
                         <Input
                             label={t('common.priority')}
+                            disabled={savingConfig}
                             type="number"
                             value={configDraft.priority ?? configInput(editingPlugin.config.priority, 'integer')}
                             onChange={event => handleConfigValueChange('priority', event.target.value)}
@@ -1176,8 +1219,11 @@ export function PluginManagementPage() {
                                 </div>
                             ))
                         )}
-                        {configReadState === 'loading' && <div role="status">{t('common.loading')}</div>}
-                        {configError && <div className="error-box">{configError}</div>}
+                        {configError && (
+                            <div className="error-box" role="alert">
+                                {configError}
+                            </div>
+                        )}
                     </div>
                 )}
             </Modal>

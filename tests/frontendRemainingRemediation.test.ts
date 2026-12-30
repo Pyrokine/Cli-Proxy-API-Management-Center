@@ -644,6 +644,7 @@ describe('remaining frontend remediation contracts', () => {
                 registration: 'refreshPlugins',
                 scope: {
                     ...common,
+                    readStoreDetails: async () => '',
                     requestSequence: { current: 0 },
                     setStatus: noop,
                     setRefreshing: noop,

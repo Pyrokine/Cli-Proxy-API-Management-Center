@@ -355,11 +355,24 @@ for (const [language, array, object] of [
     })
 }
 
+test('ignores edits made before the saved priority arrives', async () => {
+    const flow = editor({ priority: 3 })
+    const opening = flow.open()
+    flow.change('priority', '99')
+    await opening
+    expect(flow.draft()).toEqual({})
+    expect(flow.control('priority').value).toBe('3')
+    await flow.save()
+    expect(flow.patches).toEqual([])
+})
+
 test('shows the server reason for an editable config error and does not send a write', async () => {
     const readError = 'Fixture plugin config read failed'
     const flow = editor({ label: 'keep' }, { readError })
     await flow.open()
     expect(flow.setConfigError).toHaveBeenLastCalledWith(readError)
+    flow.change('priority', '99')
+    expect(flow.draft()).toEqual({})
     await flow.save()
     expect(flow.requests).toEqual(['get /plugins/fixture/config'])
     expect(flow.patches).toEqual([])

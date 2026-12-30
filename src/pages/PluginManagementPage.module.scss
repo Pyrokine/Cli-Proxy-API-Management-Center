@@ -55,6 +55,15 @@
 
 .pluginTable {
     min-width: 1040px;
+
+    @include mobile {
+        min-width: 720px;
+
+        .actionCell {
+            min-width: 152px;
+            justify-content: flex-start;
+        }
+    }
 }
 
 .mainRow {
@@ -252,6 +261,15 @@
 
 .configForm {
     gap: $spacing-md;
+    overflow-wrap: anywhere;
+}
+
+.configError {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: $spacing-sm;
+    overflow-wrap: anywhere;
 }
 
 .configRow {

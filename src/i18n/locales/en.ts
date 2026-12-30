@@ -4613,8 +4613,9 @@ export default {
         delete_restart_required: 'Plugin files and config were removed. Restart CPA to unload the active plugin.',
         expected_object: 'Enter a JSON object',
         save_waiting_global: 'Plugin config saved. Enable plugins globally to activate this plugin.',
-        config_check_failed: 'Could not verify the saved config. Reopen the editor to check the current values.',
+        config_check_failed: 'Could not verify the saved changes. Retry to load the current configuration.',
         delete_partial: 'The plugin files and config are gone. Refresh to check the runtime state.',
+        config_load_failed: 'Could not load the plugin configuration',
     },
     compat: {
         server_too_old: 'The server version is lower than this panel requires. Upgrade the CPA server first.',
@@ -4649,8 +4650,8 @@ export default {
         stat_available: 'Available plugins',
         plugins_dir: 'Plugins directory',
         search_placeholder: 'Search plugin name, ID, author, tag, or source',
-        no_plugins: 'No matching plugins',
-        no_plugins_desc: 'Change filters or check plugin source config.',
+        no_plugins: 'No plugins available',
+        no_plugins_desc: 'Check your plugin sources, then refresh the list',
         source_errors_title: 'Some plugin sources failed to load',
         security_banner_title: 'Plugins execute code inside the CPA process',
         security_banner_text:
@@ -4682,6 +4683,7 @@ export default {
         install_partial: 'Plugin files and config were saved. Refresh to check the runtime state.',
         operation_busy: 'Wait for the current plugin operation to finish',
         update_unavailable: 'This update is no longer available from the selected source',
+        no_matches: 'No matching plugins',
     },
     plugin_resource: {
         title: 'Plugin page',
