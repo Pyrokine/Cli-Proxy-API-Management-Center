@@ -3347,6 +3347,9 @@ export default {
         link_copied: '已复制',
         load_failed: '加载失败',
         save_failed: '保存失败',
+        config_refreshed: '已刷新配置',
+        config_refresh_failed: '配置刷新失败',
+        page_refresh_failed: '当前页面刷新失败',
     },
     language: {
         switch: '语言',

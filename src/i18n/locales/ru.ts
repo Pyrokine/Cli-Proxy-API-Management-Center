@@ -3738,6 +3738,9 @@ export default {
         link_copied: 'Ссылка скопирована в буфер обмена',
         load_failed: 'Ошибка загрузки',
         save_failed: 'Не удалось сохранить',
+        config_refreshed: 'Конфигурация обновлена',
+        config_refresh_failed: 'Не удалось обновить конфигурацию',
+        page_refresh_failed: 'Не удалось обновить данные страницы',
     },
     language: {
         switch: 'Язык',

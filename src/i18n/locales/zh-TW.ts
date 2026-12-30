@@ -2875,6 +2875,9 @@ export default {
         vertex_base_url_required: '請填寫Vertex Base URL',
         load_failed: '載入失敗',
         save_failed: '儲存失敗',
+        config_refreshed: '已重新整理設定',
+        config_refresh_failed: '設定重新整理失敗',
+        page_refresh_failed: '目前頁面重新整理失敗',
     },
     language: {
         switch: '語言',

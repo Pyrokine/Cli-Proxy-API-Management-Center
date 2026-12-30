@@ -230,6 +230,7 @@ test('the header reports a current refresh failure and ignores results from an o
     const shared = {
         apiClient: { getAuthGeneration: () => generation },
         refreshRouteKey: { current: 'dashboard' },
+        refreshSequence: { current: 0 },
         clearCache: noop,
         showNotification: notices,
         t: (key: string) => key,
@@ -244,9 +245,29 @@ test('the header reports a current refresh failure and ignores results from an o
     const request = refresh()
     pending.resolve()
     await request
-    expect(notices).toHaveBeenCalledWith('notification.refresh_failed: synthetic dashboard failure', 'error')
+    expect(notices).toHaveBeenCalledWith('notification.page_refresh_failed: synthetic dashboard failure', 'error')
     notices.mockClear()
-    for (const change of ['connection', 'route']) {
+    const cancelled = () => Promise.reject(new DOMException('cancelled', 'AbortError'))
+    const fail = () => Promise.reject(new Error('unavailable'))
+    for (const [fetchConfig, triggerHeaderRefresh, label] of [
+        [fail, cancelled, 'config_refresh_failed'],
+        [cancelled, fail, 'page_refresh_failed'],
+        [cancelled, noop, ''],
+        [noop, cancelled, ''],
+    ] as const) {
+        await sourceInitializer<() => Promise<void>>('components/layout/MainLayout.tsx', 'handleRefreshAll', {
+            ...shared,
+            fetchConfig,
+            triggerHeaderRefresh,
+        })()
+        if (label) {
+            expect(notices).toHaveBeenCalledWith(`notification.${label}: unavailable`, 'error')
+        } else {
+            expect(notices).not.toHaveBeenCalled()
+        }
+        notices.mockClear()
+    }
+    for (const change of ['connection', 'route', 'another refresh']) {
         const gate = Promise.withResolvers<void>()
         const stale = sourceInitializer<() => Promise<void>>('components/layout/MainLayout.tsx', 'handleRefreshAll', {
             ...shared,
@@ -255,8 +276,10 @@ test('the header reports a current refresh failure and ignores results from an o
         })()
         if (change === 'connection') {
             ++generation
-        } else {
+        } else if (change === 'route') {
             shared.refreshRouteKey.current = 'config'
+        } else {
+            ++shared.refreshSequence.current
         }
         gate.resolve()
         await stale

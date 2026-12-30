@@ -262,6 +262,7 @@ export function MainLayout() {
     const brandCollapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     const headerRef = useRef<HTMLDivElement | null>(null)
     const refreshRouteKey = useRef(pageLocation.key)
+    const refreshSequence = useRef(0)
     const getPageScrollContainer = useCallback(
         () => (window.matchMedia('(max-width: 768px)').matches ? document.scrollingElement : contentRef.current),
         []
@@ -711,21 +712,43 @@ export function MainLayout() {
     }, [])
 
     const handleRefreshAll = async () => {
+        const sequence = ++refreshSequence.current
         const authGeneration = apiClient.getAuthGeneration()
         const routeKey = refreshRouteKey.current
         clearCache()
-        const results = await Promise.allSettled([fetchConfig(undefined, true), triggerHeaderRefresh()])
-        if (authGeneration !== apiClient.getAuthGeneration() || routeKey !== refreshRouteKey.current) {
+        const [configResult, pageResult] = await Promise.allSettled([
+            fetchConfig(undefined, true),
+            triggerHeaderRefresh(),
+        ])
+        if (
+            sequence !== refreshSequence.current ||
+            authGeneration !== apiClient.getAuthGeneration() ||
+            routeKey !== refreshRouteKey.current
+        ) {
             return
         }
-        const rejected = results.find(result => result.status === 'rejected')
-        if (rejected && rejected.status === 'rejected') {
-            const reason = rejected.reason
-            const message = typeof reason === 'string' ? reason : reason instanceof Error ? reason.message : ''
-            showNotification(`${t('notification.refresh_failed')}${message ? `: ${message}` : ''}`, 'error')
-            return
+        const errors: string[] = []
+        for (const [result, label] of [
+            [configResult, 'notification.config_refresh_failed'],
+            [pageResult, 'notification.page_refresh_failed'],
+        ] as const) {
+            if (result.status === 'rejected') {
+                const reason = result.reason
+                if (reason instanceof Error && reason.name === 'AbortError') {
+                    continue
+                }
+                const message = typeof reason === 'string' ? reason : reason instanceof Error ? reason.message : ''
+                errors.push(`${t(label)}${message ? `: ${message}` : ''}`)
+            }
         }
-        showNotification(t('notification.data_refreshed'), 'success')
+        if (errors.length) {
+            showNotification(errors.join(' · '), 'error')
+        } else if (configResult.status === 'fulfilled' && pageResult.status === 'fulfilled') {
+            showNotification(
+                t(pageResult.value === false ? 'notification.config_refreshed' : 'notification.data_refreshed'),
+                'success'
+            )
+        }
     }
 
     return (

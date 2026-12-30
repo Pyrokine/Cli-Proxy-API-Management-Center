@@ -1592,6 +1592,7 @@ test('CI-04 refreshes JSON, clean YAML and runtime data; preserves dirty scoped 
                 ...useConfigStore.getState(),
                 apiClient: scope.apiClient,
                 refreshRouteKey: { current: 'config' },
+                refreshSequence: { current: 0 },
                 triggerHeaderRefresh: header,
                 showNotification: scope.showNotification,
                 t: scope.t,
@@ -1635,7 +1636,7 @@ test('CI-04 refreshes JSON, clean YAML and runtime data; preserves dirty scoped 
         await refreshAll()
         expect(state.error).toBe('fixture YAML unavailable')
         expect(scope.showNotification).toHaveBeenCalledWith(
-            'notification.refresh_failed: fixture YAML unavailable',
+            'notification.page_refresh_failed: fixture YAML unavailable',
             'error'
         )
         expect(scope.showNotification).not.toHaveBeenCalledWith('notification.data_refreshed', 'success')

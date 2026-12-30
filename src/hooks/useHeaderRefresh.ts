@@ -7,9 +7,10 @@ let activeHeaderRefreshHandler: HeaderRefreshHandler | null = null
 
 export const triggerHeaderRefresh = async () => {
     if (!activeHeaderRefreshHandler) {
-        return
+        return false
     }
     await activeHeaderRefreshHandler()
+    return true
 }
 
 export const useHeaderRefresh = (pageHandler?: HeaderRefreshHandler | null) => {

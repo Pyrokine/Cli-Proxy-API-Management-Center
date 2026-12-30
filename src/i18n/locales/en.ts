@@ -3654,6 +3654,9 @@ export default {
         link_copied: 'Link copied to clipboard',
         load_failed: 'Load failed',
         save_failed: 'Save failed',
+        config_refreshed: 'Configuration refreshed',
+        config_refresh_failed: 'Could not refresh configuration',
+        page_refresh_failed: 'Could not refresh this page',
     },
     language: {
         switch: 'Language',
