@@ -270,7 +270,7 @@ test(
             modelRules: next.apiKeyRules,
             isApiKeyModelRuleEmpty,
             // noinspection JSUnusedGlobalSymbols
-            setPolicyKey: () => {},
+            setPolicyRow: () => {},
             onModelRulesChange: (apiKeyRules: typeof next.apiKeyRules) => {
                 next.apiKeyRules = apiKeyRules
             },

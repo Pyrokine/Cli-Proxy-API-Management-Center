@@ -95,7 +95,8 @@ describe('API key alias editor contracts', () => {
             FieldAnchor: () => null,
             styles: { subsection: 'fixture' },
             ApiKeysCardEditor,
-            values: decodeVisualConfigYaml(source).values,
+            values: decodeVisualConfigYaml(source.replace('Primary', 'DraftName')).values,
+            baselineValues: decodeVisualConfigYaml(source).values,
             disabled: false,
             apiClient: { getAuthGeneration: () => generation },
             // noinspection JSUnusedGlobalSymbols
@@ -112,6 +113,11 @@ describe('API key alias editor contracts', () => {
         const initial = keyEditor()
         expect(initial.type).toBe(ApiKeysCardEditor)
         expect(initial.key).toBe('1')
+        expect(initial.props).toMatchObject({
+            aliasesText: scope.values.apiKeyAliasesText,
+            savedKeysText: scope.baselineValues.apiKeysText,
+            savedAliasesText: scope.baselineValues.apiKeyAliasesText,
+        })
         scope.disabled = true
         expect(keyEditor().key).toBe(initial.key)
         generation += 2

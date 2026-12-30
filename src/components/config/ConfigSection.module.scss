@@ -2,9 +2,10 @@
 @use '../../styles/variables' as *;
 
 .section {
-    display: grid;
-    grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
-    gap: 24px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 16px;
     padding: 26px 0;
     border-top: 1px solid color-mix(in srgb, var(--border-color) 76%, transparent);
     scroll-margin-top: 112px;
@@ -15,67 +16,20 @@
     }
 
     @include mobile {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 18px;
         padding: 22px 0;
         scroll-margin-top: 88px;
     }
 }
 
 .header {
-    position: sticky;
-    top: 104px;
-    align-self: start;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-
-    @include mobile {
-        position: static;
+    @media (min-width: 1025px) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
-}
-
-.titleRow {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-}
-
-.indexBadge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 34px;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--primary-color) 8%, var(--bg-secondary));
-    border: 1px solid color-mix(in srgb, var(--primary-color) 14%, var(--border-color));
-    color: var(--primary-hover);
-    font-size: $font-size-xs;
-    font-weight: $font-weight-semibold;
-    letter-spacing: 0.08em;
-}
-
-.iconBadge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--bg-secondary) 88%, transparent);
-    border: 1px solid color-mix(in srgb, var(--border-color) 80%, transparent);
-    color: var(--text-secondary);
-    flex: 0 0 auto;
-}
-
-.headingGroup {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-width: 0;
 }
 
 .title {
@@ -87,20 +41,8 @@
 }
 
 .description {
-    margin: 0;
-    max-width: 36ch;
+    margin: 5px 0 0;
     color: var(--text-secondary);
     font-size: $font-size-xs;
     line-height: 1.6;
-
-    @include mobile {
-        max-width: none;
-    }
-}
-
-.content {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    min-width: 0;
 }

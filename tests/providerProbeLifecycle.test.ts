@@ -60,6 +60,44 @@ function probe() {
     }
 }
 
+test('model choices follow the current list exactly, including case changes and Gemini resource names', () => {
+    const useMemo = (getValue: () => unknown) => getValue()
+    let selection = 'model-A'
+    const choose = sourceCallback<
+        (
+            entries: { name: string; alias: string }[],
+            normalize?: (name: string) => string
+        ) => {
+            testModel: string
+            resolvedTestModel: string
+            availableModels: string[]
+        }
+    >(file, 'useProviderConnectivityTestModel', {
+        useMemo,
+        useState: () => [selection, () => {}],
+        normalizeTestModel: (name: string) => name.trim(),
+        useModelSelectOptions: sourceCallback('hooks/useModelSelectOptions.ts', 'useModelSelectOptions', { useMemo }),
+    })
+    const entries = (names: string[]) => names.map(name => ({ name, alias: '' }))
+    for (const [names, target] of [
+        [['model-B'], 'model-B'],
+        [['model-a'], 'model-a'],
+        [['renamed'], 'renamed'],
+        [[], ''],
+    ] as const) {
+        expect(choose(entries([...names]))).toMatchObject({ testModel: target, resolvedTestModel: target })
+    }
+    const strip = (model: string) => model.replace(/^models\//, '')
+    selection = 'models/selected'
+    const list = entries(['models/', 'models/first', selection])
+    expect(choose(list, strip)).toMatchObject({
+        testModel: selection,
+        resolvedTestModel: 'selected',
+        availableModels: ['models/first', selection],
+    })
+    expect(choose(list.slice(0, 2), strip)).toMatchObject({ testModel: 'models/first', resolvedTestModel: 'first' })
+})
+
 describe('Provider probe proxy', () => {
     test('uses the updated proxy, inherits unchanged configuration, and reads a cleared per-key proxy', async () => {
         const get = spyOn(apiClient, 'get').mockResolvedValue({ 'proxy-url': 'https://global.invalid:8443' })

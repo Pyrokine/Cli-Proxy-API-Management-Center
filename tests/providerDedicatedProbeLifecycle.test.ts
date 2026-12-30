@@ -209,6 +209,44 @@ for (const provider of ['Claude', 'OpenAI'] as const) {
     })
 }
 
+test('Claude displays and probes the same valid model after a removal or rename', async () => {
+    const current = probe('Claude')
+    try {
+        for (const availableModels of [['model-B'], ['renamed'], []]) {
+            const selection = { testModel: 'model-A', availableModels }
+            const resolvedTestModel = sourceInitializer<string>(current.file, 'resolvedTestModel', selection)
+            const request = mock(async () => ({ statusCode: 200 }))
+            const run = sourceCallback<RunDedicatedProbe>(current.file, 'runClaudeConnectivityTest', {
+                ...current.scope,
+                ...selection,
+                resolvedTestModel,
+                apiCallApi: { request },
+            })
+            const value = sourceExpression<string>(
+                current.file,
+                (node, tree) =>
+                    ts.isIdentifier(node) &&
+                    ts.isJsxExpression(node.parent) &&
+                    ts.isJsxAttribute(node.parent.parent) &&
+                    node.parent.parent.name.getText(tree) === 'testModel',
+                { ...selection, resolvedTestModel }
+            )
+            expect(value).toBe(availableModels[0] ?? '')
+            await run()
+            if (!value) {
+                expect(request).not.toHaveBeenCalled()
+                expect(current.updates).toContainEqual(['message', 'ai_providers.claude_test_model_required'])
+            } else {
+                expect(request.mock.calls).toMatchObject([
+                    [{ data: expect.stringContaining(`"model":"${value}"`) }, {}],
+                ])
+            }
+        }
+    } finally {
+        current.generation.mockRestore()
+    }
+})
+
 const completionTokenError =
     "Unsupported parameter: 'max_tokens' is not supported with this model. " + "Use 'max_completion_tokens' instead."
 

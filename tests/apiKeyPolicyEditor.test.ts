@@ -260,7 +260,7 @@ describe('API key policy editor', () => {
         const modelSaveSource = source.slice(modelSaveStart, modelSaveEnd)
 
         expect(source).toContain('<ApiKeyPolicyEditor')
-        expect(source).toContain('onClick={() => setPolicyKey(item.key)}')
+        expect(source).toContain('onClick={() => setPolicyRow(item)}')
         expect(source).toContain('validateApiKeyPolicyDraft(draftRule, mappingDrafts, limitDrafts)')
         expect(modelSaveSource).toContain('...modelRules[modelLimitKey]')
         expect(modelSaveSource).toContain('blockedModels,')

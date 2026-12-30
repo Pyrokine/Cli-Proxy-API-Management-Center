@@ -56,7 +56,13 @@ export interface RoutingKeyList {
     selected: string
 }
 
-export async function getRoutingKeys(signal: AbortSignal, initialAlias?: string): Promise<RoutingKeyList> {
+export interface SavedRoutingKey {
+    index: number
+    count: number
+    alias: string
+}
+
+export async function getRoutingKeys(signal: AbortSignal, initialKey?: SavedRoutingKey): Promise<RoutingKeyList> {
     const generation = apiClient.getAuthGeneration()
     const [data, aliases] = await Promise.all([
         apiClient.get<{ 'api-keys': string[]; revision: string }>('/api-keys', { signal }),
@@ -70,16 +76,20 @@ export async function getRoutingKeys(signal: AbortSignal, initialAlias?: string)
     ) {
         throw new Error('API key list revision unavailable')
     }
-    const matches: string[] = []
+    const matches: number[] = []
     const options = keys.map((mask, index) => {
         // 同一掩码的序号在 Key 列表中按配置顺序生成，在别名表中按名称排序生成
         const alias = !/#\d+#*$/.test(mask) && typeof aliases[mask] === 'string' ? aliases[mask].trim() : ''
-        if (alias && alias === initialAlias) {
-            matches.push(String(index))
+        if (alias && alias === initialKey?.alias) {
+            matches.push(index)
         }
         return { value: String(index), label: `#${index + 1}${alias ? ` · ${alias}` : ''}` }
     })
-    return { generation, revision: data.revision, options, selected: matches.length === 1 ? matches[0] : '' }
+    const selected =
+        initialKey?.count === keys.length && matches.length === 1 && matches[0] === initialKey.index
+            ? String(initialKey.index)
+            : ''
+    return { generation, revision: data.revision, options, selected }
 }
 
 export async function previewRouting(

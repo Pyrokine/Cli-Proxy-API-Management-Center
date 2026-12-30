@@ -1,10 +1,11 @@
-import { apiCallApi } from '@/services/api/apiCall'
+import { apiCallApi, prepareApiCallAuth } from '@/services/api/apiCall'
 import { apiClient } from '@/services/api/client'
 import { modelsApi } from '@/services/api/models'
 import { oauthApi } from '@/services/api/oauth'
 import { findProviderConfigIndexByAuthIndex, providersApi } from '@/services/api/providers'
 import { normalizeConfigResponse } from '@/services/api/transformers'
-import { describe, expect, spyOn, test } from 'bun:test'
+import { buildHeaderObject, hasHeader } from '@/utils/headers'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { mockProviderWriteTransport } from './fixtures/providerWriteTransport'
 import { sourceInitializer } from './sourceCallbacks'
@@ -202,10 +203,44 @@ describe('Meta Muse provider contracts', () => {
         }
     })
 
+    test('Meta sends the displayed model and rejects an empty selection without a request', async () => {
+        const file = 'pages/AiProvidersMetaEditPage.tsx'
+        const request = mock(async () => ({ statusCode: 200 }))
+        const showTestError = mock(() => {})
+        for (const testModel of ['', 'model-B']) {
+            const run = sourceInitializer<() => Promise<void>>(file, 'runMetaConnectivityTest', {
+                isTesting: false,
+                form: { apiKey: 'synthetic-meta-key', headers: [] },
+                baseUrl: 'https://meta.synthetic.invalid/v1',
+                testModel,
+                buildHeaderObject,
+                hasHeader,
+                prepareApiCallAuth,
+                showTestError,
+                buildMetaResponsesEndpoint: sourceInitializer(file, 'buildMetaResponsesEndpoint', { modelsApi }),
+                apiCallApi: { request },
+                runConnectivityTest: (send: () => Promise<unknown>) => send(),
+                t: (key: string) => key,
+                META_TEST_TIMEOUT_MS: 30000,
+            })
+            await run()
+        }
+        expect(showTestError).toHaveBeenCalledWith('ai_providers.meta_test_model_required')
+        expect(request.mock.calls).toMatchObject([
+            [
+                {
+                    url: 'https://meta.synthetic.invalid/v1/responses',
+                    data: JSON.stringify({ model: 'model-B', input: 'Hi', stream: false }),
+                },
+                {},
+            ],
+        ])
+    })
+
     test('uses the Meta Responses endpoint and requires a selected model for connection tests', () => {
         expect(metaEditorSource).toContain(".replace(/\\/models$/i, '/responses')")
-        expect(metaEditorSource).toContain("data: JSON.stringify({ model: modelName, input: 'Hi', stream: false })")
-        expect(metaEditorSource).toContain('if (!modelName) {')
+        expectSourceToContain(metaEditorSource, 'useProviderConnectivityTestModel(form.modelEntries)')
+        expect(metaEditorSource).toContain('testModel={testModel}')
         expectSourceToContain(metaEditorSource, 'const baseUrl = form.baseUrl?.trim() || DEFAULT_META_BASE_URL')
         expect(metaEditorSource).toContain("apiKey.toLowerCase().startsWith('dca:')")
         expectSourceToContain(

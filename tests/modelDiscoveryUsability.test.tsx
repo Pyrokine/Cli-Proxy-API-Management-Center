@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { ModelInputList } from '@/components/ui/ModelInputList'
 import {
+    entriesToModels,
     getModelEntriesValidationKey,
     type ModelEntry,
     parseThinkingLevelsInput,
@@ -106,7 +107,7 @@ function mount<P extends object>(file: string, name: string, initialProps: P, sc
     }
 }
 
-function editor(initial: ModelEntry[]) {
+function editor(initial: ModelEntry[], metadataEditing = false) {
     let entries = initial
     const mounted = mount(
         editorFile,
@@ -114,6 +115,7 @@ function editor(initial: ModelEntry[]) {
         {
             entries,
             provider: 'openai',
+            metadataEditing,
             onChange: (updated: ModelEntry[]) => {
                 entries = updated
                 mounted.props.entries = updated
@@ -137,6 +139,34 @@ function editor(initial: ModelEntry[]) {
     )
     return { mounted, entries: () => entries }
 }
+
+test('OpenAI input and output modalities preserve every keystroke and save only nonempty values', () => {
+    const { mounted, entries } = editor([{ name: 'fixture', alias: '' }], true)
+    const field = (kind: string) => {
+        const label = element(
+            mounted.render(),
+            node =>
+                node.type === 'label' &&
+                elements(node.props.children).some(
+                    child => child.props.children === `ai_providers.model_${kind}_modalities_label`
+                )
+        )
+        return element(label, node => node.type === 'input')
+    }
+    for (const kind of ['input', 'output']) {
+        let typed = ''
+        for (const char of 'text, image,, ') {
+            typed += char
+            change(field(kind), typed)
+            expect(field(kind).props.value).toBe(typed)
+        }
+        expect(entriesToModels(entries())[0]).toHaveProperty(`${kind}Modalities`, ['text', 'image'])
+        ;(field(kind).props.onBlur as () => void)()
+        expect(field(kind).props.value).toBe('text, image')
+        change(field(kind), '')
+        expect(entriesToModels(entries())[0]).toHaveProperty(`${kind}Modalities`, [])
+    }
+})
 
 function searchEditor(mounted: ReturnType<typeof editor>['mounted'], value: string) {
     change(

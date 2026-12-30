@@ -91,6 +91,7 @@ export function ModelInputList({
     const [advanced, setAdvanced] = useState<number[]>(viewStateRef?.current?.advanced ?? [])
     const positionRef = useRef(viewStateRef?.current)
     const [focusedIndex, setFocusedIndex] = useState<number | null>(null)
+    const [modalityDraft, setModalityDraft] = useState<{ values: string[]; text: string }>()
     const [previousCount, setPreviousCount] = useState(entries.length)
     const lastEntryRef = useRef<HTMLInputElement>(null)
     const previousLengthRef = useRef(entries.length)
@@ -168,6 +169,15 @@ export function ModelInputList({
 
     const updateMetadata = (index: number, patch: Partial<ModelEntry>) => {
         onChange(currentEntries.map((entry, idx) => (idx === index ? { ...entry, ...patch } : entry)))
+    }
+
+    const updateModalities = (index: number, field: 'inputModalities' | 'outputModalities', text: string) => {
+        const values = text
+            .split(',')
+            .map(value => value.trim())
+            .filter(Boolean)
+        setModalityDraft({ values, text })
+        updateMetadata(index, { [field]: values })
     }
 
     const updateMaxContextLength = (index: number, value: string) => {
@@ -571,15 +581,20 @@ export function ModelInputList({
                                                                 <span>{t(label)}</span>
                                                                 <input
                                                                     className={inputClassNames}
-                                                                    value={entry[field]?.join(', ') ?? ''}
-                                                                    onChange={event =>
-                                                                        updateMetadata(index, {
-                                                                            [field]: event.target.value
-                                                                                .split(',')
-                                                                                .map(value => value.trim())
-                                                                                .filter(Boolean),
-                                                                        })
+                                                                    value={
+                                                                        modalityDraft &&
+                                                                        modalityDraft.values === entry[field]
+                                                                            ? modalityDraft.text
+                                                                            : (entry[field]?.join(', ') ?? '')
                                                                     }
+                                                                    onChange={event =>
+                                                                        updateModalities(
+                                                                            index,
+                                                                            field,
+                                                                            event.target.value
+                                                                        )
+                                                                    }
+                                                                    onBlur={() => setModalityDraft(undefined)}
                                                                     disabled={disabled}
                                                                 />
                                                             </label>

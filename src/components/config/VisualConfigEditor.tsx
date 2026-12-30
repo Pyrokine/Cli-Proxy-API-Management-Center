@@ -27,6 +27,7 @@ import {
 } from '@/hooks/visualConfigFields'
 import { apiClient } from '@/services/api/client'
 import type { ServerFeatureFlags } from '@/services/api/version'
+import { useNotificationStore } from '@/stores/useNotificationStore'
 import { TIMEZONE_OPTIONS, useTimezoneStore } from '@/stores/useTimezoneStore'
 import type {
     PayloadFilterRule,
@@ -746,7 +747,6 @@ export function VisualConfigEditor({
         (Object.keys(validationErrors ?? {}) as VisualConfigFieldPath[]).some(
             field => field !== 'port' && Boolean(validationErrors?.[field])
         ) || hasPayloadValidationErrors
-    const activeSection = sections.find(section => section.id === activeSectionId) ?? sections[0]
 
     const getSectionAnchor = useCallback(() => {
         const headerHeight = Number.parseFloat(
@@ -986,6 +986,8 @@ export function VisualConfigEditor({
                     key={apiClient.getAuthGeneration()}
                     value={values.apiKeysText}
                     aliasesText={values.apiKeyAliasesText}
+                    savedKeysText={baselineValues?.apiKeysText}
+                    savedAliasesText={baselineValues?.apiKeyAliasesText}
                     modelRules={values.apiKeyRules}
                     disabled={disabled}
                     onChange={handleApiKeysTextChange}
@@ -1019,32 +1021,57 @@ export function VisualConfigEditor({
         </FieldAnchor>
     )
 
-    const quotaSwitchInactiveHint = t('config_management.visual.quota_switch_inactive_hint', {
-        defaultValue: 'The saved value is retained for compatibility. It does not change quota handling.',
-    })
-    const quotaSwitchProjectToggle = (
-        <FieldAnchor fieldId="quotaSwitchProject">
-            <ToggleRow
-                title={sectionT('quota.switch_project')}
-                description={quotaSwitchInactiveHint}
-                checked={values.quotaSwitchProject}
-                disabled
-                onChange={quotaSwitchProject => onChange({ quotaSwitchProject })}
-            />
-        </FieldAnchor>
+    const legacyQuotaHintId = useId()
+    const legacyQuotaSummary = (
+        <div
+            className={styles.legacyQuota}
+            role="group"
+            aria-label={t('credentials.legacy_quota_settings')}
+            aria-describedby={legacyQuotaHintId}
+        >
+            <div className={styles.legacyQuotaValues}>
+                <strong>{t('credentials.legacy_quota_settings')}</strong>
+                <FieldAnchor fieldId="quotaSwitchProject">
+                    {sectionT('quota.switch_project')} ·{' '}
+                    {t(values.quotaSwitchProject ? 'common.enabled' : 'common.disabled')}
+                </FieldAnchor>
+                <FieldAnchor fieldId="quotaSwitchPreviewModel">
+                    {sectionT('quota.switch_preview_model')} ·{' '}
+                    {t(values.quotaSwitchPreviewModel ? 'common.enabled' : 'common.disabled')}
+                </FieldAnchor>
+            </div>
+            <div className="hint" id={legacyQuotaHintId}>
+                {t('config_management.visual.quota_switch_inactive_hint')}
+            </div>
+        </div>
     )
 
-    const quotaSwitchPreviewModelToggle = (
-        <FieldAnchor fieldId="quotaSwitchPreviewModel">
-            <ToggleRow
-                title={sectionT('quota.switch_preview_model')}
-                description={quotaSwitchInactiveHint}
-                checked={values.quotaSwitchPreviewModel}
-                disabled
-                onChange={quotaSwitchPreviewModel => onChange({ quotaSwitchPreviewModel })}
-            />
-        </FieldAnchor>
+    const compactionDetails = (
+        <div className={styles.compactionGuide}>
+            <div>{sectionT('advanced.gpt_native_compaction_hint')}</div>
+            <div>{sectionT('advanced.gpt_native_compaction_setup')}</div>
+            <div>{sectionT('advanced.gpt_native_compaction_risks')}</div>
+            <div>{sectionT('advanced.gpt_native_compaction_expiry')}</div>
+            <FieldMeta tone="warning">{sectionT('advanced.gpt_native_compaction_handoff')}</FieldMeta>
+        </div>
     )
+    const handleCompactionChange = (enabled: boolean) => {
+        if (!enabled) {
+            onChange({ claudeCodeGptNativeCompaction: false })
+            return
+        }
+        useNotificationStore.getState().showConfirmation({
+            title: sectionT('advanced.gpt_native_compaction'),
+            message: (
+                <div className={styles.compactionGuide}>
+                    <div>{sectionT('advanced.gpt_native_compaction_benefits')}</div>
+                    {compactionDetails}
+                </div>
+            ),
+            confirmText: sectionT('advanced.gpt_native_compaction_enable'),
+            onConfirm: () => onChange({ claudeCodeGptNativeCompaction: true }),
+        })
+    }
 
     const remoteSwitches = (
         [
@@ -1438,9 +1465,6 @@ export function VisualConfigEditor({
                         </button>
                     </div>
                     <div className={styles.overviewMeta}>
-                        {mode === 'full' && activeSection ? (
-                            <span className={styles.overviewPill}>{activeSection.title}</span>
-                        ) : null}
                         {hasValidationIssues ? (
                             <span className={`${styles.overviewPill} ${styles.overviewPillWarning}`}>
                                 {t('config_management.visual.validation.validation_blocked')}
@@ -1475,14 +1499,17 @@ export function VisualConfigEditor({
                     )}
 
                     <div className={styles.simpleForm}>
-                        <div className={styles.simpleField}>{hostField}</div>
-                        <div className={styles.simpleField}>{portField}</div>
+                        <SectionGrid>
+                            <div className={styles.simpleField}>{hostField}</div>
+                            <div className={styles.simpleField}>{portField}</div>
+                        </SectionGrid>
                         {apiKeysField}
                         <div className={styles.simpleField}>{proxyUrlField}</div>
-                        {debugToggle}
-                        {loggingToFileToggle}
-                        {quotaSwitchProjectToggle}
-                        {quotaSwitchPreviewModelToggle}
+                        <SectionGrid>
+                            {debugToggle}
+                            {loggingToFileToggle}
+                        </SectionGrid>
+                        {legacyQuotaSummary}
                     </div>
 
                     <button type="button" className={styles.simpleMore} onClick={() => handleModeChange('full')}>
@@ -1501,8 +1528,6 @@ export function VisualConfigEditor({
                             ref={node => {
                                 sectionRefs.current.connectivity = node
                             }}
-                            indexLabel="01"
-                            icon={<IconKey size={16} />}
                             title={sectionT('connectivity.title')}
                             description={sectionT('connectivity.description')}
                         >
@@ -1704,8 +1729,6 @@ export function VisualConfigEditor({
                             ref={node => {
                                 sectionRefs.current.network = node
                             }}
-                            indexLabel="02"
-                            icon={<IconTrendingUp size={16} />}
                             title={sectionT('network.title')}
                             description={sectionT('network.description')}
                         >
@@ -2024,8 +2047,6 @@ export function VisualConfigEditor({
                             ref={node => {
                                 sectionRefs.current.logging = node
                             }}
-                            indexLabel="03"
-                            icon={<IconDiamond size={16} />}
                             title={sectionT('logging.title')}
                             description={sectionT('logging.description')}
                         >
@@ -2336,15 +2357,12 @@ export function VisualConfigEditor({
                             ref={node => {
                                 sectionRefs.current.quota = node
                             }}
-                            indexLabel="04"
-                            icon={<IconTimer size={16} />}
                             title={sectionT('quota.title')}
                             description={sectionT('quota.description')}
                         >
                             <SectionStack>
+                                {legacyQuotaSummary}
                                 <SectionGrid>
-                                    {quotaSwitchProjectToggle}
-                                    {quotaSwitchPreviewModelToggle}
                                     <FieldAnchor fieldId="quotaAntigravityCredits">
                                         <ToggleRow
                                             title={sectionT('quota.antigravity_credits')}
@@ -2402,8 +2420,6 @@ export function VisualConfigEditor({
                             ref={node => {
                                 sectionRefs.current.streaming = node
                             }}
-                            indexLabel="05"
-                            icon={<IconSatellite size={16} />}
                             title={sectionT('streaming.title')}
                             description={sectionT('streaming.description')}
                         >
@@ -2519,8 +2535,6 @@ export function VisualConfigEditor({
                             ref={node => {
                                 sectionRefs.current.advanced = node
                             }}
-                            indexLabel="06"
-                            icon={<IconShield size={16} />}
                             title={sectionT('advanced.title')}
                             description={sectionT('advanced.description')}
                         >
@@ -2540,33 +2554,21 @@ export function VisualConfigEditor({
                                     </Collapsible>
                                 )}
                                 <FieldAnchor fieldId="claudeCodeGptNativeCompaction">
-                                    <ToggleRow
-                                        title={sectionT('advanced.gpt_native_compaction')}
-                                        description={
-                                            <div className={styles.compactionGuide}>
-                                                <div>{sectionT('advanced.gpt_native_compaction_benefits')}</div>
-                                                <div>{sectionT('advanced.gpt_native_compaction_hint')}</div>
-                                                <div>{sectionT('advanced.gpt_native_compaction_setup')}</div>
-                                                <div>{sectionT('advanced.gpt_native_compaction_risks')}</div>
-                                                <div>{sectionT('advanced.gpt_native_compaction_expiry')}</div>
-                                                <FieldMeta tone="warning">
-                                                    {sectionT('advanced.gpt_native_compaction_handoff')}
-                                                </FieldMeta>
-                                            </div>
-                                        }
-                                        checked={values.claudeCodeGptNativeCompaction}
-                                        disabled={disabled}
-                                        onChange={claudeCodeGptNativeCompaction =>
-                                            onChange({ claudeCodeGptNativeCompaction })
-                                        }
-                                    />
+                                    <div className={styles.compaction}>
+                                        <ToggleRow
+                                            title={sectionT('advanced.gpt_native_compaction')}
+                                            description={sectionT('advanced.gpt_native_compaction_benefits')}
+                                            checked={values.claudeCodeGptNativeCompaction}
+                                            disabled={disabled}
+                                            onChange={handleCompactionChange}
+                                        />
+                                        <Collapsible label={sectionT('advanced.gpt_native_compaction_details')}>
+                                            {compactionDetails}
+                                        </Collapsible>
+                                    </div>
                                 </FieldAnchor>
                                 <FieldAnchor fieldId="pluginsEnabled">
-                                    <Collapsible
-                                        label={sectionT('advanced.plugins_title')}
-                                        hint={sectionT('system.plugins_enabled_desc')}
-                                        defaultOpen={false}
-                                    >
+                                    <Collapsible label={sectionT('advanced.plugins_title')}>
                                         <SectionStack>
                                             <ToggleRow
                                                 title={sectionT('system.plugins_enabled')}
@@ -3014,8 +3016,6 @@ export function VisualConfigEditor({
                             ref={node => {
                                 sectionRefs.current.payload = node
                             }}
-                            indexLabel="07"
-                            icon={<IconCode size={16} />}
                             title={sectionT('payload.title')}
                             description={sectionT('payload.description')}
                         >

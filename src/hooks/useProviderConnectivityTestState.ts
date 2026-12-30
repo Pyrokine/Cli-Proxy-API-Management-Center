@@ -47,20 +47,15 @@ export function useProviderConnectivityTestModel(
     modelEntries: ModelEntry[],
     normalizeModel: (value: string) => string = normalizeTestModel
 ) {
-    const [testModel, setTestModel] = useState('')
-    const modelSelectOptions = useModelSelectOptions(modelEntries)
-    const availableModels = useMemo(
-        () => modelSelectOptions.map(option => normalizeModel(option.value)).filter(Boolean),
-        [modelSelectOptions, normalizeModel]
+    const [selection, setTestModel] = useState('')
+    const options = useModelSelectOptions(modelEntries)
+    const modelSelectOptions = useMemo(
+        () => options.filter(option => normalizeModel(option.value)),
+        [options, normalizeModel]
     )
-    const resolvedTestModel = useMemo(() => {
-        const selectedModel = normalizeModel(testModel)
-        if (!selectedModel) {
-            return ''
-        }
-        const stillAvailable = availableModels.some(model => model.toLowerCase() === selectedModel.toLowerCase())
-        return stillAvailable ? selectedModel : ''
-    }, [availableModels, normalizeModel, testModel])
+    const availableModels = useMemo(() => modelSelectOptions.map(option => option.value), [modelSelectOptions])
+    const testModel = availableModels.includes(selection) ? selection : (availableModels[0] ?? '')
+    const resolvedTestModel = normalizeModel(testModel)
 
     return {
         testModel,

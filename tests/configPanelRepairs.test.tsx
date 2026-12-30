@@ -21,6 +21,7 @@ import type { VisualConfigRuntimeInfo, VisualConfigValues } from '@/types/visual
 import { configYamlParseText } from '@/utils/configYaml'
 import { EditorState } from '@codemirror/state'
 import { expect, mock, test } from 'bun:test'
+import React, { type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { isMap, isNode, isScalar, isSeq, parse, parseAllDocuments, parseDocument, visit } from 'yaml'
@@ -116,6 +117,43 @@ test('GPT native compaction is searchable and explains the handoff before activa
     } finally {
         await i18n.changeLanguage(previous)
     }
+})
+
+test('native compaction starts collapsed and opens the complete guide before changing the draft', () => {
+    const file = 'components/config/VisualConfigEditor.tsx'
+    const sectionT = (key: string) => i18n.t(`config_management.visual.sections.${key}`)
+    const markup = renderEditor(decodeVisualConfigYaml('').values)
+    const field = markup.split('id="cfg-field-claudeCodeGptNativeCompaction"')[1].split('id="cfg-field-')[0]
+    const [brief, details] = field.split('<details')
+    expect(brief).toContain(sectionT('advanced.gpt_native_compaction_benefits'))
+    expect(details.split('>')[0]).not.toContain('open=')
+    expect(details).toContain('/compact')
+    expect(markup.split(sectionT('system.plugins_enabled_desc'))).toHaveLength(2)
+
+    const changes: unknown[] = []
+    const confirmations: { message: ReactNode; onConfirm: () => void }[] = []
+    const scope = { React, sectionT, styles: {}, FieldMeta: 'div' }
+    const toggle = sourceInitializer<(enabled: boolean) => void>(file, 'handleCompactionChange', {
+        ...scope,
+        compactionDetails: sourceInitializer(file, 'compactionDetails', scope),
+        useNotificationStore: {
+            getState: () => ({
+                showConfirmation: (dialog: (typeof confirmations)[number]) => confirmations.push(dialog),
+            }),
+        },
+        onChange: (value: unknown) => changes.push(value),
+    })
+    toggle(true)
+    expect(changes).toEqual([])
+    expect(confirmations).toHaveLength(1)
+    const message = renderToStaticMarkup(confirmations[0].message)
+    for (const suffix of ['benefits', 'hint', 'setup', 'risks', 'expiry', 'handoff']) {
+        expect(message).toContain(sectionT(`advanced.gpt_native_compaction_${suffix}`))
+    }
+    confirmations[0].onConfirm()
+    toggle(false)
+    expect(confirmations).toHaveLength(1)
+    expect(changes).toEqual([{ claudeCodeGptNativeCompaction: true }, { claudeCodeGptNativeCompaction: false }])
 })
 
 test('R-640 renders and locates deployment controls only on a supporting server, with defaults and hints', async () => {

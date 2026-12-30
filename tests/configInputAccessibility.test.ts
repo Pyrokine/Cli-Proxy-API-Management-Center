@@ -207,17 +207,24 @@ describe('config validation navigation', () => {
 
 describe('config input accessibility', () => {
     for (const mode of ['simple', 'full'] as const) {
-        test(`anchors the stored read-only quota switches in ${mode} mode`, () => {
+        test(`keeps both saved values and field anchors in one read-only quota summary in ${mode} mode`, () => {
             const values = { ...DEFAULT_VISUAL_VALUES, quotaSwitchProject: true, quotaSwitchPreviewModel: false }
             const markup = renderEditor(values, false, mode)
-            for (const field of ['quotaSwitchProject', 'quotaSwitchPreviewModel'] as const) {
-                const anchor = `id="cfg-field-${field}"`
-                expect(markup.split(anchor)).toHaveLength(2)
-                const input = markup.slice(markup.indexOf(anchor)).match(/<input\b[^>]*>/)?.[0] ?? ''
-                expect(attribute(input, 'type')).toBe('checkbox')
-                expect(attribute(input, 'disabled')).toBe('')
-                expect(attribute(input, 'checked') !== undefined).toBe(values[field])
-                expect(attribute(input, 'aria-describedby')).toBeTruthy()
+            const hint = i18n.t('config_management.visual.quota_switch_inactive_hint')
+            expect(markup.split(hint)).toHaveLength(2)
+            const group = markup.match(/<div role="group"[^>]*aria-describedby="[^"]+"[^>]*>/)?.[0] ?? ''
+            expect(attribute(group, 'aria-label')).toBe(i18n.t('credentials.legacy_quota_settings'))
+            expect(markup).toContain(`id="${attribute(group, 'aria-describedby')}">${hint}`)
+            for (const [field, key] of [
+                ['quotaSwitchProject', 'switch_project'],
+                ['quotaSwitchPreviewModel', 'switch_preview_model'],
+            ] as const) {
+                const parts = markup.split(`id="cfg-field-${field}"`)
+                expect(parts).toHaveLength(2)
+                const row = parts[1].split('</div>')[0]
+                expect(row).not.toContain('<input')
+                expect(row).toContain(i18n.t(`config_management.visual.sections.quota.${key}`))
+                expect(row).toContain(i18n.t(values[field] ? 'common.enabled' : 'common.disabled'))
             }
         })
     }

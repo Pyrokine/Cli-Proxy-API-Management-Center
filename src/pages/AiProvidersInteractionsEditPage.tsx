@@ -123,7 +123,7 @@ export function AiProvidersInteractionsEditPage() {
             return
         }
 
-        const modelName = resolvedTestModel || availableModels[0] || DEFAULT_INTERACTIONS_TEST_MODEL
+        const modelName = resolvedTestModel || DEFAULT_INTERACTIONS_TEST_MODEL
         const customHeaders = buildHeaderObject(form.headers)
         const apiKey = form.apiKey.trim()
         const authIndex = form.authIndex?.trim() || undefined

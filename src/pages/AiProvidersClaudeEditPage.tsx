@@ -17,6 +17,7 @@ import { useAuthStore, useNotificationStore } from '@/stores'
 import { getCredentialRetryValidationKey } from '@/utils/credentialOverrides'
 import { buildHeaderObject, hasHeader } from '@/utils/headers'
 import { getErrorMessage } from '@/utils/helpers'
+import { supportsTextProbe } from '@/utils/providerModels'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useOutletContext } from 'react-router'
@@ -95,7 +96,9 @@ export function AiProvidersClaudeEditPage() {
         !getCredentialRetryValidationKey(form.requestRetry) &&
         !getModelEntriesValidationKey(form.modelEntries)
 
-    const modelSelectOptions = useModelSelectOptions(form.modelEntries)
+    const textModels = useMemo(() => form.modelEntries.filter(supportsTextProbe), [form.modelEntries])
+    const modelSelectOptions = useModelSelectOptions(textModels)
+    const resolvedTestModel = availableModels.includes(testModel) ? testModel : (availableModels[0] ?? '')
     const modelDiscovery = useMemo(() => resolveClaudeModelDiscovery(form.baseUrl ?? ''), [form.baseUrl])
     const modelFetchLabel = modelDiscovery
         ? t('ai_providers.provider_models_fetch_button')
@@ -123,7 +126,7 @@ export function AiProvidersClaudeEditPage() {
                 authIndex: form.authIndex?.trim() ?? '',
                 baseUrl: form.baseUrl?.trim() ?? '',
                 proxyUrl: form.proxyUrl?.trim() ?? '',
-                testModel: testModel.trim(),
+                testModel: resolvedTestModel,
                 headers: form.headers.map(entry => [entry.key.trim(), entry.value.trim()]),
                 models: form.modelEntries.map(entry => [entry.name.trim(), entry.alias.trim()]),
             }),
@@ -135,7 +138,7 @@ export function AiProvidersClaudeEditPage() {
             form.headers,
             form.modelEntries,
             form.proxyUrl,
-            testModel,
+            resolvedTestModel,
         ]
     )
 
@@ -179,8 +182,7 @@ export function AiProvidersClaudeEditPage() {
             return
         }
 
-        const modelName = testModel.trim() || availableModels[0] || ''
-        if (!modelName) {
+        if (!resolvedTestModel) {
             showTestError(t('ai_providers.claude_test_model_required'))
             return
         }
@@ -252,7 +254,7 @@ export function AiProvidersClaudeEditPage() {
                     url: endpoint,
                     header: headers,
                     data: JSON.stringify({
-                        model: modelName,
+                        model: resolvedTestModel,
                         max_tokens: 8,
                         messages: [{ role: 'user', content: 'Hi' }],
                     }),
@@ -298,7 +300,6 @@ export function AiProvidersClaudeEditPage() {
     }, [
         authGeneration,
         apiKeyIsMasked,
-        availableModels,
         credentialIdentityAvailable,
         form.apiKey,
         form.authIndex,
@@ -312,7 +313,7 @@ export function AiProvidersClaudeEditPage() {
         setTestStatus,
         showNotification,
         t,
-        testModel,
+        resolvedTestModel,
     ])
 
     return (
@@ -400,7 +401,7 @@ export function AiProvidersClaudeEditPage() {
                     disabled={controlsDisabled}
                 >
                     <ModelTestPanel
-                        testModel={testModel}
+                        testModel={resolvedTestModel}
                         setTestModel={setTestModel}
                         testStatus={testStatus}
                         setTestStatus={setTestStatus}

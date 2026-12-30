@@ -3,7 +3,13 @@ import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { apiClient } from '@/services/api/client'
-import { getRoutingKeys, previewRouting, type RoutingKeyList, type RoutingResult } from '@/services/api/routingPreview'
+import {
+    getRoutingKeys,
+    previewRouting,
+    type RoutingKeyList,
+    type RoutingResult,
+    type SavedRoutingKey,
+} from '@/services/api/routingPreview'
 import { usageApi } from '@/services/api/usage'
 import { useAuthStore } from '@/stores'
 import type { ApiError } from '@/types'
@@ -56,9 +62,9 @@ export function PolicyStorageHint() {
     )
 }
 
-type RoutingProps = { model?: string; initialAlias?: string; initialProtocol?: string; disabled?: boolean }
+type RoutingProps = { model?: string; initialKey?: SavedRoutingKey; initialProtocol?: string; disabled?: boolean }
 
-export function RoutingPreview({ model, initialAlias, initialProtocol, disabled }: RoutingProps) {
+export function RoutingPreview({ model, initialKey, initialProtocol, disabled }: RoutingProps) {
     const { t } = useTranslation()
     const generation = useAuthStore(() => apiClient.getAuthGeneration())
     const [active, setActive] = useState<number>()
@@ -77,7 +83,7 @@ export function RoutingPreview({ model, initialAlias, initialProtocol, disabled 
                 <RoutingDialog
                     key={generation}
                     model={model}
-                    initialAlias={initialAlias}
+                    initialKey={initialKey}
                     initialProtocol={initialProtocol}
                     close={() => setActive(undefined)}
                 />
@@ -86,7 +92,7 @@ export function RoutingPreview({ model, initialAlias, initialProtocol, disabled 
     )
 }
 
-function RoutingDialog({ model, initialAlias, initialProtocol, close }: RoutingProps & { close: () => void }) {
+function RoutingDialog({ model, initialKey, initialProtocol, close }: RoutingProps & { close: () => void }) {
     const { t } = useTranslation()
     const modelInput = useId()
     const [list, setList] = useState<RoutingKeyList>()
@@ -100,7 +106,7 @@ function RoutingDialog({ model, initialAlias, initialProtocol, close }: RoutingP
 
     useEffect(() => {
         const controller = new AbortController()
-        getRoutingKeys(controller.signal, initialAlias)
+        getRoutingKeys(controller.signal, initialKey)
             .then(keys => {
                 if (controller.signal.aborted) {
                     return
@@ -117,7 +123,7 @@ function RoutingDialog({ model, initialAlias, initialProtocol, close }: RoutingP
             controller.abort()
             active.current?.abort()
         }
-    }, [initialAlias])
+    }, [initialKey])
 
     const canPreview = list != null && selected !== '' && name.trim() !== ''
     const preview = async () => {

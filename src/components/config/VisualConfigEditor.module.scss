@@ -86,6 +86,13 @@
     line-height: 1.45;
 }
 
+.keySearch {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+}
+
 .apiKeyModelLimitSummary,
 .apiKeyPolicySummary {
     margin-top: 2px;
@@ -691,7 +698,6 @@
     flex-direction: column;
     gap: 16px;
     width: 100%;
-    max-width: 760px;
     min-width: 0;
 }
 
@@ -960,6 +966,20 @@
     }
 }
 
+.legacyQuota {
+    display: grid;
+    gap: 4px;
+    padding-block: 10px;
+    border-block: 1px solid var(--border-color);
+}
+
+.legacyQuotaValues {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    font-size: $font-size-sm;
+}
+
 .sectionStack {
     display: flex;
     flex-direction: column;
@@ -1031,9 +1051,17 @@
     line-height: 1.5;
 }
 
+.compaction .toggleRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    border-bottom: 0;
+}
+
 .compactionGuide {
     display: grid;
-    gap: 6px;
+    gap: 8px;
+    font-size: $font-size-sm;
+    line-height: 1.55;
     overflow-wrap: anywhere;
 }
 

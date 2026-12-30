@@ -2608,6 +2608,8 @@ export default {
                     ice_clear_credential: 'Clear saved credential',
                     devin_title: 'Devin',
                     signature_title: 'Antigravity Signature',
+                    gpt_native_compaction_details: 'Requirements, expiration and how to change models',
+                    gpt_native_compaction_enable: 'Enable compaction',
                 },
                 server: {
                     title: 'Server Configuration',
@@ -3010,7 +3012,6 @@ export default {
                 add: 'Add API Key',
                 generate: 'Generate',
                 empty: 'No API keys',
-                hint: "Each entry represents an API key (consistent with 'API Key Management' page style)",
                 saved_key_hidden: 'Saved key (value hidden)',
                 saved_key_hint:
                     'Saved keys stay hidden. Edit their aliases, model access, and policies here, then save ' +
@@ -3020,7 +3021,7 @@ export default {
                 add_title: 'Add API Key',
                 input_label: 'API Key',
                 input_placeholder: 'Paste your API key',
-                input_hint: 'After confirming this key, save the full configuration to apply it',
+                input_hint: 'Key changes stay in the draft until you save the configuration.',
                 error_empty: 'Please enter an API key',
                 error_too_short: 'API key must be at least 8 characters',
                 error_invalid: 'API key contains invalid characters',
@@ -3060,7 +3061,7 @@ export default {
                 },
                 alias_label: 'Key Alias (optional)',
                 alias_placeholder: 'e.g. prod-main',
-                alias_hint: 'Alias is saved separately for display purposes, any key format can have an alias',
+                alias_hint: 'The alias is for display only and is saved with the key.',
                 alias_error_format: 'Use English letters, digits, underscores, or hyphens',
                 alias_error_length: 'Alias must not exceed 20 characters',
                 alias_error_duplicate: 'Alias already in use by another key',
@@ -3143,8 +3144,11 @@ export default {
                 policy_error_integer: 'Requests, tokens, and cost must be integers from 0 to 9223372036854775807',
                 policy_error_empty_limit: 'Each quota window needs at least one limit greater than zero',
                 delete_title: 'Delete API key',
-                delete_confirm: 'Delete API key "{{key}}"?',
+                delete_confirm:
+                    'Remove API key {{key}} from the draft? This takes effect when you save the configuration.',
                 model_catalog_load_failed: 'Failed to load model catalog',
+                search_empty: 'No matching API keys',
+                clear_search: 'Clear search',
             },
             payload_rules: {
                 expand_value: 'Expand text',

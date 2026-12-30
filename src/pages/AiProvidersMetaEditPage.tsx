@@ -3,8 +3,10 @@ import type { ProviderFormState } from '@/components/providers'
 import { excludedModelsToText, parseTextList } from '@/components/providers/utils'
 import { entriesToModels, modelsToEntries } from '@/components/ui/modelInputListUtils'
 import { useModelDiscovery } from '@/hooks/useModelDiscovery'
-import { useModelSelectOptions } from '@/hooks/useModelSelectOptions'
-import { useProviderConnectivityTestState } from '@/hooks/useProviderConnectivityTestState'
+import {
+    useProviderConnectivityTestModel,
+    useProviderConnectivityTestState,
+} from '@/hooks/useProviderConnectivityTestState'
 import {
     buildBaseSignatureFields,
     normalizeModelEntriesForSignature,
@@ -18,7 +20,6 @@ import { getRequestScopedErrorsValidationKey } from '@/utils/credentialOverrides
 import { getCredentialWeightValidationKey } from '@/utils/credentialWeight'
 import { buildHeaderObject, hasHeader, headersToEntries } from '@/utils/headers'
 import { getErrorMessage } from '@/utils/helpers'
-import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ProviderEditShell } from './ProviderEditShell'
 import { ProviderConnectionFields, ProviderModelSection } from './ProviderFormFields'
@@ -140,9 +141,9 @@ export function AiProvidersMetaEditPage() {
         }
     )
 
-    const [testModel, setTestModel] = useState('')
-    const modelSelectOptions = useModelSelectOptions(form.modelEntries)
-    const availableModels = useMemo(() => modelSelectOptions.map(option => option.value), [modelSelectOptions])
+    const { testModel, setTestModel, modelSelectOptions, availableModels } = useProviderConnectivityTestModel(
+        form.modelEntries
+    )
     const { testStatus, setTestStatus, testMessage, setTestMessage, isTesting, runConnectivityTest, showTestError } =
         useProviderConnectivityTestState({
             authIndex: form.authIndex,
@@ -160,8 +161,7 @@ export function AiProvidersMetaEditPage() {
             return
         }
 
-        const modelName = testModel.trim() || availableModels[0]
-        if (!modelName) {
+        if (!testModel) {
             showTestError(t('ai_providers.meta_test_model_required'))
             return
         }
@@ -193,7 +193,7 @@ export function AiProvidersMetaEditPage() {
                         method: 'POST',
                         url: endpoint,
                         header: { 'Content-Type': 'application/json', ...preparedAuth.headers },
-                        data: JSON.stringify({ model: modelName, input: 'Hi', stream: false }),
+                        data: JSON.stringify({ model: testModel, input: 'Hi', stream: false }),
                         proxyUrl: form.originalProxyUrl
                             ? await resolveProviderProbeProxy(form.proxyUrl, form.originalProxyUrl)
                             : form.proxyUrl?.trim() || undefined,

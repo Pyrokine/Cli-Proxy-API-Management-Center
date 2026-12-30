@@ -16,6 +16,7 @@ import {
     payloadReplaceRuleError,
 } from '@/hooks/visualConfigCodec'
 import { type ModelCatalogRow, modelsApi } from '@/services/api/models'
+import type { SavedRoutingKey } from '@/services/api/routingPreview'
 import { useAuthStore, useNotificationStore } from '@/stores'
 import type {
     ApiKeyModelRule,
@@ -440,14 +441,14 @@ type ApiKeyLimitDraft = ApiKeyPolicyLimit & {
 
 const ApiKeyPolicyEditor = memo(function ApiKeyPolicyEditor({
     target,
-    savedAlias,
+    savedKey,
     rule,
     disabled,
     onClose,
     onSave,
 }: {
     target: string
-    savedAlias?: string
+    savedKey?: SavedRoutingKey
     rule?: ApiKeyModelRule
     disabled?: boolean
     onClose: () => void
@@ -505,7 +506,7 @@ const ApiKeyPolicyEditor = memo(function ApiKeyPolicyEditor({
             <div className={styles.apiKeyPolicyEditor}>
                 <div className={styles.blockHeaderRow}>
                     <div className={styles.modelLimitTarget}>{target}</div>
-                    <RoutingPreview initialAlias={savedAlias} disabled={disabled} />
+                    <RoutingPreview initialKey={savedKey} disabled={disabled} />
                 </div>
                 <div className={styles.modelLimitHint}>{visualT('api_keys.policy_hint')}</div>
                 {error ? <div className="error-box">{error}</div> : null}
@@ -714,9 +715,13 @@ const ApiKeyPolicyEditor = memo(function ApiKeyPolicyEditor({
     )
 })
 
+type ApiKeyRow = { key: string; index: number }
+
 export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
     value,
     aliasesText,
+    savedKeysText,
+    savedAliasesText,
     modelRules: configuredModelRules,
     disabled,
     onChange,
@@ -724,6 +729,8 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
 }: {
     value: string
     aliasesText: string
+    savedKeysText?: string
+    savedAliasesText?: string
     modelRules: Record<string, ApiKeyModelRule>
     disabled?: boolean
     onChange: (nextValue: string, nextAliasesText: string) => void
@@ -796,8 +803,8 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
     const [aliasError, setAliasError] = useState('')
 
     const isEditingKey = editingApiKeyId !== null
-    const editingSavedKey =
-        isEditingKey && CONFIG_SECRET_PLACEHOLDER.test(apiKeys[renderApiKeyIds.indexOf(editingApiKeyId)] ?? '')
+    const editingRow = isEditingKey ? renderApiKeyIds.indexOf(editingApiKeyId) : -1
+    const editingSavedKey = CONFIG_SECRET_PLACEHOLDER.test(apiKeys[editingRow] ?? '')
 
     const {
         document: aliasDocument,
@@ -835,9 +842,31 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
 
     const [modelCatalogError, setModelCatalogError] = useState('')
 
-    const [modelLimitKey, setModelLimitKey] = useState<string | null>(null)
-
-    const [policyKey, setPolicyKey] = useState<string | null>(null)
+    const [modelLimitRow, setModelLimitRow] = useState<ApiKeyRow | null>(null)
+    const [policyRow, setPolicyRow] = useState<ApiKeyRow | null>(null)
+    const modelLimitKey = modelLimitRow && apiKeys[modelLimitRow.index] === modelLimitRow.key ? modelLimitRow.key : null
+    const policyKey = policyRow && apiKeys[policyRow.index] === policyRow.key ? policyRow.key : null
+    const savedRoutingKey = useMemo((): SavedRoutingKey | undefined => {
+        if (!policyKey || !CONFIG_SECRET_PLACEHOLDER.test(policyKey) || !savedKeysText || !savedAliasesText) {
+            return undefined
+        }
+        const keys = savedKeysText
+            .split('\n')
+            .map(key => key.trim())
+            .filter(Boolean)
+        const index = keys.indexOf(policyKey)
+        if (index < 0 || index !== keys.lastIndexOf(policyKey)) {
+            return undefined
+        }
+        const document = parseDocument(savedAliasesText)
+        if (document.errors.length || !isMap(document.contents)) {
+            return undefined
+        }
+        const alias = document.get(policyKey)
+        return typeof alias === 'string' && alias.trim()
+            ? { index, count: keys.length, alias: alias.trim() }
+            : undefined
+    }, [policyKey, savedKeysText, savedAliasesText])
 
     const [modelLimitQuery, setModelLimitQuery] = useState('')
 
@@ -849,7 +878,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
 
     const [searchQuery, setSearchQuery] = useState('')
 
-    const showSearch = apiKeys.length >= 6
+    const showSearch = apiKeys.length >= 6 || searchQuery.length > 0
 
     const keyLabel = visualT('api_keys.input_label')
     const hiddenKeyLabel = visualT('api_keys.saved_key_hidden')
@@ -978,16 +1007,14 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
 
     const modelLimitBothPanelsEmpty = filteredAllowedTree.length === 0 && filteredBlockedTree.length === 0
 
-    const keyTitle = (key: string | null) => {
+    const keyTitle = (index: number) => {
+        const key = apiKeys[index]
         if (!key) {
             return ''
         }
         const displayKey = CONFIG_SECRET_PLACEHOLDER.test(key) ? hiddenKeyLabel : maskApiKey(key)
-        const alias = aliases[key]
-        return alias ? `${alias} · ${displayKey}` : displayKey
+        return [`#${index + 1}`, aliases[key], displayKey].filter(Boolean).join(' · ')
     }
-    const currentModelLimitTitle = keyTitle(modelLimitKey)
-    const currentPolicyTitle = keyTitle(policyKey)
 
     const emptyState = (() => {
         if (hasModelLimitQuery) {
@@ -1064,12 +1091,12 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
         setModalOpen(true)
     }
 
-    const openModelLimitModal = (apiKey: string) => {
-        const blockedModels = (modelRules[apiKey]?.blockedModels ?? []).map(model => model.trim()).filter(Boolean)
+    const openModelLimitModal = (row: ApiKeyRow) => {
+        const blockedModels = (modelRules[row.key]?.blockedModels ?? []).map(model => model.trim()).filter(Boolean)
         setModelCatalogRows([])
         setModelCatalogLoaded(false)
         setModelCatalogError('')
-        setModelLimitKey(apiKey)
+        setModelLimitRow(row)
         setDraftBlockedModels(new Set(blockedModels))
         setSelectedAllowed(new Set())
         setSelectedBlocked(new Set())
@@ -1077,7 +1104,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
     }
 
     const closeModelLimitModal = () => {
-        setModelLimitKey(null)
+        setModelLimitRow(null)
         setDraftBlockedModels(new Set())
         setSelectedAllowed(new Set())
         setSelectedBlocked(new Set())
@@ -1115,7 +1142,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
             nextRules[policyKey] = rule
         }
         onModelRulesChange(nextRules)
-        setPolicyKey(null)
+        setPolicyRow(null)
     }
 
     const closeModal = () => {
@@ -1300,15 +1327,26 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
             {aliasConfigError && <div role="alert">{aliasConfigError}</div>}
 
             {showSearch && (
-                <Input
-                    placeholder={visualT('api_keys.search_placeholder')}
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                />
+                <div className={styles.keySearch}>
+                    <Input
+                        aria-label={visualT('api_keys.search_placeholder')}
+                        placeholder={visualT('api_keys.search_placeholder')}
+                        value={searchQuery}
+                        autoComplete="off"
+                        onChange={e => setSearchQuery(e.target.value)}
+                    />
+                    {searchQuery && (
+                        <Button type="button" variant="secondary" size="sm" onClick={() => setSearchQuery('')}>
+                            {visualT('api_keys.clear_search')}
+                        </Button>
+                    )}
+                </div>
             )}
 
-            {apiKeys.length === 0 ? (
-                <div className={styles.emptyState}>{visualT('api_keys.empty')}</div>
+            {filteredKeys.length === 0 ? (
+                <div className={styles.emptyState} role="status">
+                    {query ? visualT('api_keys.search_empty') : visualT('api_keys.empty')}
+                </div>
             ) : (
                 <div className="item-list" style={{ marginTop: 4 }} {...viewportProps}>
                     {pagedKeys.map(item => {
@@ -1337,9 +1375,8 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                               })
                             : visualT('api_keys.policy_unconfigured', { defaultValue: '额度策略：未配置' })
                         const alias = aliases[item.key]
-                        const deleteLabel = alias ? `${alias} (${displayKey})` : displayKey
                         return (
-                            <div key={renderApiKeyIds[item.index] ?? `${item.key}-${item.index}`} className="item-row">
+                            <div key={renderApiKeyIds[item.index]} className="item-row">
                                 <div className="item-meta">
                                     <div className="pill">#{item.index + 1}</div>
                                     <div className="item-title">{highlightText(alias || keyLabel, searchQuery)}</div>
@@ -1369,7 +1406,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                                     <Button
                                         variant="secondary"
                                         size="sm"
-                                        onClick={() => openModelLimitModal(item.key)}
+                                        onClick={() => openModelLimitModal(item)}
                                         disabled={disabled}
                                     >
                                         {visualT('api_keys.model_limit_button', {
@@ -1379,7 +1416,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                                     <Button
                                         variant="secondary"
                                         size="sm"
-                                        onClick={() => setPolicyKey(item.key)}
+                                        onClick={() => setPolicyRow(item)}
                                         disabled={disabled}
                                     >
                                         {visualT('api_keys.policy_button')}
@@ -1389,6 +1426,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                                         size="sm"
                                         onClick={() => {
                                             const id = renderApiKeyIds[item.index] ?? ''
+                                            const deleteLabel = keyTitle(item.index)
                                             useNotificationStore.getState().showConfirmation({
                                                 title: visualT('api_keys.delete_title', {
                                                     defaultValue: 'Delete API ' + 'key',
@@ -1424,16 +1462,19 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
             )}
 
             <div className="hint">
-                {visualT('api_keys.hint')}
-                {apiKeys.some(key => CONFIG_SECRET_PLACEHOLDER.test(key)) && (
-                    <div>{visualT('api_keys.saved_key_hint')}</div>
-                )}
+                {apiKeys.some(key => CONFIG_SECRET_PLACEHOLDER.test(key))
+                    ? visualT('api_keys.saved_key_hint')
+                    : visualT('api_keys.input_hint')}
             </div>
 
             <Modal
                 open={modalOpen}
                 onClose={closeModal}
-                title={visualT(isEditingKey ? 'api_keys.edit_title' : 'api_keys.add_title')}
+                title={
+                    isEditingKey
+                        ? `${visualT('api_keys.edit_title')} · ${keyTitle(editingRow)}`
+                        : visualT('api_keys.add_title')
+                }
                 footer={
                     <>
                         <Button
@@ -1482,9 +1523,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                                 id={apiKeyInputId}
                                 className="input"
                                 type={apiKeyVisible ? 'text' : 'password'}
-                                placeholder={visualT(
-                                    editingSavedKey ? 'api_keys.saved_key_keep' : 'api_keys.input_placeholder'
-                                )}
+                                placeholder={editingSavedKey ? undefined : visualT('api_keys.input_placeholder')}
                                 value={inputValue}
                                 onChange={e => setInputValue(e.target.value)}
                                 disabled={disabled || Boolean(aliasConfigError)}
@@ -1552,7 +1591,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                 }
             >
                 <div className={styles.modelLimitModal}>
-                    <div className={styles.modelLimitTarget}>{currentModelLimitTitle}</div>
+                    <div className={styles.modelLimitTarget}>{modelLimitRow && keyTitle(modelLimitRow.index)}</div>
                     <div className={styles.modelLimitHint}>
                         {visualT('api_keys.model_limit_hint', {
                             defaultValue:
@@ -1684,14 +1723,14 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
                 </div>
             </Modal>
 
-            {policyKey ? (
+            {policyRow && policyKey ? (
                 <ApiKeyPolicyEditor
-                    key={policyKey}
-                    target={currentPolicyTitle}
-                    savedAlias={CONFIG_SECRET_PLACEHOLDER.test(policyKey) ? aliases[policyKey] : undefined}
+                    key={renderApiKeyIds[policyRow.index]}
+                    target={keyTitle(policyRow.index)}
+                    savedKey={savedRoutingKey}
                     rule={modelRules[policyKey]}
                     disabled={disabled}
-                    onClose={() => setPolicyKey(null)}
+                    onClose={() => setPolicyRow(null)}
                     onSave={savePolicyRule}
                 />
             ) : null}
